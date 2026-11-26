@@ -144,23 +144,30 @@ test('settings can reach the photo library it configures and backs up', () => {
 });
 
 test('each surface links to the guide rather than restating it', () => {
-    assert.ok(photosDoc.querySelector('.view-tabs a[href="guide.html"]'));
     assert.ok(photosDoc.querySelector('#credential-help a[href="guide.html#key"]'));
-    // The view tabs are one navigation set, so the Guide tab must navigate in
-    // place like the guide's own Editor and Library tabs. Only the key link in
-    // the mid-task upload dialog keeps a new tab, so a pasted key survives.
+    assert.match(optionsHtml, /href="\.\.\/photos\/guide\.html"/);
+    assert.match(optionsHtml, /href="\.\.\/photos\/guide\.html#backup"/);
+    assert.match(reportEditor, /getURL\?\.\('photos\/guide\.html'\)/);
+});
+
+// The editor's Guide tab used to open a new tab. Navigating in place instead
+// would unload the topo being edited, so the guide is the editor's third view.
+// Only the key link in the modal upload dialog keeps a new tab, because the
+// in-page view would open behind the dialog.
+test('the editor shows the guide as its own view, never leaving the topo', () => {
+    const tab = photosDoc.querySelector('.view-tabs #show-guide')!;
+    assert.equal(tab.tagName, 'BUTTON', 'a view of this page, like Editor and Library');
+    assert.equal(photosDoc.querySelector('.view-tabs a'), null);
+    assert.equal(photosDoc.querySelector('#guide-view iframe')!.getAttribute('src'), null,
+        'loaded on first open, not with every editor');
+    assert.match(photosSource, /ui\.guideFrame\.src = 'guide\.html\?embedded'/);
     for (const link of photosDoc.querySelectorAll('a[href^="guide.html"]')) {
         const inDialog = !!link.closest('#imgbb-dialog');
         assert.equal(link.getAttribute('target'), inDialog ? '_blank' : null, link.outerHTML);
     }
-    // Returning from the guide restores the editor's own address, so a
-    // report-bound editor keeps its insert target, and nothing else is trusted.
-    // Extension pages send no referrer, so the two pages share a tab-scoped key.
-    assert.match(source, /sessionStorage\.getItem\(EDITOR_RETURN_KEY\)/);
-    assert.match(source, /EDITOR_RETURN_KEY = 'bpb-photo-editor-return'/);
-    assert.match(photosSource, /sessionStorage\.setItem\('bpb-photo-editor-return', location\.search\)/);
-    assert.match(source, /editorQuery\?\.startsWith\('\?'\)/, 'only a query string is a return target');
-    assert.match(optionsHtml, /href="\.\.\/photos\/guide\.html"/);
-    assert.match(optionsHtml, /href="\.\.\/photos\/guide\.html#backup"/);
-    assert.match(reportEditor, /getURL\?\.\('photos\/guide\.html'\)/);
+    assert.ok(photosDoc.getElementById('read-guide'), 'the empty-state link opens the view too');
+    // Embedded, the guide drops its duplicate tabs and sends leaving links to
+    // a new tab so the frame never strands the reader.
+    assert.match(source, /window\.top !== window && new URL\(location\.href\)\.searchParams\.has\('embedded'\)/);
+    assert.match(source, /link\.target = '_blank'/);
 });

@@ -1054,6 +1054,18 @@ kbd {
   overflow: hidden;
 }
 
+.guide-embedded .guide-body > .app-header { display: none; }
+
+/* The editor's Guide view: the guide fills the page below the sticky header,
+   just as it does on its own page, and scrolls inside its frame. */
+main:has(#guide-view:not([hidden])) { padding: 0; width: 100%; }
+.guide-view iframe {
+  display: block;
+  width: 100%;
+  height: calc(100vh - var(--photo-header-height, 0px));
+  border: 0;
+}
+
 .guide-frame {
   flex: 1 1 auto;
   min-height: 0;

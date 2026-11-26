@@ -18,7 +18,7 @@
     <nav class="view-tabs" aria-label="Photo views">
       <button id="show-editor" type="button" class="tab-button" aria-current="page">Editor</button>
       <button id="show-library" type="button" class="tab-button">Library</button>
-      <a class="tab-button" href="guide.html">Guide</a>
+      <button id="show-guide" type="button" class="tab-button">Guide</button>
     </nav>
   </header>
 
@@ -42,7 +42,7 @@
         </p>
         <p class="fine-print">Source file up to 128 MiB; decoded image up to 64 MP and
           16,384 px per side. Your original file is not changed. ImgBB separately decides
-          upload size. New here? <a href="guide.html">Read the guide</a>.</p>
+          upload size. New here? <a id="read-guide" href="guide.html">Read the guide</a>.</p>
       </div>
 
       <div id="editor-workspace" class="editor-workspace" hidden>
@@ -422,6 +422,13 @@
         <p>Local topo drafts and uploads will appear here.</p>
       </div>
     </section>
+
+    <!-- The guide is a view of this page, like Editor and Library, so reading
+         it never unloads the topo being edited: its undo history, zoom and any
+         report it was opened for all survive. Loaded on first open. -->
+    <section id="guide-view" class="guide-view" aria-label="Guide" hidden>
+      <iframe id="guide-frame" title="Photo Topos guide"></iframe>
+    </section>
   </main>
 
   <dialog id="imgbb-dialog" class="imgbb-dialog" aria-labelledby="imgbb-dialog-heading"
@@ -435,9 +442,8 @@
         directly, using your own free API key.</p>
       <div id="credential-form" class="credential-form">
         <p id="credential-help" class="fine-print">
-          <!-- The one guide link that keeps a new tab: it sits inside the upload
-               dialog, mid-task, and navigating away would discard the key the
-               reader is about to paste. The view tabs navigate in place. -->
+          <!-- The one guide link that keeps a new tab: the upload dialog is
+               modal, so the in-page Guide view would open behind it. -->
           <a href="guide.html#key" target="_blank" rel="noopener">How to get your key</a> — about 15 seconds with
           Google or another third-party sign-in.
         </p>

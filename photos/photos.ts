@@ -54,12 +54,6 @@ const SOURCE_IMAGE_CAPTION = new URL(location.href).searchParams.get('imageCapti
 let localPhotoReturned = false;
 const RETURN_TOKEN = new URL(location.href).searchParams.get('returnToken') || '';
 const START_MODE = new URL(location.href).searchParams.get('mode') === 'library' ? 'library' : 'edit';
-// The Guide tab navigates this tab in place; guide.js reads this key so its
-// Editor and Library tabs return here with the same context. Extension pages
-// send no referrer, and sessionStorage is already scoped to this one tab.
-try {
-    sessionStorage.setItem('bpb-photo-editor-return', location.search);
-} catch { /* Storage unavailable: the guide falls back to a plain editor. */ }
 const IMGBB_PERMISSION = { origins: ['https://api.imgbb.com/*'] };
 const FINISH_CONTEXT: FinishContext = LOCAL_PHOTO_ID ? 'local'
     : RETURN_TOKEN ? (SOURCE_IMAGE_URL ? 'report-replace' : 'report-insert') : 'standalone';
@@ -114,6 +108,10 @@ const ui = {
     resumeDraftAll: byId<HTMLButtonElement>('resume-draft-all'),
     showEditor: byId<HTMLButtonElement>('show-editor'),
     showLibrary: byId<HTMLButtonElement>('show-library'),
+    showGuide: byId<HTMLButtonElement>('show-guide'),
+    readGuide: byId<HTMLAnchorElement>('read-guide'),
+    guideView: byId('guide-view'),
+    guideFrame: byId<HTMLIFrameElement>('guide-frame'),
     editorView: byId('editor-view'),
     libraryView: byId('library-view'),
     editorEmpty: byId('editor-empty'),
@@ -576,12 +574,17 @@ const showUrlRecovery = (message: string, url: string) => {
 const setView = (view: string) => {
     if (busy) return;
     const editor = view === 'editor';
+    const guide = view === 'guide';
+    const library = !editor && !guide;
     if (!editor) endCoalescing();
     ui.editorView.hidden = !editor;
-    ui.libraryView.hidden = editor;
+    ui.libraryView.hidden = !library;
+    ui.guideView.hidden = !guide;
     ui.showEditor.setAttribute('aria-current', editor ? 'page' : 'false');
-    ui.showLibrary.setAttribute('aria-current', editor ? 'false' : 'page');
-    if (!editor) void renderLibrary();
+    ui.showLibrary.setAttribute('aria-current', library ? 'page' : 'false');
+    ui.showGuide.setAttribute('aria-current', guide ? 'page' : 'false');
+    if (guide && !ui.guideFrame.getAttribute('src')) ui.guideFrame.src = 'guide.html?embedded';
+    if (library) void renderLibrary();
 };
 
 const editorMutationLocked = () => storeReloadRequired || localPhotoReturned || busy
@@ -632,6 +635,7 @@ const updateEditorControls = () => {
         || replacingOtherTab;
     ui.showEditor.disabled = storeReloadRequired || busy;
     ui.showLibrary.disabled = storeReloadRequired || busy;
+    ui.showGuide.disabled = storeReloadRequired || busy;
     ui.file.disabled = storeReloadRequired || busy || !!LOCAL_PHOTO_ID;
     ui.importProject.disabled = storeReloadRequired || busy;
     setAvailable(ui.newPhoto, !storeReloadRequired && !busy);
@@ -3901,6 +3905,12 @@ const bindEvents = () => {
     window.addEventListener('blur', () => { spacePan = false; endPan(); cancelDrawing(); });
     ui.showEditor.addEventListener('click', () => setView('editor'));
     ui.showLibrary.addEventListener('click', () => setView('library'));
+    ui.showGuide.addEventListener('click', () => setView('guide'));
+    ui.readGuide.addEventListener('click', event => {
+        if (event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+        event.preventDefault();
+        setView('guide');
+    });
     ui.imgbbForm.addEventListener('submit', event => { event.preventDefault(); submitKeyDialog(); });
     ui.imgbbClose.addEventListener('click', closeKeyDialog);
     ui.imgbbCancel.addEventListener('click', closeKeyDialog);
