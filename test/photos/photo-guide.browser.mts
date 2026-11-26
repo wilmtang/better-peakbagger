@@ -146,6 +146,20 @@ test('settings can reach the photo library it configures and backs up', () => {
 test('each surface links to the guide rather than restating it', () => {
     assert.ok(photosDoc.querySelector('.view-tabs a[href="guide.html"]'));
     assert.ok(photosDoc.querySelector('#credential-help a[href="guide.html#key"]'));
+    // The view tabs are one navigation set, so the Guide tab must navigate in
+    // place like the guide's own Editor and Library tabs. Only the key link in
+    // the mid-task upload dialog keeps a new tab, so a pasted key survives.
+    for (const link of photosDoc.querySelectorAll('a[href^="guide.html"]')) {
+        const inDialog = !!link.closest('#imgbb-dialog');
+        assert.equal(link.getAttribute('target'), inDialog ? '_blank' : null, link.outerHTML);
+    }
+    // Returning from the guide restores the editor's own address, so a
+    // report-bound editor keeps its insert target, and nothing else is trusted.
+    // Extension pages send no referrer, so the two pages share a tab-scoped key.
+    assert.match(source, /sessionStorage\.getItem\(EDITOR_RETURN_KEY\)/);
+    assert.match(source, /EDITOR_RETURN_KEY = 'bpb-photo-editor-return'/);
+    assert.match(photosSource, /sessionStorage\.setItem\('bpb-photo-editor-return', location\.search\)/);
+    assert.match(source, /editorQuery\?\.startsWith\('\?'\)/, 'only a query string is a return target');
     assert.match(optionsHtml, /href="\.\.\/photos\/guide\.html"/);
     assert.match(optionsHtml, /href="\.\.\/photos\/guide\.html#backup"/);
     assert.match(reportEditor, /getURL\?\.\('photos\/guide\.html'\)/);

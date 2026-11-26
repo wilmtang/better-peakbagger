@@ -54,6 +54,12 @@ const SOURCE_IMAGE_CAPTION = new URL(location.href).searchParams.get('imageCapti
 let localPhotoReturned = false;
 const RETURN_TOKEN = new URL(location.href).searchParams.get('returnToken') || '';
 const START_MODE = new URL(location.href).searchParams.get('mode') === 'library' ? 'library' : 'edit';
+// The Guide tab navigates this tab in place; guide.js reads this key so its
+// Editor and Library tabs return here with the same context. Extension pages
+// send no referrer, and sessionStorage is already scoped to this one tab.
+try {
+    sessionStorage.setItem('bpb-photo-editor-return', location.search);
+} catch { /* Storage unavailable: the guide falls back to a plain editor. */ }
 const IMGBB_PERMISSION = { origins: ['https://api.imgbb.com/*'] };
 const FINISH_CONTEXT: FinishContext = LOCAL_PHOTO_ID ? 'local'
     : RETURN_TOKEN ? (SOURCE_IMAGE_URL ? 'report-replace' : 'report-insert') : 'standalone';

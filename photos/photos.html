@@ -18,7 +18,7 @@
     <nav class="view-tabs" aria-label="Photo views">
       <button id="show-editor" type="button" class="tab-button" aria-current="page">Editor</button>
       <button id="show-library" type="button" class="tab-button">Library</button>
-      <a class="tab-button" href="guide.html" target="_blank" rel="noopener">Guide</a>
+      <a class="tab-button" href="guide.html">Guide</a>
     </nav>
   </header>
 
@@ -42,7 +42,7 @@
         </p>
         <p class="fine-print">Source file up to 128 MiB; decoded image up to 64 MP and
           16,384 px per side. Your original file is not changed. ImgBB separately decides
-          upload size. New here? <a href="guide.html" target="_blank" rel="noopener">Read the guide</a>.</p>
+          upload size. New here? <a href="guide.html">Read the guide</a>.</p>
       </div>
 
       <div id="editor-workspace" class="editor-workspace" hidden>
@@ -435,6 +435,9 @@
         directly, using your own free API key.</p>
       <div id="credential-form" class="credential-form">
         <p id="credential-help" class="fine-print">
+          <!-- The one guide link that keeps a new tab: it sits inside the upload
+               dialog, mid-task, and navigating away would discard the key the
+               reader is about to paste. The view tabs navigate in place. -->
           <a href="guide.html#key" target="_blank" rel="noopener">How to get your key</a> — about 15 seconds with
           Google or another third-party sign-in.
         </p>
