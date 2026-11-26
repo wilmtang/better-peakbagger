@@ -1276,7 +1276,7 @@ kbd {
   color: var(--link);
 }
 .zoom-control { width: 82px; }
-.zoom-control select { padding: 4px; font-size: 12px; }
+.zoom-control select { --select-inset: 6px; padding: 4px 24px 4px 6px; font-size: 12px; }
 .viewport-size-control { margin-left: auto; }
 .viewport-size-control summary { cursor: pointer; }
 .viewport-size-panel {

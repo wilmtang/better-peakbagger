@@ -300,7 +300,7 @@ button.secondary.favorites-mirror-trigger:focus-visible { outline-color: var(--d
 .favorites-list-controls { display: flex; align-items: center; justify-content: flex-end; gap: 9px; min-width: 0; }
 .favorites-list-controls input[type="search"] { width: min(250px, 34vw); min-width: 170px; padding: 6px 10px; }
 .favorites-sort { display: flex; align-items: center; gap: 7px; color: var(--sub); font-size: 12.5px; }
-.favorites-sort select { min-width: 130px; padding: 5px 9px; }
+.favorites-sort select { --select-inset: 9px; min-width: 130px; padding: 5px 29px 5px 9px; }
 .favorites-source-filter { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 11px; }
 .favorites-source-filter button {
     appearance: none;
