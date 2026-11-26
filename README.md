@@ -56,7 +56,10 @@ The basemap selector stays at the upper-right in both 2D and 3D.
 
 See what's forecast for the summit, then look back at the conditions on past
 climbs. Weather is powered by [Open-Meteo](https://open-meteo.com/), with no
-weather account, API key, or subscription required.
+weather account, API key, or subscription required. If you subscribe to an
+[Open-Meteo API plan](https://open-meteo.com/en/pricing), paste its key in
+**Settings → General → Weather data** to use your plan's higher limits and help
+fund the project.
 
 - **Plan ahead:** up to 16 forecast days with temperature, rain, snow, and wind.
 - **Check recent conditions:** browse the past 16 days and compare weather models.

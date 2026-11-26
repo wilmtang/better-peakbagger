@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+- **Use your own Open-Meteo API key.** Weather still works without one. If you
+  subscribe to an Open-Meteo API plan, paste its key in **Settings → General →
+  Weather data** to use your plan's higher limits and support the project. The
+  key is checked when you save it and stays on this device; it moves to another
+  browser only in a settings file exported with **Include saved credentials**.
+  If Open-Meteo declines a request, that request uses the free service instead
+  and Settings explains why.
 - **A tidier Garmin activity inbox.** Activities are listed newest first, under
   their Garmin titles, in compact rows. Dismiss any activity straight from the
   list, even before its peak check, with a one-minute Undo. While activities

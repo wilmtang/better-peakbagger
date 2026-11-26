@@ -25,6 +25,7 @@
                 <a class="nav-item" href="#general">General</a>
                 <ul class="nav-sublist">
                     <li><a class="nav-subitem" href="#general-features">Feature switch</a></li>
+                    <li><a class="nav-subitem" href="#general-weather">Weather data</a></li>
                     <li><a class="nav-subitem" href="#general-units">Units</a></li>
                 </ul>
             </li>
@@ -114,7 +115,7 @@
                     <div class="row">
                         <div class="label">
                             <span class="title">Weather forecast and archive</span>
-                            <span class="desc" id="show-weather-desc">Show summit weather on peak pages and the weather archive on ascent pages. Weather powered by <a href="https://open-meteo.com/" target="_blank" rel="noopener noreferrer">Open-Meteo</a>. Free weather access is subject to <a href="https://open-meteo.com/en/terms" target="_blank" rel="noopener noreferrer">fair-use limits</a>.</span>
+                            <span class="desc" id="show-weather-desc">Show summit weather on peak pages and the weather archive on ascent pages. Weather powered by <a href="https://open-meteo.com/" target="_blank" rel="noopener noreferrer">Open-Meteo</a>. Free weather access is subject to <a href="https://open-meteo.com/en/terms" target="_blank" rel="noopener noreferrer">fair-use limits</a>; with an <a href="#general-weather">Open-Meteo API key</a>, your plan’s limits apply instead.</span>
                         </div>
                         <div class="control">
                             <label class="check" for="show-weather">
@@ -166,6 +167,30 @@
                                 <input type="checkbox" id="enable-3d-map" aria-describedby="enable-3d-map-desc">
                                 <span>Enable 3D map</span>
                             </label>
+                        </div>
+                    </div>
+                </div>
+            </div>
+            <div class="subsection" id="general-weather" role="group" aria-labelledby="general-weather-heading">
+                <h3 class="subsection-title" id="general-weather-heading">Weather data</h3>
+                <div class="card">
+                    <div class="row">
+                        <div class="label">
+                            <span class="title" id="open-meteo-key-title">Open-Meteo API key</span>
+                            <span class="desc" id="open-meteo-key-desc">Weather works without a key, using Open-Meteo’s free service. With an <a href="https://open-meteo.com/en/pricing" target="_blank" rel="noopener noreferrer">Open-Meteo API plan</a>, paste its key to use your plan’s higher limits and support Open-Meteo. Requests Open-Meteo declines fall back to the free service. The saved key remains in device-local extension storage.</span>
+                        </div>
+                        <div class="control api-key-control">
+                            <div class="api-key-entry">
+                                <input id="open-meteo-key" type="password" autocomplete="off" spellcheck="false"
+                                       placeholder="Paste your API key"
+                                       aria-labelledby="open-meteo-key-title" aria-describedby="open-meteo-key-desc open-meteo-key-status open-meteo-key-detail">
+                                <button id="open-meteo-key-save" class="panel-button secondary" type="button">Save key</button>
+                            </div>
+                            <div class="api-key-state">
+                                <div class="connection-feedback"><span aria-hidden="true">Open-Meteo declined this key for ascent-day history on Sep 30. The free service was used.</span><span class="api-key-status" id="open-meteo-key-status" role="status" aria-atomic="true">Checking this device…</span></div>
+                                <span class="connection-disconnect-slot"><button id="open-meteo-key-remove" class="panel-button secondary" type="button" hidden>Remove key</button></span>
+                            </div>
+                            <p class="connection-help" id="open-meteo-key-detail" hidden></p>
                         </div>
                     </div>
                 </div>
@@ -316,15 +341,15 @@
                             <span class="title" id="imgbb-key-title">ImgBB API key</span>
                             <span class="desc" id="imgbb-key-desc">Needed only to upload: Photo Topos copies and exports without it. The photo topo editor uploads your image to <a href="https://imgbb.com/" target="_blank" rel="noopener noreferrer">ImgBB</a>, a free image hosting site, and puts the public link in your trip report. Sign in there, choose <a href="https://api.imgbb.com/" target="_blank" rel="noopener noreferrer">Get API key</a>, and paste the key here. Uploads are yours and follow <a href="https://imgbb.com/tos" target="_blank" rel="noopener noreferrer">ImgBB’s terms of service</a>. The saved key remains in device-local extension storage. <a href="../photos/guide.html" target="_blank" rel="noopener noreferrer">Read the photo guide</a> for more info.</span>
                         </div>
-                        <div class="control imgbb-key-control">
-                            <div class="imgbb-key-entry">
+                        <div class="control api-key-control">
+                            <div class="api-key-entry">
                                 <input id="imgbb-key" type="password" autocomplete="off" spellcheck="false"
                                        placeholder="Paste your API key"
                                        aria-labelledby="imgbb-key-title" aria-describedby="imgbb-key-desc imgbb-key-status">
                                 <button id="imgbb-key-save" class="panel-button secondary" type="button">Save key</button>
                             </div>
-                            <div class="imgbb-key-state">
-                                <div class="connection-feedback"><span aria-hidden="true">ImgBB is configured, but upload permission is not granted.</span><span class="imgbb-key-status" id="imgbb-key-status" role="status" aria-atomic="true">Checking this device…</span></div>
+                            <div class="api-key-state">
+                                <div class="connection-feedback"><span aria-hidden="true">ImgBB is configured, but upload permission is not granted.</span><span class="api-key-status" id="imgbb-key-status" role="status" aria-atomic="true">Checking this device…</span></div>
                                 <span class="connection-disconnect-slot"><button id="imgbb-key-remove" class="panel-button secondary" type="button" aria-describedby="imgbb-disconnect-help" hidden>Disconnect</button></span>
                             </div>
                             <p class="connection-help" id="imgbb-disconnect-help">Disconnect removes the saved key. Your uploaded photos and projects stay.</p>
@@ -623,7 +648,7 @@
                             </div>
                             <label class="check settings-export-credentials" for="settings-backup-export-credentials">
                                 <input type="checkbox" id="settings-backup-export-credentials">
-                                <span>Include saved credentials (ImgBB, GitHub and Garmin)</span>
+                                <span>Include saved credentials (ImgBB, Open-Meteo, GitHub and Garmin)</span>
                             </label>
                         </div>
                     </div>

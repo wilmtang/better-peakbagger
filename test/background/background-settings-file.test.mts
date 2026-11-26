@@ -9,6 +9,7 @@ import { createSettingsFileRoutes, type CreateSettingsFileRoutesOptions,
 import { createSettingsStore } from '../../src/settings/settings.ts';
 import { settingsTransfer as Transfer, type SettingsTransferPayload } from '../../src/settings/settings-transfer.ts';
 import { imgbbAuth as ImgbbAuth, type ImgbbAuthRecord } from '../../src/photos/imgbb-auth.ts';
+import { openMeteoAuth as OpenMeteoAuth, type OpenMeteoAuthRecord } from '../../src/weather/open-meteo-auth.ts';
 import { githubAuth as GithubAuth, type GithubAuthRecord } from '../../src/github/github-auth.ts';
 import { createCustomOverlayStore, type CustomOverlayPrivateStore } from '../../src/background/custom-overlay-store.ts';
 import { customLayerBackup } from '../../src/maps/custom-overlay-transfer.ts';
@@ -36,6 +37,7 @@ type VerifyConnection = CreateSettingsFileRoutesOptions['verifyGithubConnection'
 interface HarnessOptions {
     settings?: Record<string, unknown>;
     imgbb?: string | null;
+    openMeteo?: string | null;
     github?: Record<string, unknown> | null;
     garmin?: SettingsFileGarminAdapter | null;
     verifyGithubConnection?: VerifyConnection;
@@ -44,6 +46,7 @@ interface HarnessOptions {
 const harness = ({
     settings = { theme: 'dark', units: 'imperial' },
     imgbb = null,
+    openMeteo = null,
     github = null,
     garmin = null,
     verifyGithubConnection = async connection => ({
@@ -68,10 +71,15 @@ const harness = ({
         ...(imgbb ? {
             [ImgbbAuth.STORAGE_KEY]: { key: imgbb, savedAt: '2026-07-29T12:00:00.000Z' },
         } : {}),
+        ...(openMeteo ? {
+            [OpenMeteoAuth.STORAGE_KEY]: { key: openMeteo, savedAt: '2026-07-29T12:00:00.000Z' },
+            [OpenMeteoAuth.FLAG_KEY]: true,
+        } : {}),
         ...(github ? { [GithubAuth.STORAGE_KEY]: github } : {}),
     });
     const settingsStore = createSettingsStore({ area: sync, localArea: local, onChanged: null, sendMessage: null });
     const keyStore = ImgbbAuth.createKeyStore(local);
+    const openMeteoKeyStore = OpenMeteoAuth.createKeyStore(local);
     const authStore = GithubAuth.createAuthStore(local);
     const privateRecords = new Map<string, unknown>();
     const privateStore: CustomOverlayPrivateStore = {
@@ -95,7 +103,7 @@ const harness = ({
         },
     };
     const routes = createSettingsFileRoutes({
-        ext, settings: settingsStore, keyStore, authStore, verifyGithubConnection, garmin,
+        ext, settings: settingsStore, keyStore, openMeteoKeyStore, authStore, verifyGithubConnection, garmin,
         customLayers,
     });
     const exportFile = (...args: Parameters<typeof routes.handlers.SETTINGS_FILE_EXPORT>) => routes.handlers.SETTINGS_FILE_EXPORT(...args).then(fieldsOf);
@@ -122,6 +130,7 @@ const parseFile = (content: string | undefined) => {
 };
 const storedRegistry = (h: Harness) => h.local.values.bpbCustomMapOverlaysV1 as CustomRegistry;
 const storedPreferences = (h: Harness) => h.local.values.bpbCustomMapOverlayPreferencesV1 as Record<string, number>;
+const storedOpenMeteo = (h: Harness) => h.local.values[OpenMeteoAuth.STORAGE_KEY] as OpenMeteoAuthRecord | undefined;
 const storedImgBBKey = (h: Harness) => (h.local.values[ImgbbAuth.STORAGE_KEY] as ImgbbAuthRecord).key;
 const firstEditedSource = async (h: Harness) => {
     const edited = await h.customLayers.handle({ type: 'CUSTOM_OVERLAYS_GET' }, optionsSender);
@@ -321,7 +330,7 @@ test('opting in carries the API key even with no GitHub connection to export', a
 
     assert.equal(response.ok, true);
     const parsed = parseFile(response.content);
-    assert.deepEqual(parsed.apiKeys, { imgbb: 'secret-imgbb-key' });
+    assert.deepEqual(parsed.apiKeys, { imgbb: 'secret-imgbb-key', openMeteo: null });
     // Asking for credentials on an unconnected profile is not an error; there
     // is simply no connection to add.
     assert.equal('githubConnection' in parsed, false);
@@ -889,3 +898,59 @@ for (const validation of ['github', 'garmin']) for (const edit of ['github-remov
         assert.equal(garmin.current().connection?.key, 'old-fictional-garmin-key');
     });
 }
+
+test('the Open-Meteo key follows the credentials opt-in and never rides on an ordinary export', async () => {
+    const h = harness({ openMeteo: 'private-open-meteo-key' });
+    const ordinary = await h.exportFile({}, optionsSender);
+    assert.equal(ordinary.ok, true);
+    assert.doesNotMatch(required(ordinary.content), /private-open-meteo-key/);
+    assert.equal('apiKeys' in parseFile(ordinary.content), false);
+
+    const optedIn = parseFile((await h.exportFile({ includeCredentials: true }, optionsSender)).content);
+    assert.deepEqual(optedIn.apiKeys, { imgbb: null, openMeteo: 'private-open-meteo-key' });
+});
+
+test('importing an Open-Meteo key installs it with its content-script flag, and an explicit null removes both', async () => {
+    const h = harness({ openMeteo: 'old-open-meteo-key' });
+    h.local.values[OpenMeteoAuth.ISSUE_KEY] = { at: '2026-07-29T13:00:00.000Z', status: 401, reason: 'old', route: 'forecast', keySavedAt: '2026-07-29T12:00:00.000Z' };
+    const file = Transfer.buildPayload({ theme: 'light' }, { apiKeys: { openMeteo: 'new-open-meteo-key' } });
+    const imported = await h.importFile({ content: Transfer.serialize(file) }, optionsSender);
+    assert.equal(imported.ok, true);
+    assert.equal(imported.apiKeysImported, true);
+    assert.equal((imported.stores as ImportStoreStates).openMeteo, 'committed');
+    assert.equal(storedOpenMeteo(h)?.key, 'new-open-meteo-key');
+    assert.equal(h.local.values[OpenMeteoAuth.FLAG_KEY], true);
+    // The previous key's declined-request note does not describe the new key.
+    assert.equal(h.local.values[OpenMeteoAuth.ISSUE_KEY], undefined);
+
+    const cleared = Transfer.buildPayload({ theme: 'dark' }, { apiKeys: { openMeteo: null } });
+    assert.equal((await h.importFile({ content: Transfer.serialize(cleared) }, optionsSender)).ok, true);
+    assert.equal(storedOpenMeteo(h), undefined);
+    assert.equal(h.local.values[OpenMeteoAuth.FLAG_KEY], undefined);
+});
+
+test('a file without an Open-Meteo key leaves the saved one untouched', async () => {
+    const h = harness({ openMeteo: 'keep-open-meteo-key' });
+    const file = Transfer.buildPayload({ theme: 'light' }, { apiKeys: { imgbb: 'new-imgbb-key' } });
+    const imported = await h.importFile({ content: Transfer.serialize(file) }, optionsSender);
+    assert.equal(imported.ok, true);
+    assert.equal((imported.stores as ImportStoreStates).openMeteo, undefined);
+    assert.equal(storedOpenMeteo(h)?.key, 'keep-open-meteo-key');
+});
+
+test('a later import failure rolls the imported Open-Meteo key back', async () => {
+    const h = harness({
+        openMeteo: 'old-open-meteo-key',
+        github: { token: 'ghu_old', repo: { owner: 'ada', name: 'peaks', branch: 'main', fullName: 'ada/peaks' }, account: { login: 'ada' } },
+    });
+    h.authStore.replaceIfSnapshot = async () => { throw new Error('GitHub store failed'); };
+    const file = Transfer.buildPayload({ theme: 'light' }, {
+        apiKeys: { openMeteo: 'new-open-meteo-key' },
+        githubConnection: { token: 'ghu_new_token', repository: { owner: 'ada', name: 'peaks' } },
+    });
+    const imported = await h.importFile({ content: Transfer.serialize(file) }, optionsSender);
+    assert.equal(imported.ok, false);
+    assert.equal((imported.stores as ImportStoreStates).openMeteo, 'rolled-back');
+    assert.equal(storedOpenMeteo(h)?.key, 'old-open-meteo-key');
+    assert.equal(h.local.values[OpenMeteoAuth.FLAG_KEY], true);
+});

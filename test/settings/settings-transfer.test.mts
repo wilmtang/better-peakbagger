@@ -119,7 +119,7 @@ test('manual settings transfer round-trips every supported API key state', () =>
         { imgbb: null },
         'an explicit empty key lets import clear a key the destination already has'
     );
-    assert.deepEqual(Transfer.API_KEY_NAMES, ['imgbb', 'garmin']);
+    assert.deepEqual(Transfer.API_KEY_NAMES, ['imgbb', 'garmin', 'openMeteo']);
 });
 
 test('manual settings transfer includes a cleaned GitHub connection only when requested', () => {
@@ -210,6 +210,20 @@ test('legacy settings files leave API keys untouched and malformed keys reject t
         settings: {},
         apiKeys: { imgbb: 'contains spaces' },
     })), { ok: false, reason: 'invalid-api-keys' });
+    assert.deepEqual(Transfer.parse(JSON.stringify({
+        kind: Transfer.KIND,
+        schemaVersion: Transfer.SCHEMA_VERSION,
+        settings: {},
+        apiKeys: { openMeteo: 'key&apikey=other' },
+    })), { ok: false, reason: 'invalid-api-keys' });
+    const withOpenMeteo = Transfer.parse(JSON.stringify({
+        kind: Transfer.KIND,
+        schemaVersion: Transfer.SCHEMA_VERSION,
+        settings: {},
+        apiKeys: { openMeteo: ' customer-key-123 ' },
+    }));
+    assert.ok(withOpenMeteo.ok);
+    assert.deepEqual(withOpenMeteo.apiKeys, { openMeteo: 'customer-key-123' });
     assert.throws(() => Transfer.buildPayload({}, {
         exportedAt: '2026-07-30T12:00:00.000Z',
         apiKeys: {},

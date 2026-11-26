@@ -10,6 +10,7 @@ import {
     type SettingsTransferGithubConnection,
 } from '../settings/settings-transfer.ts';
 import { imgbbAuth as ImgbbAuth, type ImgbbAuthRecord, type ImgbbKeyStore } from '../photos/imgbb-auth.ts';
+import { openMeteoAuth as OpenMeteoAuth, type OpenMeteoAuthRecord, type OpenMeteoKeyStore } from '../weather/open-meteo-auth.ts';
 import { githubAuth as GithubAuth, type GithubAuthRecord, type GithubAuthSnapshot } from '../github/github-auth.ts';
 import { storageValue as StorageValue } from '../storage/storage-value.ts';
 import {
@@ -93,6 +94,7 @@ export interface CreateSettingsFileRoutesOptions {
     ext: SettingsFileExt;
     settings?: SettingsFileSettingsStore;
     keyStore?: Pick<ImgbbKeyStore, 'read' | 'replace' | 'replaceIfCurrent'>;
+    openMeteoKeyStore?: Pick<OpenMeteoKeyStore, 'read' | 'replaceIfCurrent'>;
     authStore?: SettingsFileAuthStore;
     verifyGithubConnection: (connection: SettingsTransferGithubConnection) => Promise<VerifyGithubConnectionResult>;
     garmin?: SettingsFileGarminAdapter | null;
@@ -113,6 +115,7 @@ export interface ImportStoreStates {
     github: StoreTransferState;
     customLayers?: StoreTransferState;
     garmin?: StoreTransferState;
+    openMeteo?: StoreTransferState;
 }
 
 export type SettingsFileMessage = Record<string, unknown>;
@@ -162,6 +165,7 @@ export function createSettingsFileRoutes({
     ext,
     settings = Settings,
     keyStore = ImgbbAuth.keyStore,
+    openMeteoKeyStore = OpenMeteoAuth.keyStore,
     authStore = GithubAuth.authStore,
     verifyGithubConnection,
     garmin = null,
@@ -169,6 +173,7 @@ export function createSettingsFileRoutes({
 }: CreateSettingsFileRoutesOptions = {} as CreateSettingsFileRoutesOptions) {
     if (!ext || !settings?.requireCurrent || !settings?.applyPatch || !settings?.replaceIfCurrent
         || !settings?.clean || !keyStore?.read || !keyStore?.replace || !keyStore?.replaceIfCurrent
+        || !openMeteoKeyStore?.read || !openMeteoKeyStore?.replaceIfCurrent
         || !authStore?.read || !authStore?.readSnapshot || !authStore?.replaceIfSnapshot
         || typeof verifyGithubConnection !== 'function') {
         throw new TypeError('settings file routes require extension and storage dependencies');
@@ -200,12 +205,13 @@ export function createSettingsFileRoutes({
         if (!isOptionsPage(sender)) return forbidden();
         const includeCredentials = message?.includeCredentials === true;
         try {
-            const [currentSettings, imgbb, auth, garminSnapshot, layerSnapshot] = await Promise.all([
+            const [currentSettings, imgbb, auth, garminSnapshot, layerSnapshot, openMeteo] = await Promise.all([
                 settings.requireCurrent({ includeLegacy: true }),
                 includeCredentials ? keyStore.read() : null,
                 includeCredentials ? authStore.read() : null,
                 includeCredentials && garmin ? garmin.readSnapshot() : null,
                 customLayers ? customLayers.snapshot({ includePrivate: true }) : null,
+                includeCredentials ? openMeteoKeyStore.read() : null,
             ]);
             const connection = includeCredentials ? connectionPayload(auth) : null;
             const payload = Transfer.buildPayload(currentSettings, {
@@ -216,6 +222,7 @@ export function createSettingsFileRoutes({
                 ...(includeCredentials ? {
                     apiKeys: {
                         imgbb: imgbb?.key || null,
+                        openMeteo: openMeteo?.key || null,
                         ...(garmin ? { garmin: garminSnapshot?.connection?.key || null } : {}),
                     },
                 } : {}),
@@ -243,6 +250,7 @@ export function createSettingsFileRoutes({
     const importParsed = async (parsed: Extract<SettingsParseResult, { ok: true }>) => {
         const importsApiKeys = Object.hasOwn(parsed.apiKeys || {}, 'imgbb');
         const importsGarmin = Object.hasOwn(parsed.apiKeys || {}, 'garmin');
+        const importsOpenMeteo = Object.hasOwn(parsed.apiKeys || {}, 'openMeteo');
         const importsGithubConnection = Object.hasOwn(parsed, 'githubConnection');
         const stores = storeStates({ importsApiKeys, importsGithubConnection });
         const importsLayers = Object.hasOwn(parsed, 'customLayers');
@@ -255,16 +263,19 @@ export function createSettingsFileRoutes({
         // Capture intent before provider validation yields to newer user edits.
         // The stores still commit independently through their conditional APIs.
         if (importsGarmin) stores.garmin = 'not-written';
+        if (importsOpenMeteo) stores.openMeteo = 'not-written';
         let previousSettings: SettingsData;
         let previousImgbb: ImgbbAuthRecord | null;
         let previousGithubSnapshot: GithubAuthSnapshot | null;
+        let previousOpenMeteo: OpenMeteoAuthRecord | null = null;
         try {
-            [previousSettings, previousImgbb, previousGithubSnapshot, previousLayers, previousGarmin] = await Promise.all([
+            [previousSettings, previousImgbb, previousGithubSnapshot, previousLayers, previousGarmin, previousOpenMeteo] = await Promise.all([
                 settings.requireCurrent({ includeLegacy: true }),
                 keyStore.read(),
                 importsGithubConnection ? authStore.readSnapshot() : null,
                 importsLayers ? customLayers?.snapshot({ includePrivate: true }) : null,
                 importsGarmin ? garmin?.readSnapshot() : null,
+                importsOpenMeteo ? openMeteoKeyStore.read() : null,
             ]);
             if (importsLayers && !previousLayers) throw new Error('Custom layers store unavailable.');
         } catch (error) {
@@ -336,11 +347,18 @@ export function createSettingsFileRoutes({
             key: parsed.apiKeys.imgbb,
             savedAt: new Date().toISOString(),
         } : null;
+        // Like the ImgBB key, an imported Open-Meteo key is not re-checked
+        // here; a declined key falls back to the free service and Settings
+        // reports it.
+        const installedOpenMeteo: OpenMeteoAuthRecord | null = importsOpenMeteo && parsed.apiKeys?.openMeteo ? {
+            key: parsed.apiKeys.openMeteo,
+            savedAt: new Date().toISOString(),
+        } : null;
         const installedGithubSnapshot: GithubAuthSnapshot | null = importsGithubConnection && previousGithubSnapshot ? {
             auth: importedGithubAuth,
             epoch: previousGithubSnapshot.epoch + 1,
         } : null;
-        const attempted = { settings: false, imgbb: false, github: false, customLayers: false };
+        const attempted = { settings: false, imgbb: false, github: false, customLayers: false, openMeteo: false };
         try {
             if (importsGarmin && garmin && previousGarmin && installedGarmin !== undefined) {
                 garminAttempted = true;
@@ -381,6 +399,16 @@ export function createSettingsFileRoutes({
                 }
                 stores.imgbb = 'committed';
             }
+            if (importsOpenMeteo) {
+                attempted.openMeteo = true;
+                const keyReplacement = await openMeteoKeyStore.replaceIfCurrent(previousOpenMeteo, installedOpenMeteo);
+                if (!keyReplacement.replaced) {
+                    attempted.openMeteo = false;
+                    stores.openMeteo = 'conflicted';
+                    throw new Error('Open-Meteo credentials changed during import.');
+                }
+                stores.openMeteo = 'committed';
+            }
             if (importsGithubConnection) {
                 attempted.github = true;
                 const result = await authStore.replaceIfSnapshot(
@@ -398,14 +426,14 @@ export function createSettingsFileRoutes({
             return {
                 ok: true as const,
                 settings: importedSettings,
-                apiKeysImported: importsApiKeys || importsGarmin,
+                apiKeysImported: importsApiKeys || importsGarmin || importsOpenMeteo,
                 githubConnectionImported: importsGithubConnection,
                 stores,
             };
         } catch (error) {
             console.error('Better Peakbagger: settings file import failed', error);
             const restore = async <T>(
-                name: 'imgbb' | 'customLayers' | 'settings',
+                name: 'imgbb' | 'openMeteo' | 'customLayers' | 'settings',
                 store: { replaceIfCurrent(expected: T, replacement: T): Promise<{ replaced: boolean; current: unknown }> },
                 installed: T,
                 previous: T,
@@ -445,6 +473,7 @@ export function createSettingsFileRoutes({
                     console.error('Better Peakbagger: github import rollback failed', rollbackError);
                 }
             }
+            if (attempted.openMeteo) await restore('openMeteo', openMeteoKeyStore, installedOpenMeteo, previousOpenMeteo);
             if (attempted.imgbb) await restore('imgbb', keyStore, installedImgbb, previousImgbb);
             if (attempted.customLayers) {
                 if (installedLayers && customLayers && previousLayers) {

@@ -14,7 +14,9 @@ Data leaves the browser only when a feature requires it:
 - **Peakbagger** receives summit lookups and user-approved GPS Preview data.
 - **Open-Meteo** receives summit coordinates, elevation when available, and an
   ascent-day window or sixteen past days plus up to sixteen forecast days
-  automatically when an enabled weather card approaches the viewport.
+  automatically when an enabled weather card approaches the viewport. If the
+  user saves their own Open-Meteo API key, the same requests also carry that key
+  to Open-Meteo's customer servers.
 - **USDA NRCS** receives public station IDs and relative date ranges when an
   enabled nearby-snow card approaches the viewport. Station matching is local;
   no summit coordinates or GPX are sent to NRCS.
@@ -88,7 +90,7 @@ permission to read device location. It covers:
 | Storage | Contents | Retention and sync |
 | --- | --- | --- |
 | `storage.sync` | Theme, units, chart, route/map appearance, weather models/metric/card placement, capture, editor, beta-filter, favorite-source and photo-tool appearance preferences | May sync through the browser account; included in settings files and optional GitHub settings backup. No coordinates, weather results or annotation contents. |
-| `storage.local` | Device settings (map dimensions, terrain cache budget and GitHub transfer consent), DEM cache index, custom favorites, ignored climbers, Buddy cache/intents, GitHub token/repository, ImgBB API key, report drafts and backup/sync state | Device-local; never browser-synced. |
+| `storage.local` | Device settings (map dimensions, terrain cache budget and GitHub transfer consent), DEM cache index, custom favorites, ignored climbers, Buddy cache/intents, GitHub token/repository, ImgBB and Open-Meteo API keys (with a key-saved flag and the last declined-request reason), report drafts and backup/sync state | Device-local; never browser-synced. |
 | `storage.sync` map overlay preferences | Raster opacity percentages and selected public-land type IDs | Included in settings sync, exports and backups. Enabled layers remain in page memory. |
 | `storage.local.bpbCustomMapOverlaysV1` and `bpbCustomMapOverlayPreferencesV1` | User-entered overlay definitions, public URLs/keys, attribution, appearance, saved order and opacity | Included in manual settings files and opted-in GitHub settings backups; excluded from browser sync. Manage in Settings → Map layers. Custom enablement, parsed geometry, tile bytes and probe locations are not persisted by the extension. |
 | `storage.local` public snow catalog | Public SNOTEL station metadata only, with a fetch timestamp | Refreshed after seven days when next used; expired metadata can remain until replaced or extension data is cleared. No peak/location query or observations; excluded from settings exports, sync and backups. |
@@ -564,6 +566,24 @@ request metadata, with no coordinates, date range or page URL; results stay in
 the short-lived per-page memory cache. Weather
 requests omit credentials and referrers. No ascent or climber ID, summit name,
 report, GPX, track times, account credentials, or page URL is sent to Open-Meteo.
+
+**Your own Open-Meteo API key (optional).** Weather needs no key. A user with
+an Open-Meteo API plan can paste its key in **Settings → General → Weather
+data**. Save sends one minimal forecast request (latitude 0, longitude 0, one
+variable, one day) to `customer-api.open-meteo.com` with the key to check it,
+and stores the key only if Open-Meteo accepts it. The key stays in
+device-local extension storage; it is never browser-synced or included in a
+GitHub backup, and leaves the device in a settings file only through the
+explicit **Include saved credentials** choice. While a key is saved, the
+background worker — never the Peakbagger page — sends the weather, ascent
+archive and air-quality requests described above to Open-Meteo's matching
+`customer-` host with the key added, then hands the response to the weather
+card. Coordinates, dates and fields are unchanged, and model-update metadata
+keeps using the free host without the key. If Open-Meteo refuses a keyed
+request, that request is repeated once on the free service. When the refusal
+is about the key or plan, the worker stops using the key for that API for 30
+minutes, and Settings shows which API, when, and Open-Meteo's reason (with the
+key removed from it). **Remove key** deletes the key and that note.
 An hourly graph cursor can follow GPX hover or selection using only timestamps
 passed locally between the page's extension scripts. Cursor movement makes no
 additional network request and persists no track data.
@@ -755,7 +775,7 @@ never blocks or changes Peakbagger Save.
 | Backup | Included | Excluded |
 | --- | --- | --- |
 | Ascent and TR | User-entered ascent fields, Markdown trip report, and Peakbagger's stored, user-approved GPS track | Raw Garmin or Strava GPX |
-| `settings.json` | Validated portable settings, custom map sources/opacity (including public URL keys), export time, schema version, and extension version | Saved ImgBB/Garmin/GitHub credentials, repository choice, favorites, drafts, caches, ascents, activity, and GPS data |
+| `settings.json` | Validated portable settings, custom map sources/opacity (including public URL keys), export time, schema version, and extension version | Saved ImgBB/Open-Meteo/Garmin/GitHub credentials, repository choice, favorites, drafts, caches, ascents, activity, and GPS data |
 | `favorite-climbers.json` | Custom climber ids, displayed names, added-at timestamps, provenance, and export time | Buddy cache and credentials |
 | `photo-library.json` | Catalog metadata, public URLs, sanitized source file name, hashes/dimensions, title/caption/alt state, lineage, report references, annotation projects, tombstones, and version/export metadata | Image bytes, ImgBB key and delete URLs, upload journal, transient editor state, and GitHub credentials |
 
@@ -809,10 +829,10 @@ The user can export and import settings without GitHub:
 - **Export settings** downloads an unencrypted JSON file only after a click. By
   default it contains validated portable settings and custom map sources, with
   public URLs, private provider definitions and private request parameters,
-  including map API keys. Saved ImgBB/Garmin/GitHub
+  including map API keys. Saved ImgBB/Open-Meteo/Garmin/GitHub
   credentials remain opt-in. Device
   dimensions, cache budget and automatic-transfer consent are excluded.
-- **Include saved credentials** adds the saved ImgBB and Garmin API keys and,
+- **Include saved credentials** adds the saved ImgBB, Open-Meteo and Garmin API keys and,
   when connected, the GitHub token and selected repository in plain text.
   The Settings page warns the user to keep the file private and resets the checkbox after each export.
 - Import validates the file and requires confirmation before replacing
@@ -847,7 +867,7 @@ backup or sync may later transfer the imported change.
 | Service | When it receives data |
 | --- | --- |
 | Peakbagger | Summit-corridor lookup and user-approved GPS Preview; normal operation of Peakbagger page features. |
-| Open-Meteo | Summit coordinates, elevation when available, weather fields and an ascent-day window or sixteen past days plus up to sixteen forecast days when an enabled card approaches the viewport; selecting a map location requests that point without summit elevation. Model selection, Retry, Refresh or an automatic expired-data refresh may request data again. No credentials or referrer. |
+| Open-Meteo | Summit coordinates, elevation when available, weather fields and an ascent-day window or sixteen past days plus up to sixteen forecast days when an enabled card approaches the viewport; selecting a map location requests that point without summit elevation. Model selection, Retry, Refresh or an automatic expired-data refresh may request data again. No cookies or referrer; the user's own API key only when one is saved. |
 | USDA NRCS | Public SNOTEL station catalog, then selected public station IDs, relative date ranges, snow fields, period convention and quality-filter options when the enabled snow card approaches the viewport, changes stations, refreshes or returns with expired data. Local proximity matching sends no summit coordinates; no credentials or referrer. |
 | Mapterhorn | DEM tiles after 3D activation, including an interaction-triggered pre-request when 3D is enabled; elevation shading when Maptoolkit Hiking is selected in 2D; or a bounded elevation lookup after an explicit map right-click, independently of 3D/weather settings. No credentials or referrer. |
 | Selected map provider | Selected compatible raster-provider tiles in 3D. |

@@ -690,8 +690,8 @@ cache budget and GitHub transfer choices) are excluded. Weather model/placement,
 overlay appearance and photo-tool defaults are now portable preferences.
 
 GitHub `settings.json` never includes credentials. Manual files omit credentials
-by default too. The single **Include saved credentials (ImgBB, GitHub and Garmin)**
-checkbox adds `apiKeys.imgbb` and `apiKeys.garmin` (validated keys or explicit
+by default too. The single **Include saved credentials (ImgBB, Open-Meteo, GitHub and Garmin)**
+checkbox adds `apiKeys.imgbb`, `apiKeys.openMeteo` and `apiKeys.garmin` (validated keys or explicit
 null), plus a complete `githubConnection` token/repository. These files are
 unencrypted; the checkbox resets after export. Missing credential fields
 preserve the destination; explicit null API keys remove the corresponding key.

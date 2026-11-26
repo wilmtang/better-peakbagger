@@ -2,7 +2,7 @@
 
 The single maintained guide for Open-Meteo weather in Better Peakbagger:
 peak forecasts/history, ascent-day archives, experimental summit clouds, air
-quality, request counts, data contracts and audit evidence. Updated October 25,
+quality, request counts, data contracts and audit evidence. Updated November 25,
 2026. [Privacy](../PRIVACY.md#summit-weather) owns the public transfer contract;
 [card conventions](card-conventions.md) own shared UI implementation rules.
 
@@ -19,6 +19,7 @@ provider's counted API calls are different; both are explained below.
 - [Summit Cloud Cover](#summit-cloud-cover)
 - [Air quality](#air-quality)
 - [Time, transport and privacy](#time-transport-and-privacy)
+- [Your own Open-Meteo API key](#your-own-open-meteo-api-key)
 - [API-call counting and rate limits](#api-call-counting-and-rate-limits)
 - [Implementation and verification](#implementation-and-verification)
 - [Research and unimplemented options](#research-and-unimplemented-options)
@@ -470,8 +471,74 @@ nearby public sample coordinates; update records contain no coordinates/dates.
 No GPX, climber/ascent/peak IDs, name, account data or page URL goes to Open-Meteo.
 Ascent summit lookup remains a guarded first-party Peakbagger read. No API key,
 new weather host permission or weather account is required for the free hosted
-endpoint. Provider CORS, attribution and non-commercial hosted terms still apply;
+endpoint; an [optional key](#your-own-open-meteo-api-key) changes only the host
+and adds the key. Provider CORS, attribution and non-commercial hosted terms still apply;
 [PRIVACY.md](../PRIVACY.md#summit-weather) owns their public disclosure.
+
+## Your own Open-Meteo API key
+
+Optional. **Settings → General → Weather data** accepts the key from an
+[Open-Meteo API plan](https://open-meteo.com/en/pricing), for users who want
+their plan's limits instead of the shared free-tier limits, or who want to
+support the project. Open-Meteo's paid API has the same syntax as the free one
+on a `customer-` prefixed host with `&apikey=`; the request counts in this guide
+do not change.
+
+| Free request | Keyed request |
+| --- | --- |
+| `api.open-meteo.com/v1/forecast` (peak weather, cloud profiles) | `customer-api.open-meteo.com/v1/forecast` |
+| `historical-forecast-api.open-meteo.com/v1/forecast` (ascent archive) | `customer-historical-forecast-api.open-meteo.com/v1/forecast` |
+| `archive-api.open-meteo.com/v1/archive` (ascent reanalysis) | `customer-archive-api.open-meteo.com/v1/archive` |
+| `air-quality-api.open-meteo.com/v1/air-quality` | `customer-air-quality-api.open-meteo.com/v1/air-quality` |
+| `api.open-meteo.com/data/<domain>/static/meta.json` | Unchanged and keyless: the pricing FAQ says metadata calls are not counted |
+
+**Save** checks the key with one minimal forecast call on the customer host and
+stores it only after a 2xx reply; an Open-Meteo rejection, 429, timeout or
+network failure leaves the device on the free service with the reason shown.
+The field is entry-only; a saved key is never read back into Settings.
+
+**Who holds the key.** The key lives in `storage.local.bpbOpenMeteoAuth` and only
+the worker reads it. Weather cards are content scripts inside Peakbagger pages,
+and the key travels in the request URL, so keyed requests are made by the worker
+and never from the page context. `bpbOpenMeteoKeyed`, written
+in the same storage call as the key, tells the shared transport
+(`src/weather/open-meteo-transport.ts`, every client's default `fetch`) to send
+the *free* URL to the worker. `src/background/open-meteo-routes.ts` accepts only
+the four routes above from Peakbagger senders, rewrites the host, adds the key,
+fetches with no cookies, no referrer and no redirects (15 s, 1 MiB), and returns
+only the status, `content-type`, `Retry-After` and body. The card rebuilds an
+ordinary `Response`, so 429 cooldowns, content-type checks, bounded reads and
+validation are the same code paths as on the free service. A cancelled read
+stops waiting at once; the worker's request runs until it finishes or times out.
+
+**Fallback.** The card repeats a request once on the free service unless the
+keyed request failed on the network or timed out (10 s in the worker, inside the
+card's 15 s). So no saved key, a worker error or no worker, and any keyed
+400–403 all fall back: Open-Meteo's wording for an expired key or a plan
+without an API is not pinned, so an unrecognised decline must not read as
+"this model has no data". A genuine bad request then costs one extra free
+request that fails the same way. 429s and server errors reach the card
+unchanged, with their usual cooldown and messages.
+
+**Declined keys.** A 401/402/403, or a 400 whose reason mentions the key,
+subscription or plan, is a decline. The worker records the status, Open-Meteo's
+reason (one line, at most 200 characters, the key redacted), which API it was
+— forecasts, ascent-day history or air quality — and the time in
+`bpbOpenMeteoIssue`, tied to the saved key. Settings shows one sentence naming
+the API and date, with Open-Meteo's reason on a line below. For 30 minutes the
+worker then sends that API's requests straight to the free service for this
+key, so an expired key or a plan without the historical APIs does not double
+every request; other APIs keep using the plan. The cooldown is worker memory,
+so a restarted worker spends one more decline. An accepted request to the same
+API clears the note.
+
+**Sync and transfer.** The key is a credential, not a preference: it is never
+in `storage.sync` or a GitHub settings backup. A manual settings file carries it
+as `apiKeys.openMeteo` only when **Include saved credentials** is checked
+(`null` when none is saved, so import clears it). Import installs it unchecked,
+like the ImgBB key, inside the same rollback transaction as the other stores;
+files from older versions leave a saved key untouched. **Remove key** deletes
+the key, its flag and any recorded issue.
 
 ## API-call counting and rate limits
 

@@ -3,6 +3,7 @@
 import { requestDeadline } from '../net/request-deadline.ts';
 import { readBoundedResponseText } from '../net/bounded-text.ts';
 import { rateLimitError, cancelResponseBody } from '../net/rate-limit.ts';
+import { openMeteoFetch } from './open-meteo-transport.ts';
 
 export interface AirQualityPoint {
     latitude: number;
@@ -82,7 +83,7 @@ export function readAirQuality(body: unknown, point: AirQualityPoint, now = Date
     return { samples, loadedAt: now, grid: { latitude, longitude } };
 }
 // One owner, memory only. Caller cancellation races nonconforming transports too.
-export function createAirQualityClient({ fetchFn = globalThis.fetch, now = Date.now, timeoutMs = 15000 }: AirQualityClientOptions = {}): AirQualityClient {
+export function createAirQualityClient({ fetchFn = openMeteoFetch, now = Date.now, timeoutMs = 15000 }: AirQualityClientOptions = {}): AirQualityClient {
     const cache = new Map<string, AirQualityData>(); let retryAt = 0;
     return {
         clear: () => cache.clear(),

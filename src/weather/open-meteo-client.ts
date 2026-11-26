@@ -7,6 +7,7 @@ import { WEATHER_MODELS } from './weather-models.ts';
 import { PEAK_WEATHER_MODELS, type PeakWeatherModel } from './peak-weather-models.ts';
 import { rateLimitError, cancelResponseBody, type RateLimitError } from '../net/rate-limit.ts';
 import type { WeatherSample } from './weather-hourly-table.ts';
+import { openMeteoFetch } from './open-meteo-transport.ts';
 
 export type ArchiveWeatherModel = (typeof WEATHER_MODELS)[number];
 
@@ -256,7 +257,7 @@ export function createPeakWeatherClient(options: WeatherClientOptions = {}): Wea
     return createClient(options, peakWeatherRequestUrl, validatePeakWeatherResponse);
 }
 function createClient<M, R>(
-    { fetchFn = globalThis.fetch, now = Date.now, timeoutMs = 15000 }: WeatherClientOptions,
+    { fetchFn = openMeteoFetch, now = Date.now, timeoutMs = 15000 }: WeatherClientOptions,
     buildUrl: (summit: WeatherLocation, window: WeatherDateWindow, model: M) => string,
     validate: (body: unknown, summit: WeatherLocation, window: WeatherDateWindow, model: M) => R,
 ): WeatherClient<M, R> {

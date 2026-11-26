@@ -26,7 +26,7 @@ flowchart TB
         photoPage["Photo topo editor + library<br/>extension-owned tab"]
         photoDb["IndexedDB<br/>photo catalog, projects,<br/>pixels, journal, secrets"]
         sync["storage.sync<br/>preferences"]
-        local["storage.local<br/>GitHub + ImgBB credentials,<br/>favorites, drafts, terrain index"]
+        local["storage.local<br/>GitHub, ImgBB + Open-Meteo credentials,<br/>favorites, drafts, terrain index"]
         session["storage.session<br/>30-minute jobs, drafts,<br/>save snapshots, pending auth"]
     end
 
@@ -182,6 +182,7 @@ There is no parallel raw-source worker list and no `importScripts` fallback.
 | Saved-GPX map handoffs | `src/ascent/ascent-gaia.ts`, `src/gpx/saved-gpx-source.ts`, `src/background/gpx-handoff-routes.ts`, `src/gaia/gaia-import.ts`, `src/onx/onx-import.ts`, `src/alltrails/alltrails-import.ts`, `src/caltopo/caltopo-import.ts` | One shared trusted-click surface, destination-scoped optional permission, exact-tab adapter injection, visible previews, and manual Gaia Save, onX Import, AllTrails Upload, or CalTopo Import/Save |
 | Peakbagger request boundary | `src/peakbagger/peakbagger-request.ts`, `src/peakbagger/peakbagger-response.ts`, `src/peakbagger/peakbagger-error.ts`, `src/peakbagger/peakbagger-cloudflare.ts`, `src/peakbagger/peakbagger-account.ts` | Authenticated fetch policy, response and account-evidence validation, typed failures, and managed-challenge detection/recovery copy in worker and page transports |
 | GitHub integration | `src/background/github-routes.ts`, `src/github/github-error-copy.ts`, `src/github/github-errors.ts`, `src/github/github-api.ts`, `src/github/github-auth.ts`, `src/github/github-client.ts`, `src/github/github-write-queue.ts`, `src/github/github-backup.ts`, `src/photos/photo-backup.ts`, `options/photos.ts` | Worker-only routes and credentials, typed/authenticated transport, Git Data writes, ordering/coalescing, ascent payloads, and metadata-only photo recovery |
+| Open-Meteo API key | `src/weather/open-meteo-key.ts`, `src/weather/open-meteo-auth.ts`, `src/weather/open-meteo-transport.ts`, `src/background/open-meteo-routes.ts`, `options/open-meteo-key.ts` | Optional device-local BYOK credential, checked on Save and read only by the worker; content scripts see a non-secret flag and route counted data requests through the worker, falling back to the free service when no key is saved or Open-Meteo declines it. Metadata requests stay keyless. |
 | ImgBB integration | `src/background/photo-routes.ts`, `src/photos/imgbb-auth.ts`, `src/photos/imgbb-client.ts`, `options/imgbb.ts` | Optional permission, device-local BYOK credential leased only to the exact packaged photo page for direct upload, scoped report return; no account gallery or remote deletion |
 | Manual settings transfer | `src/settings/settings-transfer.ts`, `src/background/settings-file-routes.ts`, `options/settings-backup.ts` | Versioned known-setting file with a 1 MiB UTF-8 import ceiling and bounded parsed structure; manual files include private map definitions/parameters, while saved account credentials require opt-in. Exact-options-page worker revalidation and reads/writes, live account credential validation, confirmation and unencrypted-private-file warning. GitHub snapshots exclude private definitions/credentials. |
 
@@ -1009,7 +1010,11 @@ the current integration contracts and execution-world boundaries.
 Saved-ascent weather runs in an isolated bundle without a GPX/map dependency.
 Its strict saved-date/peak reader performs a guarded first-party summit lookup;
 public-provider weather reads omit credentials/referrers and have bounded
-responses and page-memory caches. The archive supplies a timestamp-only validated
+responses and page-memory caches. An optional user-supplied Open-Meteo key is
+device-local and worker-owned: with one saved, the weather clients' shared
+transport (`src/weather/open-meteo-transport.ts`) hands counted data requests
+to `src/background/open-meteo-routes.ts`, which fetches the matching
+`customer-` host so the keyed URL never starts in the Peakbagger page. The archive supplies a timestamp-only validated
 GPX cursor channel, not track/location transfer or a privileged settings bridge.
 Native report/Save ownership and restored GPS-node handlers remain intact.
 

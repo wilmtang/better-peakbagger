@@ -12,6 +12,7 @@ import { initGithubBackup } from './github.ts';
 import { initIgnoredBackup } from './ignored-backup.ts';
 import { initFavoritesBackup } from './favorites-backup.ts';
 import { initImgbbKey } from './imgbb.ts';
+import { initOpenMeteoKey } from './open-meteo-key.ts';
 import { initSettingsBackup } from './settings-backup.ts';
 import { initPhotoBackup } from './photos.ts';
 import { initSectionNav } from '../src/ui/section-nav.ts';
@@ -213,14 +214,15 @@ import type { Settings, SettingsPatch } from './settings-patch-route.ts';
     initIgnoredBackup({ extensionApi });
     const favoritesBackup = initFavoritesBackup({ extensionApi, flash, save });
     // Credentials stay out of synced settings. The exact Settings file route
-    // supplies the ImgBB key and, after a separate opt-in, the GitHub token only
-    // for an explicit manual transfer.
+    // supplies the ImgBB and Open-Meteo keys and, after a separate opt-in, the
+    // GitHub token only for an explicit manual transfer.
     const imgbbKey = initImgbbKey({ extensionApi, flash });
+    const openMeteoKey = initOpenMeteoKey({ extensionApi, flash });
     const settingsBackup = initSettingsBackup({
         extensionApi,
         flash,
         save,
-        refreshCredentials: imgbbKey.refresh,
+        refreshCredentials: () => Promise.all([imgbbKey.refresh(), openMeteoKey.refresh()]),
     });
     const photoBackup = initPhotoBackup({ extensionApi, flash, save });
 

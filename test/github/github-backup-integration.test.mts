@@ -1007,7 +1007,7 @@ test('the built worker keeps credentials out of manual settings files unless exp
     const withCredentials = Transfer.parse(sensitive.content);
     assert.ok(withCredentials.ok);
     assert.deepEqual(withCredentials.apiKeys, {
-        imgbb: 'old-imgbb-key', garmin: 'fictional-personal-key-for-export',
+        imgbb: 'old-imgbb-key', garmin: 'fictional-personal-key-for-export', openMeteo: null,
     });
     assert.deepEqual(withCredentials.githubConnection, {
         token: 'gho_secret',

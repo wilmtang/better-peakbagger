@@ -34,6 +34,7 @@ import { createAlltrailsRoutes } from './alltrails-routes.ts';
 import { createGaiaRoutes } from './gaia-routes.ts';
 import { createOnxRoutes } from './onx-routes.ts';
 import { createPhotoRoutes } from './photo-routes.ts';
+import { createOpenMeteoRoutes } from './open-meteo-routes.ts';
 import { createPeakbaggerRequestScheduler } from './peakbagger-request-scheduler.ts';
 import { reportDraftRoutes as ReportDraftRoutes } from './report-draft-routes.ts';
 import { createSettingsFileRoutes } from './settings-file-routes.ts';
@@ -3771,6 +3772,7 @@ type DraftMap = Record<string, DraftRecord>;
         trustedActions,
         onPhotoLibraryChanged: githubRoutes.schedulePhotoLibraryBackup,
     } as unknown as Parameters<typeof createPhotoRoutes>[0]);
+    const openMeteoRoutes = createOpenMeteoRoutes({ ext, isPeakbaggerSender } as unknown as Parameters<typeof createOpenMeteoRoutes>[0]);
     const reportDraftRoutes = ReportDraftRoutes.createReportDraftRoutes({
         ext,
         now,
@@ -3961,6 +3963,8 @@ type DraftMap = Record<string, DraftRecord>;
             if (settingsFileHandler) return settingsFileHandler(message, sender);
             const photoHandler = (photoRoutes.handlers as unknown as Record<string, RouteHandler>)[type];
             if (photoHandler) return photoHandler(message, sender);
+            const openMeteoHandler = (openMeteoRoutes.handlers as unknown as Record<string, RouteHandler>)[type];
+            if (openMeteoHandler) return openMeteoHandler(message, sender);
             const reportDraftHandler = (reportDraftRoutes.handlers as unknown as Record<string, RouteHandler>)[type];
             if (reportDraftHandler) return reportDraftHandler(message, sender);
             const githubHandler = (githubRoutes.handlers as unknown as Record<string, RouteHandler>)[type];

@@ -7,12 +7,13 @@ import { settingsSchema as Schema } from './settings-schema.ts';
 import { imgbbClient as ImgbbClient } from '../photos/imgbb-client.ts';
 import { boundedText as BoundedText } from '../net/bounded-text.ts';
 import { cleanGarminKey } from '../garmin/garmin-api.ts';
+import { cleanOpenMeteoKey } from '../weather/open-meteo-key.ts';
 import { readCustomLayerBackup, readPrivateLayerFile } from '../maps/custom-overlay-transfer.ts';
 
 const KIND = 'better-peakbagger-settings';
 const SCHEMA_VERSION = 7;
 const BACKUP_PATH = 'settings.json';
-const API_KEY_NAMES = Object.freeze(['imgbb', 'garmin'] as const);
+const API_KEY_NAMES = Object.freeze(['imgbb', 'garmin', 'openMeteo'] as const);
 const IMPORT_MAX_BYTES = 1024 * 1024;
 const IMPORT_STRUCTURE_LIMITS = Object.freeze({
     maxDepth: 12,
@@ -25,6 +26,7 @@ const IMPORT_STRUCTURE_LIMITS = Object.freeze({
 export type SettingsTransferApiKeys = {
     imgbb?: string | null;
     garmin?: string | null;
+    openMeteo?: string | null;
 };
 
 export type SettingsTransferGithubConnection = {
@@ -103,7 +105,8 @@ const cleanApiKeys = (value: unknown): SettingsTransferApiKeys | null => {
         if (!Object.hasOwn(record, name)) continue;
         if (record[name] === null) result[name] = null;
         else {
-            const cleaned = name === 'imgbb' ? ImgbbClient.cleanKey(record[name]) : cleanGarminKey(record[name]);
+            const cleaned = name === 'imgbb' ? ImgbbClient.cleanKey(record[name])
+                : name === 'openMeteo' ? cleanOpenMeteoKey(record[name]) : cleanGarminKey(record[name]);
             if (!cleaned) return null;
             result[name] = cleaned;
         }

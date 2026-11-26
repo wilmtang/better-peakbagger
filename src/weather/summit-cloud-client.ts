@@ -10,6 +10,7 @@ import { requestDeadline } from '../net/request-deadline.ts';
 import { readBoundedResponseText } from '../net/bounded-text.ts';
 import type { BoundedReadableStream, BoundedResponseLike } from '../net/bounded-text.ts';
 import { rateLimitError, cancelResponseBody } from '../net/rate-limit.ts';
+import { openMeteoFetch } from './open-meteo-transport.ts';
 
 const HOUR = 3600_000;
 const fields = {
@@ -181,7 +182,7 @@ export function readSummitCloudResponse(body: unknown, request: SummitCloudReque
     return { model: request.model, points };
 }
 
-export function createSummitCloudClient({ fetchFn = globalThis.fetch, now = Date.now, timeoutMs = 15000,
+export function createSummitCloudClient({ fetchFn = openMeteoFetch as SummitCloudFetch, now = Date.now, timeoutMs = 15000,
     updateClient = createPeakModelUpdateClient({ fetchFn: fetchFn as typeof globalThis.fetch, now }) }: SummitCloudClientOptions = {}): SummitCloudClient {
     const cache = new Map<string, SummitCloudResult>(); let retryAt = 0;
     return {
