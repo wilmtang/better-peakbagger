@@ -183,6 +183,16 @@ const ui = {
     uploadEstimateNote: byId('upload-estimate-note'),
     search: byId<HTMLInputElement>('library-search'),
     filter: byId<HTMLSelectElement>('library-filter'),
+    librarySelect: byId<HTMLButtonElement>('library-select'),
+    librarySelection: byId('library-selection'),
+    selectionCount: byId('selection-count'),
+    selectionDetail: byId('selection-detail'),
+    selectionAll: byId<HTMLButtonElement>('selection-all'),
+    selectionClear: byId<HTMLButtonElement>('selection-clear'),
+    selectionAgeControl: byId('selection-age-control'),
+    selectionAge: byId<HTMLSelectElement>('selection-age'),
+    selectionApply: byId<HTMLButtonElement>('selection-apply'),
+    selectionDone: byId<HTMLButtonElement>('selection-done'),
     importProject: byId<HTMLInputElement>('import-project'),
     libraryList: byId('library-list'),
     libraryPagination: byId('library-pagination'),
@@ -263,6 +273,13 @@ let toastTimer: Timer | null = null;
 let toastGeneration = 0;
 let toastBaseMessage = '';
 let undoDeleted: TopoPhoto | null = null;
+// Library selection mode. Ids, not records: every bulk action re-reads the
+// current records so it never writes a revision another tab has replaced.
+let librarySelecting = false;
+const selectedLocalIds = new Set<string>();
+let selectionCutoff: Date | null = null;
+// Every photo the current filter and search match, across all pages.
+let libraryMatches: TopoPhoto[] = [];
 let reportImageWidth: number | null = Settings.DEFAULTS.reportImageWidth;
 let unsubscribeSettings = () => {};
 let ascentBackupEnabled = Settings.DEFAULTS.enableGithubBackup;
@@ -3485,6 +3502,24 @@ const cardFor = (item: TopoPhoto, thumbnail: Blob | null | undefined, objectUrls
     } else {
         card.append(element('div', 'photo-placeholder', 'Local topo draft'));
     }
+    if (librarySelecting) {
+        const pick = element<HTMLLabelElement>('label', 'photo-select');
+        const box = element<HTMLInputElement>('input');
+        box.type = 'checkbox';
+        box.dataset.action = 'select';
+        box.checked = selectedLocalIds.has(item.localId);
+        box.disabled = storeReloadRequired;
+        box.setAttribute('aria-label', `Select ${item.title}`);
+        box.addEventListener('change', () => toggleSelected(item.localId, box.checked));
+        pick.append(box);
+        card.append(pick);
+        card.classList.toggle('is-selected', box.checked);
+        // The picture is the large target; the checkbox stays the keyboard one.
+        // Delegated, because a failed remote preview swaps the image out.
+        card.addEventListener('click', event => {
+            if (!box.disabled && (event.target as Element).closest('img, .photo-placeholder')) box.click();
+        });
+    }
 
     const body = element('div', 'photo-card-body');
     body.append(element('h3', '', item.title));
@@ -3536,6 +3571,221 @@ const cardFor = (item: TopoPhoto, thumbnail: Blob | null | undefined, objectUrls
     return card;
 };
 
+const photoCount = (count: number) => `${count} photo${count === 1 ? '' : 's'}`;
+const inRecentlyDeleted = () => ui.filter.value === 'recently-deleted';
+
+const renderSelection = () => {
+    // A store another tab upgraded is closed: every selection control waits
+    // for the reload the page has already asked for.
+    const locked = storeReloadRequired;
+    ui.librarySelect.disabled = locked;
+    for (const control of [ui.selectionAll, ui.selectionClear, ui.selectionAge, ui.selectionApply]) {
+        control.disabled = locked;
+    }
+    ui.librarySelect.setAttribute('aria-pressed', String(librarySelecting));
+    ui.librarySelection.hidden = !librarySelecting;
+    ui.libraryView.classList.toggle('is-selecting', librarySelecting);
+    if (!librarySelecting) return;
+    const deletedView = inRecentlyDeleted();
+    const count = selectedLocalIds.size;
+    ui.selectionCount.textContent = count ? `${count} of ${libraryMatches.length} selected` : 'None selected';
+    const pageIds = new Set([...ui.libraryList.children].map(card => (card as HTMLElement).dataset.localId));
+    const offPage = [...selectedLocalIds].filter(id => !pageIds.has(id)).length;
+    const detail = [];
+    if (selectionCutoff) detail.push(`last changed before ${recoveryDate(selectionCutoff.toISOString())}`);
+    if (offPage) detail.push(`${offPage} on other pages`);
+    if (deletedView) {
+        const recordOnly = libraryMatches.filter(item => selectedLocalIds.has(item.localId)
+            && Library.deletedRecovery(item)?.editingDataRecoverable !== true).length;
+        if (recordOnly) detail.push(`${recordOnly} without editing data`);
+    }
+    ui.selectionDetail.textContent = detail.join(' · ');
+    ui.selectionAll.disabled = locked || !libraryMatches.length || count === libraryMatches.length;
+    ui.selectionClear.disabled = locked || count === 0;
+    ui.selectionAgeControl.hidden = deletedView;
+    ui.selectionApply.querySelector('span')!.textContent = deletedView ? 'Restore' : 'Remove';
+    ui.selectionApply.classList.toggle('danger', !deletedView);
+    ui.selectionApply.classList.toggle('primary', deletedView);
+    ui.selectionApply.disabled = locked || count === 0;
+};
+
+// Reflect the selection on the visible cards without redrawing them, so the
+// checkbox or picture the user just used keeps focus.
+const syncSelectedCards = () => {
+    for (const card of ui.libraryList.children as HTMLCollectionOf<HTMLElement>) {
+        const selected = selectedLocalIds.has(card.dataset.localId!);
+        card.classList.toggle('is-selected', selected);
+        const box = card.querySelector<HTMLInputElement>('[data-action="select"]');
+        if (box) box.checked = selected;
+    }
+    renderSelection();
+};
+
+const clearAgeSelection = () => {
+    selectionCutoff = null;
+    ui.selectionAge.value = '';
+};
+
+const toggleSelected = (localId: string, selected: boolean) => {
+    if (selected) selectedLocalIds.add(localId);
+    else selectedLocalIds.delete(localId);
+    clearAgeSelection();
+    syncSelectedCards();
+};
+
+const setLibrarySelecting = (selecting: boolean) => {
+    if (librarySelecting === selecting || (selecting && storeReloadRequired)) return;
+    librarySelecting = selecting;
+    selectedLocalIds.clear();
+    clearAgeSelection();
+    renderSelection();
+    void renderLibrary();
+};
+
+// A control that disables itself would drop keyboard focus onto the page; hand
+// it to the control that just became the useful one instead.
+const keepSelectionFocus = (from: HTMLButtonElement, to: HTMLButtonElement) => {
+    if (document.activeElement === from && from.disabled && !to.disabled) to.focus({ preventScroll: true });
+};
+
+const selectAllMatches = () => {
+    for (const item of libraryMatches) selectedLocalIds.add(item.localId);
+    clearAgeSelection();
+    syncSelectedCards();
+    keepSelectionFocus(ui.selectionAll, ui.selectionClear);
+};
+
+const clearSelection = () => {
+    selectedLocalIds.clear();
+    clearAgeSelection();
+    syncSelectedCards();
+    keepSelectionFocus(ui.selectionClear, ui.selectionAll);
+};
+
+// Age only chooses what is selected; it replaces the selection so the count
+// and date shown are exactly what Remove will act on.
+const selectByAge = () => {
+    const cutoff = Library.ageCutoff(ui.selectionAge.value);
+    selectedLocalIds.clear();
+    selectionCutoff = cutoff;
+    if (cutoff) {
+        for (const item of Library.changedBefore(libraryMatches, cutoff)) selectedLocalIds.add(item.localId);
+    }
+    syncSelectedCards();
+};
+
+const finishSelection = () => {
+    const ownedFocus = ui.librarySelection.contains(document.activeElement)
+        || ui.libraryList.contains(document.activeElement);
+    setLibrarySelecting(false);
+    if (ownedFocus || document.activeElement === document.body) ui.librarySelect.focus({ preventScroll: true });
+};
+
+const selectedRecords = async (deleted: boolean) => {
+    const ids = new Set(selectedLocalIds);
+    const records = (await store.listPhotos({ includeDeleted: true }) as TopoPhoto[])
+        .filter(item => ids.has(item.localId) && !!item.deletedAt === deleted);
+    return { ids, records };
+};
+
+// Reversible like a single Remove, so no confirmation: the selection bar has
+// already stated the count, and the toast offers Undo for the whole batch.
+const removeSelected = async () => {
+    const { ids, records } = await selectedRecords(false);
+    const deletedAt = new Date().toISOString();
+    const removed: TopoPhoto[] = [];
+    for (const record of records) {
+        try {
+            removed.push(await store.putPhoto(Library.markDeleted(record, deletedAt)) as TopoPhoto);
+        } catch (error) {
+            if (!(error instanceof Store.PhotoStoreConflictError)) console.warn('Better Peakbagger: photo removal failed', error);
+        }
+    }
+    if (!removed.length) {
+        await renderLibrary();
+        throw new Error('No selected photo was removed.');
+    }
+    notifyBackupChanged();
+    scheduleLibraryMaintenance();
+    const failed = ids.size - removed.length;
+    for (const item of removed) selectedLocalIds.delete(item.localId);
+    if (!failed) finishSelection();
+    const pendingRestore = [...removed];
+    let undoConflicts = 0;
+    toast(failed
+        ? `Moved ${removed.length} of ${photoCount(ids.size)} to Recently Deleted. `
+            + `${failed} changed in another tab or could not be moved.`
+        : `Moved ${photoCount(removed.length)} to Recently Deleted. Restorable with editing data `
+            + 'for 30 days. Remote images were not deleted.', {
+        action: 'Undo',
+        // Restoring takes a new last-changed time, exactly as a single Undo
+        // does: backup merges by that time, so an older one would let the
+        // backed-up deletion win the next sync and undo the Undo.
+        onAction: event => void runLibraryAction(event.currentTarget, async (control: HTMLButtonElement) => {
+            while (pendingRestore.length) {
+                try {
+                    await store.restorePhoto(Library.restoreDeleted(pendingRestore[0]));
+                } catch (error) {
+                    if (!(error instanceof Store.PhotoStoreConflictError)) throw error;
+                    undoConflicts += 1;
+                }
+                pendingRestore.shift();
+            }
+            notifyBackupChanged();
+            const ownedFocus = document.activeElement === control;
+            if (undoConflicts) {
+                toast(`${photoCount(undoConflicts)} changed in another tab and stayed in Recently Deleted.`,
+                    { duration: 9000 });
+            } else {
+                dismissToast();
+            }
+            await renderLibrary();
+            // The Undo button just left with its toast; land on a restored
+            // photo, or on Select when the restored photos are on other pages.
+            if (ownedFocus && ([document.body, control] as (Element | null)[]).includes(document.activeElement)) {
+                const restoredIds = new Set(removed.map(item => item.localId));
+                const card = [...ui.libraryList.children].find(candidate =>
+                    restoredIds.has((candidate as HTMLElement).dataset.localId!));
+                ((card?.querySelector('[data-action="remove"]') || ui.librarySelect) as HTMLElement)
+                    .focus({ preventScroll: true });
+            }
+        }, 'Some photos could not be restored. Try Undo again.', { retry: true }),
+        duration: 10000,
+    });
+    await renderLibrary();
+};
+
+const restoreSelected = async () => {
+    const { ids, records } = await selectedRecords(true);
+    let restored = 0;
+    let recordOnly = 0;
+    for (const record of records) {
+        const retainAssets = Library.deletedRecovery(record)?.editingDataRecoverable === true;
+        try {
+            await store.restorePhoto(Library.restoreDeleted(record), { retainAssets });
+        } catch (error) {
+            if (!(error instanceof Store.PhotoStoreConflictError)) console.warn('Better Peakbagger: photo restore failed', error);
+            continue;
+        }
+        restored += 1;
+        if (!retainAssets) recordOnly += 1;
+        selectedLocalIds.delete(record.localId);
+    }
+    if (!restored) {
+        await renderLibrary();
+        throw new Error('No selected photo was restored.');
+    }
+    notifyBackupChanged();
+    const failed = ids.size - restored;
+    if (!failed) finishSelection();
+    toast([
+        `Restored ${photoCount(restored)}.`,
+        recordOnly ? `${recordOnly} without editing data, which is no longer on this device.` : '',
+        failed ? `${failed} changed in another tab or could not be restored.` : '',
+    ].filter(Boolean).join(' '), { duration: failed || recordOnly ? 9000 : 5000 });
+    await renderLibrary();
+};
+
 const renderStorageEstimate = async () => {
     if (!navigator.storage?.estimate) return;
     try {
@@ -3565,6 +3815,9 @@ async function drawLibrary() {
     const items = filter === 'recently-deleted'
         ? all.filter(item => item.deletedAt)
         : Library.search(filter === 'needs-attention' ? all : visible, ui.search.value, filter);
+    libraryMatches = items as TopoPhoto[];
+    const matchIds = new Set(items.map(item => item.localId));
+    for (const id of selectedLocalIds) if (!matchIds.has(id)) selectedLocalIds.delete(id);
     const pageCount = Math.max(1, Math.ceil(items.length / LIBRARY_PAGE_SIZE));
     libraryPage = Math.min(libraryPage, pageCount - 1);
     const pageStart = libraryPage * LIBRARY_PAGE_SIZE;
@@ -3596,6 +3849,7 @@ async function drawLibrary() {
     ui.libraryPageStatus.textContent = items.length
         ? `Page ${libraryPage + 1} of ${pageCount} · ${items.length} photos`
         : '';
+    renderSelection();
     restoreFocus();
     if (paginationFocus?.disabled && ([document.body, paginationFocus] as (Element | null)[]).includes(document.activeElement)) {
         const next = [ui.libraryPrevious, ui.libraryNext].find(control => !control.disabled && !control.closest('[hidden]'));
@@ -4057,7 +4311,32 @@ const bindEvents = () => {
         applyUploadSettings();
     });
     ui.search.addEventListener('input', scheduleLibrarySearch);
+    ui.librarySelect.addEventListener('click', () => {
+        if (librarySelecting) finishSelection();
+        else setLibrarySelecting(true);
+    });
+    ui.selectionDone.addEventListener('click', finishSelection);
+    ui.selectionAll.addEventListener('click', selectAllMatches);
+    ui.selectionClear.addEventListener('click', clearSelection);
+    ui.selectionAge.addEventListener('change', selectByAge);
+    ui.selectionApply.addEventListener('click', event => {
+        if (storeReloadRequired) return;
+        void runLibraryAction(
+            event.currentTarget as HTMLButtonElement,
+            () => inRecentlyDeleted() ? restoreSelected() : removeSelected(),
+            inRecentlyDeleted()
+                ? 'The selected photos could not be restored. Try again.'
+                : 'The selected photos could not be moved to Recently Deleted. Try again.');
+    });
+    ui.libraryView.addEventListener('keydown', event => {
+        if (event.key !== 'Escape' || !librarySelecting || event.defaultPrevented) return;
+        // Escape in a filled search field clears the search, not the mode.
+        if (event.target === ui.search && ui.search.value) return;
+        event.preventDefault();
+        finishSelection();
+    });
     ui.filter.addEventListener('change', () => {
+        clearAgeSelection();
         clearTimeout(librarySearchTimer!);
         librarySearchTimer = null;
         void resetLibraryPageAndRender();
@@ -4297,8 +4576,9 @@ const initialize = async () => {
                 ui.libraryPrevious,
                 ui.libraryNext,
                 ui.backupNow,
-                ...ui.libraryList.querySelectorAll<HTMLButtonElement>('button'),
+                ...ui.libraryList.querySelectorAll<HTMLButtonElement>('button, input[type="checkbox"]'),
             ]) control.disabled = true;
+            renderSelection();
             setEditorStatus('Photo library updated in another tab. Reload to continue.');
             toast('The photo library was updated in another tab. Reload this page to continue.', {
                 duration: 0,

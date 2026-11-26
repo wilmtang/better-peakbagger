@@ -393,6 +393,8 @@
               <option value="recently-deleted">Recently Deleted</option>
             </select>
           </label>
+          <button id="library-select" type="button" class="panel-button quiet quiet-button"
+                  aria-pressed="false" aria-controls="library-selection">Select</button>
         </div>
       </div>
       <section class="backup-card" aria-labelledby="photo-backup-heading">
@@ -411,6 +413,36 @@
           <code>photo-library.json</code>. Original images, API keys, and remote deletion links stay on this device.
         </p>
       </section>
+      <!-- Selection mode. Choosing photos by age only selects them: the one
+           destructive step is still Remove, which is reversible from Recently
+           Deleted and offers Undo, like removing a single photo. -->
+      <div id="library-selection" class="library-selection" role="region"
+           aria-label="Selected photos" hidden>
+        <p class="selection-summary">
+          <strong id="selection-count" role="status" aria-live="polite">0 selected</strong>
+          <span id="selection-detail" class="selection-detail"></span>
+        </p>
+        <div class="selection-tools">
+          <button id="selection-all" type="button" class="panel-button quiet quiet-button">Select all</button>
+          <button id="selection-clear" type="button" class="panel-button quiet quiet-button">Clear</button>
+          <label id="selection-age-control" class="selection-age">
+            <span class="sr-only">Select photos last changed more than</span>
+            <select id="selection-age">
+              <option value="">Older than…</option>
+              <option value="30d">30 days</option>
+              <option value="90d">90 days</option>
+              <option value="6m">6 months</option>
+              <option value="1y">1 year</option>
+            </select>
+          </label>
+        </div>
+        <div class="selection-actions">
+          <!-- The sizing label reserves the wider of Remove and Restore. -->
+          <button id="selection-apply" type="button" class="panel-button danger"
+                  data-sizing-label="Restore"><span>Remove</span></button>
+          <button id="selection-done" type="button" class="panel-button quiet quiet-button">Done</button>
+        </div>
+      </div>
       <div id="library-list" class="library-grid"></div>
       <nav id="library-pagination" class="library-pagination" aria-label="Photo library pages" hidden>
         <button id="library-previous" type="button" class="panel-button secondary secondary-button">Previous</button>

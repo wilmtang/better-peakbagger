@@ -234,3 +234,25 @@ test('rejects malformed provider URLs and impossible uploaded shapes', () => {
         export: null,
     }), null);
 });
+
+test('age cleanup selects by the last-changed date every card shows', () => {
+    const now = new Date(2026, 10, 25, 12);
+    assert.equal(Library.ageCutoff('30d', now)?.getTime(), new Date(2026, 9, 26, 12).getTime());
+    assert.equal(Library.ageCutoff('90d', now)?.getTime(), new Date(2026, 7, 27, 12).getTime());
+    assert.equal(Library.ageCutoff('6m', now)?.getTime(), new Date(2026, 4, 25, 12).getTime(),
+        'six months is a calendar step, not 180 days');
+    assert.equal(Library.ageCutoff('1y', now)?.getTime(), new Date(2025, 10, 25, 12).getTime());
+    for (const unknown of ['', '7d', 'all', null, 30]) assert.equal(Library.ageCutoff(unknown, now), null);
+    assert.equal(Library.ageCutoff('30d', Number.NaN), null);
+
+    const cutoff = required(Library.ageCutoff('30d', now));
+    const at = (localId: string, updatedAt: string) => ({ localId, updatedAt });
+    const photos = [
+        at('old', new Date(2026, 8, 1).toISOString()),
+        at('edge', cutoff.toISOString()),
+        at('recent', new Date(2026, 10, 20).toISOString()),
+        at('broken', 'not a date'),
+    ];
+    assert.deepEqual(Library.changedBefore(photos, cutoff).map(photo => photo.localId), ['old'],
+        'strictly older only; an unreadable date is never selected for removal');
+});

@@ -517,6 +517,31 @@ const search = (values: unknown, query: unknown = '', filter = 'all'): PhotoReco
         .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt) || a.localId.localeCompare(b.localId));
 };
 
+// Bulk cleanup picks photos by how long ago they last changed: the date every
+// library card shows. Calendar periods step by month so "6 months" means the
+// same calendar day, not a fixed count of days.
+export type PhotoAgePeriod = '30d' | '90d' | '6m' | '1y';
+const AGE_PERIODS: readonly PhotoAgePeriod[] = ['30d', '90d', '6m', '1y'];
+
+const ageCutoff = (period: unknown, now: number | Date = Date.now()): Date | null => {
+    if (!AGE_PERIODS.includes(period as PhotoAgePeriod)) return null;
+    const cutoff = new Date(now instanceof Date ? now.getTime() : Number(now));
+    if (!Number.isFinite(cutoff.getTime())) return null;
+    if (period === '30d') cutoff.setDate(cutoff.getDate() - 30);
+    else if (period === '90d') cutoff.setDate(cutoff.getDate() - 90);
+    else if (period === '6m') cutoff.setMonth(cutoff.getMonth() - 6);
+    else cutoff.setFullYear(cutoff.getFullYear() - 1);
+    return cutoff;
+};
+
+const changedBefore = <T extends { updatedAt: string }>(values: readonly T[], cutoff: Date): T[] => {
+    const limit = cutoff.getTime();
+    return values.filter(photo => {
+        const changed = Date.parse(photo.updatedAt);
+        return Number.isFinite(changed) && changed < limit;
+    });
+};
+
 export const photoLibrary = {
     SCHEMA_VERSION,
     TITLE_LIMIT,
@@ -537,4 +562,7 @@ export const photoLibrary = {
     updateAssets,
     latestPhotos,
     search,
+    AGE_PERIODS,
+    ageCutoff,
+    changedBefore,
 };

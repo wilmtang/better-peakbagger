@@ -22,7 +22,7 @@ export const listFocusRestorer = (
             || nextRows[Math.min(index, nextRows.length - 1)];
         const available = (control: HTMLElement | null | undefined): control is HTMLElement =>
             Boolean(control && !(control as { disabled?: boolean }).disabled && !control.closest('[hidden]'));
-        const controls = [...(next?.querySelectorAll<HTMLElement>('a[href], button') || [])].filter(available);
+        const controls = [...(next?.querySelectorAll<HTMLElement>('a[href], button, input[type="checkbox"]') || [])].filter(available);
         const equivalent = controls.find(control => focused.dataset.action
             ? control.dataset.action === focused.dataset.action : control.tagName === focused.tagName);
         const target = equivalent || controls[0] || fallback();

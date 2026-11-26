@@ -4460,3 +4460,145 @@ test('Remove all annotations asks nothing and offers Undo', async () => {
     assert.deepEqual(page.errors, []);
     page.dom.window.close();
 });
+
+// Library selection mode: age picks a set, Remove is the one destructive step
+// and stays reversible for the whole batch.
+const seedAgedLibrary = async (indexedDB: IDBFactory) => {
+    await seedUploadedLibraryPhoto(indexedDB, { localId: 'old' });
+    const fresh = await seedUploadedLibraryPhoto(indexedDB, { localId: 'fresh' });
+    const store = await Store.createPhotoStore({ indexedDB });
+    await store.putPhoto({ ...fresh, updatedAt: '2026-11-20T12:00:00.000Z' });
+    store.close();
+};
+const selectionText = (page: EditorPage) => page.doc.getElementById('selection-count').textContent;
+const enterSelection = async (page: EditorPage) => {
+    page.doc.getElementById('library-select').click();
+    await waitFor(page.dom, () => page.doc.querySelectorAll('[data-action="select"]').length
+        === page.doc.querySelectorAll('.photo-card').length);
+};
+
+test('library selection removes photos older than a chosen age, with one Undo', async t => {
+    const indexedDB = new IDBFactory(); await seedAgedLibrary(indexedDB);
+    const page = await loadEditor({ indexedDB, pickPhoto: false, startMode: 'library',
+        fixedNow: '2026-11-25T12:00:00.000Z' });
+    t.after(() => page.dom.window.close());
+    await waitFor(page.dom, () => page.doc.querySelectorAll('.photo-card').length === 2);
+    const toggle = page.doc.getElementById('library-select');
+    assert.equal(page.doc.getElementById('library-selection').hidden, true);
+    await enterSelection(page);
+    assert.equal(toggle.getAttribute('aria-pressed'), 'true');
+    assert.equal(page.doc.getElementById('selection-apply').disabled, true, 'nothing selected yet');
+
+    const age = page.doc.getElementById('selection-age');
+    age.value = '90d'; age.dispatchEvent(new page.win.Event('change'));
+    assert.equal(selectionText(page), '1 of 2 selected');
+    assert.match(page.doc.getElementById('selection-detail').textContent, /last changed before Aug 27, 2026/);
+    assert.ok(photoCard(page, 'old').classList.contains('is-selected'));
+    assert.equal(photoCard(page, 'fresh').classList.contains('is-selected'), false);
+    assert.equal(photoCard(page, 'old').querySelector('[data-action="select"]').checked, true);
+
+    const apply = page.doc.getElementById('selection-apply');
+    assert.equal(apply.textContent, 'Remove');
+    apply.focus(); apply.click();
+    await waitFor(page.dom, () => !photoCard(page, 'old'));
+    assert.ok(photoCard(page, 'fresh'), 'a recently changed photo is never swept up');
+    assert.equal(page.doc.getElementById('library-selection').hidden, true, 'a finished batch leaves the mode');
+    assert.equal(toggle.getAttribute('aria-pressed'), 'false');
+    assert.equal(page.doc.activeElement, toggle);
+    assert.match(page.doc.getElementById('toast-message').textContent,
+        /Moved 1 photo to Recently Deleted\..*Remote images were not deleted/);
+
+    const undo = page.doc.getElementById('toast-action'); undo.focus(); undo.click();
+    await waitFor(page.dom, () => !!photoCard(page, 'old'));
+    await waitFor(page.dom, () => page.doc.activeElement !== undo);
+    assert.equal(page.doc.activeElement, photoCard(page, 'old').querySelector('[data-action="remove"]'),
+        'Undo leaves with its toast, so focus lands on the restored photo');
+    assert.deepEqual(page.errors, []);
+});
+
+test('library selection keeps focus as Select all and Clear trade places, and Escape leaves', async t => {
+    const indexedDB = new IDBFactory(); await seedAgedLibrary(indexedDB);
+    const page = await loadEditor({ indexedDB, pickPhoto: false, startMode: 'library' });
+    t.after(() => page.dom.window.close());
+    await waitFor(page.dom, () => page.doc.querySelectorAll('.photo-card').length === 2);
+    await enterSelection(page);
+    assert.equal(selectionText(page), 'None selected');
+    const box = photoCard(page, 'fresh').querySelector('[data-action="select"]');
+    box.focus(); box.click();
+    assert.equal(selectionText(page), '1 of 2 selected');
+    assert.equal(page.doc.activeElement, box, 'toggling a card never redraws it out from under focus');
+    photoCard(page, 'old').querySelector('img, .photo-placeholder').click();
+    assert.equal(selectionText(page), '2 of 2 selected', 'the picture is a selection target too');
+    // A redraw keeps the selection and returns focus to the same checkbox.
+    page.doc.getElementById('show-library').click();
+    await waitFor(page.dom, () => !box.isConnected);
+    const redrawn = photoCard(page, 'fresh').querySelector('[data-action="select"]');
+    assert.equal(redrawn.checked, true);
+    assert.equal(page.doc.activeElement, redrawn);
+    assert.equal(selectionText(page), '2 of 2 selected');
+
+    const all = page.doc.getElementById('selection-all');
+    const clear = page.doc.getElementById('selection-clear');
+    assert.equal(all.disabled, true);
+    clear.focus(); clear.click();
+    assert.equal(selectionText(page), 'None selected');
+    assert.equal(page.doc.activeElement, all, 'a self-disabling control hands focus on');
+    all.click();
+    assert.equal(selectionText(page), '2 of 2 selected');
+    assert.equal(page.doc.activeElement, clear);
+
+    clear.dispatchEvent(new page.win.KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+    await waitFor(page.dom, () => !page.doc.querySelector('[data-action="select"]'));
+    assert.equal(page.doc.getElementById('library-selection').hidden, true);
+    assert.equal(page.doc.activeElement, page.doc.getElementById('library-select'));
+    assert.deepEqual(page.errors, []);
+});
+
+test('Recently Deleted selection restores in bulk and hides the age picker', async t => {
+    const indexedDB = new IDBFactory();
+    await seedDeletedLibraryPhotos(indexedDB, 2, { deletedAt: '2026-11-20T12:00:00.000Z' });
+    const page = await loadEditor({ indexedDB, pickPhoto: false, startMode: 'library',
+        fixedNow: '2026-11-25T12:00:00.000Z' });
+    t.after(() => page.dom.window.close());
+    const filter = page.doc.getElementById('library-filter');
+    filter.value = 'recently-deleted'; filter.dispatchEvent(new page.win.Event('change'));
+    await waitFor(page.dom, () => page.doc.querySelectorAll('[data-action="restore"]').length === 2);
+    await enterSelection(page);
+    assert.equal(page.doc.getElementById('selection-age-control').hidden, true);
+    const apply = page.doc.getElementById('selection-apply');
+    assert.equal(apply.textContent, 'Restore');
+    page.doc.getElementById('selection-all').click();
+    assert.equal(selectionText(page), '2 of 2 selected');
+    apply.click();
+    await waitFor(page.dom, () => !page.doc.querySelector('.photo-card'));
+    assert.match(page.doc.getElementById('toast-message').textContent, /^Restored 2 photos\.$/);
+    filter.value = 'all'; filter.dispatchEvent(new page.win.Event('change'));
+    await waitFor(page.dom, () => page.doc.querySelectorAll('.photo-card').length === 2);
+    assert.deepEqual(page.errors, []);
+});
+
+test('library selection waits for the reload an upgrade in another tab requires', async t => {
+    const indexedDB = new IDBFactory(); await seedAgedLibrary(indexedDB);
+    const page = await loadEditor({ indexedDB, pickPhoto: false, startMode: 'library' });
+    t.after(() => page.dom.window.close());
+    await waitFor(page.dom, () => page.doc.querySelectorAll('.photo-card').length === 2);
+    await enterSelection(page);
+    page.doc.getElementById('selection-all').click();
+    const upgraded = await new Promise<IDBDatabase>((resolve, reject) => {
+        const request = indexedDB.open(Store.DATABASE_NAME, Store.DATABASE_VERSION + 1);
+        request.onsuccess = () => resolve(request.result);
+        request.onerror = () => reject(request.error);
+        request.onblocked = () => reject(new Error('photo editor kept its old database open'));
+    });
+    t.after(() => upgraded.close());
+    await waitFor(page.dom, () => /updated in another tab.*Reload/i.test(
+        page.doc.getElementById('toast-message').textContent));
+    for (const id of ['library-select', 'selection-all', 'selection-clear', 'selection-age', 'selection-apply']) {
+        assert.equal(page.doc.getElementById(id).disabled, true, id);
+    }
+    for (const box of page.doc.querySelectorAll('[data-action="select"]')) assert.equal(box.disabled, true);
+    page.doc.getElementById('selection-apply').click();
+    assert.match(page.doc.getElementById('toast-message').textContent, /Reload this page/,
+        'the reload instruction is never replaced by a doomed retry');
+    assert.deepEqual(page.errors, []);
+});
