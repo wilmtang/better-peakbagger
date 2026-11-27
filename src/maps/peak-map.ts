@@ -5,7 +5,7 @@
 // Dynamic Map. Runs in MAIN world to inspect the page-owned, same-origin
 // MasterMap frame while settings and the renderer remain extension-isolated.
 
-import { isPeakbaggerPageOrigin } from '../peakbagger/peakbagger-origin.ts';
+import { readPeakMapContext } from '../peakbagger/peak-map-context.ts';
 import { settingsSchema as Schema } from '../settings/settings-schema.ts';
 import { themeResolve as ThemeResolve } from '../theme/theme-resolve.ts';
 import { terrainBasemap, type LeafletTileLayer } from '../terrain/terrain-basemap.ts';
@@ -38,36 +38,10 @@ type NativeMapWindow = Window & {
 (() => {
     'use strict';
 
-    const initialIframe = document.querySelector<HTMLIFrameElement>('iframe#Gmap');
-    if (!initialIframe || !initialIframe.parentNode) return;
-    let iframe: HTMLIFrameElement = initialIframe;
-
-    const fullMapLink = Array.from(document.querySelectorAll<HTMLAnchorElement>('a[href]')).find(link => {
-        try {
-            const url = new URL(link.href, location.href);
-            return (url.origin === location.origin || isPeakbaggerPageOrigin(url.origin))
-                && /\/map\/bigmap\.aspx$/i.test(url.pathname)
-                && (url.searchParams.get('t') || '').toUpperCase() === 'P';
-        } catch (error) { return false; }
-    });
-    if (!fullMapLink) return;
-
-    let mapUrl: URL;
-    try { mapUrl = new URL(fullMapLink.href, location.href); } catch (error) { return; }
-    const finiteParam = (name: string) => {
-        const raw = mapUrl.searchParams.get(name);
-        return raw !== null && raw.trim() !== '' ? Number(raw) : NaN;
-    };
-    const lat = finiteParam('cy');
-    const lon = finiteParam('cx');
-    const nativeZoom = finiteParam('z');
-    const pagePid = Number(new URL(location.href).searchParams.get('pid'));
-    const mapPid = Number(mapUrl.searchParams.get('d'));
-    if (!Number.isFinite(lat) || Math.abs(lat) > 85.0511287
-        || !Number.isFinite(lon) || Math.abs(lon) > 180
-        || !Number.isFinite(nativeZoom) || nativeZoom < 0 || nativeZoom > 19
-        || !Number.isInteger(pagePid) || pagePid === 0 || Math.abs(pagePid) > 1e9
-        || !Number.isInteger(mapPid) || mapPid !== pagePid) return;
+    const peakMap = readPeakMapContext(document, location.href);
+    if (!peakMap) return;
+    let iframe: HTMLIFrameElement = peakMap.iframe;
+    const { lat, lon, zoom: nativeZoom, pid: pagePid } = peakMap;
 
     const markerImage = document.querySelector<HTMLImageElement>('img[src*="MainPeak" i]');
     const markerText = markerImage && markerImage.nextSibling && markerImage.nextSibling.textContent;
