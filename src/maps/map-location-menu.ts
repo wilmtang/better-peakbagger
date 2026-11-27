@@ -85,11 +85,12 @@ export function createMapLocationMenu({ window: win = window, client = createEle
         menu.hidden = true;
         if (restore && returnFocus?.isConnected) returnFocus.focus({ preventScroll: true });
     };
-    const show = (data: unknown, target: HTMLElement) => {
-        const point = readMapPoint(data); if (!point || !target || disposed) return;
+    // `returnTo` is where Escape sends focus; it defaults to the map target.
+    const show = (data: unknown, target: HTMLElement, returnTo: HTMLElement | null = null) => {
+        const point = readMapPoint(data); if (!point || !target || disposed) return false;
         const rect = target.getBoundingClientRect();
-        if (rect.width <= 0 || rect.height <= 0 || point.x < rect.left || point.x > rect.right || point.y < rect.top || point.y > rect.bottom) return;
-        close(); selected = point; returnFocus = target; state = 'loading'; meters = null;
+        if (rect.width <= 0 || rect.height <= 0 || point.x < rect.left || point.x > rect.right || point.y < rect.top || point.y > rect.bottom) return false;
+        close(); selected = point; returnFocus = returnTo || target; state = 'loading'; meters = null;
         menu.dataset.keyboard = (data as Record<string, unknown>).keyboard === true ? 'true' : 'false';
         coordinates.textContent = `${point.latitude.toFixed(4)}, ${point.longitude.toFixed(4)}`;
         controller = new AbortController(); const owner = generation, signal = controller.signal;
@@ -127,6 +128,7 @@ export function createMapLocationMenu({ window: win = window, client = createEle
             if (owner !== generation || disposed) return;
             state = error?.code === 'rate-limit' ? 'limited' : 'unavailable'; paint();
         });
+        return true;
     };
     const outside = (event: Event) => { if (!event.target || !('nodeType' in event.target) || !menu.contains(event.target as Node)) close(); };
     const keyboard = (event: KeyboardEvent) => {

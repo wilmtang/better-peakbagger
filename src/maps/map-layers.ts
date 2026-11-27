@@ -17,6 +17,8 @@ import { createMapFrameLifecycle } from '../gpx/map-frame-lifecycle.ts';
 import { createPageLifecycle } from '../ui/page-lifecycle.ts';
 import { createMapLocationMenu } from './map-location-menu.ts';
 import { bindMapLocationMenu } from './peak-weather-map.ts';
+import { createMapSearchTarget, type SearchBinding } from './map-search-target.ts';
+import { readPeakMapContext } from '../peakbagger/peak-map-context.ts';
 
 interface OverlayState { enabled: boolean; opacity: number; }
 interface OverlayStatus {
@@ -65,11 +67,20 @@ export function installMapLayers(win = window as MapOwnerWindow, { fixedMap = nu
         const menu = control.element.querySelector('.bpb-layers-panel');
         const trigger = control.trigger.getBoundingClientRect(), rect = control.isOpen() ? menu!.getBoundingClientRect() : trigger;
         const overlay = {left:Math.min(rect.left,trigger.left),top:Math.min(rect.top,trigger.top),right:Math.max(rect.right,trigger.right),bottom:Math.max(rect.bottom,trigger.bottom)};
-        const chrome = [...doc.querySelectorAll('#bpb-terrain-toggle, .bpb-map-compass')].map(node => node.getBoundingClientRect())
+        const chrome = [...doc.querySelectorAll('#bpb-terrain-toggle, .bpb-map-compass'), ...toolBoxes()].map(node => node.getBoundingClientRect())
             .filter(box => box.width > 0 && box.height > 0);
         return [overlay, ...chrome].slice(0, 8).map(box => [(box.left - bounds.left) / bounds.width, (box.top - bounds.top) / bounds.height,
             (box.right - bounds.left) / bounds.width, (box.bottom - bounds.top) / bounds.height].map(value => Math.max(0, Math.min(1, value))))
             .filter(box => box[0] < box[2] && box[1] < box[3]);
+    };
+    // Tool slots in the Overlays row and any panel a tool has open there.
+    const toolBoxes = () => control.slots().flatMap(slot => [slot, ...slot.querySelectorAll('[data-bpb-map-panel]:not([hidden])')]);
+    // Every piece of extension chrome over the map, for the coordinate search.
+    const searchOccluders = () => {
+        if (control.element.hidden) return [];
+        const panel = control.element.querySelector('.bpb-layers-panel');
+        return [control.trigger, ...(control.isOpen() && panel ? [panel] : []), ...toolBoxes(), ...doc.querySelectorAll('#bpb-terrain-toggle, .bpb-map-compass')]
+            .map(node => node.getBoundingClientRect()).filter(box => box.width > 0 && box.height > 0);
     };
     const nativeReveal = createSnotelMapReveal({ window: win, getMap: () => binding?.map, getOcclusions: revealOcclusions } as Parameters<typeof createSnotelMapReveal>[0]);
     const cancelReveal = () => { revealPending = false; nativeReveal.cancel(); };
@@ -251,6 +262,16 @@ export function installMapLayers(win = window as MapOwnerWindow, { fixedMap = nu
     control.element.addEventListener('pointerdown', activateMap); control.element.addEventListener('focusin', activateMap);
     win.addEventListener('bpb-map-owner', activeMap);
     control.element.hidden = true; doc.body.append(control.element);
+    // Coordinate search exists only on a Peak page whose map is this peak's.
+    // Its view mounts into the slot from the isolated world.
+    const peakContext = !fixedMap && !secondary && /\/peak\.aspx$/i.test(win.location.pathname) ? readPeakMapContext(doc, win.location.href) : null;
+    const search = peakContext ? (() => {
+        const slot = control.slot('coordinate-search');
+        slot.dataset.bpbSummitLat = String(peakContext.lat); slot.dataset.bpbSummitLon = String(peakContext.lon);
+        return createMapSearchTarget({ win, slot, menu: locationMenu, occluders: searchOccluders, terrain });
+    })() : null;
+    // A press on the map itself closes open map tool panels.
+    const mapTouched = () => doc.dispatchEvent(new win.CustomEvent('bpb-map-panel-open', { detail: 'map' }));
     const position = () => {
         // A visible control could mark defaults as user-owned before the
         // isolated bridge delivers saved opacity. Its absolute overlay occupies
@@ -269,6 +290,8 @@ export function installMapLayers(win = window as MapOwnerWindow, { fixedMap = nu
         binding.map.off('movestart', binding.moveStarted);
         binding.map.off('unload', binding.unloaded);
         binding.map.getContainer().removeEventListener('pointerdown', activateMap);
+        binding.map.getContainer().removeEventListener('pointerdown', mapTouched);
+        search?.detach();
         binding.unbindLocation();
         binding.observer?.disconnect(); binding.sentinel.dispose(); binding.engine.dispose();
         if (binding.map.__bpbOverlayOwner === win) delete binding.map.__bpbOverlayOwner;
@@ -332,6 +355,8 @@ export function installMapLayers(win = window as MapOwnerWindow, { fixedMap = nu
                 map.on('movestart', moveStarted);
                 map.on('moveend', refresh);
                 map.on('unload', unloaded); map.getContainer().addEventListener('pointerdown', activateMap);
+                map.getContainer().addEventListener('pointerdown', mapTouched);
+                search?.attach({ map, L: owner.L, frame: candidate.frame } as unknown as SearchBinding);
                 if (win.ResizeObserver) {
                     const observer = new win.ResizeObserver(position); binding.observer = observer;
                     // Expanding preceding content can move a same-size map.
@@ -353,9 +378,13 @@ export function installMapLayers(win = window as MapOwnerWindow, { fixedMap = nu
         const data = event.data;
         if (event.source !== win || event.origin !== win.location.origin || !data || !active) return;
         if (data.__bpbMapLocation === true) {
-            if (data.type === 'dismiss') locationMenu.close();
+            if (data.type === 'dismiss') { locationMenu.close(); mapTouched(); }
             else if (data.type === 'context' && data.map === 'terrain' && frameMode) {
-                locationMenu.show(data, doc.getElementById('bpb-terrain-frame')!);
+                // A search's own reading returns Escape to the search trigger,
+                // and opens only while the pin is on screen.
+                const fromSearch = data.source === 'search';
+                if (fromSearch && (!search || data.x < 0 || data.y < 0 || data.x > win.innerWidth || data.y > win.innerHeight)) return;
+                locationMenu.show(data, doc.getElementById('bpb-terrain-frame')!, fromSearch ? search!.returnFocus() : null);
             }
             return;
         }
@@ -442,9 +471,9 @@ export function installMapLayers(win = window as MapOwnerWindow, { fixedMap = nu
             // Recreate the native adapter only when returning to 2D.
             unbind();
             requestId++; post({ type: 'cancel' });
-            frameMode = true; terrainMoving = false; revision++; apply(); loadStations();
+            frameMode = true; terrainMoving = false; revision++; apply(); loadStations(); search?.setTerrainReady(true);
         } else if (data.dir === 'toPage' && ['destroyed', 'error'].includes(data.type)) {
-            custom?.mode(false); frameMode = terrainMoving = false; terrainView = null; revision++; start(); apply(); refresh();
+            custom?.mode(false); frameMode = terrainMoving = false; terrainView = null; search?.setTerrainReady(false); revision++; start(); apply(); refresh();
         } else if (data.dir === 'toPage' && data.type === 'layerMoveStart' && frameMode) {
             terrainMoving = true; navigationStarted();
         } else if (data.dir === 'toPage' && data.type === 'layerStatus' && frameMode) {
@@ -479,7 +508,7 @@ export function installMapLayers(win = window as MapOwnerWindow, { fixedMap = nu
         onSuspend() { active = false; snowMetadata.update(false); locationMenu.close(); cancelReveal(); stopPolling(); clearTimeout(stationTimer!); post({ type: 'cancel' }); unbind(); },
         onResume() { active = true; start(); post({ type: 'preferences' }); },
         onDispose() { disposed = true; active = false; snowMetadata.dispose(); stopPolling(); clearTimeout(stationTimer!); if (relayFrame !== null) win.cancelAnimationFrame(relayFrame);
-            post({ type: 'cancel' }); unbind(); frameLifecycle.dispose(); themeObserver.disconnect(); custom?.dispose(); control.dispose(); locationMenu.dispose();
+            post({ type: 'cancel' }); unbind(); frameLifecycle.dispose(); themeObserver.disconnect(); custom?.dispose(); search?.dispose(); control.dispose(); locationMenu.dispose();
             win.removeEventListener('message', handle); win.removeEventListener('scroll', position, true); win.removeEventListener('resize', position); win.removeEventListener('bpb-overlay-yield', yieldMap); win.removeEventListener('bpb-map-owner', activeMap); },
     });
     const yieldMap = (event: Event) => { if ((event as CustomEvent).detail?.map === binding?.map) lifecycle.dispose(); };

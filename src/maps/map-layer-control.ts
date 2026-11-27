@@ -70,6 +70,8 @@ export function createMapLayerControl({ document: doc, onToggle = () => {}, onOp
     const well = node('div', 'bpb-layers-details'); well.hidden = true;
     well.id = `${id}-details`;
     const live = node('span', 'bpb-layers-live'); live.setAttribute('role', 'status'); live.setAttribute('aria-live', 'polite');
+    const slots = new Map<string, HTMLDivElement>();
+    let slotObserver: ResizeObserver | null = null;
     let open = false, expanded: string | null = null, rect: {left: number; top: number; bottom: number; width: number; height: number} | null = null;
     let model: LayerControlModel = {}, disposed = false, cooldownTimer: number | undefined;
     const unregister = registerLayerInspection(doc, { at(point) {
@@ -184,7 +186,9 @@ export function createMapLayerControl({ document: doc, onToggle = () => {}, onOp
         if (!rect) return;
         const width = win.innerWidth || doc.documentElement.clientWidth || 320;
         const height = win.innerHeight || 800;
-        const left = Math.max(8, Math.min(rect.left - win.scrollX + 10, width - 110));
+        // Keep the whole row (Overlays plus any tool slot) inside the viewport.
+        const row = Math.max(102, trigger.offsetWidth + [...slots.values()].reduce((sum, slot) => sum + (slot.offsetWidth ? slot.offsetWidth + 8 : 0), 0));
+        const left = Math.max(8, Math.min(rect.left - win.scrollX + 10, width - row - 8));
         const top = rect.top + 10;
         const viewportTop = top - win.scrollY;
         element.hidden = rect.width < 120 || rect.height < 80 || rect.bottom - win.scrollY < 42 || rect.top - win.scrollY > height - 30;
@@ -203,6 +207,10 @@ export function createMapLayerControl({ document: doc, onToggle = () => {}, onOp
         const inset = getFooterInset();
         const bottom = Number.isFinite(inset) && inset > 0 ? Math.min(height, rect.bottom - win.scrollY - inset) : height;
         panel.style.maxHeight = `${Math.max(40, bottom - Math.max(8, viewportTop) - panelTop - 8)}px`;
+        // Tool panels in the same row share the Overlays panel's geometry.
+        element.style.setProperty('--bpb-map-panel-width', panel.style.width);
+        element.style.setProperty('--bpb-map-panel-left', panel.style.left);
+        element.style.setProperty('--bpb-map-panel-max-height', panel.style.maxHeight);
     };
     const paint = () => {
         if (disposed) return;
@@ -349,8 +357,13 @@ export function createMapLayerControl({ document: doc, onToggle = () => {}, onOp
         open = value;
         if (!open) expanded = null;
         paint(); onOpen(open);
+        // Map tool panels in this row close each other. The detail is a plain
+        // string so isolated-world tools can hear it.
+        if (open) doc.dispatchEvent(new win.CustomEvent('bpb-map-panel-open', { detail: 'overlays' }));
     };
     trigger.addEventListener('click', () => setOpen(!open));
+    const panelOpened = (event: Event) => { if ((event as CustomEvent).detail === 'search') setOpen(false); };
+    doc.addEventListener('bpb-map-panel-open', panelOpened);
     paint();
     return {
         element, trigger,
@@ -368,7 +381,23 @@ export function createMapLayerControl({ document: doc, onToggle = () => {}, onOp
             position();
         },
         isOpen: () => open,
+        // An empty, extension-owned child in the trigger row for another map
+        // tool to mount into. This control positions it and never reads it.
+        slot(name: string) {
+            let slot = slots.get(name);
+            if (!slot) {
+                slot = node('div', 'bpb-map-tools'); slot.dataset.bpbSlot = name;
+                ([...slots.values()].at(-1) || trigger).after(slot);
+                slots.set(name, slot);
+                // The tool renders into the slot later; keep the row's
+                // right-edge clamp current as its width changes.
+                if (win.ResizeObserver) { slotObserver ??= new win.ResizeObserver(() => position()); slotObserver.observe(slot); }
+                position();
+            }
+            return slot;
+        },
+        slots: () => [...slots.values()],
         announce(message: string) { live.textContent = message; },
-        dispose() { disposed = true; unregister(); notifyLayerInspection(doc); win.clearTimeout(cooldownTimer); element.remove(); },
+        dispose() { disposed = true; unregister(); notifyLayerInspection(doc); win.clearTimeout(cooldownTimer); doc.removeEventListener('bpb-map-panel-open', panelOpened); slotObserver?.disconnect(); element.remove(); },
     };
 }

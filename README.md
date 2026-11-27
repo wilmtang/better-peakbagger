@@ -50,6 +50,8 @@ slope angle, public lands, SNOTEL and current US wildfires, with independent ras
 Wildfires adds reported locations, mapped perimeters and separately dated source details.
 Public lands includes individual land-type checkboxes and quick **Only** actions.
 The basemap selector stays at the upper-right in both 2D and 3D.
+On a peak page, the magnifier beside **Overlays** goes to a coordinate or a
+pasted map link, pins it, and shows how far it is from the summit.
 [Map overlays](docs/map-layers.md) · [Regional coverage table](docs/map-overlay-coverage.md) · [3D map guide](docs/3d-map.md)
 
 ### Put weather and daylight in context

@@ -24,6 +24,7 @@ import { rateLimitMessage, readRetryAt } from '../net/rate-limit.ts';
 import { readSnotelMapStations, readSnotelMapOcclusions, type SnotelMapStation } from '../snow/snotel-map-data.ts';
 import { createTerrainSnotelMarkers } from '../snow/snotel-map-marker.ts';
 import { createSnotelMapReveal } from '../snow/snotel-map-view.ts';
+import { createTerrainSearchPin, readSearchPin } from './terrain-search-pin.ts';
 
 export const TERRAIN_FRAME_LOAD_TIMEOUT_MS = 15000;
 
@@ -335,6 +336,9 @@ export const startTerrainFrame = (maplibre: typeof MapLibre, { authorize = autho
 
     const prefersReducedMotion = () =>
         !!(window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches);
+    // The page's coordinate search pin; it outlives a map teardown so a
+    // rebuilt map draws it again.
+    const searchPin = createTerrainSearchPin({ post, reducedMotion: prefersReducedMotion });
 
     // The page-world compass (next to the 2D/3D toggle) renders live bearing and
     // pitch; feed it from the current camera, throttled to one post per frame.
@@ -408,6 +412,7 @@ export const startTerrainFrame = (maplibre: typeof MapLibre, { authorize = autho
     };
 
     const removeTerrain = () => {
+        searchPin.dispose();
         removeDrape();
         highlightBusy = false; highlightNext = null;
         cancelVectorRequests();
@@ -518,6 +523,7 @@ export const startTerrainFrame = (maplibre: typeof MapLibre, { authorize = autho
     // nothing.
     const suspendTerrain = () => {
         suspended = true;
+        searchPin.cancel();
         highlightBusy = false; highlightNext = null;
         removeDrape(); dropLentDrape();
         showNotice('');
@@ -2344,6 +2350,7 @@ export const startTerrainFrame = (maplibre: typeof MapLibre, { authorize = autho
                 // camera (see peakFeatureAt).
                 terrainMap.on('click', (event: MapMouseEvent) => {
                     if (map !== terrainMap || !event) return;
+                    if (searchPin.click(event)) return;
                     const feature = peakFeatureAt(event.point);
                     if (feature) showPeakPopup(feature);
                     else {
@@ -2379,6 +2386,7 @@ export const startTerrainFrame = (maplibre: typeof MapLibre, { authorize = autho
                     id: 'bpb-highlight', type: 'circle', source: 'bpb-highlight',
                     paint: { 'circle-radius': 8, 'circle-color': HIGHLIGHT_COLORS.distance, 'circle-stroke-color': '#ffffff', 'circle-stroke-width': 2 }
                 });
+                searchPin.install(terrainMap);
                 terrainMap.on('moveend', () => {
                     if (map !== terrainMap || suspended) return;
                     overlays?.refresh();
@@ -2635,6 +2643,10 @@ export const startTerrainFrame = (maplibre: typeof MapLibre, { authorize = autho
                 post('camera', { camera, requestId: data.requestId });
             }
         } else if (data.type === 'highlight') setHighlight(data.coordinates, data.series);
+        else if (data.type === 'searchPin') {
+            const message = readSearchPin(data);
+            if (message) searchPin.set(loaded && !suspended ? message : { ...message, focus: false });
+        }
         else if (data.type === 'resetNorth') {
             if (map && typeof map.easeTo === 'function') {
                 map.easeTo({ bearing: 0, pitch: 0, duration: prefersReducedMotion() ? 0 : 600 });

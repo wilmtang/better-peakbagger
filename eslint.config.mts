@@ -115,7 +115,7 @@ export default defineConfig([
         // it reaches a component only through the island adapter, while
         // explicit island owners may pass .svelte components into mountIsland.
         files: runtimeRoots.map(directory => `${directory}/**/*.{js,mjs,ts}`),
-        ignores: [...svelteModuleFiles, 'src/ui/svelte-island.ts', 'options/unit-settings.ts', 'src/weather/summit-cloud.ts'],
+        ignores: [...svelteModuleFiles, 'src/ui/svelte-island.ts', 'options/unit-settings.ts', 'src/weather/summit-cloud.ts', 'src/maps/coordinate-search.ts'],
         rules: {
             'no-restricted-imports': ['error', { patterns: [{
                 group: ['*.svelte', '*.svelte.ts', '*.svelte.js'],
@@ -124,7 +124,7 @@ export default defineConfig([
         },
     },
     {
-        files: ['options/unit-settings.ts', 'src/weather/summit-cloud.ts'],
+        files: ['options/unit-settings.ts', 'src/weather/summit-cloud.ts', 'src/maps/coordinate-search.ts'],
         rules: {
             'no-restricted-imports': ['error', { patterns: [{
                 group: ['*.svelte.ts', '*.svelte.js'],

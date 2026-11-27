@@ -15,6 +15,7 @@ import { sentinelTarget } from '../maps/sentinel-core.ts';
 import { overlayBounds } from '../maps/map-overlay-providers.ts';
 import { terrainFailure } from './terrain-failure.ts';
 import { TERRAIN_FRAME_KEEP_ALIVE_MS } from './terrain-lifecycle.ts';
+import { readSearchPin, type SearchPinMessage } from './terrain-search-pin.ts';
 
 interface TerrainInitData { [field: string]: unknown; }
 type LayerSnapshot = NonNullable<ReturnType<typeof readLayerSnapshot>>;
@@ -47,6 +48,9 @@ interface BasicRuntime { sendMessage?(message: unknown): Promise<{ ok?: boolean;
     let launchRevision = 0;
     let awaitingFrameReady = false;
     let latestLayers: LayerSnapshot | null = null;
+    // The page's coordinate search pin, replayed (without camera focus) to a
+    // frame that loads or resumes after the pin changed.
+    let latestSearchPin: SearchPinMessage | null = null;
     let pendingDrape: { bitmap: ImageBitmap; paint: VectorPaint } | null = null;
     let terrainEnabled: boolean | null | undefined = false;
     let terrainTheme = 'system';
@@ -580,6 +584,17 @@ interface BasicRuntime { sendMessage?(message: unknown): Promise<{ ok?: boolean;
                 postToPage('destroyed');
             } else if (data.type === 'highlight') {
                 postToFrame('highlight', { coordinates: data.coordinates, series: data.series });
+            } else if (data.type === 'searchPin') {
+                const message = readSearchPin(data);
+                if (!message) return;
+                // A page script can post here too. Placing a pin, moving the
+                // camera and opening the location menu need the user's own
+                // activation; removing one never does.
+                const active = navigator.userActivation?.isActive === true;
+                if (message.coordinates && !active) return;
+                const focus = message.focus && active;
+                latestSearchPin = { ...message, focus: false };
+                if (frameLoaded && !suspended) postToFrame('searchPin', { ...message, focus });
             } else if (data.type === 'resetNorth') {
                 postToFrame('resetNorth');
             } else if (data.type === 'prefetch') {
@@ -666,11 +681,13 @@ interface BasicRuntime { sendMessage?(message: unknown): Promise<{ ok?: boolean;
             pendingInit = null;
             frameLoaded = true;
             if (latestLayers) postToFrame('layers', { snapshot: latestLayers });
+            if (latestSearchPin) postToFrame('searchPin', { ...latestSearchPin });
             frame.style.opacity = '1';
             frame.style.pointerEvents = 'auto';
             postToPage('loaded', { navTop: data.navTop, camera: terrainCamera.clean(data.camera) });
         } else if (data.type === 'layerResume') {
             if (!suspended && frameLoaded && latestLayers) postToFrame('layers', { snapshot: latestLayers });
+            if (!suspended && frameLoaded && latestSearchPin) postToFrame('searchPin', { ...latestSearchPin });
         } else if (data.type === 'customTaskReply') {
             if (!suspended) postToPage('customTaskReply', { requestId: data.requestId, mapId: data.mapId, reply: data.reply });
         } else if (data.type === 'customLayerStatus') {
@@ -716,7 +733,8 @@ interface BasicRuntime { sendMessage?(message: unknown): Promise<{ ok?: boolean;
             window.postMessage({ __bpbMapLocation: true, type: data.type === 'locationContext' ? 'context' : 'dismiss',
                 map: 'terrain', latitude: data.latitude, longitude: data.longitude,
                 x: rect.left + data.x, y: rect.top + data.y,
-                ...(data.keyboard === true ? { keyboard: true } : {}) }, location.origin);
+                ...(data.keyboard === true ? { keyboard: true } : {}),
+                ...(data.type === 'locationContext' && data.source === 'search' ? { source: 'search' } : {}) }, location.origin);
         } else if (data.type === 'exit') {
             // Escape pressed while the cross-origin frame held focus. The page
             // never saw that key, so the frame asks for the ordinary return to

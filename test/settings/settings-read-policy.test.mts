@@ -23,6 +23,7 @@ const FAIL_SOFT = Object.freeze({
     ],
     'src/background/terrain-prefetch.ts': [{ count: 1, kind: 'safe-gate', reason: 'default-off terrain gate' }],
     'src/favorites/climber-favorite.ts': [{ count: 2, kind: 'display', reason: 'render favorite-source state' }],
+    'src/maps/coordinate-search.ts': [{ count: 1, kind: 'display', reason: 'resolve distance units for the passive distance-from-summit line' }],
     'src/maps/map-settings-bridge.ts': [{ count: 1, kind: 'display', reason: 'publish validated map settings for the BigMap and Peak-page bridges' }],
     'src/maps/peak-link-order.ts': [{ count: 1, kind: 'display', reason: 'restore passive planning-link order without fetching provider data' }],
     'src/profile/profile-units.ts': [{ count: 1, kind: 'display', reason: 'convert native profile readings without fetching data; defaults preserve native units' }],

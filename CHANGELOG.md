@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+- **Go to coordinates on a peak map.** The magnifier beside **Overlays** takes
+  a latitude and longitude in decimal, degrees-minutes-seconds or hemisphere
+  form, or a pasted Google Maps, OpenStreetMap, Peakbagger or `geo:` link. It
+  shows how it read the input before anything moves, then brings the point
+  into view (framing the summit too when it is near), pins it in 2D and 3D, and
+  says how far and which way it is from the summit. The point's elevation and
+  coordinates open in the same readout as a right-click. Searching happens on
+  the page; nothing is sent anywhere.
 - **Use your own Open-Meteo API key.** Weather still works without one. If you
   subscribe to an Open-Meteo API plan, paste its key in **Settings → General →
   Weather data** to use your plan's higher limits and support the project. The

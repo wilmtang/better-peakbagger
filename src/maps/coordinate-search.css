@@ -1,0 +1,70 @@
+/* Copyright (C) 2026 wilmtang <wilm.tang@outlook.com>
+ * SPDX-License-Identifier: AGPL-3.0-or-later */
+/* Go to coordinates. Renders inside the Overlays row (.bpb-map-layers), so it
+   inherits that root's light/dark tokens, font and its exclusion from the
+   site-wide dark-mode control overrides. */
+.bpb-map-layers .bpb-search-trigger {
+    position: relative; display: flex; align-items: center; justify-content: center; flex: none;
+    width: max(32px, calc(1.4em + 10px)); height: 32px; min-height: calc(1.4em + 10px); padding: 0;
+    border: 1px solid var(--bpb-layer-input-border); border-radius: 8px;
+    background: var(--bpb-layer-paper); box-shadow: 0 1px 3px #0002; color: var(--bpb-layer-ink); cursor: pointer;
+}
+.bpb-map-layers .bpb-search-trigger:hover { border-color: var(--bpb-layer-accent); }
+.bpb-map-layers .bpb-search-trigger:is(:active, [aria-expanded='true']) { background: color-mix(in srgb, var(--bpb-layer-accent) 7%, var(--bpb-layer-paper)); }
+.bpb-search-glyph { width: 16px; height: 16px; flex: none; }
+.bpb-search-pinned {
+    position: absolute; top: 4px; right: 4px; width: 6px; height: 6px; border-radius: 50%;
+    background: #1d5fd6; box-shadow: 0 0 0 1.5px var(--bpb-layer-paper);
+}
+.bpb-search-pinned[data-pinned='false'] { opacity: 0; }
+.bpb-map-layers[data-theme='dark'] .bpb-search-pinned { background: #79b8ff; }
+
+.bpb-search-panel {
+    position: absolute; top: max(38px, calc(1.4em + 16px)); left: var(--bpb-map-panel-left, 0);
+    width: var(--bpb-map-panel-width, 232px); max-height: var(--bpb-map-panel-max-height, none); overflow: auto;
+    padding: 8px; background: var(--bpb-layer-paper); border: 1px solid var(--bpb-layer-border);
+    border-radius: 8px; box-shadow: 0 2px 8px #0002;
+}
+.bpb-search-row { display: flex; gap: 6px; }
+.bpb-map-layers .bpb-search-input {
+    flex: 1; min-width: 0; height: 30px; min-height: calc(1.4em + 8px); padding: 3px 7px; margin: 0;
+    border: 1px solid var(--bpb-layer-input-border); border-radius: 8px;
+    background: var(--bpb-layer-input-bg); color: var(--bpb-layer-ink); font-variant-numeric: tabular-nums;
+}
+.bpb-map-layers .bpb-search-input::placeholder { color: var(--bpb-layer-muted); opacity: 1; }
+.bpb-map-layers .bpb-search-input[aria-invalid='true'] { border-color: var(--bpb-layer-error); }
+.bpb-map-layers .bpb-search-go {
+    flex: none; min-width: 40px; height: 30px; min-height: calc(1.4em + 8px); padding: 3px 10px; margin: 0;
+    border: 1px solid var(--bpb-layer-accent); border-radius: 8px;
+    background: var(--bpb-layer-accent); color: var(--bpb-layer-paper); font-weight: 600; cursor: pointer;
+}
+.bpb-map-layers .bpb-search-go:hover { background: color-mix(in srgb, var(--bpb-layer-accent) 88%, var(--bpb-layer-ink)); }
+/* Two reserved lines: a long error wraps without moving the controls. */
+.bpb-search-hint {
+    margin: 5px 1px 0; min-height: calc(2 * 1.35em); font-size: 12px; line-height: 1.35;
+    color: var(--bpb-layer-muted); font-variant-numeric: tabular-nums; overflow-wrap: anywhere;
+}
+.bpb-search-hint[data-invalid='true'] { color: var(--bpb-layer-error); }
+.bpb-search-result {
+    display: flex; align-items: center; justify-content: space-between; gap: 6px;
+    min-height: max(24px, calc(1.35em + 6px)); font-size: 12px; line-height: 1.35;
+}
+.bpb-search-summary { min-width: 0; color: var(--bpb-layer-ink); font-weight: 500; overflow-wrap: anywhere; }
+.bpb-map-layers .bpb-search-clear {
+    flex: none; min-height: 24px; padding: 2px 4px; margin: 0 -4px 0 0; border: 0; border-radius: 4px;
+    background: transparent; color: var(--bpb-layer-accent); font-size: 12px; text-decoration: underline; cursor: pointer;
+}
+.bpb-search-live { position: absolute; width: 1px; height: 1px; padding: 0; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+.bpb-map-layers .bpb-search :is(button, input):focus-visible { outline: 2px solid var(--bpb-layer-focus); outline-offset: 2px; }
+.bpb-map-layers .bpb-search-input:focus-visible { outline-offset: 0; }
+@media (pointer: coarse) {
+    .bpb-map-layers .bpb-search-trigger { width: 44px; min-height: 44px; }
+    .bpb-search-panel { top: max(50px, calc(1.4em + 16px)); }
+    .bpb-map-layers .bpb-search-input, .bpb-map-layers .bpb-search-go { min-height: 44px; font-size: 16px; }
+    .bpb-search-result { min-height: 44px; }
+    .bpb-map-layers .bpb-search-clear { min-height: 44px; }
+}
+@media (forced-colors: active) {
+    .bpb-search-pinned { background: Highlight; forced-color-adjust: none; }
+    .bpb-map-layers .bpb-search-go { border-color: ButtonText; }
+}

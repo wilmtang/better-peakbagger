@@ -626,6 +626,13 @@ The separate forecast action, when the peak weather card is enabled, retains
 the Open-Meteo behavior described above; opening the location menu itself makes
 no weather request.
 
+On peak pages, **Go to coordinates** reads the typed coordinate or pasted map
+link on the page itself; the text is never sent, logged or stored. Pressing Go
+moves the map and may open the same location readout for that point, which then
+makes the same Mapterhorn elevation and applicable layer requests as a
+right-click there, under the same limits. The pin lasts only while the page is
+open.
+
 The compact Layers menu offers independent overlays in native and supported 3D
 maps. Opening it makes no provider request. Enabling slope or public lands
 sends tile bounds to USGS 3DEP or PAD-US, with credentials and referrers omitted.
