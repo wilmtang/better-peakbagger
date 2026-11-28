@@ -142,6 +142,34 @@ test('pre-init reads and optimistic writes use the cleaned fallback', t => {
     assert.equal(posted.at(-1)?.kind, 'set');
 });
 
+test('confirmed() waits past the init timeout for the first bridge snapshot', async t => {
+    const { ownerWindow, onClose } = createTransport(t);
+    const timers = createTimers();
+    const client = PageSettingsClient.create({
+        fallback: { showSunMoon: true },
+        ownerWindow,
+        ownerLocation,
+        readyTimeoutMs: 20,
+        setTimer: timers.set,
+        clearTimer: timers.clear,
+    });
+    onClose(client.dispose);
+    let confirmed: PageSettingsValues | null = null;
+    void client.confirmed().then(settings => { confirmed = settings; });
+    const ready = client.init();
+    timers.advance(20);
+    assert.equal((await ready).showSunMoon, true, 'init settles on the fallback');
+    await Promise.resolve();
+    assert.equal(confirmed, null, 'a timeout is not a confirmed snapshot');
+    ownerWindow.dispatchEvent(new MessageEvent('message', {
+        source: ownerWindow,
+        origin: ownerLocation.origin,
+        data: { __bpb: true, dir: 'toPage', settings: { showSunMoon: false }, snapshotRevision: 1, throughRequestId: 0 },
+    }));
+    assert.equal((await client.confirmed()).showSunMoon, false);
+    assert.equal(confirmed!.showSunMoon, false);
+});
+
 test('refresh requests an authoritative snapshot until the client is disposed', async t => {
     const fixture = await setup(t);
     const before = fixture.posted.length;

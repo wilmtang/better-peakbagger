@@ -1,13 +1,14 @@
 # Sun and Moon position calculator
 
 Better Peakbagger adds an offline astronomical Sun and Moon calculator to
-validated Peak Dynamic Maps and saved-ascent GPX analysis. It reports apparent
+validated Peak Dynamic Maps, saved-ascent GPX analysis, and saved ascents
+without a GPS track. It reports apparent
 Sun and Moon azimuth and elevation, level-horizon sunrise and sunset, Moon phase
 and illuminated percentage, and a compass that stays aligned with the visible
 2D or 3D map.
 
-**Settings → General → Show Sun & Moon** hides the section on both supported
-surfaces and updates open pages. It is on by default, saved in `storage.sync`,
+**Settings → General → Show Sun & Moon** hides the section on every supported
+surface and updates open pages. It is on by default, saved in `storage.sync`,
 and included in settings export/import and GitHub settings backup.
 
 It does **not** predict whether nearby terrain blocks either object, cast
@@ -35,6 +36,23 @@ The **Sun & Moon** disclosure is collapsed by default and never overlays a map.
   the pointer leaves; click, touch, or keyboard selection fixes
   the route point. Replacing the native map keeps a still-valid chart selection,
   while loading, failure, or route invalidation clears the old subject.
+- On a saved ascent without a GPS track, `src/sun/ascent-summit-sun.ts`
+  shows the same collapsed ascent card at the summit. The GPX Analyzer calls
+  it only when it finds no track link, so a page has exactly one owner. The
+  strict saved-ascent reader shared with the weather archive must find one
+  summit and a complete ascent date, or no card is shown. Nothing is shown or
+  read until the settings bridge confirms the preference; defaults never
+  stand in for it. The summit coordinates come from the native peak page,
+  read only while the setting is on. A failure leaves the cause openable in
+  the card with **Try again**, which keeps its place and focus while it
+  retries. Hiding the card or leaving through the back/forward cache abandons
+  a pending read; a resolved summit is kept. The weather archive reads the
+  same peak page separately, because the two cards run in different worlds.
+  The card is appended to the summary column of the ascent table split,
+  following the split if it appears later. Without a split it sits once after
+  the native tables and is never re-anchored there, so it cannot chase the
+  weather card, which re-places itself in that spot. The date is fixed and the
+  time is a labelled preview, initially noon, as for an untimed GPX point.
 - Full Screen maps, activity capture, editors, lists, the popup, and Settings do
   not get a calculator.
 

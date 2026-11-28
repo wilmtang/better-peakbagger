@@ -71,6 +71,9 @@ export const createPageSettingsClient = <TimerId = ReturnType<typeof globalThis.
     const writeFailureSubscribers = new Set<PageSettingsWriteFailureSubscriber>();
     let resolveReady!: (value: PageSettingsValues | null) => void;
     const ready = new Promise<PageSettingsValues | null>(resolve => { resolveReady = resolve; });
+    // Unlike init(), never settles on the fallback: only a bridge snapshot.
+    let resolveConfirmed!: (value: PageSettingsValues) => void;
+    const confirmedReady = new Promise<PageSettingsValues>(resolve => { resolveConfirmed = resolve; });
 
     const failureMessage = (value: unknown): string => (typeof value === 'string' && value.trim() && value.length <= 200
         ? value.trim()
@@ -149,7 +152,7 @@ export const createPageSettingsClient = <TimerId = ReturnType<typeof globalThis.
                 // false timeout.
                 if (wasPending) settleThrough(data.requestId);
                 if (accepted || wasPending) recompute();
-                if (accepted) resolveReady(settings);
+                if (accepted) { resolveReady(settings); resolveConfirmed(settings!); }
                 return;
             }
             fail(data.requestId, data.message);
@@ -158,6 +161,7 @@ export const createPageSettingsClient = <TimerId = ReturnType<typeof globalThis.
         if (!acceptSnapshot(data)) return;
         recompute();
         resolveReady(settings);
+        resolveConfirmed(settings!);
     };
     ownerWindow.addEventListener('message', receive);
 
@@ -196,6 +200,10 @@ export const createPageSettingsClient = <TimerId = ReturnType<typeof globalThis.
             return settings;
         },
         get: (): PageSettingsValues => settings || safeFallback,
+        // Resolves with the first snapshot the isolated bridge confirms. Use it
+        // where a setting gates a request, so a slow bridge cannot substitute
+        // defaults. A bridge that never answers leaves it pending.
+        confirmed: (): Promise<PageSettingsValues> => confirmedReady,
         refresh: (): boolean => {
             if (disposed) return false;
             ownerWindow.postMessage({ __bpb: true, dir: 'toCS', kind: 'get' }, ownerLocation.origin);

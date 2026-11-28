@@ -317,12 +317,17 @@ acknowledgement cannot silently replay a possible delivery.
 - Peak pages calculate from the already validated summit coordinate. GPX pages
   calculate from the selected route point, its valid timestamp when present,
   and otherwise only a complete saved ascent date plus an ephemeral preview
-  time.
+  time. A saved ascent without a GPS track calculates at its summit on the
+  complete ascent date, also with an ephemeral preview time.
 - Timezone lookup and astronomy run locally with packaged `tz-lookup` and
   SunCalc code. The displayed Moon position, phase, and illuminated percentage
-  use the same selected instant as the Sun position. The calculator makes no
-  request, adds no permission or storage key, and does not persist its
-  coordinate, date, time, bearing, or result.
+  use the same selected instant as the Sun position. The calculator adds no
+  permission or storage key and does not persist its coordinate, date, time,
+  bearing, or result. Its only request is on a saved ascent without a GPS
+  track: once the extension confirms **Show Sun & Moon** is on, it reads the
+  matching Peakbagger peak page for the summit coordinates, without a
+  referrer. It reads again only after an abandoned or failed read. Nothing
+  leaves Peakbagger.
 - Opening or moving the calculator cannot start 3D or another provider request.
   If 3D is already open, the calculator receives only the accepted map bearing
   so its decorative compass follows the view.

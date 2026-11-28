@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- **Sun & Moon on every saved ascent.** An ascent without a GPS track now shows
+  sunrise, sunset and the Sun and Moon at its summit on the ascent date, below
+  the summary. Move the time slider to explore the day, as on a GPX ascent.
 - **Instagram links work in loaded posts.** Clicking the author's profile,
   **View more on Instagram** or another link inside a loaded post now opens
   it in a new tab instead of doing nothing. The report stays where it

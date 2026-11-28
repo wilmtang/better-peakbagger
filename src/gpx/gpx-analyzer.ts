@@ -47,6 +47,7 @@ import { gpxPanelCss } from './gpx-panel-css.ts';
 import { ascentPage as AscentPage } from '../ascent/ascent-page.ts';
 import { sunState as SunState, type SunStateSnapshot } from '../sun/sun-state.ts';
 import { sunCalculator as SunCalculator, type SunCalculator as SunCalculatorControl } from '../sun/sun-calculator.ts';
+import { ascentSummitSun as AscentSummitSun } from '../sun/ascent-summit-sun.ts';
 import { createGpxTimeCursorPublisher } from './gpx-time-cursor.ts';
 
 type ChartSeries = 'distance' | 'time';
@@ -265,7 +266,13 @@ const run = async () => {
         const gpxLink = Array.from(document.querySelectorAll('a')).find(a =>
             (a.textContent || '').includes('Download this GPS track')
             || /GPXFile\.aspx|GetAscentGPX\.aspx/i.test(a.getAttribute('href') || ''));
-        if (!gpxLink) return;
+        // Without a stored track, Sun & Moon still has the summit and the
+        // ascent date. This predicate keeps exactly one owner per page, and
+        // the summit card takes over BPB: nothing below runs on this path.
+        if (!gpxLink) {
+            await AscentSummitSun.mount({ pageSettings: BPB });
+            return;
+        }
 
         await BPB.init();
 

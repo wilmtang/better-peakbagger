@@ -84,9 +84,10 @@ peak and Full Screen maps in 2D or supported 3D. Nearby stations describe their 
 conditions can differ. **Settings → General → Show SNOTEL** disables the whole
 feature independently of weather. [Nearby snow guide](docs/nearby-snow.md).
 
-Check sunrise, sunset, Moon phase, and Sun and Moon directions on a peak map
-or GPX route with the offline **Sun & Moon** calculator. Move the time slider
-to explore the light throughout the day. Times assume a level horizon and do
+Check sunrise, sunset, Moon phase, and Sun and Moon directions on a peak map,
+a GPX route, or the summit of a saved ascent without a track with the offline
+**Sun & Moon** calculator. Move the time slider to explore the light throughout
+the day. Times assume a level horizon and do
 not account for terrain shadows.
 [Weather guide](docs/weather.md) · [Sun and Moon guide](docs/sun-position.md)
 

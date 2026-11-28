@@ -77,11 +77,26 @@ export interface SunCalculator {
     readonly setTheme: (theme?: string | null) => void;
     readonly setUnavailable: (
         message?: string | null,
-        options?: { expandable?: boolean; summaryText?: string },
+        options?: SunUnavailableOptions,
     ) => void;
     readonly setPrompt: (message?: string | null) => void;
     readonly setExpanded: (expanded: boolean) => void;
     readonly dispose: () => void;
+}
+
+export interface SunUnavailableAction {
+    readonly label: string;
+    // While busy the action stays focusable and announces that it is unavailable.
+    readonly busy?: boolean;
+    readonly run: () => void;
+}
+
+export interface SunUnavailableOptions {
+    expandable?: boolean;
+    summaryText?: string;
+    headerText?: string;
+    // Shown below the message only in an expandable unavailable state.
+    action?: SunUnavailableAction | null;
 }
 
 interface PendingCompass {
@@ -163,7 +178,7 @@ const MOON_VISIBILITY_ARC_RADIUS = 28;
 const eventDaySuffix = (relation: string | null | undefined): string =>
     relation === 'previous-day' ? ' (previous day)'
         : relation === 'next-day' ? ' (next day)' : '';
-const compactDate = (date: string): string => {
+export const compactDate = (date: string): string => {
     const [, month, day] = date.split('-').map(Number);
     const name = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'][month - 1];
     return `${name} ${day}`;
@@ -510,13 +525,29 @@ export function createSunCalculator<
         'Astronomical Sun and Moon positions. Nearby terrain may block either object from view.');
     const empty = element('p', 'bpb-sun-calculator__empty');
     empty.hidden = true;
+    const emptyAction = element('button', 'bpb-sun-calculator__action');
+    emptyAction.type = 'button';
+    emptyAction.hidden = true;
+    let runEmptyAction: (() => void) | null = null;
+    // A busy action keeps focus; a hidden one hands it to the disclosure.
+    const setEmptyAction = (action: SunUnavailableAction | null) => {
+        const focused = emptyAction.ownerDocument.activeElement === emptyAction;
+        runEmptyAction = action && !action.busy ? action.run : null;
+        emptyAction.hidden = !action;
+        emptyAction.textContent = action?.label ?? '';
+        if (action?.busy) emptyAction.setAttribute('aria-disabled', 'true');
+        else emptyAction.removeAttribute('aria-disabled');
+        if (focused && !action) toggle.focus({ preventScroll: true });
+    };
+    const onEmptyAction = () => runEmptyAction?.();
+    emptyAction.addEventListener('click', onEmptyAction);
     const status = element('div', 'bpb-sun-calculator__status');
     status.setAttribute('role', 'status');
     status.setAttribute('aria-live', 'polite');
     status.setAttribute('aria-atomic', 'true');
     reading.append(compass, facts, events, limitation);
     layout.append(controls, reading);
-    panel.append(layout, empty, status);
+    panel.append(layout, empty, emptyAction, status);
     root.append(toggle, panel);
     mount.append(root);
 
@@ -676,18 +707,24 @@ export function createSunCalculator<
 
     const showUnavailable = (
         message?: string | null,
-        { expandable = false, summaryText = 'Unavailable' }: { expandable?: boolean; summaryText?: string } = {},
+        {
+            expandable = false,
+            summaryText = 'Unavailable',
+            headerText = 'Rise and set times unavailable',
+            action = null,
+        }: SunUnavailableOptions = {},
     ) => {
         const text = message || 'Sun position is unavailable.';
         const reserveLayout = mode === 'gpx' && expandable;
         summary.textContent = summaryText;
         summary.removeAttribute('title');
-        setHeaderEvents(null, 'Rise and set times unavailable');
+        setHeaderEvents(null, headerText);
         setLayoutPresentation({ hidden: !reserveLayout, placeholder: reserveLayout });
         controls.hidden = false;
         reading.hidden = false;
         empty.hidden = false;
         empty.textContent = text;
+        setEmptyAction(expandable ? action : null);
         directionValue.textContent = '';
         elevationValue.textContent = '';
         elevationFact.hidden = true;
@@ -736,6 +773,7 @@ export function createSunCalculator<
         reading.hidden = true;
         empty.hidden = false;
         empty.textContent = message;
+        setEmptyAction(null);
         directionValue.textContent = '';
         elevationValue.textContent = '';
         elevationFact.hidden = true;
@@ -806,6 +844,7 @@ export function createSunCalculator<
         reading.hidden = false;
         empty.hidden = true;
         empty.textContent = '';
+        setEmptyAction(null);
         slider.disabled = false;
         setSliderMinute(state.minute);
         slider.setAttribute('aria-valuetext', `${clock} ${label}`);
@@ -952,6 +991,7 @@ export function createSunCalculator<
             toggle.removeEventListener('click', onToggle);
             if (dateInput) dateInput.removeEventListener('change', onDateInput);
             slider.removeEventListener('input', onTimeInput);
+            emptyAction.removeEventListener('click', onEmptyAction);
             framePending = false;
             previewFramePending = false;
             if (frameHandle !== null) cancelFrame(frameHandle);

@@ -140,9 +140,10 @@ Classic browser entry points become self-contained IIFE bundles. ES imports
 determine module evaluation order inside a bundle. Chart.js and marked remain
 copied browser globals ordered by the manifest. `tz-lookup` is bundled directly
 into its content-script consumers so page code cannot clobber the offline
-resolver. SunCalc is bundled only into the MAIN-world GPX Analyzer and Peak-map
-consumers for Sun and Moon position, Sun rise/set, and Moon phase; their shared
-scoped stylesheet is listed only on those two manifest entries. The extension-owned
+resolver. SunCalc is bundled only into the MAIN-world GPX Analyzer (which
+also owns the track-less saved-ascent summit card) and Peak-map consumers for
+Sun and Moon position, Sun rise/set, and Moon phase; their shared scoped
+stylesheet is listed only on those two manifest entries. The extension-owned
 terrain frame is a native module that directly
 imports MapLibre's copied main ESM artifact; its main module, module worker, and
 shared module remain separate, unmodified package artifacts.
@@ -170,7 +171,7 @@ There is no parallel raw-source worker list and no `importScripts` fallback.
 | Wildfire data and rendering | `src/maps/wildfire-core.ts`, `src/maps/wildfire-client.ts`, `src/maps/wildfire-session.ts`, `src/maps/wildfire-leaflet.ts`, `src/terrain/terrain-wildfires.ts` | Fixed WF-only NIFC queries, validated public identities/geometry and independent component freshness; bounded page-memory viewport transactions owned by the visible renderer. Typed metadata alone crosses the frame bridge, with retry-only actions and no privileged API exposure. Native vectors retain priority. |
 | Map location menu | `src/maps/map-location-menu.ts`, `src/maps/map-elevation.ts`, `src/maps/peak-weather-map.ts` | Shared MAIN-world coordinates and approximate terrain elevation on native and 3D maps; explicit right-click, bounded credential-free Mapterhorn reads and tab-memory tiles. Independent of weather/3D opt-outs; forecast requests stay with the isolated peak weather card. |
 | Peak card layout | `src/maps/peak-cards.ts`, `src/ui/peak-card-layout.ts` | Isolated owner of standalone Sun & Moon, weather and snow column placement, row ordering and disclosures. Uses schema-validated synced settings and the worker's patch queue; never widens page-world settings writes. The MAIN-world sun calculator retains its native disclosure handler. Native map and legend remain outside the reorderable rows. |
-| Mountain time and Sun/Moon planning | `src/time/mountain-time.ts`, `src/sun/sun-position.ts`, `src/sun/sun-state.ts`, `src/sun/sun-calculator.ts` | Pure offline zone/civil-time and astronomy policy plus ephemeral Peak/GPX interaction state and shared DOM presentation; no storage or network owner |
+| Mountain time and Sun/Moon planning | `src/time/mountain-time.ts`, `src/sun/sun-position.ts`, `src/sun/sun-state.ts`, `src/sun/sun-calculator.ts`, `src/sun/ascent-summit-sun.ts` | Pure offline zone/civil-time and astronomy policy plus ephemeral Peak/GPX interaction state and shared DOM presentation; no storage owner. The track-less ascent card alone reads the native peak page for summit coordinates |
 | Terrain lifecycle, bridge, and renderer | `src/terrain/terrain-coordinator.ts`, `src/terrain/terrain-lifecycle.ts`, `src/terrain/terrain-map.ts`, `src/terrain/terrain-frame.ts`, `src/terrain/terrain-frame-runtime.ts` | Shared MAIN-world state machine and parked-frame TTL, trusted-event activation in the isolated bridge, a feature-gated extension-frame entry, and the renderer runtime |
 | Full Screen and Peak maps | `src/maps/big-map.ts`, `src/maps/peak-map.ts` | MAIN-world native-map coordinators |
 | Peakbagger document lifecycle | `src/ui/page-lifecycle.ts` | Shared persisted `pagehide` suspend, `pageshow` revalidation, and non-persisted terminal disposal for analyzer, map, and upload surfaces |
