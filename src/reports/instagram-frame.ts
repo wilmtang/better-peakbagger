@@ -138,7 +138,9 @@ void (async () => {
         // Retain Instagram's own origin so its lazy video-loader requests stay
         // same-origin. The cross-origin provider cannot access this packaged
         // wrapper or Peakbagger, or remove its sandbox. CSP pins frame navigation
-        // to Instagram; popups, forms and top navigation remain sandboxed.
+        // to Instagram; forms and top navigation remain sandboxed. Provider
+        // links (profile, View more) open in an ordinary new tab: popups escape
+        // the sandbox so Instagram works there, but cannot reach this tab.
         // Give the provider its real width while the parent is still hidden,
         // so its caption-inclusive height is measured at the intended size.
         frame.hidden = false;

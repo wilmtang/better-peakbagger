@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- **Instagram links work in loaded posts.** Clicking the author's profile,
+  **View more on Instagram** or another link inside a loaded post now opens
+  it in a new tab instead of doing nothing. The report stays where it
+  was.
 - **Go to coordinates on a peak map.** The magnifier beside **Overlays** takes
   a latitude and longitude in decimal, degrees-minutes-seconds or hemisphere
   form, or a pasted Google Maps, OpenStreetMap, Peakbagger or `geo:` link. It

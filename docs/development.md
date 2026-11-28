@@ -485,7 +485,8 @@ from a disposable copy and must fail on observed execution.
 `instagram` uses real packaged extension frames with a local HTTPS provider
 behind a deny-by-default test proxy. It checks no contact before activation,
 cross-origin sandbox isolation, same-origin lazy video loading, blocked provider
-forms/popups/top navigation, native captions, bounded one-time sizing, per-post loading, consent, cancellation/error/retry,
+forms/top navigation, provider links that open an unsandboxed tab without
+navigating the report or its wrapper, native captions, bounded one-time sizing, per-post loading, consent, cancellation/error/retry,
 keyboard focus and geometry at 1000/375×900 in both themes and enlarged text;
 editor paste and Markdown retention use 1280/375×900. The provider and native
 form are fixtures. `--live` instead loads a public post, author-linked Reel and

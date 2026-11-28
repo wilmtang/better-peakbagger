@@ -1253,9 +1253,11 @@ narrower than 320 pixels retain the external-link fallback. Changing editor
 modes, hiding an ignored report, or leaving the page unloads its player.
 
 Instagram controls availability and may require login or reject private,
-deleted or non-embeddable posts. The external link remains available. The player
-does not gain popups, forms, top-level navigation, Peakbagger access or extension
-APIs; opening Instagram itself is the separate link beside the load control.
+deleted or non-embeddable posts. The external link remains available. Links
+inside the player, such as the author's profile or **View more on Instagram**,
+open in a new tab, where Instagram works normally. The player itself does not
+gain forms, top-level navigation, Peakbagger access or extension APIs, and its
+new tabs cannot navigate the report's tab.
 
 ### Dark mode
 
@@ -1277,8 +1279,9 @@ BPB keeps the player's viewport width unchanged when loading completes, avoiding
 the resize race that could leave Next available after the final video.
 
 Run `npm run verify -- instagram` for the real packaged Chrome/Firefox fixture
-matrix, including a same-origin lazy video loader and blocked parent/top access,
-forms, popups and navigation. `npm run verify -- instagram --live` checks public
+matrix, including a same-origin lazy video loader, blocked parent/top access,
+forms and navigation, and provider links that open an unsandboxed new tab
+without navigating the report. `npm run verify -- instagram --live` checks public
 post/Reel rendering, native captions, muted Reel playback and all ten slides of
 the mixed carousel from the reported Mount Jefferson ascent, including its
 final video's decoded frames and advancing playback. Avatar images cannot
@@ -1387,6 +1390,8 @@ runs inside a separate sandbox retaining only Instagram's own origin, without
 extension APIs or Peakbagger-origin access. This permits Instagram's lazy video
 loader; an opaque origin makes that request fail CORS and leaves carousel videos
 blank. Scripts and same-origin access apply only inside the cross-origin provider
-frame; forms, popups and top navigation remain blocked. The wrapper's CSP pins
+frame; forms and top navigation remain blocked. Popups are allowed and escape
+the sandbox so provider links open as ordinary Instagram tabs; they gain no
+access to the wrapper, Peakbagger or extension APIs. The wrapper's CSP pins
 frame navigation to Instagram, and size messages require its exact origin and
 actual child window. No remote script is loaded into the wrapper itself.

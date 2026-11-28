@@ -933,7 +933,8 @@ Instagram. The provider receives its post URL through a no-referrer sandbox
 that permits scripts and retains only Instagram's own origin, so its video
 loader can make same-origin requests. It remains cross-origin from the packaged
 wrapper and Peakbagger, without access to the Peakbagger document,
-extension APIs, popups, forms or top-level navigation. BPB performs no oEmbed API
+extension APIs, forms or top-level navigation. Links you click inside the
+player open in an ordinary new tab. BPB performs no oEmbed API
 lookup, proxying or provider-content scraping. The persistent network rule blocks
 Instagram resources initiated by Peakbagger; loading a post never unlocks the
 whole tab. Protection does not cover readers without BPB or a pre-existing

@@ -28,7 +28,7 @@ test('the isolated captioned player retains only Instagram’s origin and authen
         await waitFor(dom,()=>frame.hasAttribute('src'));
         assert.deepEqual(JSON.parse(JSON.stringify(sent)),[{type:'INSTAGRAM_FRAME_CLAIM',token}]);
         assert.equal(frame.src,url+'embed/captioned/');
-        assert.equal(frame.getAttribute('sandbox'),'allow-scripts allow-same-origin');
+        assert.equal(frame.getAttribute('sandbox'),'allow-scripts allow-same-origin allow-popups allow-popups-to-escape-sandbox');
         assert.match(dom.window.document.querySelector<HTMLMetaElement>('meta[http-equiv="Content-Security-Policy"]')!.content,
             /frame-src https:\/\/www\.instagram\.com;/, 'the provider cannot navigate into the extension or Peakbagger origin');
         assert.equal(frame.getAttribute('referrerpolicy'),'no-referrer');

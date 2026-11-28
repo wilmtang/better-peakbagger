@@ -787,7 +787,9 @@ issue a one-use capability tied to one tab, source document and private active
 load nonce. The packaged `reports/instagram.html` wrapper consumes that grant;
 only its sandboxed cross-origin child frame runs provider code. It retains
 Instagram's own origin (`allow-scripts allow-same-origin`) because carousel video
-loaders make same-origin requests that fail CORS from an opaque origin. The
+loaders make same-origin requests that fail CORS from an opaque origin. Provider
+links open in a new tab (`allow-popups allow-popups-to-escape-sandbox`); forms
+and top navigation stay blocked in the frame. The
 wrapper's CSP confines child navigation to `https://www.instagram.com`. It has no
 Peakbagger-origin access or extension APIs. No API token, oEmbed lookup, remote
 extension code or proxy is involved. Native post loading requires no Instagram

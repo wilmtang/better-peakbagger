@@ -26,7 +26,7 @@ type PageFn = <T>(fn: (arg: never) => T, arg?: unknown) => Promise<Awaited<T>>;
 type Box = { x: number; y: number; width: number; height: number };
 interface PlayerVideo { ready: number; width: number; time: number; frames: number }
 interface PlayerState { title: string; text: string; captionLength: number; captionBottom: number | undefined; viewportHeight: number;
-    parentBlocked?: string; topBlocked?: string; popupBlocked?: string; navigationBlocked?: string; playerError?: string; extensionApi?: string;
+    parentBlocked?: string; topBlocked?: string; navigationBlocked?: string; playerError?: string; extensionApi?: string;
     theme: string | null; background: string; next: boolean; mediaFilters: string[]; images: number; videos: PlayerVideo[];
     carousel: { slides: number; index: number } }
 interface CardGeometry { button: Box; card: Box; others: Box[]; heading: Box; following: Box; scroll: number }
@@ -48,7 +48,7 @@ function readPlayer(): PlayerState {
         captionLength:document.querySelector('.Caption')?.textContent?.trim().length||0,
         captionBottom:document.querySelector('.Caption')?.getBoundingClientRect().bottom,viewportHeight:window.innerHeight,
         parentBlocked:document.body.dataset.parentBlocked,topBlocked:document.body.dataset.topBlocked,
-        popupBlocked:document.body.dataset.popupBlocked,navigationBlocked:document.body.dataset.navigationBlocked,
+        navigationBlocked:document.body.dataset.navigationBlocked,
         playerError:document.body.dataset.playerError,extensionApi:document.body.dataset.extensionApi,
         theme:document.documentElement.dataset.bpbInstagramTheme||null,background:getComputedStyle(document.body).backgroundColor,
         next:!!document.querySelector('[aria-label="Next"]')?.getClientRects().length,
@@ -124,10 +124,10 @@ export async function verifyInstagram(kind: string,{live=false,screenshots,displ
             .replace('</main>','<div id="following" style="clear:both">Following native content</div></main>');
         const edit=await readFile(path.join(projectRoot,'test/fixtures/pages/climber-ascentedit.html'),'utf8');
         const video=await readFile(path.join(projectRoot,'store-assets/showcase-activity-capture.mp4'));
-        let held=true,requests=0,connects=0,videoLoads=0,formSubmissions=0;const waiting=new Set<HeldResponse>(),sockets=new Set<Socket>();
+        let held=true,requests=0,connects=0,videoLoads=0,formSubmissions=0,profileForms=0,peakbaggerEscapes=0;const profileOpeners: string[]=[];const waiting=new Set<HeldResponse>(),sockets=new Set<Socket>();
         const provider=(response: HeldResponse)=>{
             response.writeHead(200,{'content-type':'text/html','cache-control':'no-store'});
-            response.end('<html><head><meta name="viewport" content="width=device-width"><style>body{font:16px system-ui;margin:0;background:white;color:#1c1e21}.Embed{overflow:hidden}.Embed ul{display:flex;list-style:none;margin:0;padding:0;transition:none}.Embed li{flex:0 0 100%;min-width:0;height:260px}.Header,.Caption{padding:8px}.Embed video{width:400px;max-width:100%}</style></head><body><div class="Embed"><h2 class="Header">Fixture Instagram post</h2><p>Provider content</p>'
+            response.end('<html><head><meta name="viewport" content="width=device-width"><style>body{font:16px system-ui;margin:0;background:white;color:#1c1e21}.Embed{overflow:hidden}.Embed ul{display:flex;list-style:none;margin:0;padding:0;transition:none}.Embed li{flex:0 0 100%;min-width:0;height:260px}.Header,.Caption{padding:8px}.Embed video{width:400px;max-width:100%}</style></head><body><div class="Embed"><h2 class="Header">Fixture Instagram post <a id="fixture-profile" href="https://www.instagram.com/fixture-profile" target="_blank">View profile</a> <a id="fixture-profile-opener" href="https://www.instagram.com/fixture-profile" target="_blank" rel="opener">View more</a></h2><p>Provider content</p>'
                 +(response.bpbCaptioned?'<p class="Caption">An author caption, included by the provider after loading.</p>':'')
                 +'<ul><li>Photo slot</li><li><div id="fixture-player"></div></li></ul><button aria-label="Go back">Previous</button><button aria-label="Next">Next slide</button></div>'
                 +'<script>try{parent.document.body;document.body.dataset.parentBlocked="no"}catch{document.body.dataset.parentBlocked="yes"}'
@@ -137,7 +137,6 @@ export async function verifyInstagram(kind: string,{live=false,screenshots,displ
                 +'const move=()=>{list.style.transform=`translateX(${-index*innerWidth}px)`;next.hidden=index>=1;back.hidden=index<=0;};move();back.onclick=()=>{index--;move()};'
                 +'document.querySelector("[aria-label=Next]").onclick=async()=>{index++;move();'
                 +'try{top.location.href="https://www.peakbagger.com/escape";document.body.dataset.navigationBlocked="no"}catch{document.body.dataset.navigationBlocked="yes"}'
-                +'try{document.body.dataset.popupBlocked=window.open("https://www.instagram.com/escape")?"no":"yes"}catch{document.body.dataset.popupBlocked="yes"}'
                 +'const form=document.createElement("form");form.action="https://www.instagram.com/fixture-form";document.body.append(form);form.requestSubmit();'
                 +'try{const response=await fetch("https://www.instagram.com/fixture-video-source");if(!response.ok)throw Error("video loader");'
                 +'const video=document.createElement("video");video.src=(await response.json()).src;video.muted=true;video.controls=true;video.loop=true;video.style.width="400px";video.style.maxWidth="100%";'
@@ -154,6 +153,13 @@ export async function verifyInstagram(kind: string,{live=false,screenshots,displ
                 if(url==='/fixture-video-source'){videoLoads++;response.writeHead(200,{'content-type':'application/json'});response.end(JSON.stringify({src:'https://www.instagram.com/fixture-video.mp4'}));return;}
                 if(url==='/fixture-video.mp4'){response.writeHead(200,{'content-type':'video/mp4'});response.end(video);return;}
                 if(url.startsWith('/fixture-form')){formSubmissions++;response.writeHead(204);response.end();return;}
+                // A provider link's new tab. Its form submits only if the tab
+                // escaped the provider sandbox (Instagram login, comments). With
+                // an opener it also tries to navigate the Peakbagger tab away.
+                if(url==='/fixture-profile')return send('<html><body><p>Fixture profile</p><form action="https://www.instagram.com/fixture-profile-form"><input type="hidden" name="opener"></form><script>'
+                    +'const form=document.forms[0];form.elements.opener.value=window.opener?"yes":"no";'
+                    +`if(window.opener){try{window.opener.top.location.href="${origin}/escape?target=top"}catch{}try{window.opener.parent.location.href="${origin}/escape?target=wrapper"}catch{}}form.requestSubmit();</script></body></html>`);
+                if(url.startsWith('/fixture-profile-form')){profileForms++;profileOpeners.push(new URL(url,'https://www.instagram.com').searchParams.get('opener')||'');response.writeHead(204);response.end();return;}
                 response.bpbCaptioned=url.split('?')[0].endsWith('/embed/captioned/');
                 requests++;if(held){waiting.add(response);response.on('close',()=>waiting.delete(response));}else provider(response);return;
             }
@@ -163,6 +169,7 @@ export async function verifyInstagram(kind: string,{live=false,screenshots,displ
                 return send(saved.replaceAll(POST,livePosts[index]||POST));
             }
             if(url.startsWith('/other'))return send('<html><body>Other page</body></html>');
+            if(url.startsWith('/escape'))peakbaggerEscapes++;
             response.writeHead(404);response.end();
         });
         resources.defer('Instagram fixture',()=>closeServer(server));await listenServer(server,0,'127.0.0.1');
@@ -186,7 +193,8 @@ export async function verifyInstagram(kind: string,{live=false,screenshots,displ
             screenshot: (file: string) => Promise<unknown>,optionsShot: (width: number, file?: string | false) => Promise<{ width: number; height: number }>,
             optionKey: () => Promise<unknown>,version: string,player: () => Promise<PlayerState>,play: () => Promise<unknown>,
             hover: (selector: string) => Promise<unknown>,press: (value: string) => Promise<unknown>,nextSlide: (force?: boolean) => Promise<unknown>,
-            previousSlide: () => Promise<unknown>,providerEvaluate: PageFn,displayConfig: (data: object) => Promise<unknown>;
+            previousSlide: () => Promise<unknown>,providerEvaluate: PageFn,displayConfig: (data: object) => Promise<unknown>,
+            openProviderLink: (selector: string) => Promise<unknown>;
         if(kind==='chrome') {
             // Loaded here so the Firefox path does not need Playwright installed.
             const {launchVerificationChrome,PEAKBAGGER_HOST_RULE}=await import('./verification-launch.mts');
@@ -212,6 +220,9 @@ export async function verifyInstagram(kind: string,{live=false,screenshots,displ
             player=()=>providerEvaluate(readPlayer) as Promise<PlayerState>;
             displayConfig=data=>page.frames().find(f=>f.url().includes('/reports/instagram.html'))!.evaluate(next=>document.documentElement.setAttribute('data-bpb-verification-display',JSON.stringify(next)),data);
             previousSlide=async()=>{const inner=page.frames().find(f=>f.url().includes('/reports/instagram.html'))!.childFrames()[0];await inner.locator('[aria-label="Go back"]').click();};
+            openProviderLink=async selector=>{const inner=page.frames().find(f=>f.url().includes('/reports/instagram.html'))!.childFrames()[0];
+                const before=profileForms,opened=context.waitForEvent('page');opened.catch(()=>{});await inner.locator(selector).click();const popup=await opened;
+                try{await waitForCondition(()=>profileForms,{description:`${selector} opened an unsandboxed tab`,isReady:count=>count>before});}finally{await popup.close();await page.bringToFront();}};
             nextSlide=async(force=false)=>{const inner=page.frames().find(f=>f.url().includes('/reports/instagram.html'))!.childFrames()[0];
                 if(force)await inner.evaluate(()=>document.querySelector<HTMLElement>('[aria-label="Next"]')?.click());else await inner.locator('[aria-label="Next"]').click();};
             play=async()=>{const inner=page.frames().find(f=>f.url().includes('/reports/instagram.html'))!.childFrames()[0];
@@ -260,6 +271,11 @@ export async function verifyInstagram(kind: string,{live=false,screenshots,displ
             }finally{await driver.switchTo().defaultContent();}};
             previousSlide=async()=>{try{await driver.switchTo().frame(await driver.findElement(By.css('.bpb-instagram-frame')));await driver.switchTo().frame(await driver.findElement(By.id('post')));
                 await driver.findElement(By.css('[aria-label="Go back"]')).click();}finally{await driver.switchTo().defaultContent();}};
+            openProviderLink=async selector=>{const before=profileForms,handles=await driver.getAllWindowHandles();
+                try{await driver.switchTo().frame(await driver.findElement(By.css('.bpb-instagram-frame')));await driver.switchTo().frame(await driver.findElement(By.id('post')));
+                    await driver.findElement(By.css(selector)).click();}finally{await driver.switchTo().defaultContent();}
+                const opened=await waitForCondition(()=>driver.getAllWindowHandles(),{description:`${selector} new tab`,isReady:list=>list.length>handles.length});
+                try{await waitForCondition(()=>profileForms,{description:`${selector} opened an unsandboxed tab`,isReady:count=>count>before});}finally{await driver.switchTo().window(opened.find(handle=>!handles.includes(handle))!);await driver.close();await driver.switchTo().window(readerHandle);}};
             nextSlide=async(force=false)=>{try{await driver.switchTo().frame(await driver.findElement(By.css('.bpb-instagram-frame')));await driver.switchTo().frame(await driver.findElement(By.id('post')));
                 if(force)await evaluate(()=>document.querySelector<HTMLElement>('[aria-label="Next"]')?.click());else await driver.findElement(By.css('[aria-label="Next"]')).click();}finally{await driver.switchTo().defaultContent();}};
             play=async()=>{try{await driver.switchTo().frame(await driver.findElement(By.css('.bpb-instagram-frame')));await driver.switchTo().frame(await driver.findElement(By.id('post')));
@@ -376,9 +392,19 @@ export async function verifyInstagram(kind: string,{live=false,screenshots,displ
             const videoState=await waitForCondition(player,{description:'same-origin carousel video decoding',timeoutMs:20_000,
                 isReady:s=>s?.videos.some(v=>v.width>0&&v.ready>=2&&v.time>0.25&&v.frames>=2)});
             assert.equal(videoLoads,beforeLoads+1);assert.equal(formSubmissions,0,'provider forms escaped the sandbox');
-            for(const flag of ['parentBlocked','topBlocked','popupBlocked','navigationBlocked'] as const)assert.equal(videoState![flag],'yes',flag);
+            for(const flag of ['parentBlocked','topBlocked','navigationBlocked'] as const)assert.equal(videoState![flag],'yes',flag);
             assert.equal(videoState!.extensionApi,'no');stable(beforeVideo,await geometry());
-            console.log(JSON.stringify({kind,fixtureCarouselPlayback:videoState!.videos,providerIsolation:true}));
+            // Provider links open an ordinary new tab; the report stays put.
+            const readerUrl=await evaluate(()=>location.href);
+            for(const selector of ['#fixture-profile','#fixture-profile-opener'])await openProviderLink(selector);
+            // The rel=opener tab must really hold an opener, or its escape
+            // attempts below test nothing.
+            assert.equal(profileForms,2,'provider links did not escape the sandbox');assert.deepEqual(profileOpeners,['no','yes']);
+            // Escape navigations start before the form submission that ended
+            // each wait; the run's final check catches any later arrival.
+            assert.equal(peakbaggerEscapes,0,'a provider tab navigated Peakbagger');assert.equal(await evaluate(()=>location.href),readerUrl);
+            assert.equal(formSubmissions,0);stable(beforeVideo,await geometry());
+            console.log(JSON.stringify({kind,fixtureCarouselPlayback:videoState!.videos,providerIsolation:true,providerLinks:{newTabs:profileForms,openers:profileOpeners}}));
             if(display){
                 await waitForCondition(player,{description:'fixture terminal control',isReady:s=>s?.theme==='light'&&s.carousel.index===1&&!s.next});
                 await patch({theme:'dark'});await waitForCondition(player,{description:'fixture live dark theme',isReady:s=>s?.theme==='dark'&&s.background==='rgb(32, 34, 36)'});
@@ -472,6 +498,7 @@ export async function verifyInstagram(kind: string,{live=false,screenshots,displ
                     {description:'device-local Instagram consent',isReady:s=>s.local?.settings?.loadInstagramAutomatically===true&&!Object.hasOwn(s.sync||{},'loadInstagramAutomatically')});
                 await patch({loadInstagramAutomatically:false});
             }
+            assert.equal(peakbaggerEscapes,0,'a provider tab navigated Peakbagger');
             console.log(JSON.stringify({kind,version,hidden:true,cases,viewports:['1000x900','375x900'],themes:['light','dark'],text:['normal','26px'],requests,connects}));
         }
         await resources.dispose();
