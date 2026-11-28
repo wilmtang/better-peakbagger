@@ -17,6 +17,7 @@ interface KeyIssue { at?: unknown; reason?: unknown; route?: unknown }
 
 const FREE_STATUS = 'Using Open-Meteo’s free service.';
 const SET_STATUS = 'Using your Open-Meteo plan on this device.';
+const SAVED_STATUS = 'An Open-Meteo key is saved on this device.';
 
 // One sentence for the reserved status column; Open-Meteo's own wording, which
 // can be long, goes in the detail line below the controls.
@@ -75,18 +76,47 @@ export const initOpenMeteoKey = ({ extensionApi = globalThis.browser || globalTh
         else setStatus(FREE_STATUS);
     };
 
+    // The non-secret flag saved beside the key, read without the worker:
+    // true or false, or null when storage itself cannot be read.
+    const readKeyedFlag = async (): Promise<boolean | null> => {
+        try {
+            const local = extensionApi.storage?.local;
+            if (!local) return null;
+            const result = await local.get(Key.FLAG_KEY) as Record<string, unknown> | undefined;
+            return result?.[Key.FLAG_KEY] === true;
+        } catch {
+            return null;
+        }
+    };
+
     const refresh = async () => {
         if (busy) return;
         const expected = ++revision;
         const response = await send<{ ok?: boolean; configured?: boolean; issue?: KeyIssue | null }>({ type: 'OPEN_METEO_STATUS' });
         if (expected !== revision || busy) return;
-        if (!response?.ok) {
-            // Unknown state must still offer local removal.
-            removeEl.hidden = false;
-            setStatus('The key could not be checked. Reload Settings and try again.', 'error');
+        if (response?.ok) {
+            render(!!response.configured, response.issue);
             return;
         }
-        render(!!response.configured, response.issue);
+        // The worker can miss a reply (restarting, or older than this page
+        // after an update). Whether a key is saved does not depend on it, so
+        // no key never reads as an error; only an unreadable state does.
+        const keyed = await readKeyedFlag();
+        if (expected !== revision || busy) return;
+        if (keyed === false) {
+            render(false);
+            return;
+        }
+        if (keyed) {
+            // The flag proves a key is saved, not that Open-Meteo still
+            // accepts it: a recorded decline is readable only by the worker.
+            removeEl.hidden = false;
+            setStatus(SAVED_STATUS);
+            return;
+        }
+        // Unknown state must still offer local removal.
+        removeEl.hidden = false;
+        setStatus('The key could not be checked. Reload Settings and try again.', 'error');
     };
 
     const save = async () => {

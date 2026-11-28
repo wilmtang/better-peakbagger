@@ -14,14 +14,23 @@ const loadOptions = untypedLoadOptions as unknown as LoadPage;
 const KEY = 'om-customer-key-0123456789';
 
 type Reply = Record<string, unknown>;
-const page = async (handle: (message: StubMessage) => Reply | Promise<Reply>) => {
+type Handler = (message: StubMessage) => Reply | null | Promise<Reply | null>;
+const page = async (handle: Handler, { local = {}, unreadableStorage = false }: { local?: Record<string, unknown>; unreadableStorage?: boolean } = {}) => {
     const sent: StubMessage[] = [];
-    const dom = await loadOptions({}, { prepareChrome: chrome => {
+    const dom = await loadOptions({}, { local, prepareChrome: chrome => {
         const fallback = chrome.runtime.sendMessage;
         chrome.runtime.sendMessage = async (message: StubMessage) => {
             if (String(message.type).startsWith('OPEN_METEO_')) { sent.push(message); return handle(message); }
             return fallback(message);
         };
+        if (unreadableStorage) {
+            const area = chrome.storage.local as { get: (keys: unknown) => Promise<unknown> };
+            const get = area.get.bind(area);
+            area.get = async keys => {
+                if (keys === 'bpbOpenMeteoKeyed') throw new Error('storage unavailable');
+                return get(keys);
+            };
+        }
     } });
     const doc = dom.window.document;
     const status = () => doc.getElementById('open-meteo-key-status')!;
@@ -42,6 +51,41 @@ test('without a key, the row says weather uses the free service and offers no Re
     assert.equal(p.input.getAttribute('aria-describedby'), 'open-meteo-key-desc open-meteo-key-status open-meteo-key-detail');
     assert.equal(p.detail.hidden, true);
     assert.match(p.doc.getElementById('open-meteo-key-desc')!.textContent ?? '', /works without a key/);
+});
+
+// Waits until the initial check has finished, whatever it shows, so a wrong
+// result fails on the assertion rather than as a timeout.
+const settled = (p: Awaited<ReturnType<typeof page>>) =>
+    waitFor(p.dom, () => !/Checking this device/.test(p.status().textContent ?? ''));
+
+// A worker that does not answer (restarting, or older than the page after an
+// update) replies null. Whether a key is saved is still known from the flag
+// stored beside it, so the no-key row never turns into an error.
+test('an unanswered status check without a saved key still reads as the free service, not an error', async () => {
+    const p = await page(() => null);
+    await settled(p);
+    assert.equal(p.status().textContent, 'Using Open-Meteo’s free service.');
+    assert.equal(p.status().classList.contains('is-error'), false);
+    assert.equal(p.remove.hidden, true, 'no key, so nothing to remove');
+});
+
+test('an unanswered status check with a saved key says a key is saved and keeps Remove available', async () => {
+    const p = await page(() => null, { local: { bpbOpenMeteoKeyed: true } });
+    await settled(p);
+    // Only the worker can tell whether Open-Meteo still accepts the key, so
+    // the row states what is known, in the neutral tone.
+    assert.equal(p.status().textContent, 'An Open-Meteo key is saved on this device.');
+    assert.equal(p.status().classList.contains('is-error'), false);
+    assert.equal(p.status().classList.contains('is-set'), false);
+    assert.equal(p.remove.hidden, false);
+});
+
+test('only an unreadable key state is an error, and it still offers Remove', async () => {
+    const p = await page(() => ({ ok: false }), { unreadableStorage: true });
+    await settled(p);
+    assert.equal(p.status().textContent, 'The key could not be checked. Reload Settings and try again.');
+    assert.equal(p.status().classList.contains('is-error'), true);
+    assert.equal(p.remove.hidden, false);
 });
 
 test('Save checks the key, clears the field and keeps the actions anchored throughout', async () => {
