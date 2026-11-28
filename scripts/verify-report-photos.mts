@@ -216,7 +216,7 @@ try {
     await report.locator('.bpb-re-image-resize img').dblclick();
     const editor = (await opened)!;
     await editor.locator('#upload-insert').filter({ hasText: 'Save and return' }).waitFor();
-    await editor.waitForFunction(() => document.querySelector<HTMLElement>('#editor-workspace')?.hidden === false);
+    await editor.waitForFunction(() => document.querySelector<HTMLElement>('#editor-workspace:not(.is-empty)')?.hidden === false);
     assert.equal(await editor.locator('#photo-caption').inputValue(), captionText);
 
     // Selection must not let the inspector dictate the canvas row's height.
@@ -306,7 +306,7 @@ try {
     await report.locator('.bpb-re-image-resize img').dblclick();
     const unchangedEditor = await reopened;
     await unchangedEditor.locator('#upload-insert').filter({ hasText: 'Save and return' }).waitFor();
-    await unchangedEditor.waitForFunction(() => document.querySelector<HTMLElement>('#editor-workspace')?.hidden === false);
+    await unchangedEditor.waitForFunction(() => document.querySelector<HTMLElement>('#editor-workspace:not(.is-empty)')?.hidden === false);
     assert.equal(await unchangedEditor.locator('#photo-caption').inputValue(), originalCaption);
     await unchangedEditor.locator('#upload-insert').click();
     await unchangedEditor.getByText('Photo updated in the report. It will upload when you save the TR.', { exact: true }).waitFor();

@@ -63,7 +63,7 @@ export async function verifyPhotoReportEdit(
         if (size === 48) await page.goto(url);
         await page.locator('#photo-file').setInputFiles({ name: `photo-${size}.png`, mimeType: 'image/png',
             buffer: await readFile(new URL(`../icons/icon-${size}.png`, import.meta.url)) });
-        await page.locator('#editor-workspace').waitFor();
+        await page.locator('#editor-workspace:not(.is-empty)').waitFor();
         if (size === 128) {
             await page.locator('#photo-caption').fill('Existing caption');
             await page.locator('[data-tool=text]').click(); await page.locator('#add-at-center').click();
@@ -80,7 +80,7 @@ export async function verifyPhotoReportEdit(
     assert(original && other);
     await page.goto(`${url}?returnToken=fixture&localPhotoId=${original.localId}&imageCaption=Existing%20caption`);
     await page.locator('#editor-status').filter({ hasText: 'Edits stay on this device' }).waitFor();
-    await page.locator('#editor-workspace').waitFor();
+    await page.locator('#editor-workspace:not(.is-empty)').waitFor();
     assert.equal(await page.locator('#save-status').textContent(), 'Saved on this device');
     assert(await page.locator('#photo-file').isDisabled());
     await page.locator('#show-library').click();
@@ -89,7 +89,7 @@ export async function verifyPhotoReportEdit(
     assert.equal(await card.locator('[data-action=edit], [data-action=insert]').count(), 0);
     await capture(page, `${variant.name}-report-photo-library`);
     await page.locator(`[data-local-id="${original.localId}"] [data-action=edit]`).click();
-    await page.locator('#editor-workspace').waitFor();
+    await page.locator('#editor-workspace:not(.is-empty)').waitFor();
     await page.locator('#upload-insert').filter({ hasText: 'Save and return' }).waitFor();
     await page.locator('#editor-status').filter({ hasText: 'Edits stay on this device' }).waitFor();
     await capture(page, `${variant.name}-report-photo-edit`);

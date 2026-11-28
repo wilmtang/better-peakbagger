@@ -114,7 +114,7 @@ try {
         const input = document.getElementById('photo-file') as HTMLInputElement;
         input.files = transfer.files; input.dispatchEvent(new Event('change', { bubbles: true }));
     });
-    await page.locator('#editor-workspace').waitFor({ state: 'visible' });
+    await page.locator('#editor-workspace:not(.is-empty)').waitFor({ state: 'visible' });
     await page.waitForFunction(() => /Saved on this device/.test(document.getElementById('save-status')!.textContent || ''));
     // One freehand stroke across the photo's centre.
     await page.locator('[data-tool="drawing"]').click();
@@ -271,7 +271,7 @@ try {
     await resumed.waitForFunction(() => document.getElementById('library-list')!.children.length > 0);
     same(chooseFirstPaint, await box(resumed, '#editor-empty .file-button'), 'Choose photo after the drafts read');
     await resumed.locator('#resume-draft-open').click();
-    await resumed.locator('#editor-workspace').waitFor({ state: 'visible' });
+    await resumed.locator('#editor-workspace:not(.is-empty)').waitFor({ state: 'visible' });
     assert.equal(await resumed.locator('#photo-title').inputValue(), 'Mount Hood', 'Continue reopens the draft in place');
     await resumed.close();
 

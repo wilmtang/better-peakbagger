@@ -156,31 +156,6 @@ textarea {
   line-height: 1.45;
 }
 
-.empty-icon {
-  display: grid;
-  width: 62px;
-  height: 62px;
-  place-items: center;
-  border-radius: 16px;
-  background: color-mix(in srgb, var(--accent) 13%, var(--card));
-  color: var(--link);
-  font-size: 40px;
-}
-
-.photo-drop-zone.is-photo-drag-over {
-  border-color: var(--accent);
-  background: color-mix(in srgb, var(--accent) 7%, transparent);
-}
-
-.photo-drop-zone.is-photo-drag-over .empty-icon {
-  background: color-mix(in srgb, var(--accent) 20%, var(--card));
-}
-
-.empty-state .photo-import-hint {
-  margin-top: 10px;
-  font-weight: 600;
-}
-
 .file-button input {
   position: absolute;
   width: 1px;
@@ -318,6 +293,119 @@ kbd {
   padding: 24px;
   touch-action: none;
   overscroll-behavior: contain;
+}
+
+.photo-viewport,
+.photo-drop-zone {
+  grid-row: 2;
+  grid-column: 1;
+}
+
+/* ---- Empty editor: the canvas is the drop target ----
+   The canvas is dark in both themes, so the target uses the dark tokens. */
+.editor-workspace.is-empty .photo-viewport { visibility: hidden; }
+.editor-workspace.is-empty .new-photo,
+.editor-workspace.is-empty .output-summary,
+.editor-workspace.is-empty .editor-footer { display: none; }
+/* Unavailable controls let pointer events through to the editor, so hover
+   does not light them and a photo dragged over them reaches the drop target. */
+.editor-workspace.is-empty :is(button, input, select):disabled { pointer-events: none; }
+.editor-workspace.is-empty .editor-topbar input:disabled { opacity: 0.55; }
+.editor-workspace.is-empty .tool-rail button[aria-pressed="true"] {
+  background: transparent;
+  color: inherit;
+}
+/* An empty status line still takes the row's free space, so the limits text
+   would sit at the far end instead of under the drop target. */
+.editor-workspace.is-empty .viewport-actions { justify-content: center; }
+.editor-workspace.is-empty .viewport-actions .status-line { flex: 0 1 auto; }
+
+.photo-drop-zone {
+  display: grid;
+  min-height: 0;
+  padding: 20px;
+  color: var(--dark-text);
+}
+
+.photo-drop-target {
+  display: grid;
+  align-content: center;
+  justify-items: center;
+  gap: 4px;
+  min-height: 0;
+  overflow: auto;
+  padding: 20px;
+  border: 1.5px dashed color-mix(in srgb, var(--dark-text) 24%, transparent);
+  border-radius: 12px;
+  text-align: center;
+  transition:
+    border-color 120ms ease,
+    background-color 120ms ease;
+}
+
+.photo-drop-zone.is-photo-drag-over .photo-drop-target {
+  border-color: var(--dark-link);
+  background: color-mix(in srgb, var(--dark-accent) 14%, transparent);
+}
+
+.photo-drop-icon {
+  margin-bottom: 6px;
+  color: var(--dark-sub);
+}
+
+.photo-drop-zone.is-photo-drag-over .photo-drop-icon { color: var(--dark-link); }
+
+.photo-drop-target h2 {
+  margin: 0;
+  font-size: 17px;
+}
+
+.photo-drop-target p { margin: 0; }
+
+.photo-drop-target .photo-import-hint {
+  margin-bottom: 12px;
+  color: var(--dark-sub);
+  font-size: 13px;
+}
+
+.photo-drop-zone .resume-draft {
+  margin-top: 14px;
+  color: var(--dark-sub);
+}
+
+.photo-drop-zone .panel-button.link { color: var(--dark-link); }
+/* The canvas is dark in both themes; the light accent would vanish on it. */
+.photo-drop-zone .file-button:focus-within { outline-color: var(--dark-link); }
+/* The chooser can be unavailable (a library waiting for reload, a report
+   photo that did not open); then it must not look like the way in. */
+.photo-drop-zone .file-button:has(input:disabled) {
+  cursor: default;
+  opacity: 0.55;
+}
+
+/* Narrow layouts stack the rail above the canvas; while empty, the way in
+   comes first so it is not pushed below the fold by unavailable tools. */
+@media (max-width: 900px) {
+  .editor-workspace.is-empty .viewport-column { order: -1; }
+  .editor-workspace.is-empty .tool-rail { border-top: 1px solid var(--border); }
+}
+
+/* The limits sit in the strip under the canvas, where the file summary goes
+   once a photo is open, and give way to the status while a photo is read. */
+.photo-drop-limits {
+  display: none;
+  margin: 0;
+  font-size: 12px;
+  line-height: 1.4;
+  text-align: center;
+}
+.editor-workspace.is-empty .photo-drop-limits { display: block; }
+.editor-workspace.is-empty .viewport-actions:has(.status-line:not(:empty)) .photo-drop-limits {
+  display: none;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .photo-drop-target { transition: none; }
 }
 
 .photo-stage {

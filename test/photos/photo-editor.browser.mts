@@ -49,6 +49,18 @@ const fakeDatabase = (indexedDB: IDBFactory) => (indexedDB as unknown as FakeFac
     .get('betterPeakbaggerPhotos')?.connections.find(connection => !connection._closed);
 type CreateDraft = (input: Record<string, unknown>) => CatalogRow;
 type EditorPage = Awaited<ReturnType<typeof loadEditor>>;
+// The editor is on screen with or without a photo; an open photo is the
+// workspace without its empty-canvas state.
+const photoOpen = (doc: PageDocument) => {
+    const workspace = doc.getElementById('editor-workspace');
+    return !workspace.hidden && !workspace.classList.contains('is-empty');
+};
+const assertEmptyEditor = (doc: PageDocument) => {
+    const workspace = doc.getElementById('editor-workspace');
+    assert.equal(workspace.hidden, false);
+    assert.equal(workspace.classList.contains('is-empty'), true);
+    assert.equal(doc.getElementById('editor-empty').hidden, false);
+};
 interface EditorOptions {
     returnToReport?: boolean; imageUrl?: string | null; localPhotoId?: string | null; imageCaption?: string | null;
     nativeBlobs?: boolean; imgbbStatus?: { ok: boolean; configured: boolean; permissionGranted: boolean };
@@ -341,7 +353,7 @@ const loadEditor = async ({
         configurable: true,
     });
     input.dispatchEvent(new win.Event('change'));
-    await waitFor(dom, () => doc.getElementById('editor-workspace').hidden === false);
+    await waitFor(dom, () => photoOpen(doc));
 
     return harness;
 };
@@ -965,7 +977,7 @@ test('Edit has one owner across rapid same-card and cross-card actions', async t
     const photos = await waitForPhotoStore(page.win, 'photos', (records) => records.length === 3);
     const children = photos.filter((photo: CatalogRow) => photo.lineage.parentLocalId);
     assert.equal(children.length, 1, 'one action owner creates at most one child draft');
-    await waitFor(page.dom, () => page.doc.getElementById('editor-workspace').hidden === false);
+    await waitFor(page.dom, () => photoOpen(page.doc));
     assert.deepEqual(page.errors, []);
 });
 
@@ -982,7 +994,7 @@ test('editing an older report URL resumes the latest source draft after historic
         returnToReport: true, imageUrl: (published.remote as { url: string }).url,
         fetchImpl: () => { throw new Error('must reuse local original'); } });
     t.after(() => page.dom.window.close());
-    await waitFor(page.dom, () => !page.doc.getElementById('editor-workspace').hidden);
+    await waitFor(page.dom, () => photoOpen(page.doc));
     assert.equal(page.doc.getElementById('photo-title').value, 'Current title');
     const photos = await readPhotoStore(page.win, 'photos');
     assert.equal(photos.length, 2, 'opening the old public link creates no extra draft');
@@ -1010,7 +1022,7 @@ test('Edit closes its fallback bitmap after successful ownership transfer', asyn
         throw error;
     });
     await deferred.started;
-    await waitFor(page.dom, () => page.doc.getElementById('editor-workspace').hidden === false);
+    await waitFor(page.dom, () => photoOpen(page.doc));
     assert.equal(edit.getAttribute('aria-busy'), 'true', 'the editor can be visible while pruning is pending');
     assert.equal(page.decodedBitmaps[0].closed, false, 'the fallback is retained until the Edit transaction completes');
     deferred.restore();
@@ -1198,28 +1210,75 @@ const selectPhotoFile = (page: EditorPage, {
     return file;
 };
 
-test('dragging a photo highlights the empty editor and imports through the normal file path', async () => {
+test('without a photo the whole editor shows, its tools inert and its canvas the drop target', async () => {
+    const page = await loadEditor({ pickPhoto: false });
+    const { doc } = page;
+    const workspace = doc.getElementById('editor-workspace');
+    await waitFor(page.dom, () => !workspace.hidden);
+    assert.equal(workspace.classList.contains('is-empty'), true);
+    const zone = doc.getElementById('editor-empty');
+    assert.equal(zone.hidden, false);
+    assert.ok(zone.closest('.viewport-column'), 'the drop target sits in the canvas, not over the editor');
+    assert.ok(zone.contains(doc.getElementById('photo-file')));
+    const tools = [...doc.querySelectorAll<PageElement>('[data-tool]')];
+    assert.ok(tools.length > 5);
+    assert.ok(tools.every(tool => tool.disabled), 'tools are shown but unavailable until a photo is open');
+    for (const id of ['photo-title', 'photo-caption', 'zoom-in', 'zoom-out', 'fit-photo', 'pan-photo', 'photo-zoom']) {
+        assert.equal(doc.getElementById(id).disabled, true, id);
+    }
+    assert.equal(doc.getElementById('export-image').getAttribute('aria-disabled'), 'true');
+    assert.equal(doc.getElementById('read-guide'), null, 'the Guide tab is the one way to the guide');
+    assert.equal(doc.getElementById('finish-actions').inert, true,
+        'nothing to finish yet, so the finish actions are not tab stops');
+
+    // A chooser that is unavailable (a library waiting for reload, a report
+    // photo) still keeps a dropped file from replacing the page, but uses none.
+    const input = doc.getElementById('photo-file');
+    input.disabled = true;
+    const refused = new page.win.File(['pixels'], 'refused.jpg', { type: 'image/jpeg' });
+    const refusedDrop = transferEvent(page.win, 'drop', 'dataTransfer', photoTransfer(refused));
+    doc.querySelector('.app-header').dispatchEvent(refusedDrop);
+    assert.equal(refusedDrop.defaultPrevented, true);
+    // An import would have started synchronously, saying so in the status.
+    assert.equal(doc.getElementById('editor-status').textContent, '');
+    assert.equal(doc.getElementById('editor-empty').classList.contains('is-photo-drag-over'), false);
+    input.disabled = false;
+
+    selectPhotoFile(page);
+    await waitFor(page.dom, () => photoOpen(doc));
+    assert.equal(zone.hidden, true);
+    assert.equal(doc.getElementById('finish-actions').inert, false);
+    assert.ok(tools.every(tool => !tool.disabled));
+    assert.equal(doc.getElementById('photo-title').disabled, false);
+    assert.equal(doc.getElementById('fit-photo').disabled, false);
+    assert.deepEqual(page.errors, []);
+});
+
+test('dragging a photo anywhere on the empty editor highlights the canvas and imports through the normal file path', async () => {
     const page = await loadEditor({ pickPhoto: false });
     const { doc, win } = page;
     const target = doc.getElementById('editor-empty');
+    // Released over the tool rail rather than the canvas, the photo is still
+    // taken: the browser must not open it in place of the page.
+    const rail = doc.querySelector('.tool-rail [data-tool="route"]');
     const file = new win.File(['pixels'], 'dragged-north-face.jpg', { type: 'image/jpeg' });
     const transfer = photoTransfer(file);
 
     const enter = transferEvent(win, 'dragenter', 'dataTransfer', transfer);
-    target.dispatchEvent(enter);
+    rail.dispatchEvent(enter);
     assert.equal(enter.defaultPrevented, true);
     assert.equal(target.classList.contains('is-photo-drag-over'), true);
 
     const over = transferEvent(win, 'dragover', 'dataTransfer', transfer);
-    target.dispatchEvent(over);
+    rail.dispatchEvent(over);
     assert.equal(over.defaultPrevented, true);
     assert.equal(transfer.dropEffect, 'copy');
 
     const drop = transferEvent(win, 'drop', 'dataTransfer', transfer);
-    target.dispatchEvent(drop);
+    rail.dispatchEvent(drop);
     assert.equal(drop.defaultPrevented, true);
     assert.equal(target.classList.contains('is-photo-drag-over'), false);
-    await waitFor(page.dom, () => doc.getElementById('editor-workspace').hidden === false);
+    await waitFor(page.dom, () => photoOpen(doc));
     assert.equal(doc.getElementById('photo-title').value, 'dragged-north-face');
     assert.deepEqual(page.errors, []);
 });
@@ -1235,13 +1294,13 @@ test('pasting imports an image only while the editor is empty and leaves text pa
     });
     doc.dispatchEvent(textPaste);
     assert.equal(textPaste.defaultPrevented, false);
-    assert.equal(doc.getElementById('editor-workspace').hidden, true);
+    assert.equal(photoOpen(doc), false);
 
     const file = new win.File(['pixels'], 'pasted-mountain.png', { type: 'image/png' });
     const imagePaste = transferEvent(win, 'paste', 'clipboardData', photoTransfer(file));
     doc.dispatchEvent(imagePaste);
     assert.equal(imagePaste.defaultPrevented, true);
-    await waitFor(page.dom, () => doc.getElementById('editor-workspace').hidden === false);
+    await waitFor(page.dom, () => photoOpen(doc));
     assert.equal(doc.getElementById('photo-title').value, 'pasted-mountain');
 
     const replacement = new win.File(['different'], 'replacement.jpg', { type: 'image/jpeg' });
@@ -1833,7 +1892,8 @@ test('rejects limit-plus-one encoded bytes before decoding or hashing a small im
     selectPhotoFile(page, { size: 128 * 1024 * 1024 + 1 });
     await waitFor(page.dom, () => /up to 128 MiB/i.test(
         page.doc.getElementById('toast-message').textContent));
-    assert.equal(page.doc.getElementById('editor-workspace').hidden, true);
+    assert.equal(photoOpen(page.doc), false);
+    assertEmptyEditor(page.doc);
     assert.equal(page.decodedBitmaps.length, 0);
     assert.equal(hashCalls, 0);
     assert.equal(page.doc.getElementById('toast-action').textContent, 'Choose smaller photo');
@@ -1852,7 +1912,8 @@ test('rejects a source before decode when the available quota estimate lacks hea
     await waitFor(page.dom, () => /free browser storage/i.test(
         page.doc.getElementById('toast-message').textContent));
     assert.equal(page.decodedBitmaps.length, 0);
-    assert.equal(page.doc.getElementById('editor-workspace').hidden, true);
+    assert.equal(photoOpen(page.doc), false);
+    assertEmptyEditor(page.doc);
     assert.deepEqual(await readPhotoStore(page.win, 'photos'), []);
     assert.deepEqual(page.errors, []);
 });
@@ -1890,7 +1951,10 @@ test('a hashing failure closes prepared pixels and leaves the editor ready for a
     assert.equal(hashCalls, 1);
     assert.equal(page.decodedBitmaps.length, 1);
     assert.equal(page.decodedBitmaps[0].closed, true);
-    assert.equal(page.doc.getElementById('editor-workspace').hidden, true);
+    assert.equal(photoOpen(page.doc), false);
+    assertEmptyEditor(page.doc);
+    assert.equal(page.doc.getElementById('editor-status').textContent, '',
+        'the empty editor does not keep saying it is reading the photo');
     assert.deepEqual(await readPhotoStore(page.win, 'photos'), []);
 
     Object.defineProperty(page.win.crypto, 'subtle', {
@@ -2089,7 +2153,7 @@ test('imported annotations enter the same semantic keyboard selection list', asy
         .find((button: PageElement) => button.dataset.action === 'edit')!;
     editImported.focus();
     editImported.click();
-    await waitFor(page.dom, () => page.doc.getElementById('editor-workspace').hidden === false)
+    await waitFor(page.dom, () => photoOpen(page.doc))
         .catch(error => {
             error.message += `; toast=${JSON.stringify(page.doc.getElementById('toast-message').textContent)}`
                 + ` errors=${JSON.stringify(page.errors)}`;
@@ -4427,7 +4491,7 @@ test('report-photo editing keeps its accepted image and does not dirty an unchan
     const page = await loadEditor({ indexedDB, nativeBlobs: true, pickPhoto: false, returnToReport: true,
         localPhotoId: localId, imageCaption: 'Existing caption' }); t.after(() => page.win.close());
     await waitFor(page.dom, () => page.doc.getElementById('editor-status').textContent.includes('Edits stay on this device'));
-    assert.equal(page.doc.getElementById('editor-workspace').hidden, false, page.doc.getElementById('toast').textContent);
+    assert.equal(photoOpen(page.doc), true, page.doc.getElementById('toast').textContent);
     assert.equal(page.doc.getElementById('save-status').textContent, 'Saved on this device');
     assert.equal(page.doc.getElementById('photo-file').disabled, true);
     const otherCard = page.doc.querySelector(`[data-local-id="${otherId}"]`);

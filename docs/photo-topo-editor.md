@@ -201,8 +201,14 @@ closes, unless a device key already exists,
 and a key saved in Settings meanwhile wins. When the browser reports offline,
 Upload stops before any journal entry and offers Export.
 
-The empty editor appears after the drafts read settles or 400 ms pass, so its
-**Continue** line for the newest draft never moves **Choose photo**. **New photo**
+Without a photo the full editor is on screen: its tools, view controls, title
+and finish actions are shown but unavailable, and the canvas is the drop target
+with **Choose photo…**, paste, and a drop anywhere on the page. The editor
+shows at once; the drop target appears after the drafts read settles or 400 ms
+pass, so its **Continue** line for the newest draft never moves **Choose
+photo…**. While the chooser is unavailable (a library waiting for reload, a
+report-photo session) a dropped file is refused rather than opened by the
+browser in place of the page. **New photo**
 opens the picker from the click; it is hidden in report-photo sessions and
 retired after a confirmed insertion, whose return token is spent.
 

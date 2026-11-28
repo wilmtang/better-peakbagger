@@ -109,7 +109,6 @@ const ui = {
     showEditor: byId<HTMLButtonElement>('show-editor'),
     showLibrary: byId<HTMLButtonElement>('show-library'),
     showGuide: byId<HTMLButtonElement>('show-guide'),
-    readGuide: byId<HTMLAnchorElement>('read-guide'),
     guideView: byId('guide-view'),
     guideFrame: byId<HTMLIFrameElement>('guide-frame'),
     editorView: byId('editor-view'),
@@ -639,7 +638,8 @@ const editorMutationControls = () => ([
 ] as HTMLButtonElement[]);
 
 const updateEditorControls = () => {
-    const locked = editorMutationLocked();
+    // No photo means nothing to edit: the empty editor shows its tools, inert.
+    const locked = editorMutationLocked() || !project;
     for (const control of editorMutationControls()) control.disabled = locked;
     ui.addAtCenter.disabled = locked || ['select', 'drawing'].includes(activeTool) || !project;
     for (const control of ui.annotationList.querySelectorAll<HTMLButtonElement>('button')) control.disabled = locked;
@@ -650,12 +650,18 @@ const updateEditorControls = () => {
         || selectedVertex == null || route.geometry.points.length <= 2;
     ui.saveConflictedDraft.disabled = storeReloadRequired || busy || localPhotoReturned
         || replacingOtherTab;
+    for (const control of [ui.zoom, ui.fit, ui.pan]) control.disabled = !project;
+    ui.zoomIn.disabled = !project || camera.scale >= 8;
+    ui.zoomOut.disabled = !project || camera.scale <= 0.01;
     ui.showEditor.disabled = storeReloadRequired || busy;
     ui.showLibrary.disabled = storeReloadRequired || busy;
     ui.showGuide.disabled = storeReloadRequired || busy;
     ui.file.disabled = storeReloadRequired || busy || !!LOCAL_PHOTO_ID;
     ui.importProject.disabled = storeReloadRequired || busy;
     setAvailable(ui.newPhoto, !storeReloadRequired && !busy);
+    // With no photo there is nothing to finish and no focus to preserve, so
+    // the finish actions leave the tab order instead of sitting there dimmed.
+    ui.finishActions.inert = !project;
     for (const select of ui.reportWidthSelects) select.disabled = busy;
     ui.viewport.setAttribute('aria-busy', String(busy));
     ui.overlay.setAttribute('aria-disabled', String(locked));
@@ -2540,6 +2546,15 @@ const nudgeSelected = (dx: number, dy: number) => {
     updateSelected({ geometry: translatedGeometry(object, dx, dy) as TopoObject['geometry'] }, { coalesce: 'nudge' });
 };
 
+// The editor is on screen with or without a photo. Without one, its tools are
+// shown unavailable and the canvas holds the drop target; with one, the canvas
+// shows the photo.
+const showPhotoWorkspace = () => {
+    ui.editorEmpty.hidden = true;
+    ui.editorWorkspace.classList.remove('is-empty');
+    ui.editorWorkspace.hidden = false;
+};
+
 const loadBundle = async (bundle: PhotoBundle) => {
     if (!bundle?.photo || !bundle.project || !bundle.original) {
         toast('The editable original is not available on this device.');
@@ -2574,13 +2589,14 @@ const loadBundle = async (bundle: PhotoBundle) => {
     ui.title.value = photo!.title;
     ui.caption.value = photo!.caption || '';
     setSourceDisplay(originalBlob!);
-    ui.editorEmpty.hidden = true;
-    ui.editorWorkspace.hidden = false;
+    showPhotoWorkspace();
     initializeUploadSettings();
     renderProject();
     setSaveStatus('Saved on this device');
     return true;
 };
+
+const READING_PHOTO = 'Reading photo…';
 
 const chooseFile = async (file: File | undefined) => {
     if (busy || !file) return;
@@ -2610,7 +2626,7 @@ const chooseFile = async (file: File | undefined) => {
         return;
     }
     settleEditorGestures();
-    setBusy(true, 'Reading photo…');
+    setBusy(true, READING_PHOTO);
     let shouldPersist = false;
     let bitmap = null;
     let phase = 'storage';
@@ -2658,8 +2674,7 @@ const chooseFile = async (file: File | undefined) => {
         ui.title.value = defaultTitle(file.name);
         ui.caption.value = '';
         setSourceDisplay(file);
-        ui.editorEmpty.hidden = true;
-        ui.editorWorkspace.hidden = false;
+        showPhotoWorkspace();
         initializeUploadSettings();
         renderProject();
         // The title is filled from the file name and the caption is
@@ -2685,6 +2700,9 @@ const chooseFile = async (file: File | undefined) => {
         toast(message, { duration: 9000 });
     } finally {
         setBusy(false);
+        // A read that failed into the empty editor leaves no status behind;
+        // any other message (a library waiting for reload) stays.
+        if (!project && ui.editorStatus.textContent === READING_PHOTO) setEditorStatus('');
         if (shouldPersist) schedulePersist();
     }
 };
@@ -2711,20 +2729,26 @@ const resetPhotoDrag = () => {
     ui.editorEmpty.classList.remove('is-photo-drag-over');
 };
 
-const emptyEditorAcceptsPhoto = () =>
-    !ui.editorEmpty.hidden && !ui.editorView.hidden;
+// While the editor is empty the whole page takes the drop, not only the
+// canvas: a photo released over the tool rail or the header would otherwise be
+// opened by the browser in place of the page. The chooser's own availability
+// (busy, a library waiting for reload, a report-photo session) decides whether
+// the drop is used or refused.
+const emptyEditorShown = () => !project && !ui.editorEmpty.hidden && !ui.editorView.hidden;
+const emptyEditorAcceptsPhoto = () => emptyEditorShown() && !ui.file.disabled;
 
 const onPhotoDragEnter = (event: DragEvent) => {
-    if (!emptyEditorAcceptsPhoto() || !transferHasFiles(event.dataTransfer)) return;
+    if (!emptyEditorShown() || !transferHasFiles(event.dataTransfer)) return;
     event.preventDefault();
+    if (!emptyEditorAcceptsPhoto()) return;
     photoDragDepth += 1;
     ui.editorEmpty.classList.add('is-photo-drag-over');
 };
 
 const onPhotoDragOver = (event: DragEvent) => {
-    if (!emptyEditorAcceptsPhoto() || !transferHasFiles(event.dataTransfer)) return;
+    if (!emptyEditorShown() || !transferHasFiles(event.dataTransfer)) return;
     event.preventDefault();
-    if (event.dataTransfer) event.dataTransfer.dropEffect = 'copy';
+    if (event.dataTransfer) event.dataTransfer.dropEffect = emptyEditorAcceptsPhoto() ? 'copy' : 'none';
 };
 
 const onPhotoDragLeave = (event: DragEvent) => {
@@ -2735,10 +2759,10 @@ const onPhotoDragLeave = (event: DragEvent) => {
 };
 
 const onPhotoDrop = (event: DragEvent) => {
-    if (!emptyEditorAcceptsPhoto() || !transferHasFiles(event.dataTransfer)) return;
+    if (!emptyEditorShown() || !transferHasFiles(event.dataTransfer)) return;
     event.preventDefault();
     resetPhotoDrag();
-    if (busy) return;
+    if (!emptyEditorAcceptsPhoto()) return;
     const file = photoFromTransfer(event.dataTransfer);
     if (!file) {
         toast('Drop an image file to create a photo topo.');
@@ -4160,11 +4184,6 @@ const bindEvents = () => {
     ui.showEditor.addEventListener('click', () => setView('editor'));
     ui.showLibrary.addEventListener('click', () => setView('library'));
     ui.showGuide.addEventListener('click', () => setView('guide'));
-    ui.readGuide.addEventListener('click', event => {
-        if (event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
-        event.preventDefault();
-        setView('guide');
-    });
     ui.imgbbForm.addEventListener('submit', event => { event.preventDefault(); submitKeyDialog(); });
     ui.imgbbClose.addEventListener('click', closeKeyDialog);
     ui.imgbbCancel.addEventListener('click', closeKeyDialog);
@@ -4214,10 +4233,10 @@ const bindEvents = () => {
         });
     });
     ui.file.addEventListener('change', () => void chooseFile(ui.file.files?.[0]));
-    ui.editorEmpty.addEventListener('dragenter', onPhotoDragEnter);
-    ui.editorEmpty.addEventListener('dragover', onPhotoDragOver);
-    ui.editorEmpty.addEventListener('dragleave', onPhotoDragLeave);
-    ui.editorEmpty.addEventListener('drop', onPhotoDrop);
+    document.addEventListener('dragenter', onPhotoDragEnter);
+    document.addEventListener('dragover', onPhotoDragOver);
+    document.addEventListener('dragleave', onPhotoDragLeave);
+    document.addEventListener('drop', onPhotoDrop);
     document.addEventListener('paste', onPhotoPaste);
     document.addEventListener('copy', onAnnotationCopy);
     document.addEventListener('paste', onAnnotationPaste);
@@ -4523,9 +4542,17 @@ const relativeAge = (iso: string) => {
     return format.format(-Math.round(minutes / (60 * 24)), 'day');
 };
 
-// The empty state appears once, after the drafts read settles or its short
+// The empty editor appears once, after the drafts read settles or its short
 // bound passes, so the Continue line never pushes Choose photo while the user
 // is reaching for it. A result that arrives later is dropped.
+// A plain session shows the empty editor at once; only the drop target waits.
+const showEmptyEditor = () => {
+    if (project) return;
+    ui.editorWorkspace.classList.add('is-empty');
+    ui.editorWorkspace.hidden = false;
+    updateEditorControls();
+};
+
 const revealEmptyState = (draft: TopoPhoto | null = null) => {
     if (emptyStateRevealed) return;
     emptyStateRevealed = true;
@@ -4535,7 +4562,9 @@ const revealEmptyState = (draft: TopoPhoto | null = null) => {
         ui.resumeDraftOpen.onclick = event => void editAsNewVersion(draft, event.currentTarget as HTMLButtonElement);
         ui.resumeDraft.hidden = false;
     }
-    if (!project) ui.editorEmpty.hidden = false;
+    if (project) return;
+    showEmptyEditor();
+    ui.editorEmpty.hidden = false;
 };
 
 const latestResumableDraft = async () => {
@@ -4550,7 +4579,11 @@ const RESUME_READ_BOUND_MS = 400;
 
 const initialize = async () => {
     const plainSession = !LOCAL_PHOTO_ID && !SOURCE_IMAGE_URL;
-    if (plainSession) setTimeout(() => revealEmptyState(), RESUME_READ_BOUND_MS);
+    arrangeFinishActions();
+    if (plainSession) {
+        showEmptyEditor();
+        setTimeout(() => revealEmptyState(), RESUME_READ_BOUND_MS);
+    }
     for (let number = 1; number <= 50; number += 1) {
         const option = element<HTMLOptionElement>('option', '', `P${number}`);
         option.value = String(number);
@@ -4590,7 +4623,7 @@ const initialize = async () => {
     if (await store.pruneSupersededVersions()) notifyBackupChanged();
     await refreshCredential();
     await refreshPhotoBackupStatus();
-    arrangeFinishActions();
+    renderFinish();
     trackHeaderHeight();
     setView(START_MODE === 'library' ? 'library' : 'editor');
     await renderLibrary();

@@ -165,7 +165,6 @@ test('the editor shows the guide as its own view, never leaving the topo', () =>
         const inDialog = !!link.closest('#imgbb-dialog');
         assert.equal(link.getAttribute('target'), inDialog ? '_blank' : null, link.outerHTML);
     }
-    assert.ok(photosDoc.getElementById('read-guide'), 'the empty-state link opens the view too');
     // Embedded, the guide drops its duplicate tabs and sends leaving links to
     // a new tab so the frame never strands the reader.
     assert.match(source, /window\.top !== window && new URL\(location\.href\)\.searchParams\.has\('embedded'\)/);

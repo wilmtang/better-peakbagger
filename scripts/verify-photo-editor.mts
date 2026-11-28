@@ -57,7 +57,7 @@ try {
         const input = (document.getElementById('photo-file') as PageElement);
         input.files = transfer.files; input.dispatchEvent(new Event('change', { bubbles: true }));
     });
-    await page.locator('#editor-workspace').waitFor({ state: 'visible' });
+    await page.locator('#editor-workspace:not(.is-empty)').waitFor({ state: 'visible' });
     const capture = async (name: string) => {
         if (!screenshots) return;
         await mkdir(screenshots, { recursive: true });
@@ -356,7 +356,7 @@ try {
     const savedEditor = await context.newPage();
     await savedEditor.goto(`${url}?mode=library`);
     await savedEditor.getByRole('button', { name: 'Edit', exact: true }).click();
-    await savedEditor.locator('#editor-workspace').waitFor({ state: 'visible' });
+    await savedEditor.locator('#editor-workspace:not(.is-empty)').waitFor({ state: 'visible' });
     await savedEditor.locator('#show-library').click();
     await savedEditor.waitForFunction(() => document.querySelectorAll<PageElement>('.photo-card').length === 1);
     if (screenshots) {
@@ -372,7 +372,7 @@ try {
         await savedEditor.setViewportSize({ width: 1440, height: 1100 });
     }
     await savedEditor.getByRole('button', { name: 'Edit', exact: true }).click();
-    await savedEditor.locator('#editor-workspace').waitFor({ state: 'visible' });
+    await savedEditor.locator('#editor-workspace:not(.is-empty)').waitFor({ state: 'visible' });
     assert.equal(await savedEditor.locator('#photo-title').inputValue(), 'mountain');
     const savedCount = await savedEditor.evaluate(() => new Promise((resolve, reject) => {
         const open = indexedDB.open('betterPeakbaggerPhotos');

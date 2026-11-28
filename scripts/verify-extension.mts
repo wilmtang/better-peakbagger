@@ -585,7 +585,7 @@ try {
                 input!.dispatchEvent(new Event('change', { bubbles: true }));
             });
         }
-        await photoPage.locator('#editor-workspace').waitFor({ state: 'visible', timeout: 5000 });
+        await photoPage.locator('#editor-workspace:not(.is-empty)').waitFor({ state: 'visible', timeout: 5000 });
         await photoPage.locator('#photo-title').fill(photoTitle);
         await photoPage.locator('#photo-caption').fill(photoShowcaseSource
             ? 'An example climbing route marked over an alpine ridge'
@@ -1035,7 +1035,7 @@ try {
         await photoPage.locator('#library-view [data-report-width-control]')
             .waitFor({ state: 'visible', timeout: 5000 });
         await photoPage.getByRole('button', { name: 'Edit', exact: true }).first().click();
-        await photoPage.locator('#editor-workspace').waitFor({ state: 'visible', timeout: 5000 });
+        await photoPage.locator('#editor-workspace:not(.is-empty)').waitFor({ state: 'visible', timeout: 5000 });
         await photoPage.locator('[data-report-width]').first().selectOption('320');
         await photoPage.locator('#upload-format').selectOption('jpeg');
         await photoPage.locator('#jpeg-quality-control').waitFor({ state: 'visible', timeout: 5000 });

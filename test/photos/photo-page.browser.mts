@@ -325,15 +325,16 @@ test('a downloaded project can come back in, and a duplicate cannot claim one as
 });
 
 test('the photo chooser states decode bounds separately from provider and project limits', () => {
-    assert.match(doc.querySelector('#editor-empty .photo-import-hint').textContent,
-        /drag a photo here or paste one/i);
+    const zone = doc.getElementById('editor-empty');
+    assert.ok(zone.closest('#editor-workspace .viewport-column'), 'the chooser is the empty canvas');
+    assert.match(zone.querySelector('h2').textContent, /drop a photo here/i);
+    assert.match(zone.querySelector('.photo-import-hint').textContent, /paste one/i);
     assert.equal(doc.getElementById('photo-file').accept, 'image/*');
-    assert.match(doc.querySelector('#editor-empty .fine-print').textContent, /128 MiB/);
-    assert.match(doc.querySelector('#editor-empty .fine-print').textContent,
-        /64 MP and\s+16,384 px per side/);
-    assert.match(doc.querySelector('#editor-empty .fine-print').textContent,
-        /ImgBB(?: separately)? decides\s+upload size/);
-    assert.doesNotMatch(doc.querySelector('#editor-empty .fine-print').textContent, /32 MB/);
+    const limits = doc.querySelector('.viewport-actions .photo-drop-limits').textContent;
+    assert.match(limits, /128 MiB/);
+    assert.match(limits, /64 MP and\s+16,384 px per side/);
+    assert.match(limits, /never changes your file/);
+    assert.doesNotMatch(limits, /32 MB/);
     assert.match(source, /above the 40 MiB project limit/);
 });
 

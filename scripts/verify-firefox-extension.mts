@@ -458,7 +458,7 @@ async function main() {
                 done(true);
             }, 'image/png');
         });
-        await driver.wait(until.elementIsVisible(driver.findElement(By.id('editor-workspace'))), 5_000);
+        await driver.wait(until.elementIsVisible(driver.findElement(By.css('#editor-workspace:not(.is-empty)'))), 5_000);
         await driver.findElement(By.id('photo-caption')).sendKeys('Firefox verification mountain route');
         const firefoxPhotoEditor = await waitForScript<{
             upload?: string;
