@@ -218,14 +218,16 @@
         <strong>Upload to ImgBB</strong>, or <strong>Upload and insert</strong> from a report,
         flattens the photo and your marks into one new image and sends that to ImgBB. The
         first time, it asks for your key. A key you type is saved once ImgBB has received it, unless ImgBB says the key is wrong. The uploaded file carries the picture only: no
-        camera metadata, no location, no original file name, and nothing about the
-        report it came from.
+        camera (EXIF) metadata such as GPS location, date taken, or camera model, no
+        original file name, and nothing about the report it came from.
       </p>
       <p>
         Choose <strong>Follow original format</strong> to keep a JPEG or PNG as that
         format, <strong>PNG</strong> for lossless compression, or <strong>JPEG</strong>
         for a smaller file. JPEG adds a quality control: lower quality usually means
-        a smaller file. The size shown beside these choices, and beside the photo, is
+        a smaller file. Every choice, including Follow original format, writes a new
+        file from the pixels rather than reusing yours, which is how the metadata stays
+        behind. The size shown beside these choices, and beside the photo, is
         estimated by encoding the full-resolution photo with its annotations on this
         device; the same choice applies to Export and Upload. When a report is waiting and
         <strong>Ascent and report backup</strong> is on, an estimate over 5 MB warns that GitHub
