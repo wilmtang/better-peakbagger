@@ -12,7 +12,7 @@ import { readFile, readdir } from 'node:fs/promises';
 import path from 'node:path';
 import { distDir, root } from '../../scripts/build-config.mts';
 
-const SVELTE_BUNDLES = ['content/coordinate-search.js', 'content/summit-cloud.js', 'options/options.js'];
+const SVELTE_BUNDLES = ['content/coordinate-search.js', 'content/summit-cloud.js', 'options/options.js', 'map/peak-map.js'];
 // Every Svelte runtime error helper links here, minified or not.
 const FINGERPRINT = 'svelte.dev/e/';
 

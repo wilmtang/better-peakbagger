@@ -22,7 +22,7 @@ const dist = path.join(root, 'dist');
 const screenshots = process.env.BPB_POPUP_SCREENSHOTS;
 const resources = createResourceStack();
 const profile = await createVerificationRoot(resources, 'bpb-popup-photo-verification-', 'popup photo profile');
-const ENTRY = '#open-photo-editor', STATUS = '#photo-editor-status';
+const ENTRY = '#open-photo-editor', STATUS = '#header-launch-status';
 const ANCHORS = [ENTRY, '#open-settings', '.brand', '#state'];
 let failure: unknown = null;
 

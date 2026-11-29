@@ -381,6 +381,7 @@ export function createMapLayerControl({ document: doc, onToggle = () => {}, onOp
             position();
         },
         isOpen: () => open,
+        close: () => setOpen(false),
         // An empty, extension-owned child in the trigger row for another map
         // tool to mount into. This control positions it and never reads it.
         slot(name: string) {

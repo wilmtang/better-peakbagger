@@ -43,6 +43,7 @@ const AUTHORITATIVE = Object.freeze({
     'src/weather/peak-weather.ts': [{ count: 1, kind: 'privacy', reason: 'respect the weather opt-out before forecast requests' }],
     'src/weather/summit-cloud.ts': [{ count: 1, kind: 'privacy', reason: 'respect summit-cloud visibility and the saved model before profile requests' }],
     'src/maps/map-layer-bridge.ts': [{ count: 1, kind: 'privacy', reason: 'respect the SNOTEL opt-out before viewport catalog requests' }],
+    'src/maps/standalone/peak-map-page.ts': [{ count: 1, kind: 'privacy', reason: 'apply provider feature opt-outs and units to the standalone map' }],
     'src/snow/peak-snow.ts': [{ count: 1, kind: 'privacy', reason: 'respect the SNOTEL opt-out before public snow catalog and observation requests' }],
     'src/favorites/favorite-source.ts': [{ count: 1, kind: 'preservation', reason: 'resolve the selected source without substituting defaults after a failed settings read' }],
     'src/favorites/climber-hover-card.ts': [{ count: 1, kind: 'preservation', reason: 'enable favorite actions only after resolving the selected source authoritatively' }],

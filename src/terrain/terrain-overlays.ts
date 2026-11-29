@@ -22,9 +22,10 @@ type RasterId = 'land' | 'snow' | 'slope';
 type Failure = { code?: string; retryAt?: number | null; name?: string; message?: string };
 interface OverlayOptions {
     map: MapLibreMap; maplibre: typeof import('maplibre-gl'); document: Document;
+    includeBC?: boolean;
     post(type: string, detail?: Record<string, unknown>): void;
 }
-export function createTerrainOverlays({ map, maplibre, document: doc, post }: OverlayOptions) {
+export function createTerrainOverlays({ map, maplibre, document: doc, post, includeBC = true }: OverlayOptions) {
     let snapshot: Snapshot | null = null, scenes: OverlayScene[] = [], sceneRevision = 0, landRevision = 0, sourceRevision = 0, disposed = false, registered = false;
     let sentinelStatus: Record<string, unknown> = {}, wildfireStatus: Record<string, unknown> = {}, wildfire: ReturnType<typeof createTerrainWildfires> | null = null;
     const rasterStatus: Record<string, Record<string, unknown>> = {};
@@ -80,7 +81,7 @@ export function createTerrainOverlays({ map, maplibre, document: doc, post }: Ov
     // This packaged extension frame can call the worker. MAIN-world Leaflet
     // maps use the isolated bridge instead; privileged APIs stay out of them.
     const fetchBCTile = createBCTileFetch((message: unknown) => ((globalThis as unknown as { browser?: typeof chrome }).browser || globalThis.chrome).runtime.sendMessage(message));
-    const tiles = createOverlayTiles({ document: doc, fetchBCTile, onError: error, onActivity(id: string, activity: { error?: boolean; pending?: boolean; providerCooldowns?: Record<string, number>; retryAt?: number }) {
+    const tiles = createOverlayTiles({ document: doc, fetchBCTile, includeBC, onError: error, onActivity(id: string, activity: { error?: boolean; pending?: boolean; providerCooldowns?: Record<string, number>; retryAt?: number }) {
         if (disposed || !snapshot?.state[id]?.enabled || snapshot.state[id].opacity === 0) return;
         if (id === 'sentinel') sentinel.tileActivity(activity);
         else {
@@ -122,7 +123,7 @@ export function createTerrainOverlays({ map, maplibre, document: doc, post }: Ov
                 source = `bpb-overlay-${id}-${++sourceRevision}`;
                 map.addSource(source, { type: 'raster', tiles: [`${protocol}://${id}/${id === 'sentinel' ? sceneRevision : id === 'land' ? landRevision : 0}/{z}/{x}/{y}`],
                     tileSize: 256, minzoom: OVERLAY_MIN_ZOOM, maxzoom: id === 'sentinel' ? 14 : id === 'snow' ? SNOW_DEPTH_MAX_ZOOM : 15,
-                    attribution: id === 'sentinel' ? SENTINEL_ATTRIBUTION : OVERLAY_ATTRIBUTION[id as RasterId] });
+                    attribution: id === 'sentinel' ? SENTINEL_ATTRIBUTION : OVERLAY_ATTRIBUTION[id as RasterId].split(' · ').filter(part => includeBC || !part.includes('ParcelMap BC')).join(' · ') });
                 const before = beforeVectors(); reorder = true;
                 map.addLayer({ id: source, source, type: 'raster', paint: { 'raster-opacity': state.opacity / 100, 'raster-fade-duration': 0, ...(id === 'snow' ? { 'raster-resampling': 'nearest' } : {}) } }, before);
                 layers.set(id, source);

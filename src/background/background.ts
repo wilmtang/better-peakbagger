@@ -41,6 +41,7 @@ import { reportDraftRoutes as ReportDraftRoutes } from './report-draft-routes.ts
 import { createSettingsFileRoutes } from './settings-file-routes.ts';
 import { createOptionsTabRoutes } from './options-tab-routes.ts';
 import { createPackagedPageMatcher } from './sender-policy.ts';
+import { createPeakMapTabOpener } from './peak-map-tab.ts';
 import { terrainActivation as TerrainActivation } from './terrain-activation.ts';
 import { createMapLayerHandoff } from './map-layer-handoff.ts';
 import { createBCLandRoutes } from './bc-land-routes.ts';
@@ -3615,6 +3616,7 @@ type DraftMap = Record<string, DraftRecord>;
         'options/drafts.html', 'photos/photos.html',
         'options/inbox.html',
     ]);
+    const openPeakMapTab = createPeakMapTabOpener(ext);
     const isPopupPage = createPackagedPageMatcher(ext, ['popup/popup.html']);
     const isCustomOptionsParent = (value: unknown) => {
         try { const actual = new URL(value as string), expected = new URL(ext.runtime.getURL('options/options.html'));
@@ -3960,6 +3962,7 @@ type DraftMap = Record<string, DraftRecord>;
             if (githubRoutes.isExtensionOnly(type) && !isExtensionPage(sender)) {
                 return { error: 'forbidden' };
             }
+            if (type === 'PEAK_MAP_OPEN') return openPeakMapTab(sender);
             const settingsFileHandler = (settingsFileRoutes.handlers as unknown as Record<string, RouteHandler>)[type];
             if (settingsFileHandler) return settingsFileHandler(message, sender);
             const photoHandler = (photoRoutes.handlers as unknown as Record<string, RouteHandler>)[type];

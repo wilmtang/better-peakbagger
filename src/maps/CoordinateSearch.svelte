@@ -11,6 +11,7 @@
 
     interface Props {
         readonly query: string;
+        readonly showLabel?: boolean;
         readonly placeholder: string;
         readonly pinned: boolean;
         readonly summary: string | null;
@@ -21,7 +22,7 @@
         readonly onClear: () => void;
     }
 
-    const { query, placeholder, pinned, summary, mapReady, notice, onQuery, onSubmit, onClear }: Props = $props();
+    const { query, showLabel, placeholder, pinned, summary, mapReady, notice, onQuery, onSubmit, onClear }: Props = $props();
 
     const uid = `bpb-search-${Math.random().toString(36).slice(2)}`;
     let open = $state(false);
@@ -139,6 +140,7 @@
             <circle cx="6.75" cy="6.75" r="4.25" fill="none" stroke="currentColor" stroke-width="1.6" />
             <path d="m10 10 3.5 3.5" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" />
         </svg>
+        {#if showLabel}<span class="bpb-search-trigger-label">Go to coordinates</span>{/if}
         <span class="bpb-search-pinned" data-pinned={pinned} aria-hidden="true"></span>
     </button>
     <div

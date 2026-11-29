@@ -9,6 +9,7 @@ import { createStableText } from '../ui/stable-text.ts';
 
 import { createInspectionLayers, inspectionContext, subscribeLayerInspection } from './map-layer-inspection.ts';
 import type { InspectionPoint, InspectableMapLayer } from './map-layer-inspection.ts';
+import { prepareMapPointReadings, type ElevationReader } from './map-point-readings.ts';
 
 export function readMapPoint(data: unknown): InspectionPoint | null {
     if (!data || typeof data !== 'object') return null;
@@ -25,7 +26,7 @@ function validateMapPoint(data: InspectionPoint) {
 
 interface MenuOptions {
     window?: Window;
-    client?: {lookup(point: InspectionPoint, options: {signal: AbortSignal}): Promise<number | null>; clear(): void};
+    client?: ElevationReader;
     layers?: InspectableMapLayer[];
 }
 export function createMapLocationMenu({ window: win = window, client = createElevationClient({ document: win.document }),
@@ -54,7 +55,7 @@ export function createMapLocationMenu({ window: win = window, client = createEle
     action.type = 'button'; action.hidden = true;
     const layerReadings = element('dl', 'bpb-map-location-layers'); layerReadings.hidden = true;
     menu.append(reading, coordinates, note, layerReadings, action); doc.body.append(menu);
-    let selected: InspectionPoint | null = null, returnFocus: HTMLElement | null = null, controller: AbortController | null = null, generation = 0, meters: number | null = null;
+    let selected: InspectionPoint | null = null, returnFocus: HTMLElement | null = null, controller: AbortController | null = null, meters: number | null = null;
     let preference = Schema.clean({}), state = 'loading', disposed = false;
     const weatherCard = () => doc.getElementById('bpb-peak-weather');
     const updateWeather = () => {
@@ -80,7 +81,7 @@ export function createMapLocationMenu({ window: win = window, client = createEle
         }
     };
     const close = (restore = false) => {
-        generation++; controller?.abort(); controller = null; selected = null;
+        controller?.abort(); controller = null; selected = null;
         if (menu.hidden) return;
         menu.hidden = true;
         if (restore && returnFocus?.isConnected) returnFocus.focus({ preventScroll: true });
@@ -93,40 +94,34 @@ export function createMapLocationMenu({ window: win = window, client = createEle
         close(); selected = point; returnFocus = returnTo || target; state = 'loading'; meters = null;
         menu.dataset.keyboard = (data as Record<string, unknown>).keyboard === true ? 'true' : 'false';
         coordinates.textContent = `${point.latitude.toFixed(4)}, ${point.longitude.toFixed(4)}`;
-        controller = new AbortController(); const owner = generation, signal = controller.signal;
-        const context = inspectionContext(doc, point);
-        const applicable = context ? layers.filter(layer => layer.applicable(context, point)) : [];
-        layerReadings.replaceChildren(); layerReadings.hidden = applicable.length === 0;
-        for (const layer of applicable) {
+        controller = new AbortController();
+        const readings = prepareMapPointReadings(point, inspectionContext(doc, point), layers);
+        layerReadings.replaceChildren(); layerReadings.hidden = readings.applicable.length === 0;
+        const rows = new Map<InspectableMapLayer, { row: HTMLElement; result: HTMLElement; text: ReturnType<typeof createStableText> }>();
+        for (const layer of readings.applicable) {
             const row = element('div', 'bpb-map-location-layer'); row.dataset.layer = layer.id;
             const name = element('dt', '', layer.label), result = element('dd', '', 'Loading…');
             const text = createStableText(result);
-            // Reserve the bounded values before positioning: late provider
-            // responses must not move the menu or its forecast action.
+            // Reserve the bounded values before positioning.
             text.reserve(layer.id === 'land' ? ['Other federal', 'Local / district', 'No mapped parcel', 'No selected type', '8 land types', 'Unavailable', 'Loading…', 'Service busy']
                 : ['394–787 in', 'Unavailable', 'Loading…', 'Service busy', '≈ 90.0°']);
             row.setAttribute('role', 'status'); row.setAttribute('aria-live', 'polite'); row.setAttribute('aria-atomic', 'true');
-            row.append(name, result); layerReadings.append(row);
-            void Promise.resolve().then(() => layer.rightClick(point, context!, signal)).then(layerReading => {
-                if (owner !== generation || disposed) return;
-                text.set(layerReading.value); row.title = layerReading.detail; result.setAttribute('aria-label', `${layerReading.value}. ${layerReading.detail}`);
-            }, error => {
-                if (owner !== generation || disposed) return;
-                text.set(error instanceof Error && error.message === 'Service busy' ? 'Service busy' : 'Unavailable');
-                row.title = 'Point information could not be loaded. Close and right-click to try again.';
-            });
+            row.append(name, result); layerReadings.append(row); rows.set(layer, { row, result, text });
         }
         updateWeather(); paint(); menu.hidden = false;
         const size = menu.getBoundingClientRect();
         menu.style.left = `${Math.max(8, Math.min(point.x, win.innerWidth - size.width - 8))}px`;
         menu.style.top = `${Math.max(8, Math.min(point.y, win.innerHeight - size.height - 8))}px`;
         (action.hidden || action.disabled ? menu : action).focus({ preventScroll: true });
-        void client.lookup(point, { signal }).then(result => {
-            if (owner !== generation || disposed) return;
-            meters = Number.isFinite(result) ? result : null; state = meters === null ? 'unavailable' : 'ready'; paint();
-        }, error => {
-            if (owner !== generation || disposed) return;
-            state = error?.code === 'rate-limit' ? 'limited' : 'unavailable'; paint();
+        readings.start(client, controller.signal, {
+            elevation(result) {
+                meters = result.kind === 'ready' ? result.meters : null; state = result.kind; paint();
+            },
+            layer(layer, result) {
+                const entry = rows.get(layer)!;
+                entry.text.set(result.value); entry.row.title = result.detail;
+                entry.result.setAttribute('aria-label', `${result.value}. ${result.detail}`);
+            },
         });
         return true;
     };

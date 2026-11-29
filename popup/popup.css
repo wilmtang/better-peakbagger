@@ -26,12 +26,12 @@ main { padding: 16px; }
 h2, p { margin: 0; }
 h2 { font-size: 14px; }
 .brand p { color: var(--sub); font-size: 12px; }
-/* The subtitle doubles as the photo editor's status. The hidden copy reserves
+/* The subtitle doubles as the tab launch status. The hidden copy reserves
    the longest message, so a wrapped failure never moves the header. */
 .brand-status { display: grid; margin-top: 2px; }
 .brand-status > p { grid-area: 1 / 1; }
 .brand-status > [aria-hidden="true"] { visibility: hidden; }
-.brand-status:has(#photo-editor-status:not(:empty)) #provider-label { visibility: hidden; }
+.brand-status:has(#header-launch-status:not(:empty)) #provider-label { visibility: hidden; }
 
 .state-card { padding: 14px; }
 

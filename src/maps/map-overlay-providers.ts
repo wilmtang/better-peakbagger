@@ -142,8 +142,8 @@ export function publicLandTileSources(coordinates: OverlayTile, landTypes?: unkn
     return coverage.map(provider => ({ provider, bbox, kind: provider === 'ab' ? 'parcels' : 'raster',
         url: provider === 'us' ? overlayTileUrl('land', coordinates, selected) : provider === 'bc' ? bcLandTileUrl(bbox, selected) : albertaLandTileUrl(bbox, 0, selected) }));
 }
-export function publicLandInfo(bounds: number[] | null) {
-    const coverage = landCoverage(bounds), us = coverage.includes('us'), bc = coverage.includes('bc'), ab = coverage.includes('ab');
+export function publicLandInfo(bounds: number[] | null, { includeBC = true } = {}) {
+    const coverage = landCoverage(bounds).filter(provider => includeBC || provider !== 'bc'), us = coverage.includes('us'), bc = coverage.includes('bc'), ab = coverage.includes('ab');
     const classes = [...(us ? LAND_CLASSES.filter(item => item.value !== 'DIST') : []),
         ...CANADIAN_LAND_CLASSES.filter(item => (bc || ab && ['CROWN', 'LOC'].includes(item.value)) && (!us || !['FED', 'LOC'].includes(item.value)))];
     const names = [us && 'US PAD-US', bc && 'BC parcel records', ab && 'SW Alberta parcels'].filter(Boolean);

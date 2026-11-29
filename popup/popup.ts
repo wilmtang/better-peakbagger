@@ -668,20 +668,32 @@ interface CardOptions { actions?: CardAction[]; action?: CardAction; loading?: b
         } catch { inboxStatus.textContent = 'Couldn’t open inbox. Try again.'; }
         finally { openingInbox = false; inboxButton.removeAttribute('aria-disabled'); inboxButton.removeAttribute('aria-busy'); }
     });
-    const photoEditorButton = (document.getElementById('open-photo-editor') as HTMLButtonElement);
-    const photoEditorStatus = (document.getElementById('photo-editor-status') as HTMLElement);
-    let openingPhotoEditor = false;
-    photoEditorButton.addEventListener('click', async () => {
-        if (openingPhotoEditor) return; openingPhotoEditor = true;
-        photoEditorButton.setAttribute('aria-disabled', 'true'); photoEditorButton.setAttribute('aria-busy', 'true');
-        photoEditorStatus.textContent = 'Opening the photo editor…';
-        try {
-            const result = await ext.runtime.sendMessage({ type: 'PHOTO_STANDALONE_OPEN' });
-            if (!result?.ok) throw new Error();
-            window.close();
-        } catch { photoEditorStatus.textContent = 'Couldn’t open the editor. Try again.'; }
-        finally { openingPhotoEditor = false; photoEditorButton.removeAttribute('aria-disabled'); photoEditorButton.removeAttribute('aria-busy'); }
-    });
+    const headerStatus = document.getElementById('header-launch-status')!;
+    let openingHeaderTab = false;
+    const launchers = document.querySelectorAll('#open-photo-editor, #open-peak-map');
+    for (const { id, type, pending, error } of [
+        { id: 'open-photo-editor', type: 'PHOTO_STANDALONE_OPEN', pending: 'Opening the photo editor…', error: 'Couldn’t open the editor. Try again.' },
+        { id: 'open-peak-map', type: 'PEAK_MAP_OPEN', pending: 'Opening the peak map…', error: 'Couldn’t open the peak map. Try again.' },
+    ]) {
+        const launcherButton = document.getElementById(id);
+        launcherButton?.addEventListener('click', async () => {
+            if (openingHeaderTab) return;
+            openingHeaderTab = true;
+            for (const launcher of launchers) launcher.setAttribute('aria-disabled', 'true');
+            launcherButton.setAttribute('aria-busy', 'true');
+            headerStatus.textContent = pending;
+            try {
+                const result = await ext.runtime.sendMessage({ type });
+                if (!result?.ok) throw new Error();
+                window.close();
+            } catch { headerStatus.textContent = error; }
+            finally {
+                openingHeaderTab = false;
+                for (const launcher of launchers) launcher.removeAttribute('aria-disabled');
+                launcherButton.removeAttribute('aria-busy');
+            }
+        });
+    }
     const refreshInbox = async (settings: typeof Settings.DEFAULTS) => {
         garminInboxEnabled = settings.enableGarminInbox;
         document.querySelector<HTMLElement>('.inbox-entry')!.hidden = !garminInboxEnabled;

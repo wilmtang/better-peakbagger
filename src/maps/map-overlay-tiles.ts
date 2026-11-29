@@ -41,6 +41,7 @@ export interface OverlayTilesOptions {
     document: Document;
     fetchImpl?: typeof fetch;
     fetchBCTile?: OverlayBCTileFetch;
+    includeBC?: boolean;
     onError?: (id: string, error: OverlayTileError) => void;
     onActivity?: (id: string, state: OverlayActivityState) => void;
     retryDelayMs?: number;
@@ -92,7 +93,7 @@ const abortError = () => new DOMException('Cancelled.', 'AbortError');
 const tileKey = ({ z, x, y }: OverlayTile) => `${z}/${(x % 2 ** z + 2 ** z) % 2 ** z}/${y}`;
 // A renderer lifetime owns bounded tile work. The browser cache may reuse public
 // tiles; decoded images and scene mosaics never survive this owner.
-export function createOverlayTiles({ document: doc, fetchImpl = globalThis.fetch, fetchBCTile,
+export function createOverlayTiles({ document: doc, fetchImpl = globalThis.fetch, fetchBCTile, includeBC = true,
     onError = () => {}, onActivity = () => {}, retryDelayMs = 350 }: OverlayTilesOptions): OverlayTiles {
     let scenes: OverlayScene[] = [], generation = 0, disposed = false;
     let landTypes = Schema.mapLandTypes();
@@ -242,7 +243,7 @@ export function createOverlayTiles({ document: doc, fetchImpl = globalThis.fetch
                 // mosaic. Two overlapping scenes at 50% still mean 50%.
                 const coverage = mapOverlayCoverage([west, south, east, north]) as Record<string, boolean> | null;
                 const supported = coverage?.[id] !== false;
-                const sources: TileSource[] = !supported ? [] : id === 'land' ? publicLandTileSources(coordinates, selected)
+                const sources: TileSource[] = !supported ? [] : id === 'land' ? publicLandTileSources(coordinates, selected).filter(source => includeBC || source.provider !== 'bc')
                     : (id === 'sentinel' ? intersecting.map(scene => sentinelTileUrl(scene.id)
                         .replace('{z}', String(coordinates.z)).replace('{x}', String(coordinates.x)).replace('{y}', String(coordinates.y)))
                         : [overlayTileUrl(id, coordinates)])

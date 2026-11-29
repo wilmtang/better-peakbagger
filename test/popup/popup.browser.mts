@@ -1553,7 +1553,7 @@ const photoEntryPopup = (open: () => Promise<unknown>) => {
     let closed = 0;
     dom.window.close = () => { closed++; };
     dom.window.eval(source);
-    return { dom, messages, closed: () => closed, control: dom.window.document.getElementById('open-photo-editor'), status: dom.window.document.getElementById('photo-editor-status') };
+    return { dom, messages, closed: () => closed, control: dom.window.document.getElementById('open-photo-editor'), status: dom.window.document.getElementById('header-launch-status') };
 };
 
 test('the photo editor entry stays available with the inbox off and closes the popup once opened', async () => {

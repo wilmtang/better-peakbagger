@@ -29,6 +29,7 @@ independent of the existing targets.
 - [build-publication.mts](build-publication.mts) — Publishes complete build trees and restores the previous generation when a swap or reload signal fails.
 - [build.mts](build.mts)
 - [generate-map-overlay-regions.mts](generate-map-overlay-regions.mts)
+- [refresh-peak-catalog.mts](refresh-peak-catalog.mts)
 - [install-git-hooks.mts](install-git-hooks.mts)
 - [maplibre-terrain-lod-patch.mts](maplibre-terrain-lod-patch.mts)
 - [run-development.mts](run-development.mts)

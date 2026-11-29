@@ -95,6 +95,9 @@ export const ENTRIES: BundleEntry[] = [
     { out: 'content/map-layers.js', sources: ['maps/map-layers.ts'] },
     { out: 'content/vector-map.js', sources: ['maps/vector-map.ts'] },
     { out: 'content/vector-map-bridge.js', sources: ['maps/vector-map-bridge.ts'] },
+    { out: 'map/peak-map-head.js', sources: ['theme/panel-theme.ts'] },
+    { out: 'map/peak-map.js', sources: ['maps/standalone/peak-map-page.ts'], format: 'esm',
+        browserImports: { 'maplibre-gl': '../vendor/maplibre-gl.mjs' } },
     { out: 'terrain/vector-map-frame.js', sources: ['maps/vector-map-frame.ts'], format: 'esm',
         browserImports: { 'maplibre-gl': '../vendor/maplibre-gl.mjs' } },
     { out: 'content/peak-report-filter.js', sources: ['favorites/peak-report-filter.ts'] },
@@ -163,6 +166,9 @@ export const AUTHORED_SOURCE_ROOTS = Object.freeze([...new Set(
 
 // Static files copied verbatim into dist. [from (root-relative), to (dist-relative)].
 export const COPY_FILES = [
+    ['src/maps/standalone/peak-map.html', 'map/peak-map.html'],
+    ['src/maps/standalone/peak-map.css', 'map/peak-map.css'],
+    ['src/maps/standalone/peak-catalog.json', 'map/peak-catalog.json'],
     ['src/maps/custom-overlay-editor.html', 'custom-overlay/editor.html'],
     ['src/maps/custom-overlay-editor.css', 'custom-overlay/editor.css'],
     ['src/maps/custom-layer-access.html', 'custom-overlay/access.html'],
