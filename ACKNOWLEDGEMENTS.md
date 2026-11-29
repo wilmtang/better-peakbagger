@@ -146,6 +146,15 @@ a linked **Powered by Open-Meteo** attribution.
 - API data license: [Creative Commons Attribution 4.0 International (CC BY 4.0)](https://open-meteo.com/en/licence); underlying datasets retain their provider licences.
 - Hosted API access: free for non-commercial use, subject to [Open-Meteo's terms and usage limits](https://open-meteo.com/en/terms).
 
+### Standalone peak catalog
+
+The extension packages a worldwide subset of Wikidata items with a
+Peakbagger mountain ID, Earth coordinates, and an English label. Elevation,
+prominence and country come from Wikidata when their values are unambiguous.
+The catalog carries its import date and each Wikidata item ID.
+[Wikidata licensing (CC0)](https://www.wikidata.org/wiki/Wikidata:Licensing) ·
+[Peakbagger mountain ID property](https://www.wikidata.org/wiki/Property:P3109)
+
 ## Inspiration
 
 ### Peakbagger GPX Ascent Logger
