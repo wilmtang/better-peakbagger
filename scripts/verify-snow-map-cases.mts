@@ -7,6 +7,7 @@ import assert from 'node:assert/strict';
 import { mkdir } from 'node:fs/promises';
 import path from 'node:path';
 import { waitForCondition } from './browser-verification-fixtures.mts';
+import { readTerrainToggleReadiness } from './terrain-toggle-readiness.mts';
 
 type PageFn = <T>(fn: (...args: never[]) => T, ...args: unknown[]) => Promise<Awaited<T>>;
 type Box = { x: number; y: number; width: number; height: number };
@@ -153,6 +154,12 @@ export async function verifySnowMapCases({ origin, evaluate, evaluateTerrain, na
         await evaluate(()=>document.querySelector('.bpb-terrain-mount-peak')!.scrollIntoView({block:'center'}));
         await wait(()=>(document.querySelector('.bpb-layers-trigger')?.getBoundingClientRect().width??0)>0,'layer control positioned in the visible map');
         await wait(()=>(document.getElementById('bpb-terrain-toggle') as HTMLButtonElement | null)?.disabled===false,'terrain settings ready');
+        // Stability cases compare against the settled 2D anchor: 3D sits a gap
+        // above the native zoom control as soon as Leaflet builds it, without
+        // waiting for an interaction to re-measure (a slow frame load once let
+        // enabling SNOTEL move it 10px).
+        await waitForCondition(()=>evaluate(readTerrainToggleReadiness),{description:'3D toggle anchored above the native zoom control',timeoutMs:20000,
+            isReady:value=>(value as ReturnType<typeof readTerrainToggleReadiness>).ready});
         // An already-visible station should preserve the user's camera.
         // The separate activation cases below start with stations offscreen.
         await evaluate(()=>{ ((document.getElementById('Gmap') as HTMLIFrameElement).contentWindow as unknown as FixtureMapWindow).mapsPlaceholder.setView([46.81,-121.54],9,{animate:false}); });

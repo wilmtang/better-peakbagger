@@ -263,6 +263,68 @@ test('Peak pages wrap the Dynamic Map with a 3D toggle and open a validated summ
     dom.window.close();
 });
 
+test('the 3D toggle anchors above a native zoom control that appears before the frame finishes loading', async () => {
+    const { dom, window } = await loadPeakMap();
+    try {
+        const iframe = window.document.getElementById('Gmap') as unknown as HTMLIFrameElement;
+        const toggle = window.document.getElementById('bpb-terrain-toggle')!;
+        const frames = (count: number) => new Promise<void>(resolve => {
+            const step = () => (--count <= 0 ? resolve() : window.requestAnimationFrame(step));
+            window.requestAnimationFrame(step);
+        });
+        // Let the settings reply and its resize/invalidate frames finish, so no
+        // incidental re-measure can land after the control appears.
+        await waitFor(dom, () => !toggle.disabled && toggle.dataset.theme === 'dark');
+        // Mounting reloads the native frame, and a slow page holds its load
+        // event while Leaflet's inline script has already built the controls.
+        // Keep the document loading so only the anchor itself can re-measure.
+        const doc = iframe.contentDocument!;
+        doc.open();
+        doc.write('<!doctype html><body style="margin:0">');
+        assert.equal(doc.readyState, 'loading');
+        window.dispatchEvent(new window.Event('resize'));
+        await frames(6);
+        assert.equal(toggle.style.bottom, '', 'no native zoom control exists yet');
+        doc.write('<div class="leaflet-control-zoom" style="position:absolute;bottom:10px;right:10px;width:30px;height:200px"></div>');
+        await waitFor(dom, () => toggle.style.bottom !== '', 2000);
+        assert.equal(doc.readyState, 'loading', 'the anchor followed the control, not the load event');
+        // This harness loads no extension CSS, so read the anchor the toggle
+        // was given: 8px above the native control, measured from the mount.
+        const mount = window.document.querySelector('.bpb-terrain-mount-peak')!;
+        const zoomTop = iframe.getBoundingClientRect().top + doc.querySelector('.leaflet-control-zoom')!.getBoundingClientRect().top;
+        assert.equal(toggle.style.bottom, `max(var(--bpb-terrain-toggle-bottom), ${Math.round(mount.getBoundingClientRect().bottom - zoomTop + 8)}px)`);
+        doc.close();
+    } finally { window.dispatchEvent(new window.PageTransitionEvent('pagehide')); window.close(); }
+});
+
+test('the 3D toggle keeps following a reloading frame through its blank placeholder document', async () => {
+    const { dom, window } = await loadPeakMap();
+    try {
+        const iframe = window.document.getElementById('Gmap') as unknown as HTMLIFrameElement;
+        const toggle = window.document.getElementById('bpb-terrain-toggle')!;
+        const frames = (count: number) => new Promise<void>(resolve => {
+            const step = () => (--count <= 0 ? resolve() : window.requestAnimationFrame(step));
+            window.requestAnimationFrame(step);
+        });
+        await waitFor(dom, () => !toggle.disabled && toggle.dataset.theme === 'dark');
+        // Mounting reparents the frame: until its navigation commits, it shows an
+        // initial about:blank document that already reports complete. That is
+        // not a loaded native page without a zoom control, so keep following.
+        // Reproduce that placeholder deterministically: its load event runs the
+        // frame's own re-measure, which finds no control yet.
+        await new Promise(resolve => { iframe.addEventListener('load', resolve, { once: true }); iframe.src = 'about:blank'; });
+        const doc = iframe.contentDocument!;
+        assert.equal(doc.URL, 'about:blank');
+        assert.equal(doc.readyState, 'complete');
+        window.dispatchEvent(new window.Event('resize'));
+        await frames(6);
+        assert.equal(toggle.style.bottom, '', 'no native zoom control exists yet');
+        doc.body.insertAdjacentHTML('beforeend', '<div class="leaflet-control-zoom" style="position:absolute;bottom:10px;right:10px;width:30px;height:200px"></div>');
+        await waitFor(dom, () => toggle.style.bottom !== '', 2000);
+        assert.match(toggle.style.bottom, /^max\(var\(--bpb-terrain-toggle-bottom\), \d+px\)$/);
+    } finally { window.dispatchEvent(new window.PageTransitionEvent('pagehide')); window.close(); }
+});
+
 test('Peak map survives repeated persisted traversal and adopts a replaced native frame', async () => {
     const { dom, window, messages } = await loadPeakMap();
     await waitFor(dom, () => window.document.getElementById('bpb-terrain-toggle')?.dataset.theme === 'dark');
