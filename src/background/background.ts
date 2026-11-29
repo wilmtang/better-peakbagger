@@ -34,6 +34,7 @@ import { createAlltrailsRoutes } from './alltrails-routes.ts';
 import { createGaiaRoutes } from './gaia-routes.ts';
 import { createOnxRoutes } from './onx-routes.ts';
 import { createPhotoRoutes } from './photo-routes.ts';
+import { imgbbAuth as ImgbbAuth } from '../photos/imgbb-auth.ts';
 import { createOpenMeteoRoutes } from './open-meteo-routes.ts';
 import { createPeakbaggerRequestScheduler } from './peakbagger-request-scheduler.ts';
 import { reportDraftRoutes as ReportDraftRoutes } from './report-draft-routes.ts';
@@ -4178,6 +4179,8 @@ type DraftMap = Record<string, DraftRecord>;
     Settings.subscribe(githubRoutes.onSettingsChanged);
     Settings.subscribe(() => { if (globalThis.indexedDB) runDetachedCleanup('Garmin preferences', garminImports.settingsChanged); });
     if (globalThis.indexedDB) runDetachedCleanup('Garmin startup', garminImports.reconcile);
+    // Gives keys saved before the flag existed one; see imgbb-auth.ts.
+    runDetachedCleanup('ImgBB key flag', () => ImgbbAuth.keyStore.syncFlag());
     ext.permissions?.onRemoved?.addListener(() => {
         if (globalThis.indexedDB) runDetachedCleanup('Garmin permission change', garminImports.accessChanged);
     });

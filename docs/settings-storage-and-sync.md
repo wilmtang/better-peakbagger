@@ -56,7 +56,7 @@ computer. “Settings file” means **Export settings**, not a complete profile 
 | Ten device settings | `storage.local.bpbDeviceSettings` | No | No | No |
 | Custom map sources and opacity | `storage.local.bpbCustomMapOverlaysV1`, `bpbCustomMapOverlayPreferencesV1` | No | Yes, `customLayers` | `settings.json`: push and explicit restore |
 | Private map definitions and query parameters | IndexedDB `bpb-private-map-sources-v1` (`records`) | No | Yes, `privateCustomLayers` by default | Excluded from GitHub settings backup (restores require local reconnection) |
-| ImgBB API key | `storage.local.bpbImgbbAuth` | No | Credential opt-in only | Never in GitHub settings backup |
+| ImgBB API key | `storage.local.bpbImgbbAuth`, with non-secret `bpbImgbbKeyed` flag | No | Credential opt-in only (flag is not transferred) | Never in GitHub settings backup |
 | Open-Meteo API key | `storage.local.bpbOpenMeteoAuth`, with non-secret `bpbOpenMeteoKeyed` flag and `bpbOpenMeteoIssue` declined-request note | No | Credential opt-in only (`apiKeys.openMeteo`; flag and note are not transferred) | Never in GitHub settings backup |
 | GitHub token and repository | `storage.local.bpbGithubAuth` | No | Credential opt-in and complete connection only | Never in GitHub settings backup |
 | Garmin Personal API key | IndexedDB `bpb-garmin-v1` | No | Credential opt-in only | Never in GitHub settings backup |

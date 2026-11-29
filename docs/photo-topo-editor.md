@@ -447,7 +447,8 @@ ImgBB access is bring-your-own-key. `https://api.imgbb.com/*` is an optional
 host permission, requested from the editor when an upload needs it and from
 Settings when the user saves a key there. The key is validated and stored under
 the dedicated `bpbImgbbAuth` record in device-local `storage.local`, never
-synchronized storage. The saved key remains in device-local extension storage.
+synchronized storage. A non-secret `bpbImgbbKeyed` flag beside it records only
+whether a key is saved, so Settings can show that without reading the key. The saved key remains in device-local extension storage.
 It is never exposed to Peakbagger, another website, GitHub, browser sync, or
 status UI. An explicit manual settings-file export includes it, warns the user
 to keep the file private, and can restore it on another browser. The background

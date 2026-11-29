@@ -81,6 +81,10 @@ interface ProviderFailureEntry {
 }
 
 const API_ROOT = 'https://api.imgbb.com/1/upload';
+// Non-secret `storage.local` flag the worker keeps beside the key (see
+// imgbb-auth.ts): true with a key saved, false with none, absent until the
+// worker has recorded either. Settings reads it when the worker cannot answer.
+const FLAG_KEY = 'bpbImgbbKeyed';
 const KEY_LIMIT = 512;
 const NAME_LIMIT = 200;
 // Photos are megabytes over a consumer uplink, so this is deliberately far
@@ -409,6 +413,7 @@ const upload = async ({
 
 export const imgbbClient = {
     API_ROOT,
+    FLAG_KEY,
     RESPONSE_MAX_BYTES,
     RESPONSE_STRUCTURE_LIMITS,
     ImgbbError,

@@ -57,20 +57,42 @@ export const initImgbbKey = ({ extensionApi = globalThis.browser || globalThis.c
         else setStatus('ImgBB is configured, but upload permission is not granted.', 'error');
     };
 
+    // What the worker's status reports, read without it: the non-secret flag
+    // saved beside the key, and the host permission. Null when unknown,
+    // including before the worker has recorded the flag.
+    const readLocalStatus = async (): Promise<{ configured: boolean; permissionGranted: boolean } | null> => {
+        try {
+            const local = extensionApi.storage?.local;
+            if (!local) return null;
+            const flag = (await local.get(ImgbbClient.FLAG_KEY) as Record<string, unknown> | undefined)?.[ImgbbClient.FLAG_KEY];
+            if (typeof flag !== 'boolean') return null;
+            const permissionGranted = flag && !!await extensionApi.permissions?.contains({ origins: IMGBB_ORIGINS });
+            return { configured: flag, permissionGranted };
+        } catch {
+            return null;
+        }
+    };
+
     const refresh = async () => {
         if (busy) return;
         const expected = ++revision;
         const response = await send({ type: 'PHOTO_IMGBB_STATUS' });
         if (expected !== revision || busy) return;
-        if (!response?.ok) {
+        // Without a usable reply (worker restarting, or older than this page
+        // after an update), the flag stands in; no key must not read as an error.
+        const status = response?.ok
+            ? { configured: !!response.configured, permissionGranted: !!response.permissionGranted }
+            : await readLocalStatus();
+        if (expected !== revision || busy) return;
+        if (!status) {
             // Unknown status must still offer local cleanup without requiring
             // upload permission or a successful connection check first.
             removeEl.hidden = false;
             setStatus('The key could not be checked. Reload Settings and try again.', 'error');
             return;
         }
-        configured = !!response.configured;
-        render({ permissionGranted: !!response.permissionGranted });
+        configured = status.configured;
+        render({ permissionGranted: status.permissionGranted });
     };
 
     // permissions.request() needs the click's own user gesture. Firefox treats
@@ -143,8 +165,12 @@ export const initImgbbKey = ({ extensionApi = globalThis.browser || globalThis.c
     keyEl.addEventListener('keydown', event => {
         if (event.key === 'Enter') { event.preventDefault(); void save(); }
     });
-    // The photo page can add or remove the key while Settings stays open.
+    // The photo page can add or remove the key while Settings stays open, and
+    // a just-started worker records the flag after this page's first check.
     window.addEventListener('focus', () => { void refresh(); });
+    extensionApi.storage?.onChanged?.addListener((changes, area) => {
+        if (area === 'local' && Object.hasOwn(changes, ImgbbClient.FLAG_KEY)) void refresh();
+    });
 
     void refresh();
     return { refresh };

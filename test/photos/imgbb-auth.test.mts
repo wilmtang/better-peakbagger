@@ -28,10 +28,45 @@ test('stores a valid ImgBB key only in its device-local record', async () => {
             key: 'api-key',
             savedAt: '2026-07-27T18:00:00.000Z',
         },
+        [Auth.FLAG_KEY]: true,
     });
     assert.equal(await store.getKey(), 'api-key');
     await store.clear();
     assert.equal(await store.getKey(), null);
+    assert.deepEqual(area.values, { [Auth.FLAG_KEY]: false }, 'removal records that no key is saved');
+});
+
+// Settings reads the flag when the worker cannot answer, so it must say "no
+// key" only when there is none, including for keys saved before it existed.
+test('the non-secret flag follows every write and is backfilled for older keys', async () => {
+    const area = fakeArea();
+    const store = Auth.createKeyStore(area);
+    assert.equal(await store.syncFlag(), false);
+    assert.equal(area.values[Auth.FLAG_KEY], false, 'a fresh install records that no key is saved');
+
+    area.values[Auth.STORAGE_KEY] = { key: 'legacy-key', savedAt: null };
+    assert.equal(await store.syncFlag(), true);
+    assert.equal(area.values[Auth.FLAG_KEY], true, 'a key saved before the flag gets one');
+
+    const previous = await store.read();
+    await store.replaceIfCurrent(previous, null);
+    assert.equal(area.values[Auth.FLAG_KEY], false, 'an import that clears the key clears the flag');
+    await store.replaceIfCurrent(null, { key: 'imported-key', savedAt: 'import-time' });
+    assert.equal(area.values[Auth.FLAG_KEY], true);
+});
+
+test('an interrupted removal can leave the flag saying a key is saved, never the reverse', async () => {
+    const area = fakeArea();
+    const store = Auth.createKeyStore(area);
+    await store.setKey('api-key', 'time');
+    const set = area.set;
+    area.set = async () => { throw new Error('interrupted'); };
+    await assert.rejects(store.clear(), /interrupted/);
+    area.set = set;
+    assert.equal(area.values[Auth.STORAGE_KEY], undefined);
+    assert.equal(area.values[Auth.FLAG_KEY], true);
+    assert.equal(await store.syncFlag(), false, 'the next worker start corrects it');
+    assert.equal(area.values[Auth.FLAG_KEY], false);
 });
 
 test('rejects malformed keys and ignores malformed stored values', async () => {
