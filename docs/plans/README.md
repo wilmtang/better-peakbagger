@@ -1,5 +1,8 @@
 # Active plans
 
+- [Standalone peak map](standalone-peak-map.md)
+  — proposed popup entry, zoom-gated peak discovery, planning cards and point inspection, with desktop and narrow-screen mocks.
+
 - [Codebase size and redundancy reduction](codebase-reduction-2026-11-13.md)
   — all phases implemented; phase 5's prose cuts await owner review, and ten
   verifiers that already failed before phase 2 need separate work; see its ledger.
