@@ -42,6 +42,7 @@ import { units as Units, type UnitMeasurementKey } from '../ui/units.ts';
 import { pageLifecycle as PageLifecycle } from '../ui/page-lifecycle.ts';
 import { mapViewport as MapViewport } from './map-viewport.ts';
 import { mapFrameLifecycle as MapFrameLifecycle, type MapFrameChangeDetail } from './map-frame-lifecycle.ts';
+import { createNativeZoomFollow } from '../terrain/native-zoom-follow.ts';
 import { mapOverlay as MapOverlay } from './map-overlay.ts';
 import { gpxPanelCss } from './gpx-panel-css.ts';
 import { ascentPage as AscentPage } from '../ascent/ascent-page.ts';
@@ -923,8 +924,15 @@ const run = async () => {
                 return null;
             }
         };
+        // Re-anchor as soon as Leaflet builds the zoom control in a reloading frame.
+        const zoomAnchor = createNativeZoomFollow({
+            measure: () => measureNative2dZoomTop(),
+            frame: () => currentMapIframe(),
+            onFound: () => terrainCoordinator?.position(),
+        });
         const positionTerrainToggle = () => {
             const bottom = measureNative2dZoomTop();
+            if (bottom == null) zoomAnchor.follow();
             terrainButton.style.bottom = bottom != null && bottom > 0
                 ? `max(var(--bpb-terrain-toggle-bottom), ${Math.round(bottom + TERRAIN_TOGGLE_GAP)}px)` : '';
             if (terrainCompass) terrainCompass.position();
@@ -1128,6 +1136,7 @@ const run = async () => {
         frameLifecycle.start();
         PageLifecycle.create({
             onSuspend: () => {
+                zoomAnchor.stop();
                 clearCoordinateFeedbackTimer();
                 clearHoverSunPreview();
                 timeCursor.suspend();
@@ -1150,6 +1159,7 @@ const run = async () => {
                 coordinator.position();
             },
             onDispose: () => {
+                zoomAnchor.stop();
                 timeCursor.dispose();
                 clearCoordinateFeedbackTimer();
                 clearHoverSunPreview();

@@ -18,6 +18,7 @@ import { sunState as SunState } from '../sun/sun-state.ts';
 import { sunCalculator as SunCalculator } from '../sun/sun-calculator.ts';
 import { pageLifecycle as PageLifecycle } from '../ui/page-lifecycle.ts';
 import { mapViewport as MapViewport } from '../gpx/map-viewport.ts';
+import { createNativeZoomFollow } from '../terrain/native-zoom-follow.ts';
 
 interface NativeLeafletMap {
     eachLayer?: unknown;
@@ -217,38 +218,19 @@ type NativeMapWindow = Window & {
         } catch (error) { return null; }
     };
 
-    // The iframe's load event is the dependable re-measure, but it can trail
-    // Leaflet's zoom control by many frames on a slow page, and mounting the map
-    // reloads the frame. Until something re-measures, the toggle keeps the CSS
-    // default and jumps once an unrelated action (enabling an overlay) positions
-    // it again. Follow the loading frame until its zoom control exists instead.
-    const NATIVE_ZOOM_WATCH_MS = 10_000;
-    let nativeZoomWatch: number | null = null;
-    const stopNativeZoomWatch = () => {
-        if (nativeZoomWatch !== null) cancelAnimationFrame(nativeZoomWatch);
-        nativeZoomWatch = null;
-    };
-    const followNativeZoom = () => {
-        if (nativeZoomWatch !== null) return;
-        const deadline = performance.now() + NATIVE_ZOOM_WATCH_MS;
-        const step = () => {
-            nativeZoomWatch = null;
-            if (measureNative2dZoomTop() != null) { terrainCoordinator?.position(); return; }
-            let doc: Document | null = null;
-            try { doc = iframe.contentDocument; } catch { /* Cross-origin maps have no native zoom to follow. */ }
-            // A loaded native page without a zoom control has nothing to follow.
-            if (!doc || (doc.readyState === 'complete' && doc.URL !== 'about:blank') || performance.now() > deadline) return;
-            nativeZoomWatch = requestAnimationFrame(step);
-        };
-        nativeZoomWatch = requestAnimationFrame(step);
-    };
+    // Re-anchor as soon as Leaflet builds the zoom control in a reloading frame.
+    const zoomAnchor = createNativeZoomFollow({
+        measure: () => measureNative2dZoomTop(),
+        frame: () => iframe,
+        onFound: () => terrainCoordinator?.position(),
+    });
 
     const positionTerrainToggle = ({ state }: { state: string }) => {
         // Keep one anchor through loading, 3D and return to 2D. The shared CSS
         // reserves the terrain controls; unusually tall native attribution can
         // raise that anchor in both modes, never only after a mode switch.
         const bottom = measureNative2dZoomTop();
-        if (bottom == null) followNativeZoom();
+        if (bottom == null) zoomAnchor.follow();
         terrainToggle.style.bottom = bottom != null && bottom > 0
             ? `max(var(--bpb-terrain-toggle-bottom), ${Math.round(bottom + TERRAIN_TOGGLE_GAP)}px)`
             : '';
@@ -377,7 +359,7 @@ type NativeMapWindow = Window & {
     PageLifecycle.create({
         onSuspend: () => {
             // A frame pending across BFCache would resume with a stale deadline.
-            stopNativeZoomWatch();
+            zoomAnchor.stop();
             if (coordinator.isOpen() && !coordinator.isActive()) {
                 coordinator.reset();
             }
@@ -401,7 +383,7 @@ type NativeMapWindow = Window & {
         },
         onDispose: () => {
             if (coordinator.isOpen()) coordinator.reset();
-            stopNativeZoomWatch();
+            zoomAnchor.stop();
             iframe.removeEventListener('load', handleIframeLoad);
             viewport.dispose();
             sunState.resetSubject();

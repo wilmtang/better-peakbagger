@@ -1473,6 +1473,36 @@ const loadElevationAnalyzer = async (gpxSource: string, {
     };
 };
 
+test('the analyzer 3D toggle anchors above a native zoom control built before the frame finishes loading', async () => {
+    const { dom } = await loadElevationAnalyzer(gpx, { withMap: true });
+    try {
+        const win = dom.window;
+        const iframe = win.document.querySelector('iframe') as unknown as HTMLIFrameElement;
+        const toggle = win.document.getElementById('bpb-terrain-toggle')!;
+        const frames = (count: number) => new Promise<void>(resolve => {
+            const step = () => (--count <= 0 ? resolve() : win.requestAnimationFrame(step));
+            win.requestAnimationFrame(step);
+        });
+        await waitFor(dom, () => !!toggle && iframe.isConnected);
+        // The reparented native frame is still loading: Leaflet has not built
+        // its zoom control, and the load event that would re-measure is pending.
+        let zoom: { getBoundingClientRect(): DOMRect } | null = null;
+        const { mapsPlaceholder, L, location } = iframe.contentWindow as unknown as Record<string, unknown>;
+        Object.defineProperty(iframe, 'contentWindow', { configurable: true, value: {
+            mapsPlaceholder, L, location,
+            document: { getElementById: () => null, querySelector: (selector: string) => selector === '.leaflet-control-zoom' ? zoom : null },
+        } });
+        Object.defineProperty(iframe, 'contentDocument', { configurable: true, value: { readyState: 'loading', URL: 'https://www.peakbagger.com/map/MasterMap.aspx' } });
+        await frames(6);
+        win.dispatchEvent(new win.Event('resize'));
+        await frames(6);
+        assert.equal(toggle.style.bottom, '', 'no native zoom control exists yet');
+        zoom = { getBoundingClientRect: () => rect({ top: 40, height: 200, width: 30 }) };
+        await waitFor(dom, () => toggle.style.bottom !== '', 2000);
+        assert.match(toggle.style.bottom, /^max\(var\(--bpb-terrain-toggle-bottom\), \d+px\)$/);
+    } finally { dom.window.dispatchEvent(new dom.window.PageTransitionEvent('pagehide')); dom.window.close(); }
+});
+
 test('GPX graph publishes hover time separately from clicked and keyboard selection', async () => {
     const { dom, chartConfig, setActiveElements, postedMessages } = await loadElevationAnalyzer(gpx);
     try {
