@@ -63,7 +63,11 @@ const pointForecast = (fixture: boolean): DomCase => ({
         await page.getByRole('button', { name: 'Zoom out' }).click();
         await page.getByText('Zoom in to see mapped peaks.', { exact: true }).waitFor();
         assert.equal(await rainier.count(), 0);
-        await page.getByRole('button', { name: 'Zoom to peaks' }).click();
+        // The action leaves once peaks appear; keyboard focus stays on the list.
+        await page.getByRole('button', { name: 'Zoom to peaks' }).press('Enter');
+        await rainier.waitFor();
+        await waitForCondition(() => page.evaluate(() => document.activeElement?.id === 'peaks-in-view-heading'),
+            { description: 'focus on the peaks heading after Zoom to peaks' });
         await rainier.click();
         await page.getByRole('heading', { name: 'Mount Rainier' }).waitFor();
         if (!fixture) {

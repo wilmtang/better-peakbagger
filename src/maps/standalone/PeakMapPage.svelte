@@ -136,6 +136,26 @@
         };
     });
 
+    // Zoom to peaks and Retry peaks leave once the status changes. Keep a
+    // keyboard user's focus on the list heading instead of the document body.
+    function holdListFocus(node: HTMLElement) {
+        let focused = false;
+        const focus = () => { focused = true; };
+        const blur = (event: FocusEvent) => { if (event.relatedTarget) focused = false; };
+        node.addEventListener('focus', focus);
+        node.addEventListener('blur', blur);
+        return () => {
+            node.removeEventListener('focus', focus);
+            node.removeEventListener('blur', blur);
+            if (!focused && document.activeElement !== node) return;
+            void tick().then(() => {
+                if (document.activeElement && document.activeElement !== document.body) return;
+                const heading = rail?.querySelector<HTMLElement>('#peak-browser:not([hidden]) #peaks-in-view-heading');
+                (heading ?? mobileList)?.focus({ preventScroll: true });
+            });
+        };
+    }
+
     function openSearch() {
         if (searchOpen) return;
         searchOpen = true;
@@ -276,9 +296,9 @@
                     <div class="rail-compact">
                         <p role="status">{status}</p>
                         {#if model.status === 'regional'}
-                            <button type="button" class="map-button" onclick={onZoomToPeaks}>Zoom to peaks</button>
+                            <button type="button" class="map-button" onclick={onZoomToPeaks} {@attach holdListFocus}>Zoom to peaks</button>
                         {:else if model.status === 'unavailable'}
-                            <button type="button" class="map-button" onclick={onRetryPeaks}>Retry peaks</button>
+                            <button type="button" class="map-button" onclick={onRetryPeaks} {@attach holdListFocus}>Retry peaks</button>
                         {/if}
                     </div>
                 {/if}
@@ -287,9 +307,9 @@
                     {#if !narrow || showList}{@render liveStatus()}{/if}
                     <p class="peak-result-status" role="status">{status}</p>
                     {#if model.status === 'regional'}
-                        <button type="button" class="panel-button primary" onclick={onZoomToPeaks}>Zoom to peaks</button>
+                        <button type="button" class="panel-button primary" onclick={onZoomToPeaks} {@attach holdListFocus}>Zoom to peaks</button>
                     {:else if model.status === 'unavailable'}
-                        <button type="button" class="map-button" onclick={onRetryPeaks}>Retry peaks</button>
+                        <button type="button" class="map-button" onclick={onRetryPeaks} {@attach holdListFocus}>Retry peaks</button>
                     {:else if model.peaks.length}
                         <PeakList peaks={model.peaks} label={listHeading} inactive={model.status !== 'ready'} onSelect={onSelectPeak} />
                     {/if}
