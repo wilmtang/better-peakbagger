@@ -66,11 +66,17 @@ export function createPeakMapMarkerRoutes({
     async function readFromPage(candidate: Tab, source: Tab, url: string, signal: AbortSignal) {
         const siteId = candidate.id as number;
         const stillMatches = async () => {
-            const tab = await ext.tabs.get(siteId);
-            return siteMatches(tab, source) && tab.url === candidate.url && !await isHelperTab(siteId);
+            const tab = await ext.tabs.get(siteId).catch(() => null);
+            return tab && siteMatches(tab, source) && tab.url === candidate.url && !await isHelperTab(siteId);
         };
         if (signal.aborted || !await stillMatches() || signal.aborted) return null;
-        const response = await requestThroughPage(siteId, url, { kind: 'markers', signal });
+        let response: SiteReply;
+        try {
+            response = await requestThroughPage(siteId, url, { kind: 'markers', signal });
+        } catch (error) {
+            if (signal.aborted || !await stillMatches()) return null;
+            throw error;
+        }
         if (response.error?.code === 'rate-limit') return response;
         return !signal.aborted && await stillMatches() ? response : null;
     }
@@ -84,9 +90,13 @@ export function createPeakMapMarkerRoutes({
         const documents: string[] = [];
         for (const { url } of boxes) {
             if (signal.aborted) return CANCELLED;
-            let reply: SiteReply | null = page ? await readFromPage(page, source, url, signal) : await fetchResource(url, {
-                kind: 'markers', signal, timeoutMs: 8000, init: { redirect: 'error', headers: { Accept: 'text/xml' } },
-            });
+            let reply = page ? await readFromPage(page, source, url, signal) : null;
+            if (!signal.aborted && !reply && canUseExtensionSession) {
+                page = null;
+                reply = await fetchResource(url, {
+                    kind: 'markers', signal, timeoutMs: 8000, init: { redirect: 'error', headers: { Accept: 'text/xml' } },
+                });
+            }
             if (!signal.aborted && !page && needsVerification(reply?.error?.code)) {
                 page = await existingPage(source);
                 if (!page) return VERIFY;

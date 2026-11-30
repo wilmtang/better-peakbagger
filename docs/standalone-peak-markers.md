@@ -27,30 +27,32 @@ and cookie store, never a tab that activity capture opened. Either path reads
 with an 8-second deadline, a 512 KiB response cap and no redirects, and the
 whole lookup stops after 20 seconds. After a tab read succeeds or a lookup
 needs verification, later lookups try a matching Peakbagger tab first and
-read directly when none is eligible. A private window or Firefox container
+read directly when none is eligible. A successful direct read restores
+direct-first lookup. A private window or Firefox container
 has no eligible extension session, so it reads only through a matching tab.
 The extension never completes a challenge itself.
 
 When no matching tab exists or the challenge persists, the status reads
 **Verify on Peakbagger, then refresh** and automatic lookups pause. The
 **Peakbagger** link beside it opens the site in a new tab. Complete the check
-there and choose **Refresh** in the map. A challenge that paused activity
-capture also waits for **Refresh**, which resumes the shared queue for
-capture too. A rate limit shows **Peakbagger is busy** and disables
+there and choose **Refresh** in the map. That action can also resume the
+shared activity-capture queue after a challenge. Activity capture has its
+own retry action. A rate limit shows **Peakbagger is busy** and disables
 **Refresh** until the shared cooldown ends.
 
 The merge adds only IDs absent from the full bundled snapshot, so bundled
 names and positions win. Bundled dots fill the view first, up to 400 by
-prominence. Live-only results take any remaining space, ordered by the feed’s
-prominence, and follow the bundled rows in the list. The count includes
+prominence. The feed’s prominence determines which live-only results take
+any remaining space. Their names are alphabetized after the bundled rows. The count includes
 every distinct live-only result, even one that is not drawn. Live-only dots
 keep only Peakbagger’s name, position and link. The summit rail omits the
 elevation and Wikidata lines for them, and cards that need an elevation or
 country stay hidden: Summit Cloud Cover needs an elevation and the snow card
 needs a known US location. The feed’s per-account climbed flag is ignored.
 
-The viewport and live results stay in memory and are dropped when the view
-changes. A blocked, empty, or invalid reply leaves the bundled dots in place.
+The viewport and live results stay in memory. Changing the view replaces
+the viewport’s dots, and an open summit detail remains available. A blocked,
+empty, or invalid reply leaves the bundled dots in place.
 The renderer draws both sources through the same marker, list and selection
 paths. Live dots are not a point-inspection layer: the feed lists summits in
 a box and has no reading for a clicked point, so right-click keeps the

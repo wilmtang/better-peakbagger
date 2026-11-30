@@ -27,13 +27,19 @@ function harness() {
     const helpers = new Set<number>();
     let time = 20_000, cooldown = 0;
     let refusal: 'cloudflare' | 'rate-limit' | null = null, changedPage = false;
+    let tabClosesBeforeRead = false, tabClosesDuringRead = false;
     let quotaSelfCancelled = false, lastDirectSignal: AbortSignal | null | undefined;
     let onDirect = async (_signal: AbortSignal | null | undefined) => {};
     const ext = {
         runtime: { id: 'bpb', getURL: (name: string) => 'chrome-extension://bpb/' + name },
         tabs: {
             query: async () => candidates,
-            get: async (id: number) => candidates.find(candidate => candidate.id === id),
+            get: async (id: number) => {
+                if (tabClosesBeforeRead) candidates.splice(0, candidates.length);
+                const candidate = candidates.find(row => row.id === id);
+                if (!candidate) throw new Error('No tab with this ID.');
+                return candidate;
+            },
         },
     } as unknown as typeof chrome;
     const base = (url: string) => ({ url, requestedUrl: url, status: 200, redirected: false });
@@ -60,12 +66,18 @@ function harness() {
         },
         async requestThroughPage(id, url) {
             page.push(id);
+            if (tabClosesDuringRead) {
+                candidates.splice(0, candidates.length);
+                throw new Error('The tab was closed.');
+            }
             if (changedPage) candidates.splice(0, candidates.length, tab(id, { url: PEAKBAGGER_ORIGIN + '/changed.aspx' }));
             return { kind: 'ok', ...base(url), text: '<ts />' };
         },
     });
     return { ...routes, scheduler, direct, page, candidates, helpers, quotaSelfCancelled: () => quotaSelfCancelled, setTime(value: number) { time = value; },
         refuse(value: typeof refusal) { refusal = value; }, movePage() { changedPage = true; },
+        closePageBeforeRead() { tabClosesBeforeRead = true; },
+        closePageDuringRead() { tabClosesDuringRead = true; },
         hold(fn: typeof onDirect) { onDirect = fn; } };
 }
 
@@ -106,6 +118,24 @@ test('the fallback stops when the site tab navigates and a personal container ne
     map.setTime(22_000);
     map.refuse('cloudflare'); map.movePage();
     assert.equal((await map.handle(request, sender)).kind, 'verify');
+    assert.deepEqual(map.page, [8]);
+});
+
+test('a vanished preferred tab falls back to the ordinary window session', async () => {
+    const map = harness();
+    map.closePageBeforeRead();
+    assert.deepEqual(await map.handle({ ...request, preferTab: true }, sender),
+        { kind: 'ready', documents: ['<ts />'], viaTab: false });
+    assert.equal(map.direct.length, 1);
+    assert.deepEqual(map.page, []);
+});
+
+test('losing the fallback tab during a read still asks for verification after a challenge', async () => {
+    const map = harness();
+    map.refuse('cloudflare');
+    map.closePageDuringRead();
+    assert.equal((await map.handle(request, sender)).kind, 'verify');
+    assert.equal(map.direct.length, 1);
     assert.deepEqual(map.page, [8]);
 });
 

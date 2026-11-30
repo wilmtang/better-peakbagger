@@ -19,8 +19,12 @@
 
 <button type="button" class="back-button" onclick={onBack}><span aria-hidden="true">‹</span> {backLabel}</button>
 <h2 class="summit-name" tabindex="-1">{peak.name}</h2>
-{#if peak.elevation !== null}<p class="summit-altitude"><strong>{units.formatElevation(peak.elevation, system)}</strong>
-    {#if peak.item}<a href={`https://www.wikidata.org/wiki/${peak.item}`} target="_blank" rel="noopener noreferrer">Wikidata</a>{/if}</p>{/if}
+{#if peak.elevation !== null || peak.item}
+    <p class="summit-altitude">
+        {#if peak.elevation !== null}<strong>{units.formatElevation(peak.elevation, system)}</strong>{/if}
+        {#if peak.item}<a href={`https://www.wikidata.org/wiki/${peak.item}`} target="_blank" rel="noopener noreferrer">Wikidata</a>{/if}
+    </p>
+{/if}
 <p class="summit-coordinates">{coordinateLabel(peak.latitude, peak.longitude)}</p>
 <a class="peak-external" href={`https://www.peakbagger.com/peak.aspx?pid=${peak.id}`} target="_blank" rel="noopener noreferrer">View on Peakbagger <span aria-hidden="true">↗</span></a>
 {@render children?.()}

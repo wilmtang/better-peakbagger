@@ -234,7 +234,7 @@ export function createPeakMapRenderer(options: RendererOptions) {
         },
         zoom(delta: number) { map.jumpTo({ zoom: map.getZoom() + delta }); },
         zoomToPeaks() { map.jumpTo({ zoom: PEAK_MAP_ZOOM }); },
-        north() { map.easeTo({ bearing: 0, pitch: 0, duration: matchMedia('(prefers-reduced-motion: reduce)').matches ? 0 : 600 }, { layout: true }); },
+        north() { map.easeTo({ bearing: 0, pitch: 0, duration: matchMedia('(prefers-reduced-motion: reduce)').matches ? 0 : 600 }); },
         suspend() {
             active = false; startup.clear(); search.cancel(); map.stop(); basemaps.suspend(); terrain.reset();
         },

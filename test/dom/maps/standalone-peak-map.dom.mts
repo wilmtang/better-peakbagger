@@ -13,7 +13,7 @@ import { fixtureContentType, waitForCondition } from '../../../scripts/browser-v
 import { LIVE_PEAKS_CANCEL, LIVE_PEAKS_REQUEST, type LivePeakReply } from '../../../src/maps/standalone/peak-map-markers.ts';
 
 declare global {
-    interface Window { bpbMarkerFixture(message: object, offlineVisible: boolean): Promise<unknown> }
+    interface Window { bpbMarkerFixture(message: object, offlineVisible: boolean, resetElapsed?: number): Promise<unknown> }
 }
 
 // Use the shipped MapLibre bundle on the HTTPS fixture. Provider routes
@@ -291,7 +291,27 @@ export const standaloneGpuSuite = defineDomSuite({
                 if (!tiles.has(tile[0])) tiles.set(tile[0], syntheticDemWebp(+tile[1], +tile[2], +tile[3]));
                 await route.fulfill({headers: { 'access-control-allow-origin': '*' }, contentType: 'image/webp', body: tiles.get(tile[0])}).catch(() => {});
             });
+            let holdMarkers = false;
+            const held: Array<{ id: string; respond: (value: LivePeakReply) => void }> = [];
+            const cancellations = new Map<string, number>();
+            await page.exposeBinding('bpbMarkerFixture', (_source, message: { type: string; id: string }, _visible: boolean, elapsed: number) => {
+                if (message.type === LIVE_PEAKS_CANCEL) {
+                    cancellations.set(message.id, elapsed);
+                    return { kind: 'cancelled' };
+                }
+                if (!holdMarkers) return { kind: 'ready', documents: ['<ts />'], viaTab: false };
+                return new Promise<LivePeakReply>(respond => held.push({ id: message.id, respond }));
+            });
             await context.open('/dist/map/peak-map.html');
+            await page.evaluate(({ request, cancel }) => {
+                let resetAt = -Infinity;
+                document.addEventListener('click', event => {
+                    if (event.target instanceof Element && event.target.closest('.map-compass')) resetAt = performance.now();
+                }, true);
+                const send = chrome.runtime.sendMessage.bind(chrome.runtime);
+                chrome.runtime.sendMessage = ((message: { type?: string }) => message.type === request || message.type === cancel
+                    ? window.bpbMarkerFixture(message, false, performance.now() - resetAt) : send(message)) as typeof send;
+            }, { request: LIVE_PEAKS_REQUEST, cancel: LIVE_PEAKS_CANCEL });
             await page.getByRole('button', { name: 'Load map' }).click();
             await page.getByRole('link', { name: '© Esri' }).waitFor();
             assert.equal(demRequests, 0, 'the flat Esri map must not request DEM tiles');
@@ -303,6 +323,10 @@ export const standaloneGpuSuite = defineDomSuite({
             });
             assert.ok(renderer && !/software|swiftshader|llvmpipe/i.test(renderer), 'expected hardware WebGL, got ' + renderer);
             await canvas.evaluate(element => { element.dataset.testOriginal = 'yes'; });
+            await page.locator('button[data-peak-id="44486"]').click();
+            await page.getByRole('heading', { name: 'Cowlitz Rocks' }).waitFor();
+            assert.equal(await page.getByRole('link', { name: 'Wikidata', exact: true }).getAttribute('href'), 'https://www.wikidata.org/wiki/Q21159311');
+            await page.getByRole('button', { name: 'Peaks in view', exact: true }).click();
             await page.locator('button[data-peak-id="2296"]').click();
             await page.getByRole('button', { name: 'Overlays' }).click();
             const slope = page.getByRole('checkbox', { name: 'Slope angle', exact: true });
@@ -344,12 +368,27 @@ export const standaloneGpuSuite = defineDomSuite({
             await point.waitFor();
             await point.getByText('≈ 0.0°', { exact: true }).waitFor();
             await point.getByRole('button', { name: 'Close map location' }).click();
+            holdMarkers = true;
             await canvas.press('Shift+ArrowRight');
             await page.waitForFunction(() => {
                 const bearing = document.querySelector<SVGElement>('.map-compass-needle')?.style.transform;
                 return !!bearing && bearing !== 'rotate(0deg)';
             });
-            await page.getByRole('button', { name: 'Reset north' }).click();
+            const turned = await waitForCondition(() => held.find(entry => !cancellations.has(entry.id)), {
+                description: 'held live request after the map turns',
+            });
+            try {
+                await page.getByRole('button', { name: 'Reset north' }).click();
+                await waitForCondition(() => {
+                    const elapsed = cancellations.get(turned.id);
+                    return elapsed === undefined ? null : { elapsed };
+                }, { description: 'cancellation of the viewport before the compass animation ends' }).then(({ elapsed }) => {
+                    assert.ok(elapsed >= 0 && elapsed < 450, `camera reset should cancel at move start (${elapsed} ms)`);
+                });
+            } finally {
+                holdMarkers = false;
+                for (const request of held) request.respond({ kind: 'cancelled' });
+            }
             await page.waitForFunction(() => document.querySelector<SVGElement>('.map-compass-needle')?.style.transform === 'rotate(0deg)');
             await canvas.press('Escape');
             await page.getByRole('button', { name: 'Show 3D terrain' }).waitFor();
