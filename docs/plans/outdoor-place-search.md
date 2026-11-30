@@ -1,37 +1,54 @@
 # Outdoor place search
 
 This proposal builds on the standalone map’s coordinate control and live
-viewport markers.
+viewport markers. It replaces the coordinate control on the standalone map
+only. Maps on Peakbagger pages keep the existing coordinate-only control.
 
 ## Find and choose a place
 
 The magnifier opens **Search places or coordinates** in the same toolbar
 position. Type a summit name, paste coordinates, or enter a place and
 region such as **Lake Serene, WA**. The panel opens before **Load map**,
-so a person can choose where to start. Browsing suggestions leaves the
-map in place. Selecting a result moves the camera and names the selection.
+so a person can choose where to start. Opening it reads the packaged summit
+data without a network request. Today that data loads only with **Load
+map**. Browsing suggestions leaves the map in place. Selecting a result
+moves the camera and names the selection.
 
 - **Search as you type.** Show bundled summit matches immediately from
   the entire catalog. A summit at a distant location can rank at the top
   even when the map is zoomed out. Accept full coordinate formats through
   the existing parser, including its supported map links. A valid point
-  gets a **Go to coordinates** result. Names containing numbers, such as
-  **K2**, reach the name index. Offer local guidance for an unsupported
-  link or a definite coordinate error. Links and coordinate fragments
-  stay on-device through submission.
+  gets a **Go to coordinates** result.
+- **Keep coordinate attempts on-device.** Classify with the existing
+  parser. A point, or any parser message other than **Enter latitude and
+  longitude**, marks a coordinate or link attempt. So does text with two
+  or more decimal numbers or a number of five or more digits, or text of
+  only digits, signs, marks, N/S/E/W, brackets and separators. A
+  coordinate attempt shows the parser’s guidance and still matches local
+  summit names, so **7110** or **13,762** can find a summit, but it never
+  goes online. Everything else is a name, including **K2** and **Peak
+  7110**. The generic **Enter latitude and longitude** reading never
+  appears for a name.
 - **Search more outdoor places.** Offer **Search online** in the results
   panel when the user enters a name and online search is off. Before
-  activation, say **Sends typed place names to Better Peakbagger until
-  this tab closes**. Online hints then appear as the user types, with
-  **Turn off** in the results panel. Turning it off clears online hints
-  while the chosen place stays on the map. **Load map** starts the map.
-  The search panel has its own activation.
-- **Show why each match is different.** Use a name and a second line such
-  as **Lake · Snohomish County, WA**. Use the smallest verified locality
-  in the source. A nearest-settlement label needs a sourced lookup.
-  When names and localities are identical, show elevation, distance
-  from the map center, or coordinates as a further cue. Searchable
-  aliases and local language names help match what the user typed.
+  activation, say **Sends typed names, and the map area when you search
+  this area, to Better Peakbagger while this page is open**. Activation
+  sends the current name at once, whatever its length. Consent lives in
+  page memory, so a reload, a duplicated tab or a restored session asks
+  again. Online hints then appear as the user types, with **Turn off** in
+  the results panel. Turning it off clears online hints while the chosen
+  place stays on the map. **Load map** starts the map. The search panel
+  has its own activation.
+- **Show why each match is different.** Use a name and a second line of
+  type and locality. The locality is the smallest division the source
+  verifies, then the US state’s postal abbreviation or else the country:
+  **Lake · Pierce County, WA**, **Waterway · Arkansas, United States**,
+  **Glacier · Haute-Savoie, France**. A record whose name, type and
+  locality match another record’s gets a **near** locality from the index
+  build instead, such as **Lake · near Index, WA**, so a row never
+  relabels after it appears. Beyond that, show elevation, distance from
+  the map center, or coordinates. Searchable aliases and local language
+  names help match what the user typed.
 - **Search the current area on request.** Search anywhere by default.
   **Search this area** takes a snapshot of the current bounds. Show
   the active scope, offer **Search anywhere** to clear it, and take
@@ -51,8 +68,12 @@ query, scope, highlighted option, and reading position.
 
 ![Narrow dark search sheet with White River matches in different regions and the map visible above it.](evidence/outdoor-place-search/narrow.png)
 
-The mocks use illustrative terrain and result ordering. The two Lake
-Serene labels show sourced locality cues even within the same county.
+The mocks use illustrative terrain, ordering and labels. Both Lake Serene
+lakes lie in Snohomish County, so the build gives them **near** labels;
+the mock’s towns come from the pages below, and the Lake Serene acceptance
+case checks what the build actually produces. The White River rows show
+the county and state form, and the state and country form for a record
+without a county.
 [Washington DNR near Index](https://wa100.dnr.wa.gov/north-cascades/mount-index) ·
 [Snohomish County near Lynnwood](https://snohomishcountywa.gov/5388/Serene)
 
@@ -60,8 +81,8 @@ Serene labels show sourced locality cues even within the same county.
 
 | Result | Map action and content |
 | --- | --- |
-| Bundled summit or confirmed Peakbagger ID | Center the summit at the existing dot threshold or closer, select its ring, and use the summit rail and applicable planning cards. |
-| Mountain or pass | Center a named point and open a place summary. A mountain with an exact validated Peakbagger link can use the summit experience. |
+| Bundled summit or confirmed Peakbagger ID | Center the summit at the dot threshold (MapLibre zoom 11) or closer, select its ring, and use the summit rail and applicable planning cards. |
+| Mountain or pass | Center a named point and open a place summary. A mountain with an exact validated Peakbagger link can use the summit experience. Otherwise the camera opens at the dot threshold, and once the dots settle the summary can offer the summit card of the one summit dot, bundled or live, with the same normalized name within 250 m. Reserve that row’s space while dots load. Several matches, none, or a failed live lookup leave a place summary. |
 | Lake, reservoir, or glacier | Center the representative point and show the name, type, and region. Label the point **Mapped location**. Fit the feature only when verified bounds are available. |
 | River or creek | Center the mapped point. A known mouth, crossing, or reach can be named when the source identifies it. A waterway whose indexed point lies outside the selected area can be absent from **Search this area**, even if its course crosses the viewport. |
 | Coordinates | Use the existing pin and point readout. |
@@ -74,8 +95,9 @@ Choosing a named place can set the starting location before WebGL loads.
 When graphics are unavailable, the search results, coordinates and
 applicable details remain accessible. Points beyond the Web Mercator
 latitude limit keep a details-only result with coordinates and a clear
-coverage message. Search owns the selected place marker by stable ID,
-including when a fresh viewport removes that ID from ordinary dots.
+coverage message. Search owns the selected place marker by stable ID. It
+stays drawn when a fresh viewport or the 400-dot cap drops that ID from
+ordinary dots, and when the view zooms out below the dot threshold.
 
 Represent a feature’s actual extent only from a later verified geometry
 source matched by a stable identifier. Representative coordinates can
@@ -87,10 +109,14 @@ records. [GNIS feature coordinates](https://www.usgs.gov/us-board-on-geographic-
 
 Use an editable combobox with manual selection, a listbox and stable
 option IDs. Keep focus in the field while Arrow keys change the active
-option. Enter selects that option. With no active option it opens a
-valid coordinate, refreshes an already-enabled online query, or keeps
-bundled matches available. **Search online** is the dedicated activation
-when online search is off. Escape dismisses the list and returns focus.
+option. Enter selects that option. With no active option, Enter opens a
+valid coordinate, or selects the first result when it is the only exact
+name match among the rows shown. Otherwise it makes the first result
+active without moving the map, so a second Enter confirms. With online search on, Enter also
+sends a one- or two-character name that autocomplete skips. Enter never
+starts online search; **Search online** is its only activation. The
+first Escape closes the list and keeps focus in the field. The second
+closes the panel and returns focus to the magnifier.
 Preserve native editing keys
 and wait for input method composition to finish before querying.
 Touch targets are at least 44 CSS pixels high. The list can scroll at
@@ -125,7 +151,7 @@ sizes and coverage are measured. [GeoNames extract format and CC BY 4.0](https:/
 | Lake and reservoir | Lake, named lake group and reservoir, including `H.LK`, `H.LKS` and `H.RSV` |
 | Glacier | `H.GLCR` |
 | River and creek | Named stream and intermittent stream, including `H.STM` and `H.STMI` |
-| Other outdoor places | Add waterfalls first. Verify demand and coverage before expanding to trailheads and parks. |
+| Other outdoor places | Add waterfalls (`H.FLLS`) first. Verify demand and coverage before expanding to trailheads and parks. |
 
 Keep official feature names intact. GeoNames groups rivers and creeks
 under stream codes. Present the full name and use **Waterway** when
@@ -136,11 +162,20 @@ in **Glacier Peak**, remain in the name match. [GeoNames feature codes](https://
 
 The index records source ID, display name, aliases, category, country,
 administrative locality, representative point, source date, and verified
-geometry references when available. Use current preferred names for
-display. Historic names can match as aliases with the current label
-shown. The local summit index also gains English and localized aliases
-and region metadata from its Wikidata build. Render attributions with
-place details and identify the snapshot used.
+geometry references when available. When two records share a normalized
+name, type and locality, the build gives each a **near** locality: the
+nearest current populated place (`P.PPL`, `PPLA`–`PPLA4`, `PPLC` or
+`PPLL`) within 10 km in the same smallest division, with its parent, as
+in **near Index, WA**. Historic, abandoned and section codes never qualify.
+Use current preferred names for display. Historic names can match as
+aliases with the current label shown. Render attributions with place
+details and identify the snapshot used.
+
+The Wikidata build also produces English and localized summit aliases and
+region metadata. Package them as a separate, size-capped search file that
+loads when search opens and carries the same snapshot date as the marker
+catalog. The catalog then stays small for dot painting; it is 669 KB
+today, under its 2 MB read cap.
 
 A GeoNames mountain can use a Peakbagger summit card when a verified
 crosswalk supplies the ID. The same Wikidata item can carry the
@@ -150,13 +185,16 @@ results as their own source identities. [GeoNames ID on Wikidata](https://www.wi
 
 ### Index and ranking
 
-Use exact normalized keys and a SQLite FTS5 prefix index for name
-candidates. Normalize Unicode, case, punctuation, common abbreviations
+On the server, use exact normalized keys and a SQLite FTS5 prefix index
+for name candidates. Normalize Unicode, case, punctuation, common abbreviations
 such as **Mt** / **Mount**, and an accent-folded match key while retaining
 the original spelling. Use an indexed trigram lookup for likely typos on longer tokens, then
 rerank a bounded candidate set by edit distance. That candidate lookup makes a typo such as **Rainer** reachable
-even when the prefix index finds nothing. Validate a local prefix index
-in a worker for fast bundled results. [SQLite FTS5](https://www.sqlite.org/fts5.html)
+even when the prefix index finds nothing. The local summit index uses the
+same normalization. Build it on the page’s main thread; the catalog holds
+9,361 summits and is capped at 20,000. Move it to a Web Worker only if the
+cold build of catalog and aliases blocks input for more than 50 ms, or
+hints miss their 50 ms target. [SQLite FTS5](https://www.sqlite.org/fts5.html)
 
 Apply a confidently parsed locality or explicit type/scope before
 capping candidates. Rank exact canonical and exact alias matches first,
@@ -171,34 +209,51 @@ camera travel.
 ### Requests, rollout and privacy
 
 Implement a single versioned read-only search endpoint in the
-[independent server repository](../server-repository.md). Use a bounded
-JSON request with the typed name and optional typed qualifiers. Add
-bounds only after **Search this area**. Perform default view ranking
-locally among the returned candidates. When the server reports a
+[independent server repository](../server-repository.md). POST a bounded
+JSON body with the typed name and optional typed qualifiers, sent as
+`text/plain` so the query stays out of URLs and no CORS preflight adds a
+round trip. Add bounds only after **Search this area**. Results use the
+source’s preferred names, so no display language is sent. Perform
+default view ranking locally among the returned candidates. When the server reports a
 truncated match set, offer **Search this area** and a typed locality
 rather than presenting the partial set as complete.
 
-Scope the worker to the exact packaged map page and a fixed HTTPS read
-endpoint. Use credential-free, referrer-free fetches. Validate version,
+The map page fetches one fixed HTTPS endpoint itself, with `credentials:
+'omit'` and `referrerPolicy: 'no-referrer'`. No service-worker route is
+needed: the request carries no Peakbagger session, and a worker hop adds
+wake-up latency to every hint. The endpoint answers CORS for any origin
+without credentials, so the extension gains no host permission. A new
+required host permission would disable the extension in Chrome until the
+user approves the update. Validate version,
 IDs, type, coordinate ranges and text lengths, accept only defined data
 fields, and build source links from validated IDs. Render returned
 labels as plain text. Keep a short, size-bounded, per-tab search cache
-keyed by normalized query, qualifiers, display language, exact frozen
-bounds when scoped, and dataset version. Clear it when online search is
-turned off. Disable raw query and bounds logging at the application and
-edge. Typing and highlighting need only search. Selecting a place can
-move the map and cause the usual already-authorized viewport requests.
+keyed by normalized query, qualifiers, exact frozen bounds when scoped,
+and dataset version. Clear it when online search is turned off. Disable
+logging of raw queries, bounds and the `Origin` header at the application
+and edge; Firefox sends a per-install `moz-extension://` origin that
+would otherwise identify a user across requests. Typing and
+highlighting need only search. Selecting a place can move the map and
+cause the usual already-authorized viewport requests.
 
 Debounce remote queries by about 250 ms, keep one active request,
 and cap each query at 96 characters, 12 results, 32 KiB of response,
-and a two-second request deadline. Accept
-short exact searches by explicit submission, and keep generic or partial
-coordinate fragments local. A later response cannot replace a newer
-query or selection. Share an explicit retry cooldown for rate limits
-and leave the local options available. Publish completed data snapshots
-atomically and retain the previous snapshot if coverage checks fail.
+and a two-second request deadline. Autocomplete starts at three
+normalized characters; shorter names go online only on Enter. Link and
+coordinate attempts never go online. A later response cannot replace a
+newer query or selection. Honor `Retry-After` in a cooldown that map tabs
+share through `storage.session`, and leave the local options available.
+An unsupported response version or HTTP 410 clears consent and turns
+online search off for the page with **Online search unavailable**, so
+the service can retire an endpoint without a release. Publish completed data snapshots atomically
+and retain the previous snapshot if coverage checks fail.
 
 Hosting, service quotas, and coverage measurements are release gates.
+So is the privacy contract. `PRIVACY.md` promises no developer-operated
+data server and lists when data leaves the browser. Revise both, the
+standalone map section and the **Third-party services** table, and each
+store’s data-use disclosure in the change that first sends a query; map
+bounds are location data.
 A cold local summit search and coordinate paste work while the service is
 being deployed or unavailable. Keep public community endpoints outside
 the autocomplete path. The public Nominatim service excludes client-side
@@ -207,9 +262,14 @@ autocomplete in its usage policy. [OpenStreetMap Foundation usage policy](https:
 ## Component handoff
 
 Use a reusable Svelte `PlaceSearch` combobox for the input, result list,
-scope controls, and status. Reuse the toolbar placement and the existing
-coordinate parser. The data controller owns normalized queries, online
-consent, cancelable requests, merges and ranking. Give the standalone
+scope controls, and status. It replaces `CoordinateSearch` on the
+standalone page; Peakbagger-page maps keep `CoordinateSearch`. Reuse the
+toolbar placement and the existing coordinate parser. The data
+controller owns input classification, normalized queries, online
+consent, cancelable requests, merges and ranking. It loads the packaged
+summit data on first open, separately from **Load map**. Update the
+standalone map row in `docs/architecture.md`, which lists shared
+coordinate entry, when `PlaceSearch` lands. Give the standalone
 map a separate catalog-ID action for named results. Its current dot and
 list action depends on membership in the settled viewport. The new
 action can set the starting point before the renderer is ready, and
@@ -219,8 +279,9 @@ additional cards. [Coordinate control](../../src/maps/CoordinateSearch.svelte) �
 
 ## Acceptance before shipping
 
-- Check landmark, obscure, duplicate, and distant exact queries across
-  all six requested feature types. Include regions and scripts from
+- Check landmark, obscure, duplicate, and distant exact queries for
+  summits, passes, lakes and reservoirs, glaciers, rivers and creeks,
+  and waterfalls. Include regions and scripts from
   Africa, North and South America, Europe, Asia and Oceania. Include **Chinook
   Pass**, **Emmons Glacier**, **Carbon River**, **Fryingpan Creek**, **Lake
   Serene**, **K2**, and results that share an identical name inside one
@@ -240,4 +301,6 @@ additional cards. [Coordinate control](../../src/maps/CoordinateSearch.svelte) �
   and out-of-order response cases. Compare the field, active option,
   action and scroll position through each transition. Verify the exact
   outbound request after consent, after scope changes, and after consent
-  is turned off.
+  is turned off. Confirm that nothing is sent before **Search online**,
+  that links and coordinate attempts never leave the device, and that
+  the built manifest gains no permission.
