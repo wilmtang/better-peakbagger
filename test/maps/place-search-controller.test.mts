@@ -123,3 +123,26 @@ test('endpoint retirement revokes page consent and preserves offline results', a
         assert.equal(model().online, 'retired');
     } finally { search.dispose(); }
 });
+
+test('offline guidance yields to local matches and never suggests an unreachable place type', async () => {
+    const peaks = createSummitSearch([{ id: 1, item: 'Q1', name: 'Peak 17400', latitude: 35, longitude: 77,
+        elevation: 5304, prominence: null, unitedStates: false }], new Map(), date);
+    let model: PlaceSearchState | undefined;
+    const search = createPlaceSearch({ endpoint: null, bias: () => null, loadSummits: async () => peaks, quota: createPlaceSearchQuota() });
+    const unsubscribe = search.subscribe(view => { model = view; });
+    try {
+        search.open();
+        await waitForCondition(() => model?.localState === 'ready', { description: 'local index ready', timeoutMs: 3000, intervalMs: 10 });
+        search.query('Peak 17400');
+        assert.deepEqual(model?.hits.map(hit => hit.name), ['Peak 17400']);
+        assert.equal(model?.guidance, null, 'a matched number-heavy name shows no coordinate guidance');
+        search.query('Peak 99999');
+        assert.equal(model?.guidance, 'Enter latitude and longitude');
+        for (const value of ['lake', 'Mountain passes', 'glacier: Emmons']) {
+            search.query(value);
+            assert.equal(model?.guidance, 'Only summits and coordinates are searchable here.', value);
+        }
+        search.query('peaks');
+        assert.equal(model?.guidance, 'Choose Search this area or add a region.');
+    } finally { unsubscribe(); search.dispose(); }
+});

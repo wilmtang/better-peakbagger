@@ -90,7 +90,8 @@ export function classifyPlaceQuery(input: string): ClassifiedQuery {
             guidance: link && (parsed.kind !== 'error' || parsed.message === PARSE_MESSAGES.pair)
                 ? PARSE_MESSAGES.link : parsed.kind === 'error' ? parsed.message : PARSE_MESSAGES.pair };
     }
-    const [title, ...regions] = text.split(',');
+    // A comma between digits is a thousands separator ("Peak 13,762").
+    const [title, ...regions] = text.split(/(?<!\p{Nd}),|,(?!\p{Nd})/u);
     const locality = regions.map(part => part.trim()).filter(Boolean).join(', ');
     let name = title.trim();
     let type: PlaceKind | undefined;

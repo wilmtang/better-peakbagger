@@ -64,9 +64,12 @@ export function createPlaceSearch({ endpoint, loadSummits, bias, quota, fetcher 
     const publish = () => { for (const listener of listeners) listener(snapshot()); };
 
     function queryGuidance() {
-        if (input.kind === 'local') return input.guidance;
+        // A number-heavy summit name ("Peak 17400") also reads as a
+        // coordinate attempt. Its local matches answer it without guidance.
+        if (input.kind === 'local') return local.length ? null : input.guidance;
         if (input.kind !== 'name') return null;
         if (text.trim().length > PLACE_QUERY_LIMIT) return 'Use a shorter place name.';
+        if (!endpoint && input.query.type && input.query.type !== 'mountain') return 'Only summits and coordinates are searchable here.';
         if (input.query.type && !input.query.name && !payload()) return 'Choose Search this area or add a region.';
         return null;
     }
