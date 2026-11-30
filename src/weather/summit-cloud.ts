@@ -1,6 +1,7 @@
 // Copyright (C) 2026 wilmtang <wilm.tang@outlook.com>
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
+import type { PlanningCardHost } from '../ui/planning-card-host.ts';
 import { dom } from '../ui/dom.ts';
 import { settings } from '../settings/settings.ts';
 import { units } from '../ui/units.ts';
@@ -29,14 +30,16 @@ const messages = ['Loading cloud profiles…', 'Cloud profiles updated.', 'Refre
     'Cloud forecast unavailable. Try Refresh.', 'Cloud requests limited. Try again later.', 'Choose another model for this summit.',
     'Summit elevation is unavailable.', 'Model choice could not be saved.', 'Forecast paused. Expand to continue.', 'One forecast could not be loaded.'];
 
-export function mountSummitCloud() {
+export function mountSummitCloud(embedded?: PlanningCardHost & { client: ReturnType<typeof createSummitCloudClient> }) {
     if (document.getElementById(ID)) return;
-    const found = readPeakWeatherSubject(document, location.href);
+    const native = embedded ? null : readPeakWeatherSubject(document, location.href);
+    const found = embedded?.subject ?? native;
     if (!found) return;
     const subject = found;
+    let hostActive = embedded?.active ?? true;
     const zone = mountainTime.resolve(subject.latitude, subject.longitude);
     const localDate = (time: number) => mountainTime.localDate(zone, time) as string;
-    const card = element('section', { id: ID, hidden: '', 'aria-labelledby': `${ID}-heading`, 'aria-busy': 'false' });
+    const card = element('section', { id: ID, hidden: '', 'aria-labelledby': embedded?.headingId || `${ID}-heading`, 'aria-busy': 'false' });
     const controlsHost = element('div', { class: 'bpb-cloud-controls', 'data-summit-cloud-controls': '' });
     const status = element('p', { class: 'bpb-cloud-status', role: 'status', 'aria-live': 'polite' });
     const statusText = createStableText(status); statusText.reserve(messages); statusText.set('Loading cloud profiles…');
@@ -72,11 +75,17 @@ export function mountSummitCloud() {
     element('div', { class: 'bpb-cloud-result' }, [selectedClock, title, confidence]), details,
     element('footer', {}, [element('span', { text: 'Cloud estimates only · Accuracy not yet validated' }),
         element('a', { href: 'https://open-meteo.com/', target: '_blank', rel: 'noopener noreferrer', text: 'Open-Meteo · data attribution' })]));
-    const row = element('tr', { id: `${ID}-row`, hidden: '' }, [element('td', { colspan: '2', class: 'bpb-cloud-cell' }, [card])]);
-    const mapRow = document.getElementById('Gmap')?.closest('tr');
-    if (mapRow && mapRow.closest('table') === subject.table) mapRow.after(row); else subject.table.tBodies[0].append(row);
+    const row = native ? element('tr', { id: `${ID}-row`, hidden: '' }, [element('td', { colspan: '2', class: 'bpb-cloud-cell' }, [card])]) : null;
+    if (native && row) {
+        const mapRow = document.getElementById('Gmap')?.closest('tr');
+        if (mapRow?.closest('table') === native.table) mapRow.after(row);
+        else native.table.tBodies[0].append(row);
+    } else if (embedded) {
+        card.classList.add('bpb-planning-content');
+        embedded.target.append(card);
+    }
 
-    const client = createSummitCloudClient();
+    const client = embedded?.client ?? createSummitCloudClient();
     const reads = createLatestRead();
     let preference = settings.DEFAULTS, ready = false, selection = 'auto', requestedDate = '';
     let current: CloudDisplay | null = null;
@@ -100,10 +109,10 @@ export function mountSummitCloud() {
         readonly onRefresh: () => void;
     }> | null = null;
     const enabled = () => ready && preference.showSummitCloud;
-    const readGate = createCardReadGate({ card, enabled, active: () => lifecycle?.state === 'active',
-        collapsed: () => preference.peakCloudCollapsed, onChange: () => visibility() });
+    const readGate = createCardReadGate({ card, enabled, active: () => hostActive && lifecycle?.state === 'active',
+        collapsed: () => !embedded && preference.peakCloudCollapsed, onChange: () => visibility() });
     const active = readGate.eligible;
-    const elevation = (value: number) => units.formatElevation(value, units.resolveUnits(preference, () => readPeakUnitSystem(document), 'elevation'));
+    const elevation = (value: number) => units.formatElevation(value, units.resolveUnits(preference, embedded ? null : () => readPeakUnitSystem(document), 'elevation'));
     const clock = (time: number) => `${mountainTime.formatClock(zone, time)} ${mountainTime.zoneLabel(zone, time)}`;
     const relativeDate = (date: string, now = Date.now()) => {
         const today = localDate(now);
@@ -326,7 +335,7 @@ export function mountSummitCloud() {
         const changedModel = ready && next.bpbSummitCloudModel !== preference.bpbSummitCloudModel;
         preference = next;
         if (!ready || changedModel && !savingChoice) selection = next.bpbSummitCloudModel || 'auto';
-        ready = true; row.hidden = card.hidden = !enabled(); populateControls(); paint();
+        ready = true; card.hidden = !enabled(); if (row) row.hidden = card.hidden; populateControls(); paint();
         if (!active()) { cancel(); cooldown.suspend(); }
         else if (!wasEnabled || wasCollapsed || priorSelection !== selection) { cancel(); failed = false; cooldown.resume(); begin(); }
         readGate.refresh();
@@ -334,9 +343,9 @@ export function mountSummitCloud() {
     const unsubscribe = settings.subscribe(applyPreference);
     const stop = () => { cancel(); cooldown.suspend(); readGate.refresh(); };
     lifecycle = createPageLifecycle({ onSuspend: stop, onResume: () => { if (!readGate.refresh()) visibility(); },
-        onDispose: () => { stop(); timelineObserver?.disconnect(); readGate.dispose(); unsubscribe(); cooldown.dispose(); client.clear(); controlsIsland?.dispose(); } });
+        onDispose: () => { stop(); timelineObserver?.disconnect(); readGate.dispose(); unsubscribe(); cooldown.dispose(); if (!embedded) client.clear(); controlsIsland?.dispose(); } });
     settings.requireCurrent().then(next => { if (!ready && lifecycle.state !== 'disposed') applyPreference(next); }).catch(() => {});
-    return { card, lifecycle };
+    return { card, lifecycle,
+        setActive(value: boolean) { hostActive = value; readGate.refresh(); },
+    };
 }
-
-mountSummitCloud();

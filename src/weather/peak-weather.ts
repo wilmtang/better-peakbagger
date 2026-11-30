@@ -20,6 +20,7 @@ import { createPeakModelUpdateClient, peakModelUpdateDomains, type PeakModelUpda
 import { createWeatherIcon } from './weather-icon.ts';
 import { createAirQualityView } from './air-quality-view.ts';
 import { createWeatherLocationMenu, weatherLocationLabel, type WeatherLocationMenu } from './peak-weather-location.ts';
+import type { PlanningCardHost } from '../ui/planning-card-host.ts';
 import type { WeatherSummit } from '../ascent/ascent-weather-subject.ts';
 import type { WeatherFormat, WeatherZone } from './weather-hourly-table.ts';
 
@@ -68,20 +69,28 @@ const updateIntervalLabel = (seconds: number): string => {
     return `Every ${seconds} s`;
 };
 
-export function mountPeakWeather(): { card: HTMLElement; lifecycle: PageLifecycle } | undefined {
+interface WeatherHost extends PlanningCardHost {
+    point?: boolean;
+    client: ReturnType<typeof createPeakWeatherClient>;
+    onRateLimit?: (retryAt: number) => void;
+}
+
+export function mountPeakWeather(embedded?: WeatherHost) {
     if (document.getElementById(ID)) return;
-    const peak: PeakWeatherSubject | null = readPeakWeatherSubject(document, location.href);
-    if (!peak) return;
-    const summit = peak;
+    const native: PeakWeatherSubject | null = embedded ? null : readPeakWeatherSubject(document, location.href);
+    const summit = embedded?.subject ?? native;
+    if (!summit) return;
+    let hostActive = embedded?.active ?? true;
+    const isSummit = (target: WeatherSummit) => !embedded?.point && target === summit;
     let subject: WeatherSummit = summit;
     let requestedSubject: WeatherSummit = summit, summitResult: PeakWeatherState | null = null;
     let zone: WeatherZone = mountainTime.resolve(subject.latitude, subject.longitude)!;
-    const card = element('section', { id: ID, hidden: '', 'data-bpb-card': 'weather', 'aria-labelledby': `${ID}-heading`, 'aria-busy': 'false' });
+    const card = element('section', { id: ID, hidden: '', 'data-bpb-card': 'weather', 'aria-labelledby': embedded?.headingId || `${ID}-heading`, 'aria-busy': 'false' });
     const refresh = element('button', { type: 'button', class: 'bpb-week-refresh', 'data-label': 'Refresh', 'aria-label': 'Refresh summit weather' },
         [element('span', { text: 'Refresh' })]);
     const selectedLocation = element('span', { class: 'bpb-week-location-name', role: 'status', 'aria-label': 'Weather location', 'aria-live': 'polite', 'aria-atomic': 'true', text: 'At the summit' });
     const mapHint = element('span', { class: 'bpb-week-map-hint', text: 'Right-click the map for weather at any point.' });
-    mapHint.hidden = !document.querySelector('iframe#Gmap');
+    mapHint.hidden = !!embedded || !document.querySelector('iframe#Gmap');
     const resetLocation = element('button', { type: 'button', class: 'bpb-week-location-reset', text: 'Reset to summit', disabled: '' });
     let aqiActive = false;
     const periods: [PeakWeatherPeriod | 'aqi', string][] = [['forecast', `${PEAK_FORECAST_DAYS}-day forecast`], ['past', `Past ${PEAK_FORECAST_DAYS} days`], ['aqi', 'Air quality']];
@@ -116,13 +125,20 @@ export function mountPeakWeather(): { card: HTMLElement; lifecycle: PageLifecycl
     ]), periodTabs, periodPanel,
     source, element('footer', {}, [element('span', { text: 'Estimates may be inaccurate · Route conditions may differ' }),
         element('span', { class: 'bpb-week-attribution' }, [document.createTextNode('Powered by '), element('a', { href: 'https://open-meteo.com/', target: '_blank', rel: 'noopener noreferrer', text: 'Open-Meteo' })])]));
-    const cell = element('td', { colspan: '2', class: 'bpb-week-cell' }, [card]);
-    const row = element('tr', { id: `${ID}-row`, hidden: '' }, [cell]);
-    const mapRow = document.getElementById('Gmap')?.closest('tr');
-    if (mapRow?.closest('table') === summit.table) mapRow.after(row);
-    else summit.table.tBodies[0].append(row);
+    const row = native ? element('tr', { id: `${ID}-row`, hidden: '' }, [
+        element('td', { colspan: '2', class: 'bpb-week-cell' }, [card]),
+    ]) : null;
+    if (native && row) {
+        const mapRow = document.getElementById('Gmap')?.closest('tr');
+        if (mapRow?.closest('table') === native.table) mapRow.after(row);
+        else native.table.tBodies[0].append(row);
+    } else if (embedded) {
+        card.classList.add('bpb-planning-content');
+        resetLocation.hidden = true;
+        embedded.target.append(card);
+    }
 
-    const client = createPeakWeatherClient();
+    const client = embedded?.client ?? createPeakWeatherClient();
     const airQuality = createAirQualityView({ readLocation: () => requestedSubject, available: () => readable() });
     periodPanel.after(airQuality.panel);
     const updateClient = createPeakModelUpdateClient();
@@ -131,8 +147,8 @@ export function mountPeakWeather(): { card: HTMLElement; lifecycle: PageLifecycl
     let preference: SettingsData = settings.DEFAULTS, current: PeakWeatherState | null = null, lifecycle: PageLifecycle | undefined;
     let settingsReady = false, modelsReady = false, locationMenu: WeatherLocationMenu | null = null;
     const enabled = () => settingsReady && modelsReady && preference.showWeather;
-    const readGate = createCardReadGate({ card, enabled, active: () => lifecycle?.state === 'active',
-        collapsed: () => preference.peakWeatherCollapsed, onChange: () => visibility() });
+    const readGate = createCardReadGate({ card, enabled, active: () => hostActive && lifecycle?.state === 'active',
+        collapsed: () => !embedded && preference.peakWeatherCollapsed, onChange: () => visibility() });
     const readable = readGate.eligible;
     const cancelUpdates = () => updateReads.cancel();
     async function loadUpdates() {
@@ -220,13 +236,13 @@ export function mountPeakWeather(): { card: HTMLElement; lifecycle: PageLifecycl
         }));
         select.value = choices[period];
     };
-    const unitSystem = (measurement = 'elevation') => units.resolveUnits(preference, () => readPeakUnitSystem(document),
+    const unitSystem = (measurement = 'elevation') => units.resolveUnits(preference, embedded ? null : () => readPeakUnitSystem(document),
         measurement === 'freezing' ? 'elevation' : measurement);
     const format: WeatherFormat = (value, kind) => units.formatWeather(value, kind, unitSystem(kind));
     const unitSignature = () => ['elevation', 'temperature', 'precipitation', 'wind'].map(unitSystem).join('/');
     const updateHeaderLocation = () => {
         const target = aqiActive ? requestedSubject : subject;
-        const atSummit = target === summit;
+        const atSummit = isSummit(target);
         headingText.textContent = atSummit ? 'Summit weather' : 'Location weather';
         selectedLocation.textContent = atSummit ? 'At the summit' : weatherLocationLabel(target);
         selectedLocation.title = atSummit ? summit.name : `Selected map location: ${weatherLocationLabel(target)}`;
@@ -236,23 +252,23 @@ export function mountPeakWeather(): { card: HTMLElement; lifecycle: PageLifecycl
         range.textContent = `${dateLabel(first, { month: 'short', day: 'numeric', ...(first.slice(0, 4) !== last.slice(0, 4) ? { year: 'numeric' } : {}) })} – ${dateLabel(last, { month: 'short', day: 'numeric', year: 'numeric' })}`;
         const interval = period === 'past' ? `${week.days.length} completed days · Today excluded`
             : week.days[0].date === mountainTime.localDate(zone, Date.now()) ? week.days.length === 1 ? 'Today' : `Today + ${week.days.length - 1} ${week.days.length === 2 ? 'day' : 'days'}` : `${week.days.length}-day forecast · Previous dates`;
-        const atSummit = subject === summit;
+        const atSummit = isSummit(subject);
         updateHeaderLocation();
         updatesNote.textContent = `${atSummit ? 'Summit' : 'Selected location'} local time. Next updates are estimates. Provider-wide availability may vary between servers.`;
-        locationLabel.textContent = `${subject.elevation === null ? 'Terrain elevation' : units.formatElevation(subject.elevation, unitSystem())} · ${interval}${zone.estimated ? ' · Estimated local time' : ''}`;
+        locationLabel.textContent = `${subject.elevation === null ? embedded ? 'Model terrain elevation' : 'Terrain elevation' : units.formatElevation(subject.elevation, unitSystem())} · ${interval}${zone.estimated ? ' · Estimated local time' : ''}`;
     };
     const updateLocationControls = () => {
         resetLocation.disabled = requestedSubject === summit && (pending || subject === summit);
         const retry = notice?.kind && requestedSubject !== subject;
         if (refresh.firstElementChild) refresh.firstElementChild.textContent = retry ? 'Retry' : 'Refresh';
-        refresh.setAttribute('aria-label', `${retry ? 'Retry' : 'Refresh'} ${requestedSubject === summit ? 'summit weather' : `weather for ${weatherLocationLabel(requestedSubject)}`}`);
+        refresh.setAttribute('aria-label', `${retry ? 'Retry' : 'Refresh'} ${isSummit(requestedSubject) ? 'summit weather' : `weather for ${weatherLocationLabel(requestedSubject)}`}`);
     };
     const paintStatus = () => {
         updateLocationControls();
         const summaries = current?.days[period];
         const partialCount = summaries?.filter(day => day.partial).length || 0;
         const message = notice?.text || (summaries && !summaries.some(day => day.useful)
-            ? `${period === 'forecast' ? 'Forecast' : 'Past weather'} is unavailable for this ${subject === summit ? 'summit' : 'location'}. Try the other weather period.`
+            ? `${period === 'forecast' ? 'Forecast' : 'Past weather'} is unavailable for this ${isSummit(subject) ? 'summit' : 'location'}. Try the other weather period.`
             : partialCount ? `${partialCount} ${partialCount === 1 ? 'day has' : 'days have'} incomplete hours.` : '');
         const model = current?.models[period], changedModel = model && model.id !== select.value;
         const retained = model && (changedModel || (notice && !pending));
@@ -277,7 +293,7 @@ export function mountPeakWeather(): { card: HTMLElement; lifecycle: PageLifecycl
         const date = detail.dataset.date;
         state ??= date ? hourlyStates.get(date) : undefined;
         const chart = createPeakHourlyChart({ container, day, samples: current.data[period].samples, zone, metric: state?.metric ?? hourlyMetric, format,
-            referenceElevation: subject.elevation, referenceLabel: subject === summit ? 'Summit' : 'Location',
+            referenceElevation: subject.elevation, referenceLabel: isSummit(subject) ? 'Summit' : 'Location',
             onMetric: metric => {
                 hourlyMetric = metric;
                 // Persist explicit choices only; mounting or redrawing a day
@@ -354,8 +370,8 @@ export function mountPeakWeather(): { card: HTMLElement; lifecycle: PageLifecycl
             (target || periodButtons.find(button => button.dataset.period === period))?.focus({ preventScroll: true });
         }
         const loaded = `${mountainTime.localDate(zone, current.loadedAt)} ${mountainTime.formatClock(zone, current.loadedAt)} ${mountainTime.zoneLabel(zone, current.loadedAt)}`;
-        sourceLocation.textContent = `${subject === summit ? 'Summit' : 'Selected location'}: ${weatherLocationLabel(subject)}. Weather grid point: ${weatherLocationLabel(data.grid)}. Weather is calculated on a grid, so this point can differ from your location.${current.sharedGrid ? ' Model grids may differ.' : ''}`;
-        sourceText.textContent = `${modelDetails} ${forecast ? 'Hourly forecast estimates.' : 'Model estimates, not station observations.'} ${subject === summit ? 'Summit' : 'Selected location'} timezone: ${zone.timeZone || mountainTime.zoneLabel(zone, current.window[period].days[0].start)}${zone.estimated ? ' (longitude estimate)' : ''}. ${subject.elevation === null ? 'Terrain elevation' : 'Temperature adjusted to'} ${data.grid.elevation.toFixed(0)} m. Loaded ${loaded}.${summaries.some(day => day.precipitation.allocationEstimated) ? ' Partial-hour rain/snow totals are estimated.' : ''}`;
+        sourceLocation.textContent = `${isSummit(subject) ? 'Summit' : 'Selected location'}: ${weatherLocationLabel(subject)}. Weather grid point: ${weatherLocationLabel(data.grid)}. Weather is calculated on a grid, so this point can differ from your location.${current.sharedGrid ? ' Model grids may differ.' : ''}`;
+        sourceText.textContent = `${modelDetails} ${forecast ? 'Hourly forecast estimates.' : 'Model estimates, not station observations.'} ${isSummit(subject) ? 'Summit' : 'Selected location'} timezone: ${zone.timeZone || mountainTime.zoneLabel(zone, current.window[period].days[0].start)}${zone.estimated ? ' (longitude estimate)' : ''}. ${subject.elevation === null ? embedded ? 'Model terrain elevation' : 'Terrain elevation' : 'Temperature adjusted to'} ${data.grid.elevation.toFixed(0)} m. Loaded ${loaded}.${summaries.some(day => day.precipitation.allocationEstimated) ? ' Partial-hour rain/snow totals are estimated.' : ''}`;
         paintStatus();
         if (source.open) void loadUpdates();
     }
@@ -399,8 +415,8 @@ export function mountPeakWeather(): { card: HTMLElement; lifecycle: PageLifecycl
         card.setAttribute('aria-busy', 'true'); cooldown.refresh();
         const target = requestedSubject, targetZone = mountainTime.resolve(target.latitude, target.longitude)!;
         const changingLocation = target !== subject;
-        notice = { text: changingLocation ? `Loading ${target === summit ? 'summit weather' : weatherLocationLabel(target)}…`
-            : current ? `Refreshing ${target === summit ? 'summit' : 'location'} weather…` : 'Loading summit weather…' }; paintStatus();
+        notice = { text: changingLocation ? `Loading ${isSummit(target) ? 'summit weather' : weatherLocationLabel(target)}…`
+            : current ? `Refreshing ${isSummit(target) ? 'summit' : 'location'} weather…` : `Loading ${isSummit(target) ? 'summit' : 'location'} weather…` }; paintStatus();
         try {
             const window = weatherPeakWindow(targetZone); requestedWindow = window;
             populateModels();
@@ -420,7 +436,7 @@ export function mountPeakWeather(): { card: HTMLElement; lifecycle: PageLifecycl
                 summaries.forecast = summaries.forecast.slice(0, count);
                 window.forecast = { ...window.forecast, days: window.forecast.days.slice(0, count) };
             }
-            if (!Object.values(summaries).some(list => list.some(day => day.useful))) throw new Error(`Weather is unavailable for this ${target === summit ? 'summit' : 'location'}.`);
+            if (!Object.values(summaries).some(list => list.some(day => day.useful))) throw new Error(`Weather is unavailable for this ${isSummit(target) ? 'summit' : 'location'}.`);
             subject = target; zone = targetZone;
             current = { subject, zone, window, data, models, sharedGrid: response.sharedGrid, days: summaries, loadedAt: Date.now() }; notice = null;
             if (subject === summit) summitResult = current;
@@ -428,8 +444,8 @@ export function mountPeakWeather(): { card: HTMLElement; lifecycle: PageLifecycl
         } catch (error: unknown) {
             const failure = error as { name?: string; code?: string; retryAt?: number; message?: string } | null | undefined;
             if (!request.isCurrent() || lifecycle?.state !== 'active' || failure?.name === 'AbortError') return;
-            if (failure?.code === 'rate-limit') cooldown.set(failure.retryAt);
-            notice = { kind: failure?.code, text: `${changingLocation ? `Could not load ${target === summit ? 'summit weather' : weatherLocationLabel(target)}. ` : ''}${failure?.message || 'Weather could not be loaded.'}${current ? '' : ' Use Refresh to try again.'}` }; paintStatus();
+            if (failure?.code === 'rate-limit') { cooldown.set(failure.retryAt); if (failure.retryAt) embedded?.onRateLimit?.(failure.retryAt); }
+            notice = { kind: failure?.code, text: `${changingLocation ? `Could not load ${isSummit(target) ? 'summit weather' : weatherLocationLabel(target)}. ` : ''}${failure?.message || 'Weather could not be loaded.'}${current ? '' : ' Use Refresh to try again.'}` }; paintStatus();
             if (source.open) void loadUpdates();
         } finally {
             if (request.finish()) { pending = false; card.setAttribute('aria-busy', 'false'); cooldown.refresh(); paintStatus(); }
@@ -469,7 +485,7 @@ export function mountPeakWeather(): { card: HTMLElement; lifecycle: PageLifecycl
             requestedWindow = summitResult.window; renderResult();
         } else void load({ clear: next === summit });
     };
-    locationMenu = createWeatherLocationMenu({ enabled: () => enabled() && lifecycle?.state === 'active', canSelect: () => !cooldown.active(), onSelect: chooseLocation });
+    if (!embedded) locationMenu = createWeatherLocationMenu({ enabled: () => enabled() && lifecycle?.state === 'active', canSelect: () => !cooldown.active(), onSelect: chooseLocation });
     resetLocation.addEventListener('click', () => chooseLocation(summit));
     const beginWhenVisible = () => {
         readGate.waitForViewport(() => { void load(); });
@@ -487,10 +503,11 @@ export function mountPeakWeather(): { card: HTMLElement; lifecycle: PageLifecycl
     };
     refresh.addEventListener('click', () => { void load({ clear: true }); });
     const applyPreference = (next: SettingsData) => {
-        const wasEnabled = !row.hidden && enabled();
+        const wasEnabled = !card.hidden && enabled();
         const previousUnits = unitSignature();
         preference = next; settingsReady = true;
-        row.hidden = card.hidden = !enabled();
+        card.hidden = !enabled();
+        if (row) row.hidden = card.hidden;
         locationMenu?.updateAvailability();
         if (!enabled()) {
             locationMenu?.close();
@@ -505,8 +522,8 @@ export function mountPeakWeather(): { card: HTMLElement; lifecycle: PageLifecycl
     const unsubscribe = settings.subscribe(applyPreference);
     const stop = () => { airQuality.suspend(); locationMenu?.close(); cooldown.suspend(); cancel(); cancelUpdates(); clearChart(); readGate.cancelWait(); readGate.refresh(); };
     lifecycle = createPageLifecycle({ onSuspend: stop,
-        onResume: () => { readGate.refresh(); if (enabled()) { airQuality.resume(); cooldown.resume(); renderResult(); beginWhenVisible(); } },
-        onDispose: () => { stop(); readGate.dispose(); airQuality.dispose(); locationMenu?.dispose(); cooldown.dispose(); unsubscribe(); client.clear(); updateClient.clear(); },
+        onResume: () => { readGate.refresh(); if (readable()) { airQuality.resume(); cooldown.resume(); renderResult(); beginWhenVisible(); } },
+        onDispose: () => { stop(); readGate.dispose(); airQuality.dispose(); locationMenu?.dispose(); cooldown.dispose(); unsubscribe(); if (!embedded) client.clear(); updateClient.clear(); },
     });
     // Resolve local choices before the first request, including a late sync
     // settings read/notification. Regional choices may not cover this summit.
@@ -526,7 +543,7 @@ export function mountPeakWeather(): { card: HTMLElement; lifecycle: PageLifecycl
     })();
     // A newer sync notification owns the preference if startup's read is late.
     settings.requireCurrent().then(next => { if (!settingsReady && lifecycle?.state !== 'disposed') applyPreference(next); }).catch(() => {});
-    return { card, lifecycle };
+    return { card, lifecycle,
+        setActive(active: boolean) { hostActive = active; readGate.refresh(); },
+    };
 }
-
-mountPeakWeather();

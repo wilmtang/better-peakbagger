@@ -131,7 +131,7 @@ test('summit cloud loads before its shared layout owner without new network perm
     assert.equal(entry!.world || 'ISOLATED', 'ISOLATED'); assert.equal(entry!.all_frames, false);
     assert.ok(entry!.matches.every(pattern => /\/peak\.aspx\*$/i.test(pattern)));
     assert.deepEqual(entry!.js, ['content/summit-cloud.js', 'content/peak-cards.js']);
-    assert.deepEqual(bundleSources('content/summit-cloud.js'), ['weather/summit-cloud.ts']);
+    assert.deepEqual(bundleSources('content/summit-cloud.js'), ['weather/summit-cloud-entry.ts']);
     assert.ok(COPY_FILES.some(([source, output]) => source === 'src/weather/summit-cloud.css' && output === 'css/summit-cloud.css'));
     assert.ok(!manifest.host_permissions.some(pattern => /open-meteo/.test(pattern)));
 });
@@ -556,7 +556,7 @@ test('peak weather ships only on peak pages in the isolated world with its scope
     assert.deepEqual(weather.js, ['content/peak-weather.js']);
     assert.deepEqual(weather.css, ['css/card.css', 'css/column-resize.css', 'css/peak-card-layout.css', 'css/peak-weather.css', 'css/weather-hourly-table.css']);
     assert.ok(weather.matches.every(match => /\/peak\.aspx/i.test(match)));
-    assert.deepEqual(bundleSources('content/peak-weather.js'), ['weather/peak-weather.ts']);
+    assert.deepEqual(bundleSources('content/peak-weather.js'), ['weather/peak-weather-entry.ts']);
     assert.ok(!JSON.stringify(manifest.host_permissions).includes('open-meteo'));
 });
 

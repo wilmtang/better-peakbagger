@@ -31,6 +31,15 @@ Find Settings in the extension's Details or Preferences page.
 
 ## Plan your next summit
 
+### Explore peaks from the popup
+
+Choose **Open peak map** beside Photo Topos, then **Load hiking map**. Zoom in
+for mapped summits and select a dot or a name to open the planning cards.
+The tab uses a bundled Wikidata catalog of peaks linked to Peakbagger. Coverage
+varies by region. Right-click or use **Inspect point** for coordinates, estimated
+elevation and readings from enabled overlays. **View on Peakbagger** opens the
+selected summit's original page. [Map overlays and point inspection](docs/map-layers.md#location-menu)
+
 ### See the mountain in free 3D
 
 ![GPX analysis moving from a chart-synchronized 2D map into 3D terrain](store-assets/screenshot-3D-map-sync-resize-billboard-1.5x.gif)

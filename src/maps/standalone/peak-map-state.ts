@@ -28,6 +28,8 @@ export interface PeakMapState {
     searchNotice: string | null;
     inspecting: boolean;
     inspection: PointReadoutState | null;
+    weatherPoint: InspectionPoint | null;
+    weatherLimited: boolean;
     status: 'loading' | 'regional' | 'moving' | 'ready' | 'unavailable';
     peaks: CatalogPeak[];
     total: number;

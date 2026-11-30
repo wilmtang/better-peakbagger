@@ -24,6 +24,7 @@ import { requestDeadline } from '../net/request-deadline.ts';
 import { readBoundedResponseText } from '../net/bounded-text.ts';
 import { cancelResponseBody } from '../net/rate-limit.ts';
 import { createPackagedPageMatcher } from './sender-policy.ts';
+import { PEAK_MAP_PAGE } from '../maps/standalone/peak-map-path.ts';
 
 type Sender = chrome.runtime.MessageSender;
 type Message = Record<string, unknown> & { type?: string };
@@ -58,6 +59,7 @@ export function createOpenMeteoRoutes({
     if (!ext || typeof isPeakbaggerSender !== 'function' || !keyStore?.read) {
         throw new TypeError('Open-Meteo routes require extension and storage dependencies');
     }
+    const isPeakMapPage = createPackagedPageMatcher(ext, [PEAK_MAP_PAGE]);
     const isSettingsPage = createPackagedPageMatcher(ext, ['options/options.html']);
     // `${savedAt}|${route}` → time until which that API goes straight to the
     // free service. Worker memory only: a restart costs one more decline.
@@ -134,7 +136,7 @@ export function createOpenMeteoRoutes({
     // service: no key is saved, or Open-Meteo declined it. Network failures and
     // timeouts are not retried there; the card reports them as usual.
     const fetchKeyed = async (message: Message, sender: Sender) => {
-        if (!isPeakbaggerSender(sender)) return forbidden();
+        if (!isPeakbaggerSender(sender) && !(sender.tab && isPeakMapPage(sender))) return forbidden();
         const route = Key.route(message.url);
         if (!route) return { ok: false, error: { code: 'invalid-url' } };
         const record = await keyStore.read();

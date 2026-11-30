@@ -603,6 +603,27 @@ retention, including API logs that may contain coordinates and are deleted
 after 90 days. Free hosted API access is for non-commercial use. The card
 credits Open-Meteo; underlying datasets retain their provider licences.
 
+## Standalone peak map
+
+The popup's **Open peak map** button opens or reuses an extension tab. The
+bundled Wikidata catalog supplies peak locations, public metadata and links
+to Peakbagger. Zoom and viewport lookups run locally. The map sends no viewport
+query or summit-detail request to Peakbagger or Wikidata. Following a source
+link is ordinary browser navigation.
+
+**Load hiking map** starts the Maptoolkit basemap and Mapterhorn relief
+requests described below. Choosing a visible overlay or inspecting a point
+uses the same public tile and point providers. Public lands in this tab
+uses USGS and Alberta coverage. Weather, Summit Cloud Cover and Nearby snow
+start reads when their enabled cards are expanded and visible. The weather
+action in the point readout uses the selected coordinates and provider-model
+elevation. Sun & Moon calculates locally. Existing weather key and SNOTEL
+catalog policies apply.
+
+Map center, zoom, coordinate input, selection, disclosure and results live
+in the tab. Overlay opacity and land types use the existing synced preference.
+The map does not request the device location.
+
 ## Optional map overlays and 3D terrain
 
 Public custom raster, MVT and GeoJSON overlays use the user's public HTTPS endpoints

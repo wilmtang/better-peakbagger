@@ -1,6 +1,7 @@
 // Copyright (C) 2026 wilmtang <wilm.tang@outlook.com>
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
+import type { PlanningCardHost } from '../ui/planning-card-host.ts';
 import { dom } from '../ui/dom.ts';
 import { units, type UnitMeasurementKey } from '../ui/units.ts';
 import { readPeakUnitSystem } from '../peakbagger/peak-units.ts';
@@ -51,17 +52,22 @@ const observationTime = (time: number, offset = 0, includeOffset = true) => {
     return includeOffset ? `${clock} · ${zone}` : clock;
 };
 
-export function mountPeakSnow({ client: sharedClient }: { client?: SnotelClient } = {}): { card: HTMLElement; lifecycle: PageLifecycle } | undefined {
+export function snowCardCovers(longitude: number, unitedStates: boolean) {
+    return unitedStates && (longitude <= -100 || longitude >= 170);
+}
+
+export function mountPeakSnow({ client: sharedClient, embedded }: { client?: SnotelClient; embedded?: PlanningCardHost } = {}) {
     if (document.getElementById(ID)) return;
-    const subject = readPeakWeatherSubject(document, location.href);
+    const native = embedded ? null : readPeakWeatherSubject(document, location.href);
+    const subject = embedded?.subject ?? native;
     if (!subject) return;
-    const coordinates = [...document.querySelectorAll('tr')].find(row =>
-        row.cells.length === 2 && row.cells[0].textContent.trim().toLowerCase() === 'latitude/longitude (wgs84)');
-    const coordTable = coordinates?.closest('table');
-    // Do not add an empty regional panel to peaks around the world. Include
-    // Alaska across the date line; precise coverage comes from the catalog.
-    if (!coordinates || !coordTable || !readPeakNations(coordTable).includes('united states')
-        || (subject.longitude > -100 && subject.longitude < 170)) return;
+    if (native) {
+        const coordinates = [...document.querySelectorAll('tr')].find(row =>
+            row.cells.length === 2 && row.cells[0].textContent.trim().toLowerCase() === 'latitude/longitude (wgs84)');
+        const coordTable = coordinates?.closest('table');
+        if (!coordTable || !snowCardCovers(subject.longitude, readPeakNations(coordTable).includes('united states'))) return;
+    }
+    let hostActive = embedded?.active ?? true;
 
     const refresh = element('button', { type: 'button', class: 'bpb-snow-refresh', text: 'Refresh', 'aria-label': 'Refresh snow observations', 'aria-disabled': 'false' });
     const snowIcon = snotelSymbol(document); snowIcon.classList.add('bpb-snow-icon');
@@ -125,20 +131,25 @@ export function mountPeakSnow({ client: sharedClient }: { client?: SnotelClient 
         element('div', { class: 'bpb-snow-metrics' }, metrics.map(metric => metric.node)), range, graphFrame, graphDates,
     ]);
     const footerRadius = element('span', { text: 'Observations within 50 km' });
-    const card = element('section', { id: ID, 'aria-labelledby': `${ID}-heading`, 'aria-busy': 'false', hidden: '' }, [
+    const card = element('section', { id: ID, 'aria-labelledby': embedded?.headingId || `${ID}-heading`, 'aria-busy': 'false', hidden: '' }, [
         element('header', {}, [element('h2', { id: `${ID}-heading` }, [snowIcon, document.createTextNode('Nearby snow')])]),
         stationControls, observations, status, details,
         element('footer', {}, [footerRadius, source]),
     ]);
-    const row = element('tr', { id: `${ID}-row`, hidden: '' }, [element('td', { colspan: '2', class: 'bpb-snow-cell' }, [card])]);
-    const weatherRow = document.getElementById('bpb-peak-weather-row');
-    const mapRow = document.getElementById('Gmap')?.closest('tr');
-    if (weatherRow?.closest('table') === subject.table) weatherRow.after(row);
-    else if (mapRow?.closest('table') === subject.table) mapRow.after(row);
-    else subject.table.tBodies[0]?.append(row);
+    const row = native ? element('tr', { id: `${ID}-row`, hidden: '' }, [element('td', { colspan: '2', class: 'bpb-snow-cell' }, [card])]) : null;
+    if (native && row) {
+        const weatherRow = document.getElementById('bpb-peak-weather-row');
+        const mapRow = document.getElementById('Gmap')?.closest('tr');
+        if (weatherRow?.closest('table') === native.table) weatherRow.after(row);
+        else if (mapRow?.closest('table') === native.table) mapRow.after(row);
+        else native.table.tBodies[0]?.append(row);
+    } else if (embedded) {
+        card.classList.add('bpb-planning-content');
+        embedded.target.append(card);
+    }
 
     const client = sharedClient || createSnotelClient({ storage: chrome.storage.local });
-    const mapSource = createSnotelMapSource({ client, subject, onSelect: (station, nearby) => {
+    const mapSource = embedded ? null : createSnotelMapSource({ client, subject, onSelect: (station, nearby) => {
         if (!enabled()) return;
         card.dispatchEvent(new Event('bpb:reveal-card'));
         // This explicit map action reveals the card even before its lazy load.
@@ -158,8 +169,9 @@ export function mountPeakSnow({ client: sharedClient }: { client?: SnotelClient 
     let controller: AbortController | null = null, generation = 0, pending = false, observer: IntersectionObserver | null = null;
     let notice: unknown = null, noStations = false;
     let lifecycle: PageLifecycle | undefined;
-    const enabled = () => settingsReady && preference.showSnotel && lifecycle?.state === 'active';
-    const system = (measurement: UnitMeasurementKey) => units.resolveUnits(preference, () => readPeakUnitSystem(document), measurement);
+    const enabled = () => hostActive && settingsReady && preference.showSnotel && lifecycle?.state === 'active'
+        && (!embedded || document.visibilityState === 'visible');
+    const system = (measurement: UnitMeasurementKey) => units.resolveUnits(preference, embedded ? null : () => readPeakUnitSystem(document), measurement);
     const depthText = (mm: number | null) => mm === null ? '—' : system('precipitation') === 'metric' ? `${(mm / 10).toFixed(1)} cm` : `${(mm / 25.4).toFixed(1)} in`;
     const waterText = (mm: number | null) => units.formatWeather(mm, 'precipitation', system('precipitation'));
     const chart = createSnotelChart({ frame: graphFrame, graph, empty: emptyGraph, maximum: graphMax, zero: graphZero,
@@ -286,24 +298,38 @@ export function mountPeakSnow({ client: sharedClient }: { client?: SnotelClient 
         observer.observe(card);
     };
     const visibility = () => {
-        if (enabled() && document.visibilityState === 'visible' && !pending && !notice && current && Date.now() - current.data.loadedAt >= 30 * 60_000) beginVisible();
+        if (embedded) {
+            chart.setEnabled(enabled());
+            if (!enabled()) { cancel(); observer?.disconnect(); observer = null; cooldown.suspend(); return; }
+            cooldown.resume();
+        }
+        if (enabled() && document.visibilityState === 'visible' && !pending && !notice
+            && (current ? Date.now() - current.data.loadedAt >= 30 * 60_000 : !!embedded)) beginVisible();
     };
-    const stop = () => { chart.setEnabled(false); cancel(); mapSource.suspend(); observer?.disconnect(); observer = null; cooldown.suspend(); document.removeEventListener('visibilitychange', visibility); };
+    const stop = () => { chart.setEnabled(false); cancel(); mapSource?.suspend(); observer?.disconnect(); observer = null; cooldown.suspend(); document.removeEventListener('visibilitychange', visibility); };
     lifecycle = createPageLifecycle({ onSuspend: stop,
-        onResume: () => { chart.setEnabled(enabled()); mapSource.resume(); document.addEventListener('visibilitychange', visibility); if (enabled()) { cooldown.resume(); beginVisible(); } },
-        onDispose: () => { stop(); chart.dispose(); mapSource.dispose(); cooldown.dispose(); unsubscribe(); if (!sharedClient) client.clear(); },
+        onResume: () => { chart.setEnabled(enabled()); mapSource?.resume(); document.addEventListener('visibilitychange', visibility); if (enabled()) { cooldown.resume(); beginVisible(); } },
+        onDispose: () => { stop(); chart.dispose(); mapSource?.dispose(); cooldown.dispose(); unsubscribe(); if (!sharedClient) client.clear(); },
     });
     const applyPreference = (next: SettingsData) => {
         if (lifecycle?.state === 'disposed') return;
         const wasEnabled = enabled(); preference = next; settingsReady = true;
-        mapSource.setEnabled(preference.showSnotel);
+        mapSource?.setEnabled(preference.showSnotel);
         chart.setEnabled(enabled());
-        card.hidden = row.hidden = !preference.showSnotel;
+        card.hidden = !preference.showSnotel;
+        if (row) row.hidden = card.hidden;
         if (!enabled()) { cancel(); observer?.disconnect(); observer = null; cooldown.suspend(); }
         else { cooldown.resume(); render(pending && requested?.id !== current?.station.id ? null : current); if (!wasEnabled) beginVisible(); }
     };
     const unsubscribe = settings.subscribe(applyPreference);
     document.addEventListener('visibilitychange', visibility);
     settings.requireCurrent().then(next => { if (!settingsReady) applyPreference(next); }).catch(() => {});
-    return { card, lifecycle };
+    return { card, lifecycle,
+        setActive(active: boolean) {
+            hostActive = active;
+            chart.setEnabled(enabled());
+            if (!enabled()) { cancel(); observer?.disconnect(); observer = null; cooldown.suspend(); }
+            else { cooldown.resume(); if (!current || Date.now() - current.data.loadedAt >= 30 * 60_000) beginVisible(); }
+        },
+    };
 }

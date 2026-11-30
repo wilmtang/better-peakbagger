@@ -8,12 +8,18 @@
     import PeakList from './PeakList.svelte';
     import PointReadout from './PointReadout.svelte';
     import PeakDetails from './PeakDetails.svelte';
+    import PeakPlanning from './PeakPlanning.svelte';
+    import WeatherCard from './WeatherCard.svelte';
+    import type { PeakMapCards } from './peak-map-cards.ts';
     import { MAX_VIEW_PEAKS } from './peak-catalog.ts';
     import type { PeakMapState } from './peak-map-state.ts';
     import type { MapPoint } from './peak-map-renderer.ts';
 
     interface Props {
         readonly model: PeakMapState;
+        readonly cards: PeakMapCards;
+        readonly onForecastHere: () => void;
+        readonly onCloseForecast: () => void;
         readonly onHost: (host: HTMLElement) => void;
         readonly onLoad: (event: MouseEvent) => void;
         readonly onRetryMap: (event: MouseEvent) => void;
@@ -28,7 +34,7 @@
         readonly onSelectPeak: (id: number) => void;
         readonly onBack: () => void;
     }
-    const { model, onHost, onLoad, onRetryMap, onRetryPeaks, onZoom, onZoomToPeaks,
+    const { model, cards, onForecastHere, onCloseForecast, onHost, onLoad, onRetryMap, onRetryPeaks, onZoom, onZoomToPeaks,
         onQuery, onGo, onClear, onInspectMode, onClosePoint, onSelectPeak, onBack }: Props = $props();
 
     let narrow = $state(false);
@@ -37,6 +43,36 @@
     let pointPanel = $state<HTMLElement>();
     let workspace = $state<HTMLElement>();
     let mobileList = $state<HTMLButtonElement>();
+    let detailsScroll = 0;
+    let listScroll = 0;
+    const selectedId = $derived(model.selected?.id);
+    $effect.pre(() => {
+        if (selectedId && rail?.querySelector('#peak-browser')) listScroll = rail.scrollTop;
+    });
+    $effect(() => {
+        if (selectedId) void tick().then(() => {
+            if (!rail || !selectedId) return;
+            rail.scrollTop = 0;
+            rail.querySelector<HTMLElement>('.summit-name')?.focus({ preventScroll: true });
+        });
+    });
+    const forecastKey = $derived(model.weatherPoint ? `${model.weatherPoint.latitude}/${model.weatherPoint.longitude}` : null);
+    const forecastOpen = $derived(forecastKey !== null);
+    $effect.pre(() => {
+        if (forecastOpen && rail) detailsScroll = rail.scrollTop;
+    });
+    $effect(() => {
+        if (forecastKey) void tick().then(() => {
+            if (!forecastOpen || !rail) return;
+            rail.scrollTop = 0;
+            rail.querySelector<HTMLElement>('.location-weather-heading')?.focus({ preventScroll: true });
+        });
+    });
+    function returnFromForecast() {
+        const scroll = detailsScroll;
+        onCloseForecast();
+        void tick().then(() => { if (rail) rail.scrollTop = scroll; });
+    }
 
     const system = $derived(units.resolveUnits(model.settings, null, 'elevation'));
     const temporarilyCovered = $derived(narrow && (model.inspection !== null || model.choices.length > 0));
@@ -59,11 +95,6 @@
         query.addEventListener('change', update);
         return () => query.removeEventListener('change', update);
     });
-
-    function select(id: number) {
-        onSelectPeak(id);
-        void tick().then(() => rail?.querySelector<HTMLElement>('.summit-name')?.focus({ preventScroll: true }));
-    }
 
     const inspectorId = $derived(model.inspection?.id ?? (model.choices.length ? -1 : 0));
     const pointX = $derived(model.pointAnchor?.x ?? 24);
@@ -125,11 +156,25 @@
     </MapViewport>
     {#if model.authorized}
         <aside class="peak-rail" aria-label="Peaks and planning" bind:this={rail} hidden={temporarilyCovered}>
+            <div hidden={forecastOpen}>
             {#if model.selected}
                 <PeakDetails peak={model.selected} {system} onBack={() => {
+                    const previous = model.selected?.id;
                     showList = true; onBack();
-                    void tick().then(() => rail?.querySelector<HTMLElement>('#peaks-in-view-heading')?.focus({ preventScroll: true }));
-                }} />
+                    void tick().then(() => {
+                        if (!rail) return;
+                        rail.scrollTop = listScroll;
+                        (rail.querySelector<HTMLElement>(`[data-peak-id="${previous}"]`)
+                            ?? rail.querySelector<HTMLElement>('#peaks-in-view-heading'))?.focus({ preventScroll: true });
+                    });
+                }}>
+                    {#if model.settings}
+                        {#key model.selected.id}
+                            <PeakPlanning peak={model.selected} preferences={model.settings} {cards}
+                                active={!temporarilyCovered && !forecastOpen} showingPoint={forecastOpen} />
+                        {/key}
+                    {/if}
+                </PeakDetails>
             {:else}
                 <button type="button" class="map-button rail-disclosure" aria-expanded={showList} aria-controls="peak-browser"
                     bind:this={mobileList} onclick={() => { showList = !showList; }}>Peaks in view</button>
@@ -151,9 +196,19 @@
                     {:else if model.status === 'unavailable'}
                         <button type="button" class="map-button" onclick={onRetryPeaks}>Retry peaks</button>
                     {:else if model.peaks.length}
-                        <PeakList peaks={model.peaks} label="Peaks in view" inactive={model.status !== 'ready'} onSelect={select} />
+                        <PeakList peaks={model.peaks} label="Peaks in view" inactive={model.status !== 'ready'} onSelect={onSelectPeak} />
                     {/if}
                 </div>
+            {/if}
+            </div>
+            {#if model.weatherPoint && model.settings?.showWeather}
+                <button type="button" class="back-button" onclick={returnFromForecast}><span aria-hidden="true">‹</span>
+                    {model.selected ? 'Back to summit' : 'Peaks in view'}
+                </button>
+                {#key forecastKey}
+                <WeatherCard {cards} location={{ kind: 'point', subject: { name: 'Selected location', latitude: model.weatherPoint.latitude,
+                    longitude: model.weatherPoint.longitude, elevation: null } }} active={!temporarilyCovered} />
+                {/key}
             {/if}
             {#if model.catalogDate}
                 <p class="catalog-source"><a href="https://www.wikidata.org/wiki/Property:P3109" target="_blank" rel="noopener noreferrer">Wikidata peaks linked to Peakbagger</a><br>Coverage varies · {model.catalogDate}</p>
@@ -164,11 +219,12 @@
         <div class="point-panel" role="dialog" aria-label={model.inspection ? 'Map location' : 'Peaks at this point'}
             bind:this={pointPanel}>
             {#if model.inspection}
-                <PointReadout inspection={model.inspection} {system} onClose={onClosePoint} />
+                <PointReadout inspection={model.inspection} {system} onClose={onClosePoint}
+                    forecast={model.settings?.showWeather ? onForecastHere : undefined} forecastBlocked={model.weatherLimited} />
             {:else}
                 <header class="point-heading"><h2 tabindex="-1">Peaks at this point</h2>
                     <button type="button" class="map-button icon-button" aria-label="Close peak chooser" onclick={onClosePoint}>×</button></header>
-                <div class="point-body"><PeakList peaks={model.choices} label="Peaks at this point" onSelect={select} /></div>
+                <div class="point-body"><PeakList peaks={model.choices} label="Peaks at this point" onSelect={onSelectPeak} /></div>
             {/if}
         </div>
     {/if}

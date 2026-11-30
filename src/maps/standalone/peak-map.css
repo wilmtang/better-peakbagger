@@ -164,3 +164,34 @@ html[data-bpb-theme='dark'] .map-viewport { --map-ground: #354b3e; }
 .map-viewport:not(.map-live) .map-canvas { position: absolute; inset: 0; }
 .rail-compact { display: grid; grid-template-columns: minmax(0, 1fr) auto; min-height: 44px; align-items: center; gap: 8px; }
 .rail-compact p { color: var(--sub); font-size: .84rem; }
+
+.peak-planning { display: grid; gap: 9px; margin-block: 15px 0; min-width: 0; }
+.planning-card { min-width: 0; border: 1px solid var(--border); border-radius: 9px; background: var(--card); }
+.planning-card h3 { margin: 0; }
+.planning-trigger {
+    width: 100%; min-height: 62px; padding: 9px 13px; display: flex; align-items: center; justify-content: space-between;
+    gap: 8px; color: var(--text); background: transparent; border: 0; border-radius: 8px; text-align: start; font: inherit;
+    cursor: pointer;
+}
+.planning-trigger:hover { background: color-mix(in srgb, var(--link) 7%, var(--card)); }
+.planning-trigger span, .planning-trigger small { display: block; }
+.planning-trigger small { margin-top: 2px; color: var(--sub); font-size: .82rem; }
+.planning-trigger strong { font-weight: 650; }
+.planning-trigger[aria-expanded='true'] svg { transform: rotate(180deg); }
+#peak-map .location-weather-heading { padding: 12px 13px 5px; font-size: 1.3rem; }
+.planning-card .bpb-planning-content:is(#bpb-peak-weather, #bpb-summit-cloud, #bpb-peak-snow) {
+    border: 0; margin: 0; padding: 8px 12px 4px; max-width: 100%;
+}
+.planning-card .bpb-planning-content header .bpb-week-heading h2,
+.planning-card .bpb-planning-content:is(#bpb-summit-cloud,#bpb-peak-snow) > header { display: none; }
+#bpb-peak-weather.bpb-planning-content header { flex-wrap: nowrap; }
+#bpb-peak-weather.bpb-planning-content .bpb-week-heading { flex-basis: auto; }
+#bpb-peak-weather.bpb-planning-content .bpb-week-overview { grid-template-columns: minmax(0, 1fr); gap: 4px; }
+#bpb-peak-weather.bpb-planning-content [role="tab"] { white-space: normal; }
+#peak-map .planning-error { padding: 8px 12px; }
+.map-sun-card { min-width: 0; }
+
+#bpb-peak-weather.bpb-planning-content {
+    --bpb-card-bg: var(--card); --bpb-card-text: var(--text); --bpb-card-sub: var(--sub);
+    --bpb-card-border: var(--border); --bpb-card-soft: var(--bg); --bpb-card-accent: var(--link);
+}

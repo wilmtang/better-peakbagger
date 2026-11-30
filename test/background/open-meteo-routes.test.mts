@@ -46,13 +46,31 @@ const harness = (respond: (url: string) => Response | Promise<Response> = () => 
     return { area, keyStore, requests, call };
 };
 
-test('only Settings manages the key, and only Peakbagger pages may use it', async () => {
+test('only Settings manages the key', async () => {
     const h = harness();
     for (const type of ['OPEN_METEO_STATUS', 'OPEN_METEO_SAVE_KEY', 'OPEN_METEO_REMOVE_KEY']) {
         assert.equal((await h.call(type, { key: 'valid-key-123' }, peakSender)).ok, false, type);
     }
     assert.deepEqual((await h.call('OPEN_METEO_FETCH', { url: FREE }, settingsSender)).error, { code: 'forbidden' });
     assert.equal(h.requests.length, 0);
+});
+
+test('the standalone map can use the key only from its packaged top-level tab', async () => {
+    const h = harness();
+    await h.keyStore.setKey('valid-key-123');
+    const mapSender = { ...settingsSender, url: ext.runtime.getURL('map/peak-map.html') };
+    for (const sender of [
+        { ...mapSender, frameId: 1 }, { ...mapSender, tab: undefined }, { ...mapSender, id: 'a-different-extension' },
+        { ...mapSender, url: ext.runtime.getURL('map/another.html') },
+    ]) {
+        assert.deepEqual((await h.call('OPEN_METEO_FETCH', { url: FREE }, sender)).error, { code: 'forbidden' });
+    }
+    for (const type of ['OPEN_METEO_STATUS', 'OPEN_METEO_SAVE_KEY', 'OPEN_METEO_REMOVE_KEY']) {
+        assert.equal((await h.call(type, { key: 'valid-key-123' }, mapSender)).ok, false);
+    }
+    assert.equal(h.requests.length, 0);
+    assert.equal((await h.call('OPEN_METEO_FETCH', { url: FREE }, mapSender)).ok, true);
+    assert.equal(h.requests.length, 1);
 });
 
 test('Save checks the key with one customer request before storing it', async () => {

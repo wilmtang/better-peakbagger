@@ -1,0 +1,54 @@
+<!-- Copyright (C) 2026 wilmtang <wilm.tang@outlook.com> -->
+<!-- SPDX-License-Identifier: AGPL-3.0-or-later -->
+<script lang="ts">
+    import { onMount } from 'svelte';
+    import type { PlanningCardContent } from '../../ui/planning-card-host.ts';
+    import type { PlanningCardHost } from '../../ui/planning-card-host.ts';
+    import type { PeakMapCards } from './peak-map-cards.ts';
+
+    interface Props {
+        readonly cards: PeakMapCards;
+        readonly kind: 'weather' | 'point' | 'cloud' | 'snow';
+        readonly subject: PlanningCardHost['subject'];
+        readonly title: string;
+        readonly description?: string;
+        readonly active: boolean;
+        readonly expanded?: boolean;
+        readonly onToggle?: (expanded: boolean) => void;
+    }
+    const { cards, kind, subject, title, description, active, expanded = true, onToggle }: Props = $props();
+
+    const id = $props.id();
+    const headingId = `${id}-heading`;
+    let target: HTMLElement;
+    let content = $state.raw<PlanningCardContent | null>(null);
+    let failed = $state(false);
+    const readable = $derived(active && expanded);
+    onMount(() => {
+        content = cards.mount(kind, {
+            target, headingId, active: readable,
+            subject: { latitude: subject.latitude, longitude: subject.longitude, elevation: subject.elevation, name: subject.name },
+        });
+        failed = !content;
+        return () => content?.dispose();
+    });
+    $effect(() => { content?.setActive(readable); });
+</script>
+
+<section class="planning-card" aria-labelledby={headingId}>
+    {#if onToggle}
+        <h3>
+            <button type="button" class="planning-trigger" aria-expanded={expanded} aria-controls={id}
+                onclick={() => onToggle?.(!expanded)}>
+                <span><strong id={headingId}>{title}</strong>{#if description}<small>{description}</small>{/if}</span>
+                <svg width="12" height="12" viewBox="0 0 12 12" aria-hidden="true"><path d="m2 4 4 4 4-4" fill="none" stroke="currentColor" stroke-width="1.4"/></svg>
+            </button>
+        </h3>
+    {:else}
+        <h2 class="location-weather-heading" id={headingId} tabindex="-1">{title}</h2>
+    {/if}
+    <div {id} hidden={!expanded}>
+        <div bind:this={target}></div>
+        {#if failed}<p class="planning-error" role="status">This card couldn’t open. Close it and select the location again.</p>{/if}
+    </div>
+</section>

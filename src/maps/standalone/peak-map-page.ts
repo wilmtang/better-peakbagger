@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 import { settings, type SettingsData } from '../../settings/settings.ts';
+import { createRetryCooldown } from '../../ui/retry-cooldown.ts';
 import { createPageLifecycle } from '../../ui/page-lifecycle.ts';
 import { mountIsland } from '../../ui/svelte-island.ts';
 import { requestDeadline } from '../../net/request-deadline.ts';
@@ -14,16 +15,18 @@ import { readPeakCatalog, PEAK_MAP_ZOOM, type CatalogPeak, type PeakBounds } fro
 import { createPeakMapRenderer, type MapPoint } from './peak-map-renderer.ts';
 import { createPeakMapOverlays, standaloneCoverage } from './peak-map-overlays.ts';
 import { coordinateLabel, type PeakMapState } from './peak-map-state.ts';
+import { createPeakMapCards } from './peak-map-cards.ts';
 import PeakMapPage from './PeakMapPage.svelte';
 
 const mount = document.getElementById('peak-map')!;
-const runtime = (globalThis.browser || chrome).runtime;
+const extension = globalThis.browser || chrome;
+const runtime = extension.runtime;
 const INITIAL_POINT = { lat: 46.8516667, lon: -121.7602778 };
 const EMPTY_PEAKS: CatalogPeak[] = [];
 const state: PeakMapState = {
     settings: null, authorized: false, basemap: null, retryBlocked: false, recovering: false, credits: [],
     start: INITIAL_POINT, customStart: false, query: '', pin: false, searchNotice: null,
-    inspecting: false, inspection: null, status: 'loading', peaks: EMPTY_PEAKS, total: 0, catalogDate: null,
+    inspecting: false, inspection: null, weatherPoint: null, weatherLimited: false, status: 'loading', peaks: EMPTY_PEAKS, total: 0, catalogDate: null,
     selected: null, choices: EMPTY_PEAKS,
 };
 const elevation = createElevationClient({ document });
@@ -31,7 +34,7 @@ const layers = createInspectionLayers(fetch.bind(globalThis));
 let renderer: ReturnType<typeof createPeakMapRenderer> | null = null;
 let overlays: ReturnType<typeof createPeakMapOverlays> | null = null;
 let catalog: ReturnType<typeof readPeakCatalog> | null = null;
-let host: HTMLElement | null = null, invoker: HTMLElement | null = null;
+let host: HTMLElement | null = null, invoker: HTMLElement | null = null, forecastInvoker: HTMLElement | null = null;
 let view: { zoom: number; bounds: PeakBounds } | null = null;
 let dataRead: AbortController | null = null, pointRead: AbortController | null = null;
 let settleTimer: number | undefined, retryTimer: number | undefined, inspectionId = 0;
@@ -112,13 +115,13 @@ function loadCatalog() {
     })();
 }
 
-function closePoint(restore = false) {
+function closePoint({ restore = false, repaint = true } = {}) {
     const hadPoint = state.inspection !== null || state.choices.length > 0 || state.inspecting;
     pointRead?.abort(); pointRead = null;
     state.inspecting = false; state.inspection = null; state.choices = EMPTY_PEAKS; state.choicePoint = undefined; state.pointAnchor = undefined;
     renderer?.setMode(false); renderer?.markPoint(null);
     if (!hadPoint) return;
-    render();
+    if (repaint) render();
     if (restore) (invoker?.isConnected && !invoker.closest('[hidden]') ? invoker : renderer?.canvas)?.focus({ preventScroll: true });
     invoker = null;
 }
@@ -126,7 +129,7 @@ function closePoint(restore = false) {
 function inspect(point: InspectionPoint, source: HTMLElement) {
     if (!renderer || lifecycle.state !== 'active') return;
     const returnTo = state.inspecting && invoker ? invoker : source;
-    closePoint(); overlays?.close(); invoker = returnTo;
+    closePoint({ repaint: false }); overlays?.close(); invoker = returnTo;
     const context = inspectionContext(document, point);
     if (context) context.coverage = standaloneCoverage([point.longitude - .00001, point.latitude - .00001, point.longitude + .00001, point.latitude + .00001]);
     const readings = prepareMapPointReadings(point, context, layers);
@@ -151,7 +154,7 @@ function selectPeak(id: number) {
     if (state.status !== 'ready') return;
     const peak = state.peaks.find(candidate => candidate.id === id);
     if (!peak) return;
-    closePoint(); state.selected = peak;
+    closePoint({ repaint: false }); state.weatherPoint = null; state.selected = peak;
     renderer?.setPeaks(state.peaks, id, true); render();
 }
 
@@ -189,9 +192,8 @@ function onLoad(event: MouseEvent) {
                 const candidates = state.peaks.filter(peak => ids.includes(peak.id));
                 if (candidates.length === 1) {
                     selectPeak(candidates[0].id);
-                    mount.querySelector<HTMLElement>('.summit-name')?.focus({ preventScroll: true });
                 } else if (candidates.length) {
-                    closePoint(); invoker = renderer?.canvas ?? null; state.choices = candidates; state.choicePoint = point; state.pointAnchor = point; render();
+                    closePoint({ repaint: false }); invoker = renderer?.canvas ?? null; state.choices = candidates; state.choicePoint = point; state.pointAnchor = point; render();
                 }
             },
             keepPointVisible: () => state.inspection?.point ?? state.choicePoint ?? null,
@@ -224,8 +226,33 @@ function goToCoordinate(value: MapPoint) {
     render();
 }
 
+const weatherCooldown = createRetryCooldown(active => { state.weatherLimited = active; render(); });
+const cards = createPeakMapCards(extension.storage.local, until => weatherCooldown.set(until));
+
+function forecastHere() {
+    const point = state.inspection?.point;
+    if (!point || !state.settings?.showWeather || weatherCooldown.active()) return;
+    // Read view coordinates only. Terrain inspection never supplies weather elevation.
+    forecastInvoker = invoker;
+    const previous = state.weatherPoint;
+    state.weatherPoint = point;
+    closePoint();
+    if (previous?.latitude === point.latitude && previous.longitude === point.longitude) {
+        mount.querySelector<HTMLElement>('.location-weather-heading')?.focus({ preventScroll: true });
+    }
+}
+
+function closeForecast() {
+    if (!state.weatherPoint) return;
+    state.weatherPoint = null;
+    render();
+    const target = forecastInvoker?.isConnected ? forecastInvoker : renderer?.canvas;
+    target?.focus({ preventScroll: true });
+    forecastInvoker = null;
+}
+
 const island = mountIsland(PeakMapPage, { target: mount, props: {
-    model: model(),
+    model: model(), cards, onForecastHere: forecastHere, onCloseForecast: closeForecast,
     onHost: (target: HTMLElement) => { host = target; },
     onLoad,
     onRetryMap(event: MouseEvent) {
@@ -246,12 +273,12 @@ const island = mountIsland(PeakMapPage, { target: mount, props: {
     onClear() { state.pin = false; renderer?.clearSearch(); render(); },
     onInspectMode() {
         if (!renderer || state.basemap?.kind === 'unsupported') return;
-        if (state.inspecting) { closePoint(true); return; }
+        if (state.inspecting) { closePoint({ restore: true }); return; }
         closePoint(); overlays?.close();
         invoker = mount.querySelector<HTMLButtonElement>('.inspect-mode');
         state.inspecting = true; renderer.setMode(true); render(); renderer.canvas.focus({ preventScroll: true });
     },
-    onClosePoint: () => closePoint(true),
+    onClosePoint: () => closePoint({ restore: true }),
     onSelectPeak: selectPeak,
     onBack() {
         state.selected = null; renderer?.setPeaks(state.peaks, null, state.status === 'ready'); render();
@@ -259,7 +286,9 @@ const island = mountIsland(PeakMapPage, { target: mount, props: {
 } });
 
 const apply = (next: SettingsData) => {
-    state.settings = next; overlays?.apply(next); render();
+    state.settings = next;
+    if (!next.showWeather) closeForecast();
+    overlays?.apply(next); render();
 };
 const unsubscribe = settings.subscribe(apply);
 void settings.requireCurrent().then(next => { if (!state.settings && lifecycle.state !== 'disposed') apply(next); }).catch(() => {});
@@ -270,17 +299,17 @@ document.addEventListener('visibilitychange', hide);
 function suspend() {
     closePoint(); clearTimeout(settleTimer); clearTimeout(retryTimer);
     dataRead?.abort(); dataRead = null;
-    overlays?.suspend(); renderer?.suspend();
+    weatherCooldown.suspend(); overlays?.suspend(); renderer?.suspend();
 }
 const lifecycle = createPageLifecycle({
     onSuspend: suspend,
     onResume() {
         if (!state.authorized) return;
-        renderedBounds = ''; renderer?.resume(); overlays?.resume(); loadCatalog();
+        weatherCooldown.resume(); renderedBounds = ''; renderer?.resume(); overlays?.resume(); loadCatalog();
         if (!renderer) fallbackCamera();
     },
     onDispose() {
         suspend(); unsubscribe(); unsubscribeInspection(); document.removeEventListener('visibilitychange', hide);
-        elevation.clear(); overlays?.dispose(); renderer?.dispose(); island.dispose();
+        weatherCooldown.dispose(); elevation.clear(); overlays?.dispose(); renderer?.dispose(); island.dispose(); cards.dispose();
     },
 });
