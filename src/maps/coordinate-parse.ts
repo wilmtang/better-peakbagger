@@ -188,8 +188,11 @@ function linkPair(text: string): ParseResult | null {
     if (/^geo:/i.test(text)) {
         return pairFrom(text.slice(4).split(/[;?]/)[0], /,/) || fail(PARSE_MESSAGES.link);
     }
-    // A link pasted without its scheme ("www.google.com/maps/@…").
-    const href = /^https?:\/\//i.test(text) ? text : /^(?:www\.)?[a-z0-9-]+(?:\.[a-z0-9-]+)+\/\S*$/i.test(text) ? `https://${text}` : null;
+    // A link pasted without its scheme ("www.google.com/maps/@…"). The last
+    // host label must be a real top-level domain, or "46.85N/121.76W" reads
+    // as host "46.85N".
+    const href = /^https?:\/\//i.test(text) ? text
+        : /^(?:[a-z0-9-]+\.)+(?:[a-z]{2,63}|xn--[a-z0-9-]+)\/\S*$/i.test(text) ? `https://${text}` : null;
     if (!href) return null;
     let url: URL, full: string;
     try { url = new URL(href); full = decodeURIComponent(url.href); } catch { return fail(PARSE_MESSAGES.link); }

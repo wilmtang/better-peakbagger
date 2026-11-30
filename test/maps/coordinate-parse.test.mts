@@ -35,6 +35,10 @@ test('hemisphere letters decide axes, including longitude first', () => {
     near(parseCoordinates('46.8529 n, 121.7604 w'), 46.8529, -121.7604);
     near(parseCoordinates('33.9S 18.4E'), -33.9, 18.4);
     near(parseCoordinates('-33.9S 18.4E'), -33.9, 18.4);
+    // A slash pair looks like "host/path"; its numeric last label is no domain.
+    near(parseCoordinates('46.8529N/121.7604W'), 46.8529, -121.7604);
+    near(parseCoordinates('N46.8529/W121.7604'), 46.8529, -121.7604);
+    near(parseCoordinates('33.9s/18.4e'), -33.9, 18.4);
     error('-46.85N 121.76W', M.sign);
     error('46.85N 21.76S', M.axes);
     error('46.85N -121.76', M.mark);
@@ -76,6 +80,8 @@ test('map links, with the selected place over the view', () => {
     near(parseCoordinates('https://www.google.com/maps/place/Mount+Rainier/@46.80,-121.70,12z/data=!3m1!4b1!4m6!3m5!1s0x0:0x0!8m2!3d46.8529!4d-121.7604'), 46.8529, -121.7604);
     near(parseCoordinates('https://www.google.com/maps/@46.8529,-121.7604,14z'), 46.8529, -121.7604);
     near(parseCoordinates('www.google.com/maps/@46.8529,-121.7604,14z'), 46.8529, -121.7604);
+    near(parseCoordinates('openstreetmap.org/?mlat=46.8529&mlon=-121.7604'), 46.8529, -121.7604);
+    error('example.com/nothing-here', M.link);
     near(parseCoordinates('https://maps.google.com/?q=46.8529,-121.7604'), 46.8529, -121.7604);
     near(parseCoordinates('https://maps.google.com/?ll=46.8529,-121.7604&z=12'), 46.8529, -121.7604);
     near(parseCoordinates('https://www.openstreetmap.org/#map=14/46.8529/-121.7604'), 46.8529, -121.7604);
