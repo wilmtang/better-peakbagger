@@ -251,7 +251,7 @@ export async function runDomTier(
     args: readonly string[],
     suites?: readonly (DomSuite & { file?: string })[],
     report: (record: Record<string, unknown>) => void = record => console.log(JSON.stringify(record)),
-    { allowEmpty = false }: { allowEmpty?: boolean } = {},
+    { allowEmpty = false, hardwareWebGL = false }: { allowEmpty?: boolean; hardwareWebGL?: boolean } = {},
 ): Promise<number> {
     const selection = domSelection(args);
     const loaded = suites ?? await loadDomSuites();
@@ -272,7 +272,8 @@ export async function runDomTier(
             // Full Chrome for Testing in new headless mode, not the headless shell.
             if (engine === 'chrome') assertChromeLaunchAllowed();
             const browser = await (engine === 'chrome'
-                ? chromium.launch({ channel: 'chromium', headless: true })
+                ? chromium.launch({ channel: 'chromium', headless: true,
+                    ...(hardwareWebGL ? { ignoreDefaultArgs: ['--enable-unsafe-swiftshader'] } : {}) })
                 : firefox.launch({ headless: true }));
             resources.defer(`${engine} DOM tier browser`, () => browser.close());
             for (const { item, label } of selected) {

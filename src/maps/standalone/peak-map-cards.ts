@@ -22,7 +22,7 @@ export function createPeakMapCards(storage: typeof chrome.storage.local, onRateL
         };
     }
     return {
-        mount,
+        mount, stationClient: snow,
         dispose() { weather.clear(); cloud.clear(); snow.clear(); },
     };
 }

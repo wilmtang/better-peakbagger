@@ -9,14 +9,15 @@
     interface Props {
         readonly peak: CatalogPeak;
         readonly system: UnitSystem;
+        readonly backLabel: string;
         readonly onBack: () => void;
         readonly children?: Snippet;
     }
 
-    const { peak, system, onBack, children }: Props = $props();
+    const { peak, system, backLabel, onBack, children }: Props = $props();
 </script>
 
-<button type="button" class="back-button" onclick={onBack}><span aria-hidden="true">‹</span> Peaks in view</button>
+<button type="button" class="back-button" onclick={onBack}><span aria-hidden="true">‹</span> {backLabel}</button>
 <h2 class="summit-name" tabindex="-1">{peak.name}</h2>
 {#if peak.elevation !== null}<p class="summit-altitude"><strong>{units.formatElevation(peak.elevation, system)}</strong>
     <a href={`https://www.wikidata.org/wiki/${peak.item}`} target="_blank" rel="noopener noreferrer">Wikidata</a></p>{/if}

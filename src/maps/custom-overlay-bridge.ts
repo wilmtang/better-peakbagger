@@ -9,6 +9,8 @@ import {
 import { createPageLifecycle } from '../ui/page-lifecycle.ts';
 import { trustedAction } from '../ui/trusted-action.ts';
 import { trustedActions as TrustedActions } from '../background/trusted-actions.ts';
+import { createCustomParser } from './custom-overlay-parser.ts';
+import type { CustomParseRequest } from './custom-overlay-data.ts';
 
 interface RefreshRequest {
     requestId: string;
@@ -40,7 +42,7 @@ interface BridgeMessageData {
 const closestElement = (target: EventTarget | null, selector: string): HTMLElement | null =>
     (target as { closest?: (query: string) => HTMLElement | null } | null)?.closest?.(selector) ?? null;
 
-export function installCustomOverlayBridge(win: Window = window): { dispose: () => void } {
+export function installCustomOverlayBridge(win: Window = window, { packagedPage = false } = {}): { dispose: () => void } {
     const ext = globalThis.browser || globalThis.chrome;
     const tag = '__bpbCustomOverlays';
     const token = crypto.randomUUID();
@@ -48,7 +50,8 @@ export function installCustomOverlayBridge(win: Window = window): { dispose: () 
     let active = true;
     let ready = false;
     const waiting: Record<string, unknown>[] = [];
-    const jobs = new Map<string, boolean>();
+    const jobs = new Map<string, AbortController | true>();
+    const localParser = packagedPage ? createCustomParser(ext.runtime.getURL('custom-overlay/worker.js')) : null;
     const maps = new Set<string>();
     const revisions = new Map<string, number>();
     const refreshes = new Map<HTMLElement, RefreshRequest>();
@@ -162,13 +165,22 @@ export function installCustomOverlayBridge(win: Window = window): { dispose: () 
         }
         const job = data.job as { bytes?: unknown } | null | undefined;
         if (data.type === 'parse' && typeof data.requestId === 'string' && data.requestId.length < 100
-            && job?.bytes instanceof ArrayBuffer && job.bytes.byteLength <= CUSTOM_LIMITS.geojson && jobs.size < 64) {
-            ensure();
-            jobs.set(data.requestId, true);
-            send({ type: 'parse', requestId: data.requestId, job });
+            && !jobs.has(data.requestId) && job?.bytes instanceof ArrayBuffer && job.bytes.byteLength <= CUSTOM_LIMITS.geojson && jobs.size < 64) {
+            const requestId = data.requestId;
+            if (localParser) {
+                const controller = new AbortController(); jobs.set(requestId, controller);
+                void localParser.parse(job as CustomParseRequest, controller.signal).then(
+                    value => ({ ok: true, value }), () => ({ ok: false }),
+                ).then(reply => { if (jobs.get(requestId) === controller) { jobs.delete(requestId); post({ type: 'parsed', requestId, reply }); } });
+            } else {
+                ensure(); jobs.set(requestId, true); send({ type: 'parse', requestId, job });
+            }
         }
         if (data.type === 'cancelParse') {
-            if (typeof data.requestId === 'string') jobs.delete(data.requestId);
+            if (typeof data.requestId === 'string') {
+                const owner = jobs.get(data.requestId); if (owner !== true) owner?.abort();
+                jobs.delete(data.requestId);
+            }
             if (frame) send({ type: 'cancelParse', requestId: data.requestId });
         }
         if (data.type === 'taskReply') send({ type: 'taskReply', requestId: data.requestId, reply: data.reply });
@@ -249,7 +261,9 @@ export function installCustomOverlayBridge(win: Window = window): { dispose: () 
         onSuspend() {
             active = false;
             refreshes.clear();
-            for (const id of jobs.keys()) send({ type: 'cancelParse', requestId: id });
+            for (const [id, owner] of jobs) {
+                if (owner === true) send({ type: 'cancelParse', requestId: id }); else owner.abort();
+            }
             jobs.clear();
         },
         onResume() {
@@ -259,6 +273,7 @@ export function installCustomOverlayBridge(win: Window = window): { dispose: () 
         onDispose() {
             active = false;
             refreshes.clear();
+            jobs.clear(); localParser?.dispose();
             frame?.remove();
             win.removeEventListener('message', receive);
             win.document.removeEventListener('click', approve, true);
@@ -271,5 +286,3 @@ export function installCustomOverlayBridge(win: Window = window): { dispose: () 
     });
     return { dispose: lifecycle.dispose };
 }
-
-if (typeof window !== 'undefined') installCustomOverlayBridge();

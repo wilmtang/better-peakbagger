@@ -90,6 +90,7 @@ independent of the existing targets.
 - [verification-repetitions.mts](verification-repetitions.mts)
 - [verify.mts](verify.mts)
 - [verify-dom.mts](verify-dom.mts) — `npm run verify -- dom`: runs the browser DOM tier (orchestrated suites, then in-page browser tests) in Chromium and Firefox.
+- [verify-standalone-map.mts](verify-standalone-map.mts) — `npm run verify -- standalone-map` runs the standalone MapLibre map on hardware WebGL in hidden Chromium and Firefox with provider fixtures.
 - [verify-fixture-preflight.mts](verify-fixture-preflight.mts) — Early locale, evidence, worker authorization and shipped-fixture checks.
 - [wait-for-condition.mts](wait-for-condition.mts) — The verifiers' dependency-free polling helper.
 

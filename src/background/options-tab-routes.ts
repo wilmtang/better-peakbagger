@@ -17,6 +17,7 @@ type PublicFailure = { code: string; message: string; retryAt?: number };
 interface OptionsTabRouteOptions {
     ext: Ext;
     isPeakbaggerSender: (sender: Sender | null | undefined) => boolean;
+    isCustomMapSender?: (sender: Sender | null | undefined) => boolean;
     isExtensionPage: (sender: Sender | null | undefined) => boolean;
     trustedActions: { consumeCapability(message: object, sender: Sender, action: string): boolean };
     publicFailure: (context: string, error: unknown, fallback: { code: string; message: string }) => PublicFailure;
@@ -35,7 +36,7 @@ const BETA_SETTINGS_OPEN_ERROR = Object.freeze({
 });
 
 export function createOptionsTabRoutes({
-    ext, isPeakbaggerSender, isExtensionPage, trustedActions, publicFailure, readMap, mutateMap,
+    ext, isPeakbaggerSender, isCustomMapSender = () => false, isExtensionPage, trustedActions, publicFailure, readMap, mutateMap,
 }: OptionsTabRouteOptions) {
     const openDraftsManager = async (message: TabMessage, sender: Sender) => {
         if (!isPeakbaggerSender(sender) || !Number.isInteger(sender.tab?.id)) {
@@ -117,7 +118,8 @@ export function createOptionsTabRoutes({
 
     let betaSettingsQueue: Promise<unknown> = Promise.resolve();
     const openBetaSettings = async (message: TabMessage, sender: Sender, { action = TrustedActions.ACTIONS.BETA_SETTINGS as string, section = 'beta' }: { action?: string; section?: string } = {}) => {
-        if (!isPeakbaggerSender(sender) || !Number.isInteger(sender.tab?.id)) {
+        if (!(isPeakbaggerSender(sender) || action === TrustedActions.ACTIONS.CUSTOM_LAYER_SETTINGS && isCustomMapSender(sender))
+            || !Number.isInteger(sender.tab?.id)) {
             return {
                 ok: false,
                 error: {

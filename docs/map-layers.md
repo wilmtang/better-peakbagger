@@ -1,5 +1,22 @@
 # Map overlays
 
+## Standalone peak map
+
+**Open peak map** beside Photo Topos opens the extension's map tab. The map
+requires WebGL 2 in 2D and 3D. **Load map** starts the selected basemap.
+Choose Esri Topographic, Satellite, Light Gray or Maptoolkit Hiking at the
+upper right. Zoom to 11 in the map to see peaks from the bundled catalog.
+
+The 3D control uses the existing 3D setting and consent. The compass resets
+north and tilt. Switch between 2D and 3D without changing the selected summit
+or overlay settings. Right-click a point in either mode, or choose **Inspect
+point** and tap. The point readout uses the active layers and their coverage.
+
+**Retry map** reopens the map after a graphics failure. **Go to coordinates**,
+nearby peaks and their planning cards also work while graphics are unavailable.
+The [standalone map privacy section](../PRIVACY.md#standalone-peak-map) describes
+provider activation, permissions and retained preferences.
+
 ## Vector basemap in 2D
 
 **Maptoolkit Hiking (BPB experiment)** is available in the native basemap

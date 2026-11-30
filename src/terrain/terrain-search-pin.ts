@@ -43,7 +43,8 @@ export function readSearchPin(data: unknown): SearchPinMessage | undefined {
 }
 
 const SOURCE = 'bpb-search-pin';
-const LAYERS = ['bpb-search-pin-halo', 'bpb-search-pin-ring', 'bpb-search-pin-dot'];
+export const TERRAIN_SEARCH_PIN_LAYER = 'bpb-search-pin-halo';
+const LAYERS = [TERRAIN_SEARCH_PIN_LAYER, 'bpb-search-pin-ring', 'bpb-search-pin-dot'];
 const PIN_COLOR = '#1d5fd6';
 // MapLibre zooms: Leaflet's 9 / 13 / 16, one level lower.
 const ZOOM = { near: 8, floor: 12, cap: 15 };

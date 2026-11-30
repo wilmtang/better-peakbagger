@@ -175,7 +175,8 @@ test('terrain fire layers preserve native interaction priority and survive style
         assert.ok(before.every((reference: unknown) => reference === 'bpb-route-main'));
         const fire = { layer: { id: 'bpb-fire-points' }, properties: { id: 'nifc:incident:1' } };
         hits = [{ layer: { id: 'bpb-route-main' } }, fire]; listeners.get('click')!({ point: {}, lngLat: {} }); assert.equal(popups, 0);
-        hits = [fire]; listeners.get('click')!({ point: {}, lngLat: {} }); assert.equal(popups, 1);
+        hits = [fire]; listeners.get('click')!({ point: {}, lngLat: {}, defaultPrevented: true }); assert.equal(popups, 0);
+        listeners.get('click')!({ point: {}, lngLat: {} }); assert.equal(popups, 1);
         const marker = dom.window.document.createElement('div'); marker.className = 'maplibregl-marker';
         listeners.get('click')!({ point: {}, lngLat: {}, originalEvent: { target: marker } }); assert.equal(popups, 1);
         sources.clear(); for (const id of [...layers.keys()]) if (id !== 'bpb-route-main') layers.delete(id);

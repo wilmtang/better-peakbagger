@@ -15,8 +15,9 @@
         readonly cards: PeakMapCards;
         readonly active: boolean;
         readonly showingPoint: boolean;
+        readonly onRevealSnow: () => void;
     }
-    const { peak, preferences, cards, active, showingPoint }: Props = $props();
+    const { peak, preferences, cards, active, showingPoint, onRevealSnow }: Props = $props();
     const expanded = $state({ weather: false, cloud: false, snow: false });
 </script>
 
@@ -32,7 +33,7 @@
                 expanded={expanded.cloud} onToggle={value => { expanded.cloud = value; }} />
         {:else if kind === 'snow' && preferences.showSnotel && snowCardCovers(peak.longitude, peak.unitedStates)}
             <PlanningCard {cards} {kind} subject={peak} {active} title="Nearby snow" description="NRCS station observations"
-                expanded={expanded.snow} onToggle={value => { expanded.snow = value; }} />
+                expanded={expanded.snow} onToggle={value => { expanded.snow = value; }} onReveal={onRevealSnow} />
         {/if}
     {/each}
 </div>

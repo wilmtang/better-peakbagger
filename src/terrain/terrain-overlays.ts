@@ -23,9 +23,10 @@ type Failure = { code?: string; retryAt?: number | null; name?: string; message?
 interface OverlayOptions {
     map: MapLibreMap; maplibre: typeof import('maplibre-gl'); document: Document;
     includeBC?: boolean;
+    beforeLayer?: () => string | undefined;
     post(type: string, detail?: Record<string, unknown>): void;
 }
-export function createTerrainOverlays({ map, maplibre, document: doc, post, includeBC = true }: OverlayOptions) {
+export function createTerrainOverlays({ map, maplibre, document: doc, post, includeBC = true, beforeLayer }: OverlayOptions) {
     let snapshot: Snapshot | null = null, scenes: OverlayScene[] = [], sceneRevision = 0, landRevision = 0, sourceRevision = 0, disposed = false, registered = false;
     let sentinelStatus: Record<string, unknown> = {}, wildfireStatus: Record<string, unknown> = {}, wildfire: ReturnType<typeof createTerrainWildfires> | null = null;
     const rasterStatus: Record<string, Record<string, unknown>> = {};
@@ -52,7 +53,7 @@ export function createTerrainOverlays({ map, maplibre, document: doc, post, incl
             if (!registry) return;
             if (!custom) {
                 customParser = createCustomParser(runtime.getURL('custom-overlay/worker.js'));
-                custom = createCustomRenderer({ win: doc.defaultView, map, maplibre, pool: customPool, parse: customParser.parse, onStatus(id: string, status: unknown) {
+                custom = createCustomRenderer({ win: doc.defaultView, map, maplibre, beforeLayer, pool: customPool, parse: customParser.parse, onStatus(id: string, status: unknown) {
                     post('customLayerStatus', { id, status, revision: snapshot?.revision });
                 } });
             }
@@ -108,7 +109,7 @@ export function createTerrainOverlays({ map, maplibre, document: doc, post, incl
         if (source && map.getSource(source)) map.removeSource(source);
         layers.delete(id); tiles.cancel(id);
     };
-    const beforeVectors = () => map.getLayersOrder().find(id => map.getLayer(id)?.type === 'symbol'
+    const beforeVectors = () => beforeLayer?.() ?? map.getLayersOrder().find(id => map.getLayer(id)?.type === 'symbol'
         || ['bpb-route', 'bpb-peaks', 'bpb-highlight'].some(prefix => id.startsWith(prefix)));
     let reorder = false;
     const paint = () => {
@@ -192,7 +193,7 @@ export function createTerrainOverlays({ map, maplibre, document: doc, post, incl
             }
             snapshot = next;
             updateCustom(next);
-            if (!wildfire && next.state.wildfire.enabled) wildfire = createTerrainWildfires({ map, maplibre, document: doc, onStatus: status => {
+            if (!wildfire && next.state.wildfire.enabled) wildfire = createTerrainWildfires({ map, maplibre, document: doc, beforeLayer, onStatus: status => {
                 wildfireStatus = status; post('layerStatus', { id: 'wildfire', revision: snapshot?.revision, ...status });
             } });
             wildfire?.update({ ...next.state.wildfire, retryAt: next.cooldowns.wildfire });
@@ -236,7 +237,7 @@ export function createTerrainOverlays({ map, maplibre, document: doc, post, incl
         },
         menuOpen: () => snapshot?.menuOpen === true,
         suspend() { cancelCustomTasks(); customGeneration++; customSignature = ''; customOpacitySignature = ''; customApplied = null; custom?.dispose(); custom = null; customParser?.dispose(); customParser = null; wildfire?.dispose(); wildfire = null; snapshot = null; sentinel.deactivate(); for (const id of [...layers.keys()]) remove(id); },
-        basemapChanged() { reorder = true; paint(); wildfire?.paint(); },
+        basemapChanged() { reorder = true; paint(); wildfire?.paint(); if (beforeLayer) custom?.reorder(); },
         dispose() { disposed = true; cancelCustomTasks(); if (taskListener) { map.off('movestart', cancelCustomTasks); taskListener = false; } customGeneration++; custom?.dispose(); customParser?.dispose(); wildfire?.dispose(); wildfire = null; sentinel.dispose(); for (const id of [...layers.keys()]) remove(id); tiles.dispose(); if (registered) maplibre.removeProtocol(protocol); },
     };
 }

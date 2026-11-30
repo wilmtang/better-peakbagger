@@ -39,6 +39,7 @@ test('verification targets preserve the existing checks and browser order with o
         [['api-rate-limits'], [['verify-api-rate-limits.mts']]],
         [['ascent-backup-lifecycle'], [['verify-ascent-backup-lifecycle.mts']]],
         [['peak-map-layout'], [['verify-peak-map-layout.mts']]],
+        [['standalone-map', 'firefox'], [['verify-standalone-map.mts', 'firefox']]],
         [['weather-intervals'], [['verify-weather-intervals.mts']]],
         [['weather', '--live'], [['verify-ascent-weather.mts', '--live'], ['verify-ascent-weather.mts', '--firefox', '--live']]],
         [['peak-weather'], [['verify-ascent-weather.mts', '--peak'], ['verify-ascent-weather.mts', '--peak', '--firefox']]],

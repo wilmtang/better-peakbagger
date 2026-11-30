@@ -345,6 +345,17 @@ try {
         `the Chrome options origin or manifest version was wrong: ${JSON.stringify(storageProbe)}`);
         check(storageProbe.onChanged && storageProbe.values.join(',') === 'sync,local,session',
             `Chrome storage areas or storage.onChanged did not round-trip: ${JSON.stringify(storageProbe)}`);
+        const peakMapPage = await context.newPage();
+        try {
+            await peakMapPage.goto(`chrome-extension://${extensionId}/map/peak-map.html`);
+            await peakMapPage.getByRole('button', { name: 'Load map', exact: true }).waitFor();
+            const mapSettings = await peakMapPage.evaluate(async () => {
+                const allowed = await chrome.runtime.sendMessage({ type: 'SETTINGS_PATCH', patch: { enable3dMap: false } });
+                const denied = await chrome.runtime.sendMessage({ type: 'SETTINGS_PATCH', patch: { theme: 'dark' } });
+                return { allowed: allowed?.ok === true, denied: denied?.error?.code === 'forbidden' };
+            });
+            check(mapSettings.allowed && mapSettings.denied, `The standalone map's settings scope was wrong: ${JSON.stringify(mapSettings)}`);
+        } finally { await peakMapPage.close(); }
         await waitForCondition(async () => (await optionsPage.evaluate(readDisconnectedGithubControls)).ready, {
             description: 'opt-in GitHub climber sync disabled before setup',
         });

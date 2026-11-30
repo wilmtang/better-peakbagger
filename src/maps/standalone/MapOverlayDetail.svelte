@@ -1,0 +1,108 @@
+<!-- Copyright (C) 2026 wilmtang <wilm.tang@outlook.com> -->
+<!-- SPDX-License-Identifier: AGPL-3.0-or-later -->
+<script lang="ts">
+    import { LAND_GUIDANCE, MAP_LAYER_NAMES } from '../map-layer-control.ts';
+    import { createWildfireList, type WildfireList } from '../wildfire-details.ts';
+    import type { PeakOverlayView } from './peak-map-overlays.ts';
+    import type { MapControlActions } from './peak-map-state.ts';
+
+    interface Props {
+        id: string;
+        layers: PeakOverlayView;
+        actions: MapControlActions;
+        unavailable: boolean;
+        zoomedOut: boolean;
+        now: number;
+    }
+    const { id, layers, actions, unavailable, zoomedOut, now }: Props = $props();
+    const uid = $props.id();
+    const current = $derived(layers.state[id]);
+    const status = $derived(layers.statuses[id]);
+    const types = $derived((status.legendEntries ?? []).filter(entry => !!entry.value));
+    const typeIds = $derived(types.map(entry => entry.value!));
+    const selected = $derived(typeIds.filter(value => layers.landTypes.includes(value)).length);
+    const showOpacity = $derived(!['snotel', 'wildfire'].includes(id));
+    const eligible = $derived(current.enabled && !unavailable && !zoomedOut);
+    const retryBlocked = $derived(status.pending || (status.retryAt ?? 0) > now);
+    const actionLabel = $derived(status.permission ? 'Allow' : ['wildfire', 'snow'].includes(id) && !status.error ? 'Refresh' : 'Retry');
+    let recoveryFocused = $state(false);
+    const showRetry = $derived(eligible && (status.retry || recoveryFocused));
+    const busy = $derived(!!retryBlocked || !status.retry);
+    let fireList = $state.raw<WildfireList | null>(null);
+    $effect(() => { fireList?.update(status.fires ?? []); });
+    function mountFires(node: HTMLElement) {
+        const list = createWildfireList(node.ownerDocument); node.append(list.element); fireList = list;
+        return () => { list.element.remove(); fireList = null; };
+    }
+    const toggleType = (values: string[], on: boolean) => actions.landTypes(on
+        ? [...new Set([...layers.landTypes, ...values])] : layers.landTypes.filter(value => !values.includes(value)));
+
+    function mixed(node: HTMLInputElement) { node.indeterminate = selected > 0 && selected < typeIds.length; }
+</script>
+
+<section class="bpb-layers-detail" data-overlay={id} aria-label={MAP_LAYER_NAMES[id] + ' settings'}>
+    {#if id !== 'land'}<div class="bpb-layers-detail-title">{MAP_LAYER_NAMES[id]}</div>{/if}
+    <div class="bpb-layers-feedback" data-kind={status.error ? 'error' : undefined}>
+        <span role="status">{unavailable ? id === 'snotel' && !layers.snotelAllowed ? 'Enable Show SNOTEL in settings.' : 'Outside coverage'
+            : zoomedOut && current.enabled ? 'Zoom in to see this layer.' : status.message ?? ''}</span>
+        <span class="bpb-layers-recovery">
+            <button type="button" class="bpb-layers-retry" hidden={!showRetry} aria-disabled={busy}
+                aria-label={status.permission ? 'Allow BC land maps' : actionLabel}
+                onfocus={() => { recoveryFocused = true; }} onblur={() => { recoveryFocused = false; }}
+                onclick={event => { if (!busy) actions.retryLayer(id, event); }}>{actionLabel}</button>
+        </span>
+    </div>
+    {#if showOpacity}
+        <label class="bpb-layers-opacity" for={uid}>Opacity <output for={uid}>{current.opacity}%</output></label>
+        <input id={uid} type="range" min="0" max="100" step="1" value={current.opacity} disabled={!eligible}
+            aria-label={MAP_LAYER_NAMES[id] + ' opacity'}
+            oninput={event => actions.opacity(id, event.currentTarget.valueAsNumber)} onchange={actions.saveLayers}>
+    {/if}
+    {#if id === 'sentinel'}
+        <select aria-label="Sentinel-2 capture" value={status.capture || 'latest'} disabled={!eligible || !!(status.capturePending ?? status.pending)}
+            onchange={event => actions.capture(event.currentTarget.value)}>
+            {#each status.captures ?? [{ id: 'latest', label: 'Latest capture' }] as choice (choice.id)}
+                <option value={choice.id} title={choice.title ?? choice.label}>{choice.label}</option>
+            {/each}
+        </select>
+    {:else if id === 'land' && types.length}
+        <fieldset class="bpb-layers-land-types" disabled={unavailable || !current.enabled}>
+            <legend class="bpb-layers-live">Land types</legend>
+            <label class="bpb-layers-land-all"><input type="checkbox" aria-label="All land types"
+                checked={selected === typeIds.length} {@attach mixed}
+                onchange={event => toggleType(typeIds, event.currentTarget.checked)}> All types <span>{selected}/{types.length}</span></label>
+            {#each types as entry (entry.value)}
+                <div class="bpb-layers-land-type">
+                    <label><input type="checkbox" checked={layers.landTypes.includes(entry.value!)}
+                        onchange={event => toggleType([entry.value!], event.currentTarget.checked)}>
+                        <i style:background={entry.color} aria-hidden="true"></i>{entry.label}</label>
+                    <button type="button" class="bpb-layers-land-only" aria-label={'Only ' + entry.label}
+                        onclick={() => actions.landTypes([entry.value!])}>Only</button>
+                </div>
+            {/each}
+        </fieldset>
+    {:else if id === 'wildfire'}
+        <div {@attach mountFires}></div>
+        {#if status.loadedAt}<p class="bpb-snow-depth-time">Reports loaded {new Date(status.loadedAt).toLocaleString()}</p>{/if}
+    {:else if id === 'snow' && status.analysisTime}
+        <p class="bpb-snow-depth-time">Analyzed {new Date(status.analysisTime).toLocaleString()}</p>
+    {/if}
+    {#if id === 'land'}
+        <details class="bpb-layers-sources"><summary>Sources</summary><p>{status.legend}</p></details>
+        <div class="bpb-layers-guidance-links">
+            {#each status.guidanceKeys ?? [] as key (key)}
+                {#if LAND_GUIDANCE[key]}<a class="bpb-layers-guidance" href={LAND_GUIDANCE[key][1]} target="_blank" rel="noopener noreferrer">{LAND_GUIDANCE[key][0]}</a>{/if}
+            {/each}
+        </div>
+    {:else}
+        <p class="map-layer-source">{status.legend}</p>
+        <div class="bpb-layers-legend">
+            {#each status.legendEntries ?? [] as entry (entry.label)}
+                <span class="bpb-layers-legend-item">
+                    {#if entry.image}<img src={entry.image} alt="" width="20" height="16">{:else}<i style:background={entry.color} aria-hidden="true"></i>{/if}
+                    {entry.label}
+                </span>
+            {/each}
+        </div>
+    {/if}
+</section>

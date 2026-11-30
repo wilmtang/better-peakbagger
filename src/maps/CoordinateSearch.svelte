@@ -16,13 +16,14 @@
         readonly pinned: boolean;
         readonly summary: string | null;
         readonly mapReady: boolean;
+        readonly closeOnSubmit?: boolean;
         readonly notice: string | null;
         readonly onQuery: (text: string) => void;
         readonly onSubmit: (point: { lat: number; lon: number }) => void;
         readonly onClear: () => void;
     }
 
-    const { query, showLabel, placeholder, pinned, summary, mapReady, notice, onQuery, onSubmit, onClear }: Props = $props();
+    const { query, showLabel, placeholder, pinned, summary, mapReady, closeOnSubmit = false, notice, onQuery, onSubmit, onClear }: Props = $props();
 
     const uid = `bpb-search-${Math.random().toString(36).slice(2)}`;
     let open = $state(false);
@@ -76,6 +77,7 @@
             return;
         }
         submitted = null;
+        if (closeOnSubmit) setOpen(false, true);
         onSubmit({ lat: result.lat, lon: result.lon });
     };
 

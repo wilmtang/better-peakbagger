@@ -16,11 +16,11 @@ For each feature release, review catalog age and refresh when the snapshot is at
 
 - In the popup header, use **Photo Topos → Open peak map → Settings** in both visual and keyboard order. The folded-map glyph uses the existing header-button treatment, focus ring, and native accessible name and tooltip **Open peak map**. Keep it available on unrelated tabs and during capture. A launch failure uses the header's reserved status space and leaves focus on the map button. [Popup header](../../popup/popup.html) · [Popup sizing](../../popup/popup.css)
 - Open a fixed, packaged top-level page in the current window. Repeated activation returns to the existing map in that window with its camera and selection intact. Serialize overlapping opens. A fresh tab starts at Mount Rainier at the first dot-visible zoom, giving a new visitor a real area to explore without requesting their location.
-- On a new map tab, present one primary action, **Load hiking map**, with the first location and the line “Maptoolkit and Mapterhorn provide the hiking map. Peak locations and Peakbagger links come from a local Wikidata catalog.” Let **Go to coordinates** set a different starting point locally. Choosing Load starts the map and the eligible peak read. Direct opens and bookmarks use this same cold state. Returning to a loaded tab resumes it. This keeps Maptoolkit's existing explicit provider choice while leaving the popup a single compact button. [Basemap selection and attribution](../map-layers.md#vector-basemap-in-2d)
+- A new or directly opened tab shows **Load map**, the first location and the name of the starting basemap provider. **Go to coordinates** changes the starting point locally. Load starts the map and the local catalog lookup. Returning to a loaded tab resumes it. [Basemap selection and attribution](../map-layers.md#vector-basemap-in-2d)
 
 ## Explore and select
 
-The examples below use illustrative terrain, peak names, dates and readings. The shipped renderer draws the providers' cartography, Maptoolkit logo and linked credits. The three desktop frames share a 1192 × 684 viewport.
+These first-pass mocks use illustrative terrain, peak names, dates and readings. The controls and WebGL recovery below show the later implementation. The three desktop frames share a 1192 × 684 viewport.
 
 **At a regional scale**, the person can see where they are and decide where to zoom. **Zoom to peaks** advances to the threshold around the current map center. The peak catalog stays out of the visible map at this scale.
 
@@ -78,7 +78,12 @@ Catalog metadata is available on selection, so the card list is determined befor
 
 Show selectable coordinates immediately, approximate Mapterhorn elevation in both units, and only the point rows applicable to the enabled, visible layers at that zoom and location. Preserve selected public-land subtypes, regional coverage, opacity, permissions, legends and analysis/source dates. A reading of zero is data. “Unavailable” and “Service busy” are separate states. Weather starts only on its explicit action, subject to settings and cooldown. [Location menu](../../src/maps/map-location-menu.ts) · [Point-query registry](../../src/maps/map-layer-inspection.ts) · [Privacy contract](../../PRIVACY.md#optional-map-overlays-and-3d-terrain)
 
-Launch scope is flat 2D with **Snow depth**, **Slope angle** and **Public lands** using their existing queries. US and Alberta land coverage can use their current provider policies. BC parcel imagery requires a dedicated optional-access flow, and BC has no point-query grant. Keep unsupported BC rendering unavailable until its grant flow works from this page. Sentinel imagery, SNOTEL station markers, wildfire features, custom layers and 3D retain separate renderer, permission or feature-popup requirements. The standalone Overlays menu lists only layers it can actually draw. Normalize the renderer zoom to the units expected by each existing overlay predicate. [Overlay coverage](../map-overlay-coverage.md) · [Layer guide](../map-layers.md)
+The Overlays menu includes Sentinel-2 capture selection, Snow depth, Slope
+angle, Public lands, SNOTEL stations, Wildfires and saved custom layers. It
+shares the native provider renderers and point query registry. Snow, slope,
+and supported public-land subtypes provide point readings. Station and fire
+markers have their own details. BC parcel tiles require optional host access.
+The current providers supply no BC parcel point query. [Overlay coverage](../map-overlay-coverage.md) · [Layer guide](../map-layers.md)
 
 At widths of 760 CSS px and up, use a map and a roughly 320–380 px rail that allows long titles to wrap. Below that, keep the map and a single docked sheet. Browsing starts with a compact **Peaks in view** button and count. Tap it for the accessible list. Selecting a peak opens its cards. Inspection temporarily replaces the sheet and restores its previous contents, scroll and focus on Close. Give the sheet a visible Close or Back control and a scrollable body on short screens or at 200% zoom. Keep the map controls, marked point and linked credits clear of the sheet. Use explicit sheet buttons so dragging is optional.
 
@@ -90,8 +95,10 @@ A small TypeScript entry mounts `PeakMapPage.svelte` once with `mountIsland` in 
 
 | Component | Where it is used | Contract |
 | --- | --- | --- |
-| `CoordinateSearch` (existing) | Peak.aspx toolbar and standalone toolbar | Reuse the parser, input, validation, focus and keyboard handling. Add an optional visible trigger label for the wide mock. Let the standalone adapter accept a valid destination before Load, store it locally, and show a starting-location confirmation. A rendered pin requires a ready map. Keep the native adapter's loading guard and summit-relative summary. [Component](../../src/maps/CoordinateSearch.svelte) · [Native adapter](../../src/maps/coordinate-search.ts) |
-| `MapViewport` | One persistent canvas host in both layouts | Attach the MapLibre adapter to an empty child. The Load action authorizes provider initialization. Send settled bounds, zoom, peak clicks and inspected coordinates to the controller. MapLibre owns its canvas, markers and hit tests. Mount the existing Overlays control beside the page, feed it the supported layer model and measured map bounds, and use its inspection registration. [Overlay control](../../src/maps/map-layer-control.ts) |
+| `CoordinateSearch` (existing) | Peak.aspx toolbar and standalone toolbar | Reuse the parser, input, validation, focus and keyboard handling. Let the standalone adapter accept a valid destination before Load, store it locally, and show a starting-location confirmation. A rendered pin requires a ready map. Keep the native adapter's loading guard and summit-relative summary. [Component](../../src/maps/CoordinateSearch.svelte) · [Native adapter](../../src/maps/coordinate-search.ts) |
+| `MapViewport` | Renderer host and availability states | Attach one MapLibre renderer to an empty host and report readiness and errors. The viewport presents consent to load the initial basemap and graphics recovery. |
+| `MapControls`, `MapOverlayControls`, `MapOverlayDetail` | Same controls in 2D and 3D | The typed view model drives basemap, zoom, 3D, compass, overlays and credits. The standalone controller shares the terrain overlay renderer and inspection registry. [Overlay controller](../../src/maps/standalone/peak-map-overlays.ts) |
+| `TerrainConsent` | First terrain enable | Describe Mapterhorn's elevation tile requests and use the shared 3D setting. Confirm the setting before connecting to the provider. |
 | `PeakList` | Peaks in view and the chooser for overlapping rings | Accept a current set of validated rows and an `onSelect(id)` callback. Key rows by signed peak ID. The enclosing view supplies the heading, loading, empty or capped-result state. Choosing the same ID from either list opens the same detail view. |
 | `PeakDetails`, `PeakPlanning` and `PlanningCard` | Selected summit in the rail or sheet | `PeakPlanning` composes the eligible features in the user's order. `PlanningCard` supplies a labelled disclosure, a stable heading/action area and a dedicated mount for the shared weather, cloud or snow content. Sun & Moon uses its existing disclosure. |
 | `WeatherCard` and `SunMoonCard` | Planning cards. The same `WeatherCard` also serves the explicit location forecast. | Weather takes a discriminated summit or point subject. The point carries coordinates and null elevation. The existing cloud panel mounts `SummitCloudControls` once, preserving its labelled model/date inputs and guarded Refresh. The snow chart and Sun calculator use dedicated DOM hosts with cleanup. [Cloud controls](../../src/weather/SummitCloudControls.svelte) · [Snow chart](../../src/snow/snotel-chart.ts) · [Sun calculator](../../src/sun/sun-calculator.ts) |
@@ -99,9 +106,9 @@ A small TypeScript entry mounts `PeakMapPage.svelte` once with `mountIsland` in 
 
 **One owner per interaction.** The page controller retains the authorized camera session, current viewport request, selected summit and independently inspected point. Feature controllers own eligibility, cancellation, cooldowns and result identity. A component paints a new result through props. Load, Retry, coordinate submission and forecast selection go through explicit callbacks. Build allowlisted plain payloads at the extension-message boundary. Keep MapLibre instances, provider clients, keys and Svelte reactive objects out of those payloads.
 
-The coordinate-search stylesheet scopes common input, focus and target-size rules to the search component. The native toolbar and standalone header supply positioning and theme tokens. The peak-page trigger stays compact. The standalone label appears on wide layouts. [Coordinate search styles](../../src/maps/coordinate-search.css)
+The coordinate-search stylesheet scopes common input, focus and target-size rules to the search component. Both toolbars supply positioning and theme tokens for the compact search trigger. [Coordinate search styles](../../src/maps/coordinate-search.css)
 
-For point inspection, share the TypeScript elevation and layer-query coordination with the native location menu. The standalone page renders its result through `PointReadout`. Build the overlay model from the layers this renderer supports. In the standalone model, mark unsupported IDs inactive with no coverage, filter their statuses, and pass the supported IDs to the row selector. The active count and registered inspection context read the model state even for hidden rows. [Native location menu](../../src/maps/map-location-menu.ts) · [Layer control](../../src/maps/map-layer-control.ts)
+For point inspection, share the TypeScript elevation and layer-query coordination with the native location menu. The standalone page renders its result through `PointReadout`. The overlay controller shares state, selected land types, provider coverage and cooldowns between the visible controls and the registered inspection context. [Native location menu](../../src/maps/map-location-menu.ts) · [Layer control](../../src/maps/map-layer-control.ts)
 
 **Responsive layout and lifetime.** Give the list, summit details and point readout stable mount positions. CSS places one readout over the map or in the sheet. While the sheet covers the details, hide and deactivate them, retain their disclosure/scroll state and remove their controls from keyboard navigation. Crossing 760 px resizes the existing map and restores focus by ID if the active control becomes hidden. A subject change invalidates that feature's pending work. A persisted pagehide suspends requests, timers and rendering while `mountIsland` holds prop updates. Resume eligible work on pageshow. Final disposal removes the renderer, subscriptions, inspection registration and mounted tree. [Page lifecycle](../../src/ui/page-lifecycle.ts) · [Card read gate](../../src/ui/card-read-gate.ts)
 
@@ -116,7 +123,7 @@ For point inspection, share the TypeScript elevation and layer-query coordinatio
 5. **Exercise the actual extension.** Drive the popup from an unrelated tab, reuse the map, and verify the direct-open path. Assert zero peak hit targets below 11, one settled list at 11, rapid pans, date-line halves, a provisional ID, duplicate names, valid empty and capped results. Verify zero source requests to Peakbagger and Wikidata during navigation. Assert that right-clicking on the peak inspects the pointer, changing subjects drops stale card data, and opening the point readout issues zero weather requests. Verify opt-outs, point rows at overlay boundaries, permission denial, no-data versus zero, and keyed weather isolation.
 6. **Check the transitions visually.** Use the real unpacked extension in hidden Chrome and Firefox with deterministic, provider-faithful fixtures. Inspect light and dark at 1280 × 800, 390 × 790, 320 × 568 and 200% browser zoom. Exercise pointer, touch-equivalent tap, keyboard, long names, slow reads, failures, repeated Retry and closure. Assert map/rail boundaries, heading position, action rectangles, scroll and focus across asynchronous transitions with a 1 CSS px rounding tolerance. Check hardware WebGL and the renderer-failure state.
 
-## Verification
+## First implementation verification
 
 - The live hiking map loaded in signed-out, hidden Chrome 159 and Firefox 159 with hardware Metal at 1280 × 800. The packaged map listed 25 peaks around Mount Rainier. The page made no requests to the Peakbagger or Wikidata hosts during the check. Catalog tests cover the date line, provisional IDs, ambiguous metadata and the result cap.
 - Hidden packaged-browser tests used a real MapLibre canvas with local provider fixtures. They exercised the popup entry and tab reuse, the zoom threshold, the Rainier planning cards, basemap error and Retry, right-click inspection, narrow keyboard inspection and focus restoration. With all three overlays enabled, right-click showed unavailable snow, a mapped public land category and a valid zero slope. The desktop point panel and Close button kept their rectangles through a held elevation request. The narrow checks covered dark mode at 390 × 790 and 320 × 568 CSS px, including 200% browser zoom in Firefox.
@@ -129,3 +136,90 @@ Live verification covered the hiking basemap. Weather and point readings used fi
 ## Design review
 
 The author and independent reviewer inspected all five static mocks and agreed on the final proposal. We agreed to use a single public-peak symbol, preserve the selected summit during point inspection, and name both hiking-map providers before the first load. A second review traced the proposed Svelte components to the existing search, card and inspection owners. It resolved how cold coordinate entry, responsive mounting and unsupported overlays behave across hosts. The implementation review led to fixes for viewport timing, overlay cooldowns, hidden card reads and stale location forecasts. The reviewer rechecked the fixes and found no remaining blocking code issues.
+
+
+## Map controls and WebGL recovery
+
+Keep the native map's arrangement with Overlays and coordinate entry at the
+top left, the basemap at the top right, and 3D and zoom at the bottom right.
+The compass appears during terrain viewing and resets north and tilt. The
+short-screen layout stacks the planning rail below the map and places zoom
+controls in a row. Collapse the rail for a larger map. Map locations open in
+the docked sheet at narrow widths.
+
+One MapLibre map draws flat and pitched views. The default is Esri
+Topographic, with Esri Satellite, Esri Light Gray and Maptoolkit Hiking as
+alternatives. On a basemap change, retain the current map and its credits until
+the new imagery draws. Show Retry if the requested provider fails. Keep the
+summit, overlay choices and viewport while switching. Mapterhorn terrain
+starts after the existing 3D consent and only when requested.
+
+A WebGL 2 startup failure or context loss leaves the map area with a short
+explanation and **Retry map**. Keep the peak list and selected summit usable.
+The list can look up another set of nearby local peaks through coordinate
+entry. Context loss closes map-location results and cancels their requests.
+Retry reconstructs the renderer and restores the center, zoom, saved pin and
+last working basemap. [Implementation](../../src/maps/standalone/peak-map-page.ts) · [Privacy guide](../../PRIVACY.md#standalone-peak-map)
+
+These captures use the actual unpacked extension with synthetic imagery and
+elevation responses.
+
+![Desktop terrain with a selected Mount Rainier ring, the expanded Overlays panel, planning cards, and the compass.](evidence/standalone-peak-map/controls-webgl.png)
+
+![Dark narrow map with a point crosshair, visible credits and a docked location readout.](evidence/standalone-peak-map/inspection-webgl.png)
+
+![Dark narrow WebGL-unavailable state with Retry map and the selected summit's planning cards.](evidence/standalone-peak-map/webgl-unavailable.png)
+
+## Parity audit closure ledger
+
+### Fixed and verified
+
+- Hidden Chrome 159 and Firefox 159 ran the 12 hardware map cases and four
+  DOM cases. The hardware trials exercised the consent gate, 3D tilt, compass,
+  raster and vector basemap swaps, an enabled slope overlay, right-click and
+  a zero-degree slope reading. The canvas, summit and open overlay settings
+  survived the view changes. The selected summit stayed visible and selectable
+  on pitched terrain, and a right-click at its ring opened the point reading. [Standalone map verifier](../../scripts/verify-standalone-map.mts)
+- A held basemap retry kept the previous imagery, focus and button rectangle
+  at 390 × 790. A browser denied WebGL still showed the local Rainier list and
+  planning cards with no provider traffic. Context loss dismissed the open
+  inspection and Retry restored the summit marker without camera movement.
+  [Browser cases](../../test/dom/maps/standalone-peak-map.dom.mts)
+- The worker regression checks all three map settings writes. It also checks
+  that a mixed patch, an embedded copy and a different packaged path are
+  rejected. [Worker test](../../test/background/background-capture.test.mts)
+- The shared wildfire and custom renderer suites passed in both browsers.
+  They cover click precedence, source replacement, stacking, retry and
+  teardown. The code and rendered UX reviews found and closed problems with
+  worker consent, pitched summit visibility and inspection-marker stacking.
+- The unpacked extension opened and reused the map tab from the popup. Hidden
+  Chrome 159 on Apple M3 Pro Metal showed the desktop controls at 1280 × 800,
+  the dark inspection and recovery states at 390 × 790, and the inspection
+  sheet at 320 × 568 CSS px with 200% browser zoom. Two reviewers verified the
+  credited map and sheet remained separate and the crosshair stayed visible
+  when the inspected location coincided with the selected summit.
+
+### Intentionally not changed
+
+- Browsing without WebGL uses the bundled catalog and planning cards.
+  A second interactive map renderer is outside the approved scope.
+- The standalone basemap choices are three Esri layers and Maptoolkit Hiking.
+  Peakbagger's CalTopo, USFS/CalTopo, MyTopo, OpenTopoMap, OpenStreetMap,
+  Esri USA Topo, Sentinel as a basemap, Bing/Google and regional layers
+  depend on other provider terms, coverage or native integrations. Sentinel
+  imagery is available as an overlay.
+- Account-specific peak colors, native route/GPX and ascent actions depend on
+  signed-in views or an ascent subject. Public and private custom layers
+  retain their existing controls and permission flow.
+
+### Changed but not fully proven
+
+- The standalone provider tests use deterministic imagery, terrain and point
+  responses. Live Sentinel capture search, the BC approval prompt, private
+  custom-layer credentials and SNOTEL card handoff still need release checks
+  against the actual providers.
+- Native window focus, assistive speech and physical touch remain outside the
+  hidden-browser evidence.
+- Removing only the viewport reset from a disposable build did not reproduce
+  the missing-marker failure after the billboard change. The current recovery
+  check confirms the marker returns without panning.

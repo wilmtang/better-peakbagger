@@ -1,134 +1,296 @@
 // Copyright (C) 2026 wilmtang <wilm.tang@outlook.com>
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-import * as maplibre from 'maplibre-gl';
-import { createTerrainOverlays } from '../../terrain/terrain-overlays.ts';
 import { settings, type SettingsData } from '../../settings/settings.ts';
-import { settingsSchema as schema } from '../../settings/settings-schema.ts';
-import { createMapLayerControl } from '../map-layer-control.ts';
-import { mapOverlayCoverage, publicLandInfo, SLOPE_BANDS, OVERLAY_MIN_ZOOM } from '../map-overlay-providers.ts';
-import { landCoverage } from '../canadian-land.ts';
+import type { ErrorEvent as MapErrorEvent } from 'maplibre-gl';
+import { settingsSchema as Schema } from '../../settings/settings-schema.ts';
+import { createTerrainOverlays } from '../../terrain/terrain-overlays.ts';
+import { createTerrainSnotelMarkers } from '../../snow/snotel-map-marker.ts';
+import { createSnotelMapReveal } from '../../snow/snotel-map-view.ts';
+import { readSnotelMapStations, type SnotelMapStation } from '../../snow/snotel-map-data.ts';
+import { nearbySnotelStations } from '../../snow/snotel-data.ts';
+import type { SnotelClient } from '../../snow/snotel-client.ts';
+import { BC_LAND_PERMISSION } from '../canadian-land.ts';
+import { createCustomOverlayControl } from '../custom-overlay-control.ts';
+import { readLayerStatus, mergeLandCooldowns } from '../map-layer-protocol.ts';
+import { registerLayerInspection, notifyLayerInspection, type LayerStatus } from '../map-layer-inspection.ts';
+import { overlayBounds, mapOverlayCoverage, OVERLAY_MIN_ZOOM, publicLandInfo, SLOPE_BANDS, viewportStations } from '../map-overlay-providers.ts';
+import { sentinelTarget } from '../sentinel-core.ts';
 import { createSnowDepthMetadata, SNOW_DEPTH_LEGEND } from '../snow-depth.ts';
-import { readLayerStatus } from '../map-layer-protocol.ts';
-import type { LayerStatus } from '../map-layer-inspection.ts';
+import { WILDFIRE_LEGEND } from '../wildfire-core.ts';
+import type { CatalogPeak } from './peak-catalog.ts';
+import type { createPeakMapRenderer } from './peak-map-renderer.ts';
 
-export const STANDALONE_LAYERS = ['snow', 'slope', 'land'] as const;
-type StandaloneLayer = typeof STANDALONE_LAYERS[number];
-const supported = (id: string): id is StandaloneLayer => STANDALONE_LAYERS.some(layer => layer === id);
-export function standaloneCoverage(box: number[]) {
-    const coverage = mapOverlayCoverage(box);
-    const regions = landCoverage(box);
-    return { snow: coverage?.snow === true, slope: coverage?.slope === true, land: regions.includes('us') || regions.includes('ab') };
+type LayerState = ReturnType<typeof Schema.mapOverlayState>;
+type OverlayStatus = LayerStatus & { metadataRetryAt?: number; loadedAt?: number; providerCooldowns?: Record<string, number> };
+
+export interface PeakOverlayView {
+    state: LayerState;
+    landTypes: string[];
+    statuses: Record<string, OverlayStatus>;
+    coverage: Record<string, boolean>;
+    zoom: number;
+    snotelAllowed: boolean;
+    customCount: number;
+    customCredits: readonly { id: string; text: string; url?: string | null }[];
 }
 
-export function createPeakMapOverlays(map: maplibre.Map, closeInspector: () => void, showCredits: (credits: string[]) => void) {
-    const doc = map.getContainer().ownerDocument;
-    let local = schema.mapOverlayPreferences();
-    let state = schema.mapOverlayState(), statuses: Record<string, LayerStatus & { providerCooldowns?: Record<string, number> }> = {}, snowInfo: LayerStatus = {};
-    let revision = 0, suspended = false, disposed = false, ready = false;
-    let renderer: ReturnType<typeof createTerrainOverlays> | null = null;
-    const slope = { legend: 'USGS 3DEP · Estimated slope angle', legendEntries: SLOPE_BANDS.map(band => ({
-        label: band.to === 91 ? '≥45°' : `${band.from}–${band.to}°`, color: `rgb(${band.color.join(',')})`,
-    })) };
-    const packed = () => ({ ...local, ...Object.fromEntries(STANDALONE_LAYERS.map(id => [id, state[id].opacity])), landTypes: local.landTypes });
-    const commit = () => { if (ready) void settings.set({ bpbMapOverlayOpacityV1: packed() }).catch(() => {}); };
-    const control = createMapLayerControl({ document: doc,
-        onToggle(id, enabled) {
-            if (!ready || suspended || !supported(id)) return;
-            closeInspector(); state = { ...state, [id]: { ...state[id], enabled } }; sync();
-        },
-        onOpacity(id, opacity) {
-            if (!ready || suspended || !supported(id)) return;
-            closeInspector(); state = schema.mapOverlayState({ ...state, [id]: { ...state[id], opacity } }); sync();
-        },
-        onCommit: commit,
-        onLandTypes(types) {
-            if (!ready || suspended) return;
-            closeInspector(); local = { ...local, landTypes: schema.mapLandTypes(types) }; sync(); commit();
-        },
-        onRetry(id) {
-            if (!ready || suspended || !supported(id)) return;
-            if (id === 'snow' && !statuses.snow?.pending) metadata.retry();
-            renderer?.action({ id, action: 'retry' });
-        },
-        onOpen(open) { if (open) closeInspector(); },
+type Renderer = ReturnType<typeof createPeakMapRenderer>;
+interface Options {
+    renderer: Renderer;
+    customHost: HTMLElement;
+    client: SnotelClient;
+    subject: () => CatalogPeak | null;
+    onView: (view: PeakOverlayView) => void;
+    previous?: PeakOverlayView | null;
+    previousCustom?: unknown;
+}
+
+export const layerZoom = (zoom: number) => zoom + 1; // Provider zoom is the native 256 px convention.
+
+export function createPeakMapOverlays({ renderer, customHost, client, subject, onView, previous, previousCustom }: Options) {
+    const { map, maplibre } = renderer;
+    let state = Schema.mapOverlayState(previous?.state);
+    let landTypes = Schema.mapLandTypes(previous?.landTypes);
+    let statuses: Record<string, OverlayStatus> = {
+        sentinel: { legend: 'Copernicus Sentinel-2 · Microsoft Planetary Computer. Scene clouds can obscure coverage.' },
+        snow: { legend: SNOW_DEPTH_LEGEND },
+        slope: { legend: 'USGS 3DEP · Below 20° and no data are clear. Ground slope; resolution varies. Not an avalanche forecast.',
+            legendEntries: SLOPE_BANDS.map(band => ({ label: band.to === 91 ? '≥45°' : band.from + '–' + band.to + '°', color: 'rgb(' + band.color.join(',') + ')' })) },
+        land: {},
+        snotel: { legend: 'NRCS active stations in the visible map. Station observations may differ from route conditions.' },
+        wildfire: { legend: WILDFIRE_LEGEND },
+    };
+    for (const id of Schema.MAP_OVERLAY_IDS) {
+        const retryAt = previous?.statuses[id]?.retryAt;
+        if (retryAt && retryAt > Date.now()) statuses[id] = { ...statuses[id], retryAt, retry: true, error: true, message: 'Map service is busy. Try again later.' };
+    }
+    let active = true, permissionPending = false, snotelAllowed = false, menuOpen = false, touched = !!previous;
+    let revision = 0, capture: ReturnType<typeof sentinelTarget> = null, inspectionKey = '';
+    let stationTimer: ReturnType<typeof setTimeout> | undefined, stationOwner: AbortController | null = null;
+    let stations: SnotelMapStation[] = [], stationViewKey = '', nearbyId: number | null = null, nearbyReady = false, cardAvailable = false;
+    let coverage: Record<string, boolean> = {};
+    let zoom = layerZoom(map.getZoom());
+    let selectable = new Set<string>();
+    const postSnow = (detail: Record<string, unknown>) => window.postMessage({ __bpbPeakSnow: true, dir: 'toCS', ...detail }, location.origin);
+    const markers = createTerrainSnotelMarkers({
+        maplibre, document, canSelect: id => selectable.has(id),
+        onSelect: stationId => postSnow({ type: 'select', stationId }),
     });
-    control.element.dataset.standalone = 'true';
-    doc.body.append(control.element);
-    const metadata = createSnowDepthMetadata({ onStatus(info) { snowInfo = info; paint(); } });
-    const box = () => map.getBounds().toArray().flat();
-    function paint() {
-        if (disposed) return;
-        const bounds = box();
-        control.element.hidden = !ready || suspended;
-        control.position(map.getContainer().getBoundingClientRect());
-        const coverage = standaloneCoverage(bounds), zoom = map.getZoom() + 1;
-        const land = publicLandInfo(bounds, { includeBC: false });
-        const visible = (id: StandaloneLayer) => ready && !suspended && coverage[id] && state[id].enabled && state[id].opacity > 0 && zoom >= OVERLAY_MIN_ZOOM;
-        showCredits([...(visible('snow') ? ['noaa'] : []), ...(visible('slope') ? ['slope'] : []), ...(visible('land') && local.landTypes.length ? land.guidanceKeys : [])]);
-        control.render({
-            available: [...STANDALONE_LAYERS], coverage, state,
-            landTypes: local.landTypes, zoom: map.getZoom() + 1, theme: doc.documentElement.dataset.bpbTheme,
-            statuses: {
-                snow: { ...statuses.snow, legend: SNOW_DEPTH_LEGEND, ...snowInfo,
-                    pending: statuses.snow?.pending || snowInfo.metadataPending, retry: true },
-                slope: { ...statuses.slope, ...slope },
-                land: { ...statuses.land, ...publicLandInfo(bounds, { includeBC: false }) },
-            },
-        });
-    }
-    function sync() {
-        if (disposed || suspended) return;
-        const zoom = map.getZoom() + 1;
-        metadata.update(ready && state.snow.enabled && state.snow.opacity > 0 && zoom >= OVERLAY_MIN_ZOOM && standaloneCoverage(box()).snow);
-        renderer?.update({
-            revision: ++revision, state, landTypes: local.landTypes, landCooldowns: statuses.land?.providerCooldowns,
-            cooldowns: Object.fromEntries(STANDALONE_LAYERS.map(id => [id, statuses[id]?.retryAt || 0])),
-        });
-        paint();
-    }
-    const attach = () => {
-        renderer?.dispose(); renderer = null;
-        if (disposed || suspended) return;
-        renderer = createTerrainOverlays({ map, maplibre, document: doc, includeBC: false,
-            post(type, detail) {
-                if (type !== 'layerStatus') return;
-                const next = readLayerStatus(detail);
-                if (!next || !supported(next.id) || next.revision !== revision) return;
-                statuses = { ...statuses, [next.id]: next }; paint();
-            },
-        });
-        sync();
+    const reveal = createSnotelMapReveal({ window, terrain: true, getMap: () => map, getOcclusions: () => {
+        const bounds = renderer.canvas.getBoundingClientRect();
+        return [...document.querySelectorAll('.map-top-controls, .map-navigation, .bpb-layers-panel:not([hidden])')]
+            .map(node => node.getBoundingClientRect())
+            .filter(rect => rect.width && rect.height && bounds.width && bounds.height)
+            .map(rect => [(rect.left - bounds.left) / bounds.width, (rect.top - bounds.top) / bounds.height,
+                (rect.right - bounds.left) / bounds.width, (rect.bottom - bounds.top) / bounds.height]
+                .map(value => Math.max(0, Math.min(1, value))));
+    } });
+    const bounds = () => {
+        const area = map.getBounds();
+        return overlayBounds([area.getWest(), area.getSouth(), area.getEast(), area.getNorth()]);
     };
-    const moved = () => {
-        if (suspended || disposed) return;
-        renderer?.refresh(); paint();
-        metadata.update(ready && state.snow.enabled && state.snow.opacity > 0
-            && map.getZoom() + 1 >= OVERLAY_MIN_ZOOM && standaloneCoverage(box()).snow);
+    const announce = () => onView({ state: Schema.mapOverlayState(state), landTypes: [...landTypes], statuses: { ...statuses },
+        coverage, zoom, snotelAllowed, customCount: custom.snapshot().custom.length, customCredits: custom.credits() });
+    const updateStatus = (id: string, patch: OverlayStatus) => {
+        statuses = { ...statuses, [id]: { ...statuses[id], ...patch } };
+        if (active) announce();
     };
-    const apply = (preference: SettingsData) => {
-        const next = schema.mapOverlayPreferences(preference.bpbMapOverlayOpacityV1);
-        ready = true;
-        if (JSON.stringify(local) !== JSON.stringify(next) || revision === 0) closeInspector();
-        local = next;
-        state = schema.mapOverlayState(Object.fromEntries(STANDALONE_LAYERS.map(id => [id, {
-            ...state[id], opacity: (local as unknown as Record<StandaloneLayer, number>)[id],
-        }])));
-        sync();
+    const engine = createTerrainOverlays({ map, maplibre, document, beforeLayer: renderer.basemaps.beforeOverlay, post(type, detail = {}) {
+        if (!active) return;
+        if (type === 'layerStatus') {
+            const next = readLayerStatus(detail);
+            if (next && next.revision === revision && state[next.id]?.enabled) {
+                const current = statuses[next.id];
+                updateStatus(next.id, { ...next, retryAt: next.id === 'land' ? next.retryAt : Math.max(current.retryAt ?? 0, next.retryAt),
+                    providerCooldowns: mergeLandCooldowns(current.providerCooldowns, next.providerCooldowns) } as OverlayStatus);
+            }
+        } else if (type === 'layerCapture') capture = sentinelTarget(detail.target);
+        else if (type === 'customLayerStatus' && typeof detail.id === 'string') custom.status(detail.id, detail.status as Parameters<typeof custom.status>[1]);
+        else if (type === 'customTaskReply') custom.taskReply(detail);
+    } });
+    const custom = createCustomOverlayControl({ win: window, panel: customHost, readView: () => ({
+        center: map.getCenter(), zoom: map.getZoom(), bounds: bounds() ?? undefined,
+    }), onChange: () => { if (active) apply(); } });
+    custom.mode(true);
+    const metadata = createSnowDepthMetadata({ onStatus(next) {
+        updateStatus('snow', { ...next, retryAt: Math.max(next.metadataRetryAt, statuses.snow.retryAt ?? 0) });
+        if (next.metadataRetryAt > Date.now()) apply(false);
+    } });
+    const snapshot = () => ({ state, landTypes, capture, revision, menuOpen, ...custom.snapshot(),
+        cooldowns: Object.fromEntries(Schema.MAP_OVERLAY_IDS.map(id => [id, statuses[id].retryAt])),
+        landCooldowns: statuses.land.providerCooldowns });
+    const apply = (inspectionChanged = true) => {
+        if (!active) return;
+        revision++;
+        engine.update(snapshot());
+        if (inspectionChanged) {
+            const key = JSON.stringify([state, landTypes, zoom, coverage]);
+            if (key !== inspectionKey) { inspectionKey = key; notifyLayerInspection(document); }
+        }
+        announce();
     };
-    map.on('style.load', attach);
-    map.on('moveend', moved);
-    map.on('resize', paint);
-    const theme = new MutationObserver(paint);
-    theme.observe(doc.documentElement, { attributes: true, attributeFilter: ['data-bpb-theme'] });
-    paint();
+    const save = () => {
+        const preferences = Schema.mapOverlayPreferences({ ...Object.fromEntries(Schema.MAP_OVERLAY_IDS.map(id => [id, state[id].opacity])), landTypes });
+        void settings.set({ bpbMapOverlayOpacityV1: preferences }).catch(() => {});
+    };
+    const updateSnowMetadata = () => metadata.update(active && state.snow.enabled && state.snow.opacity > 0 && coverage.snow !== false && zoom >= OVERLAY_MIN_ZOOM);
+    const unregister = registerLayerInspection(document, { at(point) {
+        if (!active) return null;
+        const rect = renderer.canvas.getBoundingClientRect();
+        if (point.x < rect.left || point.x > rect.right || point.y < rect.top || point.y > rect.bottom) return null;
+        return { state: Schema.mapOverlayState(state), landTypes: [...landTypes], statuses, zoom, coverage };
+    } });
+    const sendStations = () => markers.replace(map, state.snotel.enabled && active ? stations : []);
+    const cancelStationRead = () => {
+        clearTimeout(stationTimer); stationOwner?.abort(); stationOwner = null; stationViewKey = '';
+    };
+    const cancelStations = () => { cancelStationRead(); reveal.cancel(); };
+    const clearNearby = () => { nearbyId = null; nearbyReady = false; selectable.clear(); postSnow({ type: 'cancel' }); };
+    const loadNearby = () => {
+        if (!active || !state.snotel.enabled || !subject() || !cardAvailable || nearbyId !== null || nearbyReady) return;
+        // Distinguish this reader from earlier subjects and rebuilt renderers.
+        nearbyId = crypto.getRandomValues(new Uint32Array(1))[0] + 1;
+        postSnow({ type: 'get', requestId: nearbyId });
+    };
+    const loadStations = async (allowReveal = false, retry = false) => {
+        const area = bounds();
+        if (!active || !snotelAllowed || !state.snotel.enabled || !area || (statuses.snotel.retryAt ?? 0) > Date.now()) return;
+        const key = area.map(value => value.toFixed(5)).join('/');
+        if (!retry && key === stationViewKey) return;
+        cancelStations(); stationViewKey = key;
+        const owner = new AbortController(); stationOwner = owner;
+        updateStatus('snotel', { pending: true, error: false, message: 'Loading stations…' });
+        loadNearby();
+        try {
+            const catalog = await client.stations({ signal: owner.signal });
+            if (stationOwner !== owner || !active) return;
+            const visible = viewportStations(catalog, area);
+            const center = renderer.camera().center;
+            const nearby = allowReveal && !visible.length
+                ? nearbySnotelStations(catalog, { latitude: center.lat, longitude: center.lon }) : visible;
+            stations = nearby.length > 50 ? [] : readSnotelMapStations(nearby) ?? [];
+            sendStations();
+            updateStatus('snotel', { pending: false, retry: false, saved: false, count: stations.length, overflow: nearby.length > 50,
+                message: nearby.length > 50 ? 'More than 50 stations. Zoom in.' : stations.length ? stations.length + ' stations in view.' : 'No SNOTEL stations in view.' });
+            if (allowReveal && stations.length) reveal.show(stations);
+        } catch (error) {
+            if (stationOwner !== owner || !active) return;
+            const retryAt = (error as { retryAt?: number })?.retryAt ?? 0;
+            stations = viewportStations(stations, area); sendStations();
+            updateStatus('snotel', { pending: false, error: true, retry: true, retryAt, count: stations.length, saved: stations.length > 0,
+                message: stations.length ? 'Showing loaded locations.' : 'Couldn’t load station locations.' });
+        } finally { if (stationOwner === owner) stationOwner = null; }
+    };
+    const refresh = () => {
+        if (!active) return;
+        const area = bounds();
+        coverage = mapOverlayCoverage(area) ?? {};
+        zoom = layerZoom(map.getZoom());
+        const land = publicLandInfo(area);
+        statuses.land = { ...statuses.land, ...land, guidanceKeys: land.guidanceKeys.filter((key): key is string => !!key) };
+        for (const id of Schema.MAP_OVERLAY_IDS) {
+            if (coverage[id] === false && state[id].enabled) { state[id].enabled = false; }
+        }
+        if (!state.snotel.enabled) { cancelStations(); clearNearby(); stations = []; sendStations(); }
+        updateSnowMetadata(); apply(); engine.refresh();
+        clearTimeout(stationTimer);
+        if (state.snotel.enabled) stationTimer = setTimeout(() => { void loadStations(); }, 300);
+    };
+    const moved = (event: { originalEvent?: unknown }) => {
+        cancelStationRead(); if (event.originalEvent) reveal.cancel(); custom.cancelTasks();
+    };
+    const error = (event: MapErrorEvent) => {
+        if (active && 'sourceId' in event && typeof event.sourceId === 'string') engine.tileError(event.sourceId, event.error);
+    };
+    map.on('movestart', moved); map.on('error', error);
+    const handle = (event: MessageEvent) => {
+        const data = event.data;
+        if (!active || event.source !== window || event.origin !== location.origin || !data) return;
+        if (data.__bpbPeakSnow === true && data.dir === 'toPage') {
+            if (data.type === 'availability') {
+                cardAvailable = data.enabled === true;
+                if (cardAvailable) { nearbyId = null; loadNearby(); }
+                else { clearNearby(); sendStations(); }
+            }
+            if (data.type === 'stations' && nearbyId !== null && data.requestId === nearbyId) {
+                nearbyId = null;
+                const next = readSnotelMapStations(data.stations);
+                if (next) { nearbyReady = true; selectable = new Set(next.map(station => station.id)); sendStations(); }
+            }
+        }
+        if (data.__bpbTerrain === true && data.dir === 'toCS' && data.type === 'customTask' && data.mapId === custom.mapId) {
+            void engine.customTask(data);
+        }
+    };
+    window.addEventListener('message', handle);
+    if (subject()) postSnow({ type: 'availability' });
+    const suspend = () => {
+        active = false; cancelStations(); clearNearby(); markers.clear(); metadata.update(false); custom.suspend(); engine.suspend();
+    };
+    if (previousCustom) custom.adopt(previousCustom);
     return {
-        apply, close: control.close,
-        suspend() { suspended = true; metadata.update(false); control.close(); renderer?.suspend(); paint(); },
-        resume() { suspended = false; if (map.isStyleLoaded()) attach(); else sync(); },
+        refresh, suspend,
+        resume() { active = true; refresh(); },
+        preferences(next: SettingsData) {
+            snotelAllowed = next.showSnotel;
+            if (!snotelAllowed) state.snotel.enabled = false;
+            if (!touched) {
+                const { landTypes: savedTypes, ...opacity } = Schema.mapOverlayPreferences(next.bpbMapOverlayOpacityV1 ?? undefined);
+                landTypes = savedTypes;
+                state = Schema.mapOverlayState(Object.fromEntries(Schema.MAP_OVERLAY_IDS.map(id => [id, { ...state[id], opacity: (opacity as Record<string, number>)[id] }])));
+            }
+            refresh();
+        },
+        setOpen(value: boolean) { menuOpen = value; apply(false); },
+        select(id: string, enabled: boolean) {
+            if (!active || !state[id] || coverage[id] === false || id === 'snotel' && !snotelAllowed) return;
+            state[id].enabled = enabled; touched = true;
+            if (!enabled) {
+                if (id === 'snotel') { cancelStations(); clearNearby(); stations = []; sendStations(); }
+                updateStatus(id, { pending: false, error: false, retry: false, message: '' });
+            }
+            updateSnowMetadata(); apply();
+            if (enabled && id === 'snotel') void loadStations(true);
+        },
+        opacity(id: string, value: number) {
+            if (!active || !state[id] || !Number.isFinite(value)) return;
+            state[id].opacity = Math.max(0, Math.min(100, value)); touched = true; updateSnowMetadata(); apply();
+        },
+        save,
+        landTypes(value: string[]) {
+            if (!active) return;
+            landTypes = Schema.mapLandTypes(value); touched = true;
+            updateStatus('land', { pending: false, error: false, partial: false, permission: false, message: '', retry: false, retryAt: 0 });
+            apply(); save();
+        },
+        capture(id: string) { if (active) engine.action({ id: 'sentinel', action: 'capture', capture: id }); },
+        retry(id: string, event: MouseEvent) {
+            const status = statuses[id];
+            if (!event.isTrusted || !active || !state[id]?.enabled || status.pending || (status.retryAt ?? 0) > Date.now()) return;
+            if (id === 'land' && status.permission) {
+                if (permissionPending) return;
+                permissionPending = true;
+                const permission = (globalThis.browser || chrome).permissions.request(BC_LAND_PERMISSION);
+                updateStatus(id, { pending: true });
+                void permission.catch(() => false).then(ok => {
+                    if (!active) return;
+                    updateStatus(id, { pending: false, permission: !ok, error: !ok, retry: true, message: ok ? 'Loading public lands' : 'BC access not granted.' });
+                    if (ok) engine.action({ id, action: 'retry' });
+                }).finally(() => { permissionPending = false; });
+            } else if (id === 'snotel') void loadStations(false, true);
+            else {
+                if (id === 'snow') metadata.retry();
+                engine.action({ id, action: 'retry' });
+            }
+        },
+        subjectChanged() { cardAvailable = false; clearNearby(); sendStations(); postSnow({ type: 'availability' }); },
+        basemapChanged: engine.basemapChanged,
+        customSelection: () => custom.snapshot().custom,
         dispose() {
-            disposed = true; theme.disconnect(); metadata.dispose(); control.dispose(); renderer?.dispose();
-            map.off('style.load', attach); map.off('moveend', moved); map.off('resize', paint);
+            active = false; cancelStations(); clearNearby(); markers.clear(); unregister(); metadata.dispose();
+            window.removeEventListener('message', handle); map.off('movestart', moved); map.off('error', error);
+            custom.dispose(); engine.dispose();
         },
     };
 }

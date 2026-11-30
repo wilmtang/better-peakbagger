@@ -6,15 +6,19 @@ import { wildfireRecords, WILDFIRE_SOURCE } from '../maps/wildfire-core.ts';
 import type { Map as MapLibreMap, MapMouseEvent, Popup, GeoJSONSource, AddLayerObject } from 'maplibre-gl';
 import type { WildfireData } from '../maps/wildfire-session.ts';
 
-interface TerrainWildfireOptions { map: MapLibreMap; maplibre: { Popup: typeof Popup }; document: Document; onStatus(status: Record<string, unknown>): void; }
-export function createTerrainWildfires({ map, maplibre, document: doc, onStatus }: TerrainWildfireOptions) {
+interface TerrainWildfireOptions {
+    map: MapLibreMap; maplibre: { Popup: typeof Popup }; document: Document;
+    onStatus(status: Record<string, unknown>): void;
+    beforeLayer?: () => string | undefined;
+}
+export function createTerrainWildfires({ map, maplibre, document: doc, onStatus, beforeLayer }: TerrainWildfireOptions) {
     const source = 'bpb-wildfires', layers = ['bpb-fire-fill', 'bpb-fire-outline', 'bpb-fire-points'];
     let data = { type: 'FeatureCollection', features: [] } as { type: 'FeatureCollection'; features: unknown[] }, records = new Map<unknown, { name: string }>(), popup: Popup | null = null, disposed = false, painted = '';
     const remove = () => { popup?.remove(); popup = null; for (const id of [...layers].reverse()) if (map.getLayer(id)) map.removeLayer(id); if (map.getSource(source)) map.removeSource(source); painted = ''; };
     const paint = () => {
         if (disposed || !data.features.length) { remove(); return; }
         const order = map.getLayersOrder();
-        const before = order.find(id => map.getLayer(id)?.type === 'symbol' || /^(bpb-route|bpb-peaks|bpb-highlight)/.test(id));
+        const before = beforeLayer?.() ?? order.find(id => map.getLayer(id)?.type === 'symbol' || /^(bpb-route|bpb-peaks|bpb-highlight)/.test(id));
         const key = JSON.stringify(data);
         if (!map.getSource(source)) map.addSource(source, { type: 'geojson', data: data as never, attribution: `<a href="${WILDFIRE_SOURCE}">NIFC/WFIGS</a>` });
         else if (key !== painted) (map.getSource(source) as GeoJSONSource).setData(data as never);
@@ -30,7 +34,7 @@ export function createTerrainWildfires({ map, maplibre, document: doc, onStatus 
         }
     };
     const click = (event: MapMouseEvent) => {
-        if (!layers.some(id => map.getLayer(id)) || (event.originalEvent?.target as Element | null)?.closest?.('.maplibregl-marker, .maplibregl-popup, .maplibregl-ctrl')) return;
+        if (event.defaultPrevented || !layers.some(id => map.getLayer(id)) || (event.originalEvent?.target as Element | null)?.closest?.('.maplibregl-marker, .maplibregl-popup, .maplibregl-ctrl')) return;
         const hits = map.queryRenderedFeatures(event.point);
         if (hits.some(feature => /^(bpb-route|bpb-peaks|bpb-highlight)/.test(feature.layer?.id))) return;
         const feature = hits.find(hit => layers.includes(hit.layer?.id)); if (!feature) return;

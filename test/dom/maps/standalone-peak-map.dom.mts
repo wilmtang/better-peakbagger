@@ -3,131 +3,354 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 import assert from 'node:assert/strict';
-import { defineDomSuite, type DomContext } from '../../../scripts/dom-tier.mts';
+import { readFile } from 'node:fs/promises';
+import { stripTypeScriptTypes } from 'node:module';
+import { fromGeojsonVt } from '@maplibre/vt-pbf';
+import { defineDomSuite, type DomCase, type DomContext } from '../../../scripts/dom-tier.mts';
+import { syntheticDemWebp } from '../../../scripts/terrain-dem-fixture.mts';
 import { fixtureContentType } from '../../../scripts/browser-verification-fixtures.mts';
 
-// The production Svelte, card controllers, settings and map event handlers
-// run unchanged. This renderer implements camera/point events on a canvas
-// without exercising MapLibre's worker or WebGL.
-const renderer = `
-export const setWorkerUrl = () => {}, addProtocol = () => {}, removeProtocol = () => {};
-export class Marker {
-    constructor({ element }) { this.element = element; }
-    getElement() { return this.element; }
-    setLngLat() { return this; }
-    addTo(map) { map.getContainer().append(this.element); return this; }
-    remove() { this.element.remove(); }
-}
-export class Map {
-    constructor({ container, center, zoom }) {
-        this.container = container; this.center = center; this.zoom = zoom;
-        this.canvas = document.createElement('canvas'); this.canvas.tabIndex = 0;
-        this.canvas.style.cssText = 'width:100%;height:100%;display:block'; container.append(this.canvas);
-        this.events = new globalThis.Map(); this.sources = new globalThis.Map();
-        this.touchZoomRotate = this.keyboard = { disableRotation() {} };
-        this.setStyle({ sources: {} });
-    }
-    on(event, fn) { (this.events.get(event) || (this.events.set(event, new Set()), this.events.get(event))).add(fn); }
-    off(event, fn) { this.events.get(event)?.delete(fn); }
-    emit(event, detail = {}) { this.events.get(event)?.forEach(fn => fn(detail)); }
-    setStyle(style) {
-        this.sources.clear();
-        this.style = { tileManagers: Object.fromEntries(Object.keys(style.sources).map(id => [id,
-            { getIds: () => ['tile'], getRenderableIds: () => ['tile'], getSource: () => ({ type: 'raster' }) }])) };
-        queueMicrotask(() => { this.emit('style.load'); this.emit('idle'); });
-    }
-    addSource(id) { this.sources.set(id, { setData() {} }); }
-    getSource(id) { return this.sources.get(id); }
-    addLayer() {}
-    isStyleLoaded() { return true; }
-    areTilesLoaded() { return true; }
-    getBounds() {
-        const [x, y] = this.center;
-        return { getWest: () => x - .08, getEast: () => x + .08, getSouth: () => y - .08, getNorth: () => y + .08,
-            toArray: () => [[x - .08, y - .08], [x + .08, y + .08]] };
-    }
-    getCenter() { return { lng: this.center[0], lat: this.center[1] }; }
-    getZoom() { return this.zoom; }
-    getCanvas() { return this.canvas; }
-    getContainer() { return this.container; }
-    resize() {}
-    unproject([x, y]) { return { lng: this.center[0] + (x - 150) / 10000, lat: this.center[1] - (y - 150) / 10000 }; }
-    project([lng, lat]) { return { x: (lng - this.center[0]) * 10000 + 150, y: (this.center[1] - lat) * 10000 + 150 }; }
-    jumpTo({ center = this.center, zoom = this.zoom }, options) {
-        this.emit('movestart', options); this.center = center; this.zoom = zoom; this.emit('zoom'); this.emit('moveend');
-    }
-    stop() {}
-    remove() { this.canvas.remove(); }
-}`;
-
-async function prepare(context: DomContext) {
+// Use the shipped MapLibre bundle on the HTTPS fixture. Provider routes
+// inject deterministic imagery and keep the browser renderer real.
+async function prepare(context: DomContext, fixture = false) {
+    const mock = fixture ? stripTypeScriptTypes(await readFile(new URL('./standalone-map-renderer-fixture.ts', import.meta.url), 'utf8')) : null;
     const html = await context.built('map/peak-map.html');
-    assert.match(html.toString(), /<script type="module" src="peak-map.js">/);
+    assert.match(html.toString(), /vendor\/maplibre-gl\.css/);
+    assert.doesNotMatch(html.toString(), /leaflet/i);
     await context.page.route('https://www.peakbagger.com/dist/**', async route => {
         const file = new URL(route.request().url()).pathname.slice('/dist/'.length);
-        const body = file === 'vendor/maplibre-gl.mjs' ? renderer : await context.built(file);
-        await route.fulfill({ body, contentType: fixtureContentType(file) });
+        await route.fulfill({ body: mock && file === 'vendor/maplibre-gl.mjs' ? mock : await context.built(file), contentType: fixtureContentType(file) });
     });
-    await context.page.route('https://styles.maptoolkit.org/**', route => route.fulfill({
-        headers: { 'access-control-allow-origin': '*' },
-        json: { version: 8, sources: { fake: { type: 'raster', tiles: ['https://tiles.maptoolkit.org/{z}/{x}/{y}.png'] } },
-            layers: [{ id: 'tiles', source: 'fake', type: 'raster' }] },
+    const tile = await readFile(new URL('../../../scripts/showcase/terrain-basemap-tile.png', import.meta.url));
+    await context.page.route('https://services.arcgisonline.com/**', route => route.fulfill({
+        headers: { 'access-control-allow-origin': '*' }, contentType: 'image/png', body: tile,
     }));
     await context.page.route('https://tiles.mapterhorn.com/**', route => route.fulfill({ status: 404, body: '' }));
 }
 
-export default defineDomSuite({
-    name: 'standalone peak map',
-    cases: [{
-        name: 'only explicit point forecasts request weather and a second point cancels the first',
+const pointForecast = (fixture: boolean): DomCase => ({
+    name: 'only explicit point forecasts request weather and a second point cancels the first',
+    viewport: { width: 1280, height: 800 },
+    async run(context) {
+        const { page } = context;
+        await prepare(context, fixture);
+        const coordinates: { lat: number; lon: number }[] = [];
+        let releaseFirst = () => {};
+        const held = new Promise<void>(resolve => { releaseFirst = resolve; });
+        await page.route('https://api.open-meteo.com/v1/forecast?*', async route => {
+            const request = new URL(route.request().url());
+            assert.equal(request.searchParams.has('elevation'), false);
+            coordinates.push({ lat: Number(request.searchParams.get('latitude')), lon: Number(request.searchParams.get('longitude')) });
+            if (coordinates.length === 1) await held;
+            await route.fulfill({ status: 503, body: '', headers: { 'access-control-allow-origin': '*' } }).catch(() => {});
+        });
+        await context.open('/dist/map/peak-map.html');
+        await page.getByRole('button', { name: 'Load map' }).click();
+        const rainier = page.locator('button[data-peak-id="2296"]');
+        await rainier.waitFor();
+        await page.getByRole('button', { name: 'Zoom out' }).click();
+        await page.getByText('Zoom in to see mapped peaks.', { exact: true }).waitFor();
+        assert.equal(await rainier.count(), 0);
+        await page.getByRole('button', { name: 'Zoom to peaks' }).click();
+        await rainier.click();
+        await page.getByRole('heading', { name: 'Mount Rainier' }).waitFor();
+        const canvas = page.locator('canvas.maplibregl-canvas');
+        const inspect = (x: number) => canvas.click({ button: 'right', position: { x, y: 150 } });
+        const forecast = page.getByRole('button', { name: 'Forecast and archive for this location' });
+        try {
+            await inspect(150);
+            await forecast.waitFor();
+            assert.equal(coordinates.length, 0, 'inspection and collapsed cards must make no weather requests');
+            const firstRequest = page.waitForRequest('https://api.open-meteo.com/v1/forecast?*');
+            await forecast.click();
+            await firstRequest;
+            await page.locator('.bpb-week-status').filter({ hasText: 'Loading location weather' }).waitFor();
+            const location = page.locator('.bpb-week-location-name');
+            const firstLocation = await location.textContent();
+            await inspect(220);
+            await forecast.click();
+            assert.notEqual(await location.textContent(), firstLocation, 'The visible weather card still shows the previous point.');
+            await page.locator('.bpb-week-status').filter({ hasText: 'weather service is unavailable' }).waitFor();
+            releaseFirst();
+            assert.equal(coordinates.length, 2);
+            assert.notEqual(coordinates[0].lon, coordinates[1].lon, 'the second card must read the second point');
+            assert.equal(await page.locator('#bpb-peak-weather').count(), 1);
+            assert.equal(await location.textContent(), `${coordinates[1].lat.toFixed(4)}, ${coordinates[1].lon.toFixed(4)}`);
+            await page.getByRole('button', { name: 'Back to summit' }).click();
+            await page.getByRole('heading', { name: 'Mount Rainier' }).waitFor();
+        } finally { releaseFirst(); }
+    },
+});
+
+const webGlDenial: DomCase = {
+    name: 'WebGL denial leaves local peak planning usable without a map or provider requests',
+    viewport: { width: 390, height: 790 },
+    stub: { settings: { theme: 'dark' } },
+    async run(context) {
+        const { page } = context;
+        await prepare(context);
+        await page.addInitScript(() => {
+            const getContext = HTMLCanvasElement.prototype.getContext;
+            Object.defineProperty(HTMLCanvasElement.prototype, 'getContext', {
+                value(this: HTMLCanvasElement, kind: string, options?: unknown) {
+                    return kind === 'webgl2' ? null : Reflect.apply(getContext, this, [kind, options]);
+                },
+            });
+        });
+        const providers: string[] = [];
+        page.on('request', request => {
+            if (!request.url().startsWith('https://www.peakbagger.com/')) providers.push(request.url());
+        });
+        await context.open('/dist/map/peak-map.html');
+        await page.getByRole('button', { name: 'Load map' }).click();
+        await page.getByText(/requires WebGL 2/).waitFor();
+        await page.getByRole('button', { name: 'Peaks near this location' }).click();
+        await page.locator('button[data-peak-id="2296"]').click();
+        await page.getByRole('heading', { name: 'Mount Rainier' }).waitFor();
+        assert.equal(await page.locator('canvas.maplibregl-canvas').count(), 0);
+        assert.equal(await page.getByRole('combobox', { name: 'Base map' }).count(), 0);
+        assert.equal(await page.getByRole('button', { name: 'Inspect point' }).count(), 0);
+        assert.deepEqual(providers, []);
+        const retry = page.getByRole('button', { name: 'Retry map' });
+        const bounds = await retry.boundingBox();
+        await retry.focus(); await retry.press('Enter');
+        await page.getByText(/requires WebGL 2/).waitFor();
+        assert.deepEqual(await retry.boundingBox(), bounds);
+        assert.equal(await retry.evaluate(node => node === document.activeElement), true);
+        assert.deepEqual(providers, []);
+    },
+};
+
+export const standaloneGpuSuite = defineDomSuite({
+    name: 'standalone peak map GPU',
+    cases: [pointForecast(false), webGlDenial, {
+        name: 'native overlay choices, exact search inspections and coverage reset',
         viewport: { width: 1280, height: 800 },
         async run(context) {
             const { page } = context;
             await prepare(context);
-            const coordinates: string[] = [];
-            let releaseFirst = () => {};
-            const held = new Promise<void>(resolve => { releaseFirst = resolve; });
-            await page.route('https://api.open-meteo.com/v1/forecast?*', async route => {
-                const request = new URL(route.request().url());
-                assert.equal(request.searchParams.has('elevation'), false);
-                coordinates.push(request.searchParams.get('longitude')!);
-                if (coordinates.length === 1) await held;
-                await route.fulfill({ status: 503, body: '', headers: { 'access-control-allow-origin': '*' } }).catch(() => {});
+            await page.route('https://elevation.nationalmap.gov/**', route => route.fulfill({
+                status: 503, headers: { 'access-control-allow-origin': '*' }, body: '',
+            }));
+            await context.open('/dist/map/peak-map.html');
+            await page.getByRole('button', { name: 'Load map' }).click();
+            const rainier = page.locator('button[data-peak-id="2296"]');
+            await rainier.click();
+            const picker = page.getByRole('combobox', { name: 'Base map' });
+            assert.deepEqual(await picker.locator('option').allTextContents(),
+                ['Esri Topographic', 'Esri Satellite', 'Esri Light Gray', 'Maptoolkit Hiking (BPB experiment)']);
+            const overlays = page.locator('.bpb-layers-trigger');
+            await overlays.click();
+            assert.deepEqual(await page.locator('.bpb-layers-row:not([hidden])').evaluateAll(rows =>
+                rows.map(row => (row as HTMLElement).dataset.layer)), ['sentinel', 'snow', 'slope', 'land', 'snotel', 'wildfire']);
+            await page.getByRole('link', { name: 'Add custom layer…' }).waitFor();
+            const slope = page.getByRole('checkbox', { name: 'Slope angle', exact: true });
+            await slope.check();
+            const search = page.getByRole('button', { name: /Go to coordinates/ });
+            const input = page.locator('.bpb-search-input');
+            const go = async (coordinates: string) => {
+                await search.click(); await input.fill(coordinates); await input.press('Enter');
+                const dialog = page.getByRole('dialog', { name: 'Map location' });
+                await dialog.waitFor();
+                return dialog;
+            };
+            const outside = await go('51.5074, -0.1278');
+            assert.match(await outside.locator('.point-coordinates').textContent() ?? '', /51\.5074/);
+            await page.locator('canvas.maplibregl-canvas').click({ position: { x: 380, y: 340 } });
+            await outside.waitFor({ state: 'hidden' });
+            const back = await go('46.8517, -121.7603');
+            await back.getByRole('button', { name: 'Close map location' }).click();
+            await overlays.click();
+            assert.equal(await slope.isDisabled(), false);
+            assert.equal(await slope.isChecked(), false, 'returning to coverage requires an explicit layer re-enable');
+        },
+    }, {
+        name: 'hardware terrain tilt keeps the canvas, summit, and open overlay settings',
+        viewport: { width: 1280, height: 800 },
+        async run(context) {
+            const { page } = context;
+            await prepare(context);
+            let demRequests = 0;
+            const slopeTile = await readFile(new URL('../../../scripts/showcase/terrain-basemap-tile.png', import.meta.url));
+            await page.route('https://elevation.nationalmap.gov/**', route => {
+                const headers = { 'access-control-allow-origin': '*' };
+                return new URL(route.request().url()).pathname.endsWith('/identify')
+                    ? route.fulfill({ headers, json: { value: 0 } })
+                    : route.fulfill({ headers, body: slopeTile, contentType: 'image/png' });
+            });
+            const tiles = new Map<string, Buffer>();
+            await page.route('https://tiles.mapterhorn.com/**', async route => {
+                const tile = /\/(\d+)\/(\d+)\/(\d+)\.webp$/.exec(new URL(route.request().url()).pathname);
+                if (!tile) return route.fulfill({status: 404, body: ''});
+                demRequests++;
+                if (!tiles.has(tile[0])) tiles.set(tile[0], syntheticDemWebp(+tile[1], +tile[2], +tile[3]));
+                await route.fulfill({headers: { 'access-control-allow-origin': '*' }, contentType: 'image/webp', body: tiles.get(tile[0])}).catch(() => {});
             });
             await context.open('/dist/map/peak-map.html');
-            await page.getByRole('button', { name: 'Load hiking map' }).click();
-            const rainier = page.locator('button[data-peak-id="2296"]');
-            await rainier.waitFor();
-            await page.getByRole('button', { name: 'Zoom out' }).click();
-            assert.equal(await rainier.count(), 0);
-            await page.getByRole('button', { name: 'Zoom to peaks' }).click();
-            await rainier.click();
+            await page.getByRole('button', { name: 'Load map' }).click();
+            await page.getByRole('link', { name: '© Esri' }).waitFor();
+            assert.equal(demRequests, 0, 'the flat Esri map must not request DEM tiles');
+            const canvas = page.locator('canvas.maplibregl-canvas');
+            const renderer = await canvas.evaluate(element => {
+                const gl = (element as HTMLCanvasElement).getContext('webgl2');
+                const info = gl?.getExtension('WEBGL_debug_renderer_info');
+                return info && String(gl!.getParameter(info.UNMASKED_RENDERER_WEBGL));
+            });
+            assert.ok(renderer && !/software|swiftshader|llvmpipe/i.test(renderer), 'expected hardware WebGL, got ' + renderer);
+            await canvas.evaluate(element => { element.dataset.testOriginal = 'yes'; });
+            await page.locator('button[data-peak-id="2296"]').click();
+            await page.getByRole('button', { name: 'Overlays' }).click();
+            const slope = page.getByRole('checkbox', { name: 'Slope angle', exact: true });
+            const slopeReady = page.waitForResponse('https://elevation.nationalmap.gov/**/exportImage?*');
+            await slope.check(); await slopeReady;
+            const detail = page.getByRole('region', { name: 'Slope angle settings' });
+            await detail.waitFor();
+            const zoom = page.getByRole('button', { name: 'Zoom in' });
+            const before = await zoom.boundingBox();
+            const terrain = page.getByRole('button', { name: 'Show 3D terrain' });
+            await terrain.click();
+            const consent = page.getByRole('dialog', { name: 'Turn on 3D maps?' });
+            await consent.waitFor();
+            assert.equal(demRequests, 0, 'opening the consent dialog must not start DEM');
+            await consent.getByRole('button', { name: 'Cancel' }).click();
+            assert.equal(await terrain.evaluate(node => node === document.activeElement), true);
+            await terrain.press('Enter');
+            await consent.getByRole('button', { name: 'Enable and open 3D' }).click();
+            await page.getByRole('button', { name: 'Switch to 2D' }).waitFor();
+            await page.getByRole('button', { name: 'Reset north' }).waitFor();
+            assert.ok(demRequests > 0);
+            assert.equal(await canvas.getAttribute('data-test-original'), 'yes');
+            assert.equal(await detail.isVisible(), true);
+            assert.equal(await page.getByRole('heading', { name: 'Mount Rainier' }).count(), 1);
+            const dot = page.locator('.map-peak-dot[data-peak-id="2296"]');
+            await dot.and(page.locator('[data-selected=true]')).waitFor();
+            const ring = await dot.boundingBox();
+            const label = await page.locator('.map-mark--summit').boundingBox();
+            assert.ok(ring && label && ring.y >= label.y + label.height && Math.abs(ring.x + ring.width / 2 - label.x - label.width / 2) < 2,
+                'The selected peak ring must be visible directly below its label in pitched terrain.');
+            assert.equal(await dot.evaluate(node => getComputedStyle(node).opacity), '1');
+            await page.getByRole('button', { name: 'Peaks in view', exact: true }).click();
+            const target = await dot.boundingBox();
+            assert.ok(target);
+            await page.mouse.click(target.x + target.width / 2, target.y + target.height / 2);
             await page.getByRole('heading', { name: 'Mount Rainier' }).waitFor();
-            const canvas = page.locator('.map-canvas canvas');
-            const inspect = (x: number) => canvas.click({ button: 'right', position: { x, y: 150 } });
-            const forecast = page.getByRole('button', { name: 'Forecast and archive for this location' });
+            await page.mouse.click(target.x + target.width / 2, target.y + target.height / 2, { button: 'right' });
+            const point = page.getByRole('dialog', { name: 'Map location' });
+            await point.waitFor();
+            await point.getByText('≈ 0.0°', { exact: true }).waitFor();
+            await point.getByRole('button', { name: 'Close map location' }).click();
+            await canvas.press('Shift+ArrowRight');
+            await page.waitForFunction(() => {
+                const bearing = document.querySelector<SVGElement>('.map-compass-needle')?.style.transform;
+                return !!bearing && bearing !== 'rotate(0deg)';
+            });
+            await page.getByRole('button', { name: 'Reset north' }).click();
+            await page.waitForFunction(() => document.querySelector<SVGElement>('.map-compass-needle')?.style.transform === 'rotate(0deg)');
+            await canvas.press('Escape');
+            await page.getByRole('button', { name: 'Show 3D terrain' }).waitFor();
+            assert.equal(await canvas.getAttribute('data-test-original'), 'yes');
+            assert.equal(await detail.isVisible(), true);
+            assert.equal(await page.getByRole('button', { name: 'Reset north' }).count(), 0);
+            assert.deepEqual(await zoom.boundingBox(), before);
+            await page.getByRole('button', { name: 'Overlays' }).click();
+            const picker = page.getByRole('combobox', { name: 'Base map' });
+            const vector = Buffer.from(fromGeojsonVt({ grounds: { features: [{ type: 3,
+                geometry: [[[0, 0], [4096, 0], [4096, 4096], [0, 4096], [0, 0]]], tags: {} }] } }, { version: 2, extent: 4096 }));
+            await page.route('https://styles.maptoolkit.org/hiking.json', route => route.fulfill({
+                headers: { 'access-control-allow-origin': '*' },
+                json: { version: 8, sources: { fixture: { type: 'vector', tiles: ['https://tiles.maptoolkit.org/fixture/{z}/{x}/{y}.pbf'] } },
+                    layers: [{ id: 'ground', type: 'fill', source: 'fixture', 'source-layer': 'grounds', paint: { 'fill-color': '#bad8ae' } }] },
+            }));
+            await page.route('https://tiles.maptoolkit.org/fixture/**', route => route.fulfill({
+                headers: { 'access-control-allow-origin': '*' }, contentType: 'application/x-protobuf', body: vector,
+            }));
+            await picker.selectOption('BPB_MAPTOOLKIT');
+            await page.getByRole('link', { name: '© Maptoolkit' }).waitFor();
+            await picker.selectOption('L_AI');
+            await page.locator('#bpb-map-viewport[data-basemap=L_AI]').waitFor();
+            assert.equal(await canvas.getAttribute('data-test-original'), 'yes');
+        },
+    }, {
+        name: 'failed basemap keeps last visible imagery and a stable retry action',
+        viewport: { width: 390, height: 790 },
+        stub: { settings: { theme: 'dark' } },
+        async run(context) {
+            const { page } = context;
+            await prepare(context);
+            let succeed = false;
+            let release = () => {};
+            const held = new Promise<void>(resolve => { release = resolve; });
+            const satellite = 'https://services.arcgisonline.com/**/World_Imagery/**';
+            const tile = await readFile(new URL('../../../scripts/showcase/terrain-basemap-tile.png', import.meta.url));
+            await page.route(satellite, async route => {
+                if (!succeed) return route.fulfill({ status: 503, body: '', headers: { 'access-control-allow-origin': '*' } });
+                await held;
+                await route.fulfill({ body: tile, contentType: 'image/png', headers: { 'access-control-allow-origin': '*' } }).catch(() => {});
+            });
+            await context.open('/dist/map/peak-map.html');
+            await page.getByRole('button', { name: 'Load map' }).click();
+            const previous = page.locator('#bpb-map-viewport[data-basemap=L_AG]');
+            await previous.waitFor();
+            const picker = page.getByRole('combobox', { name: 'Base map' });
+            await picker.selectOption('L_AI');
+            await page.getByText('Esri Satellite unavailable.').waitFor({ timeout: 18000 });
+            assert.equal(await previous.count(), 1);
+            const retry = page.getByRole('button', { name: 'Retry map' });
+            const before = await retry.boundingBox();
+            succeed = true;
             try {
-                await inspect(150);
-                await forecast.waitFor();
-                assert.equal(coordinates.length, 0, 'inspection and collapsed cards must make no weather requests');
-                const firstRequest = page.waitForRequest('https://api.open-meteo.com/v1/forecast?*');
-                await forecast.click();
-                await firstRequest;
-                await page.locator('.bpb-week-status').filter({ hasText: 'Loading location weather' }).waitFor();
-                const location = page.locator('.bpb-week-location-name');
-                const firstLocation = await location.textContent();
-                await inspect(220);
-                await forecast.click();
-                assert.notEqual(await location.textContent(), firstLocation, 'The visible weather card still shows the previous point.');
-                await page.locator('.bpb-week-status').filter({ hasText: 'weather service is unavailable' }).waitFor();
-                releaseFirst();
-                assert.equal(coordinates.length, 2);
-                assert.notEqual(coordinates[0], coordinates[1], 'the second card must read the second point');
-                assert.equal(await page.locator('#bpb-peak-weather').count(), 1);
-                assert.equal(await location.textContent(), `46.8517, ${Number(coordinates[1]).toFixed(4)}`);
-                await page.getByRole('button', { name: 'Back to summit' }).click();
-                await page.getByRole('heading', { name: 'Mount Rainier' }).waitFor();
-            } finally { releaseFirst(); }
+                await retry.press('Enter');
+                await page.getByText('Loading base map…').waitFor();
+                assert.equal(await retry.getAttribute('aria-disabled'), 'true');
+                assert.equal(await retry.evaluate(node => node === document.activeElement), true);
+                assert.deepEqual(await retry.boundingBox(), before);
+                assert.equal(await previous.count(), 1);
+                await retry.press('Enter');
+                assert.equal(await retry.getAttribute('aria-disabled'), 'true');
+                release();
+                await page.locator('#bpb-map-viewport[data-basemap=L_AI]').waitFor();
+                assert.equal(await retry.count(), 0);
+                assert.equal(await picker.evaluate(node => node === document.activeElement), true);
+                assert.equal(await page.locator('canvas.maplibregl-canvas').count(), 1);
+            } finally { release(); }
+        },
+    }, {
+        name: 'context loss dismisses inspection and rebuilding preserves summit and base selection',
+        viewport: { width: 1280, height: 800 },
+        async run(context) {
+            const { page } = context;
+            await prepare(context);
+            await context.open('/dist/map/peak-map.html');
+            await page.getByRole('button', { name: 'Load map' }).click();
+            await page.getByRole('link', { name: '© Esri' }).waitFor();
+            await page.locator('button[data-peak-id="2296"]').click();
+            await page.locator('.map-mark--summit').filter({ hasText: 'Mount Rainier' }).waitFor();
+            const base = page.getByRole('combobox', { name: 'Base map' });
+            await base.selectOption('L_AI');
+            await page.locator('#bpb-map-viewport[data-basemap=L_AI]').waitFor();
+            const canvas = page.locator('canvas.maplibregl-canvas');
+            await canvas.click({ button: 'right', position: { x: 420, y: 150 } });
+            await page.getByRole('dialog', { name: 'Map location' }).waitFor();
+            await canvas.evaluate(element => {
+                const lose = (element as HTMLCanvasElement).getContext('webgl2')?.getExtension('WEBGL_lose_context');
+                if (!lose) throw new Error('WEBGL_lose_context is required by this fixture.');
+                lose.loseContext();
+            });
+            await page.getByText(/lost its WebGL connection/).waitFor();
+            const retry = page.getByRole('button', { name: 'Retry map' });
+            assert.equal(await page.getByRole('dialog', { name: 'Map location' }).count(), 0);
+            assert.equal(await retry.evaluate(node => node === document.activeElement), true);
+            assert.equal(await canvas.count(), 0);
+            await retry.press('Enter');
+            await page.getByRole('link', { name: '© Esri' }).waitFor();
+            assert.equal(await canvas.count(), 1);
+            assert.equal(await base.inputValue(), 'L_AI');
+            await page.getByRole('heading', { name: 'Mount Rainier' }).waitFor();
+            await page.locator('.map-mark--summit').filter({ hasText: 'Mount Rainier' }).waitFor();
+            await canvas.click({ button: 'right', position: { x: 420, y: 150 } });
+            await page.getByRole('dialog', { name: 'Map location' }).waitFor();
         },
     }],
 });
+
+export default defineDomSuite({ name: 'standalone peak map', cases: [pointForecast(true), webGlDenial] });

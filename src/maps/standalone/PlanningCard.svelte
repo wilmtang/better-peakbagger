@@ -1,7 +1,7 @@
 <!-- Copyright (C) 2026 wilmtang <wilm.tang@outlook.com> -->
 <!-- SPDX-License-Identifier: AGPL-3.0-or-later -->
 <script lang="ts">
-    import { onMount } from 'svelte';
+    import { onMount, tick } from 'svelte';
     import type { PlanningCardContent } from '../../ui/planning-card-host.ts';
     import type { PlanningCardHost } from '../../ui/planning-card-host.ts';
     import type { PeakMapCards } from './peak-map-cards.ts';
@@ -15,8 +15,9 @@
         readonly active: boolean;
         readonly expanded?: boolean;
         readonly onToggle?: (expanded: boolean) => void;
+        readonly onReveal?: () => void;
     }
-    const { cards, kind, subject, title, description, active, expanded = true, onToggle }: Props = $props();
+    const { cards, kind, subject, title, description, active, expanded = true, onToggle, onReveal }: Props = $props();
 
     const id = $props.id();
     const headingId = `${id}-heading`;
@@ -28,6 +29,14 @@
         content = cards.mount(kind, {
             target, headingId, active: readable,
             subject: { latitude: subject.latitude, longitude: subject.longitude, elevation: subject.elevation, name: subject.name },
+            onReveal: onReveal ? () => {
+                onReveal(); onToggle?.(true);
+                void tick().then(() => {
+                    target.scrollIntoView({ block: 'nearest' });
+                    (target.querySelector<HTMLElement>('select:not([disabled])')
+                        ?? target.closest('.planning-card')?.querySelector<HTMLElement>('.planning-trigger'))?.focus({ preventScroll: true });
+                });
+            } : undefined,
         });
         failed = !content;
         return () => content?.dispose();

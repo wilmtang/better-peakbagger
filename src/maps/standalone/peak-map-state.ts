@@ -5,7 +5,10 @@ import type { SettingsData } from '../../settings/settings.ts';
 import type { InspectionPoint, LayerReading } from '../map-layer-inspection.ts';
 import type { ElevationReading } from '../map-point-readings.ts';
 import type { CatalogPeak } from './peak-catalog.ts';
-import type { BaseMapStatus, MapPoint } from './peak-map-renderer.ts';
+import type { MapPoint } from './peak-map-renderer.ts';
+import type { BasemapStatus } from './peak-map-basemaps.ts';
+import type { PeakOverlayView } from './peak-map-overlays.ts';
+import type { TerrainMode } from './peak-map-terrain.ts';
 
 export interface PointReadoutState {
     id: number;
@@ -17,14 +20,22 @@ export interface PointReadoutState {
 export interface PeakMapState {
     settings: SettingsData | null;
     authorized: boolean;
-    basemap: BaseMapStatus | null;
-    retryBlocked: boolean;
+    webgl: 'idle' | 'starting' | 'ready' | 'unavailable' | 'lost' | 'error';
+    basemap: BasemapStatus | null;
+    graphicsRetrying: boolean;
+    terrain: TerrainMode;
+    terrainRetryAt: number;
+    terrainConsent: boolean;
+    terrainSaving: boolean;
+    terrainError: boolean;
+    bearing: number;
+    layers: PeakOverlayView | null;
     recovering: boolean;
-    credits: string[];
+    mapOnly: boolean;
     start: MapPoint;
     customStart: boolean;
     query: string;
-    pin: boolean;
+    pin: MapPoint | null;
     searchNotice: string | null;
     inspecting: boolean;
     inspection: PointReadoutState | null;
@@ -42,3 +53,21 @@ export interface PeakMapState {
 
 export const coordinateLabel = (latitude: number, longitude: number) =>
     `${latitude.toFixed(4)}°, ${longitude.toFixed(4)}°`;
+
+export interface MapControlActions {
+    basemap(id: string): void;
+    zoom(delta: number): void;
+    terrain(event: MouseEvent): void;
+    exitTerrain(): void;
+    consentTerrain(event: MouseEvent): void;
+    dismissTerrainConsent(): void;
+    north(): void;
+    customHost(host: HTMLElement): void;
+    overlaysOpen(open: boolean): void;
+    layer(id: string, enabled: boolean): void;
+    opacity(id: string, value: number): void;
+    saveLayers(): void;
+    landTypes(types: string[]): void;
+    capture(id: string): void;
+    retryLayer(id: string, event: MouseEvent): void;
+}

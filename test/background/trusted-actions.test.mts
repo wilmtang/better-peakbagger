@@ -6,6 +6,8 @@ import assert from 'node:assert/strict';
 
 import { trustedActions as TrustedActions } from '../../src/background/trusted-actions.ts';
 import type { TrustedActionSender } from '../../src/background/trusted-actions.ts';
+import { createPackagedPageMatcher } from '../../src/background/sender-policy.ts';
+import { PEAK_MAP_PAGE } from '../../src/maps/standalone/peak-map-path.ts';
 
 // A result's token whichever variant it is; a refused result has none, which
 // is what a case reusing it proves.
@@ -41,6 +43,25 @@ const create = ({ storage = createStorage(), start = 1000 } = {}) => {
     });
     return { actions, storage, advance: (ms: number) => { current += ms; } };
 };
+
+test('the standalone map receives only custom-layer capabilities, from its exact top-level page', () => {
+    const extension = { runtime: { id: 'extension', getURL: (path: string) => 'chrome-extension://extension/' + path } };
+    const isStandalone = createPackagedPageMatcher(extension, [PEAK_MAP_PAGE]);
+    const { ACTIONS } = TrustedActions;
+    const storage = createStorage();
+    const actions = TrustedActions.create({ storage: () => storage.area, isPeakbaggerSender: () => false, isCustomMapSender: isStandalone });
+    const page = { id: 'extension', tab: { id: 5 }, frameId: 0, documentId: 'map', url: extension.runtime.getURL(PEAK_MAP_PAGE) };
+    for (const action of [ACTIONS.CUSTOM_LAYER_ACCESS, ACTIONS.CUSTOM_LAYER_REFRESH, ACTIONS.CUSTOM_LAYER_SETTINGS]) {
+        const request = { action, generation: 'map-action' };
+        const issued = actions.issue(request, page);
+        assert.equal(issued.ok, true);
+        assert.equal(actions.consumeCapability({ ...request, activationToken: token(issued) }, page, action), true);
+        assert.equal(actions.issue(request, { ...page, frameId: 1 }).ok, false);
+        assert.equal(actions.issue(request, { ...page, url: extension.runtime.getURL(PEAK_MAP_PAGE + '.other') }).ok, false);
+        assert.equal(actions.issue(request, { ...page, id: 'foreign-extension' }).ok, false);
+    }
+    assert.equal(actions.issue({ action: ACTIONS.ASCENT_BACKUP, generation: 'ascent' }, page).ok, false);
+});
 
 test('activation capabilities are sender-bound, generation-bound, short-lived, and one-use', async () => {
     const { actions, advance } = create();

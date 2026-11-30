@@ -589,6 +589,8 @@ export function createCustomOverlayControl({
     return {
         section,
         mapId,
+        credits: () => currentSources().filter(source => preferences[source.id] !== 0)
+            .map(source => ({ id: source.id, ...source.attribution })),
         snapshot: () => ({
             custom: [...selected].slice(0, 3).map(([id, sourceRevision]) => ({ id, sourceRevision, enabled: true })),
             customSession: mapId,

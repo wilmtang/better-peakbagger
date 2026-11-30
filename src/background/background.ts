@@ -42,6 +42,7 @@ import { createSettingsFileRoutes } from './settings-file-routes.ts';
 import { createOptionsTabRoutes } from './options-tab-routes.ts';
 import { createPackagedPageMatcher } from './sender-policy.ts';
 import { createPeakMapTabOpener } from './peak-map-tab.ts';
+import { PEAK_MAP_PAGE } from '../maps/standalone/peak-map-path.ts';
 import { terrainActivation as TerrainActivation } from './terrain-activation.ts';
 import { createMapLayerHandoff } from './map-layer-handoff.ts';
 import { createBCLandRoutes } from './bc-land-routes.ts';
@@ -3618,6 +3619,10 @@ type DraftMap = Record<string, DraftRecord>;
     ]);
     const openPeakMapTab = createPeakMapTabOpener(ext);
     const isPopupPage = createPackagedPageMatcher(ext, ['popup/popup.html']);
+    const isPackagedPeakMap = createPackagedPageMatcher(ext, [PEAK_MAP_PAGE]);
+    const isPeakMapSender = (sender: Sender | null | undefined) => !!sender?.tab && isPackagedPeakMap(sender);
+    const peakMapSettings = new Set(['enable3dMap', 'mapLastLayer', 'bpbMapOverlayOpacityV1']);
+    const isCustomMapSender = (sender: Sender | null | undefined) => isPeakbaggerSender(sender) || isPeakMapSender(sender);
     const isCustomOptionsParent = (value: unknown) => {
         try { const actual = new URL(value as string), expected = new URL(ext.runtime.getURL('options/options.html'));
             return actual.protocol === expected.protocol && actual.host === expected.host && actual.pathname === expected.pathname;
@@ -3644,9 +3649,9 @@ type DraftMap = Record<string, DraftRecord>;
     // the ones that do typecheck use `satisfies`. Convert a factory to drop its cast.
     const customPrivate = createCustomPrivateStore();
     const customOverlays = createCustomOverlayStore({ storage: ext.storage.local,
-        canRead: (sender: Sender) => isPeakbaggerSender(sender) || customReader(sender), canEdit: customEditor,
+        canRead: (sender: Sender) => isCustomMapSender(sender) || customReader(sender), canEdit: customEditor,
         privateStore: customPrivate, canReadPrivate: privateEditor } as unknown as Parameters<typeof createCustomOverlayStore>[0]);
-    const bcLandRoutes = createBCLandRoutes({ ext, isPeakbaggerSender,
+    const bcLandRoutes = createBCLandRoutes({ ext, isPeakbaggerSender, isStandaloneSender: isPeakMapSender,
         isTerrainSender: (sender: Sender) => {
             if (sender.id !== ext.runtime.id || !Number.isInteger(sender.frameId) || (sender.frameId as number) < 1 || !isPeakbaggerSenderUrl(sender.tab?.url)) return false;
             try {
@@ -3698,11 +3703,12 @@ type DraftMap = Record<string, DraftRecord>;
     const trustedActions = TrustedActions.create({
         storage,
         isPeakbaggerSender,
+        isCustomMapSender: isPeakMapSender,
         now,
     } as unknown as Parameters<typeof TrustedActions.create>[0]);
 
     const customRelay = createCustomLayerRelay({ ext, privateStore: customPrivate, catalog: customOverlays,
-        isPage: isPeakbaggerSender, isTerrain: (sender: Sender) => customPage(sender, ['terrain/terrain.html']),
+        isPage: isCustomMapSender, isTerrain: (sender: Sender) => customPage(sender, ['terrain/terrain.html']),
         isEditor: privateEditor, isAccess: createPackagedPageMatcher(ext, ['custom-overlay/access.html']),
         trustedActions, action: TrustedActions.ACTIONS.CUSTOM_LAYER_ACCESS,
         refreshAction: TrustedActions.ACTIONS.CUSTOM_LAYER_REFRESH } as unknown as Parameters<typeof createCustomLayerRelay>[0]);
@@ -3923,7 +3929,7 @@ type DraftMap = Record<string, DraftRecord>;
     const buddyCache = createBuddyCacheStore({ storage: ext.storage.local, now });
     const {
         isOptionsPageUrl, forgetBetaSettingsTab, registerBetaSettingsTab, openBetaSettings, openDraftsManager,
-    } = createOptionsTabRoutes({ ext, isPeakbaggerSender, isExtensionPage, trustedActions, publicFailure, readMap, mutateMap });
+    } = createOptionsTabRoutes({ ext, isPeakbaggerSender, isCustomMapSender: isPeakMapSender, isExtensionPage, trustedActions, publicFailure, readMap, mutateMap });
 
     ext.runtime.onMessage.addListener((message: WorkerMessage, sender: Sender, sendResponse: (response: unknown) => void) => {
         const run = async () => {
@@ -4000,12 +4006,12 @@ type DraftMap = Record<string, DraftRecord>;
                 return type === Ignored.MUTATE_MESSAGE
                     ? ignoredMutations.mutate(message.mutation)
                     : ignoredMutations.preference(message.favoritesOnly);
-            case 'SETTINGS_PATCH':
-                // Settings and favorites share one sender gate: extension pages
-                // and the Peakbagger content scripts. Nothing else runs
-                // extension code, so the worker's mutation routes fail closed
-                // rather than trusting whatever reaches runtime messaging.
-                if (!isExtensionPage(sender) && !isPeakbaggerSender(sender)) {
+            case 'SETTINGS_PATCH': {
+                // The map can consent to terrain and remember its layer controls.
+                const keys = message.patch && typeof message.patch === 'object' && !Array.isArray(message.patch)
+                    ? Object.keys(message.patch) : [];
+                const standalonePatch = isPeakMapSender(sender) && keys.length > 0 && keys.every(key => peakMapSettings.has(key));
+                if (!isExtensionPage(sender) && !isPeakbaggerSender(sender) && !standalonePatch) {
                     return {
                         ok: false,
                         error: {
@@ -4015,6 +4021,7 @@ type DraftMap = Record<string, DraftRecord>;
                     };
                 }
                 return { ok: true, settings: await Settings.applyPatch(message.patch, { onlyIfUnset: message.onlyIfUnset === true }) };
+            }
             case FavoritesStore.MESSAGE_TYPE:
                 if (!isExtensionPage(sender) && !isPeakbaggerSender(sender)) {
                     return {

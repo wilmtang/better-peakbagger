@@ -11,8 +11,8 @@ export interface PackagedPageExtension {
 export interface PackagedPageSender {
     id?: string;
     url?: string;
-    frameId?: number | null;
-    tab?: { id?: number | null } | null;
+    frameId?: unknown;
+    tab?: { id?: unknown } | null;
 }
 
 export type PackagedPageMatcher = (sender: PackagedPageSender | null | undefined) => boolean;

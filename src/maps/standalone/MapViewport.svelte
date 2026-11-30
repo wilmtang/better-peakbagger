@@ -2,66 +2,97 @@
 <!-- SPDX-License-Identifier: AGPL-3.0-or-later -->
 <script lang="ts">
     import { onMount, type Snippet } from 'svelte';
-    import type { PeakMapState } from './peak-map-state.ts';
-    import { coordinateLabel } from './peak-map-state.ts';
+    import { coordinateLabel, type PeakMapState, type MapControlActions } from './peak-map-state.ts';
+    import { initialPeakBasemap } from './peak-map-basemaps.ts';
+    import MapControls from './MapControls.svelte';
 
     interface Props {
         readonly state: PeakMapState;
+        readonly actions: MapControlActions;
         readonly onHost: (host: HTMLElement) => void;
         readonly onLoad: (event: MouseEvent) => void;
         readonly onRetry: (event: MouseEvent) => void;
-        readonly onZoom: (delta: number) => void;
-        readonly children?: Snippet;
+        readonly onRetryGraphics: (event: MouseEvent) => void;
+        readonly tools?: Snippet;
     }
 
-    const { state, onHost, onLoad, onRetry, onZoom, children }: Props = $props();
-    const credits: Record<string, [string, string]> = {
-        noaa: ['NOAA NOHRSC', 'https://www.nohrsc.noaa.gov/nsa/'],
-        slope: ['USGS 3DEP', 'https://www.usgs.gov/3d-elevation-program'],
-        blm: ['USGS PAD-US 4.1', 'https://www.usgs.gov/programs/gap-analysis-project/science/pad-us-data-overview'],
-        ab: ['Alberta Crown parcels', 'https://geospatial.alberta.ca/arcgis/rest/services/Hosted/Land_use_owndership_NN_project/FeatureServer/10'],
-    };
+    const { state: model, actions, onHost, onLoad, onRetry, onRetryGraphics, tools }: Props = $props();
+    const initialBase = $derived(initialPeakBasemap(model.settings?.rememberMapLayer ? model.settings.mapLastLayer : null));
+    const loadingGraphics = $derived(model.webgl === 'starting');
+    const graphicsError = $derived(model.webgl === 'unavailable' || model.webgl === 'lost' || model.webgl === 'error' || model.graphicsRetrying);
     let host: HTMLElement;
+    let now = $state(Date.now());
+    const retryAt = $derived(model.basemap?.retryAt ?? 0);
+    const retryBlocked = $derived(retryAt > now);
+    const terrainBlocked = $derived(model.terrainRetryAt > now);
+    const terrainVisible = $derived(model.webgl === 'ready' && model.terrain === 'terrain');
+    let hintSeen = false;
+    let showHint = $state(false);
+    $effect(() => {
+        const deadlines = [retryAt, model.terrainRetryAt].filter(value => value > now);
+        if (!deadlines.length) return;
+        const timer = setTimeout(() => { now = Date.now(); }, Math.max(0, Math.min(...deadlines) - Date.now() + 1));
+        return () => clearTimeout(timer);
+    });
+    $effect(() => {
+        if (!terrainVisible || hintSeen) return;
+        hintSeen = true; showHint = true;
+        const dismiss = () => { showHint = false; };
+        const timer = setTimeout(dismiss, 8000);
+        host.addEventListener('pointerdown', dismiss, { once: true });
+        host.addEventListener('wheel', dismiss, { once: true, passive: true });
+        host.addEventListener('keydown', dismiss, { once: true });
+        return () => {
+            clearTimeout(timer); dismiss();
+            host.removeEventListener('pointerdown', dismiss); host.removeEventListener('wheel', dismiss); host.removeEventListener('keydown', dismiss);
+        };
+    });
     onMount(() => { onHost(host); });
 </script>
 
-<div class="map-viewport" class:map-live={state.authorized}>
-    <div class="map-canvas" bind:this={host}></div>
-    {#if !state.authorized}
+<div id="bpb-map-viewport" class="map-viewport" data-terrain={model.terrain} data-basemap={model.basemap?.active?.id}>
+    <div class="map-canvas" bind:this={host} inert={model.webgl !== 'ready'}></div>
+    {#if model.webgl === 'idle' || loadingGraphics && !graphicsError}
         <div class="map-start">
             <div class="map-start-card">
-                <h2>{state.customStart ? 'Custom starting point' : 'Mount Rainier'}</h2>
-                {#if state.customStart}<p>{coordinateLabel(state.start.lat, state.start.lon)}</p>{/if}
-                <p>Maptoolkit and Mapterhorn provide the hiking map. Peak locations and Peakbagger links come from a local Wikidata catalog.</p>
-                <button type="button" class="panel-button primary" onclick={onLoad}>Load hiking map</button>
+                <h2>{model.customStart ? 'Custom starting point' : 'Mount Rainier'}</h2>
+                {#if model.customStart}<p>{coordinateLabel(model.start.lat, model.start.lon)}</p>{/if}
+                <p>The starting map comes from {initialBase.provider}. Peak locations and Peakbagger links come from Wikidata.</p>
+                <button type="button" class="panel-button primary" aria-disabled={loadingGraphics} onclick={onLoad}>Load map</button>
             </div>
         </div>
-    {:else}
-        <div class="map-zoom" aria-label="Map zoom">
-            <button type="button" class="map-button icon-button" aria-label="Zoom in" onclick={() => onZoom(1)}>+</button>
-            <button type="button" class="map-button icon-button" aria-label="Zoom out" onclick={() => onZoom(-1)}>−</button>
-        </div>
-        {#if state.basemap?.kind !== 'ready'}
-            <div class="map-notice">
-                <p role="status">{state.basemap?.kind === 'unsupported' ? 'Map drawing is unavailable. Use the peak list to explore this area.'
-                    : state.basemap?.kind === 'unavailable' ? state.retryBlocked ? 'Map service is busy.' : 'Hiking map unavailable.'
-                    : 'Loading hiking map…'}</p>
-                {#if state.basemap?.kind === 'unavailable' || state.recovering}
-                    <button class="map-button" type="button" aria-disabled={state.retryBlocked || state.basemap?.kind === 'loading'}
-                        onclick={onRetry}>Retry map</button>
-                {/if}
+    {:else if graphicsError}
+        <div class="map-start">
+            <div class="map-start-card">
+                <h2>Map unavailable</h2>
+                <p role="status">{loadingGraphics ? 'Starting map graphics…'
+                    : model.webgl === 'lost' ? 'The map lost its WebGL connection. Retry to reopen it.'
+                    : model.webgl === 'unavailable' ? 'This map requires WebGL 2. Check that graphics acceleration is enabled in your browser.'
+                    : 'The map couldn’t start. Retry to reopen it.'}</p>
+                <button class="panel-button map-graphics-retry" type="button" aria-disabled={loadingGraphics} onclick={onRetryGraphics}>Retry map</button>
             </div>
-        {/if}
-        <footer class="map-attribution">
-            {#if state.basemap?.kind === 'ready' || state.basemap?.kind === 'loading'}
-                <a href="https://www.maptoolkit.com/copyright/" target="_blank" rel="noopener noreferrer"><img src="../images/maptoolkit-attribution.png" alt="© Maptoolkit" width="56" height="18"></a>
-                <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener noreferrer">© OpenStreetMap</a>
-                <a href="https://mapterhorn.com/attribution/" target="_blank" rel="noopener noreferrer">Mapterhorn</a>
-            {/if}
-            {#each state.credits as id (id)}
-                {#if credits[id]}<a href={credits[id][1]} target="_blank" rel="noopener noreferrer">{credits[id][0]}</a>{/if}
-            {/each}
-        </footer>
+        </div>
     {/if}
-    {@render children?.()}
+
+    <MapControls state={model} {actions} {tools} {terrainBlocked} />
+    {#if model.webgl === 'ready'}
+        <div class="map-feedback">
+            {#if model.terrain === 'loading' || model.terrain === 'unavailable'}
+                <p class="map-notice" role="status">{model.terrain === 'loading' ? 'Loading 3D terrain…' : terrainBlocked ? 'Terrain service is busy. Try again later.' : '3D terrain unavailable.'}</p>
+            {/if}
+            {#if model.inspecting}
+                <p class="map-notice inspect-instruction" role="status">Select a point on the map or press Enter.</p>
+            {/if}
+            {#if showHint && !model.inspecting}<p class="map-notice map-gesture-hint">Drag to pan · scroll to zoom · right-drag to tilt</p>{/if}
+            {#if model.basemap?.kind !== 'ready'}
+                <div class="map-notice" class:map-base-recovery={model.basemap?.kind === 'unavailable' || model.recovering}>
+                    <p role="status">{model.basemap?.kind === 'unavailable' ? retryBlocked ? 'Map service is busy.'
+                        : model.basemap.selected.name + ' unavailable.' : 'Loading base map…'}</p>
+                    {#if model.basemap?.kind === 'unavailable' || model.recovering}
+                        <button class="map-button map-basemap-retry" type="button" aria-disabled={retryBlocked || model.basemap?.kind === 'loading'} onclick={onRetry}>Retry map</button>
+                    {/if}
+                </div>
+            {/if}
+        </div>
+    {/if}
 </div>

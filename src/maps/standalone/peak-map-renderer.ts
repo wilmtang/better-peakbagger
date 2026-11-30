@@ -2,218 +2,187 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 import * as maplibre from 'maplibre-gl';
-import type { GeoJSONSource, MapMouseEvent, RequestParameters, StyleSpecification } from 'maplibre-gl';
+import type { MapMouseEvent, StyleSpecification } from 'maplibre-gl';
 import { createVisibleDeadline } from '../../ui/visible-deadline.ts';
-import { terrainStyle } from '../../terrain/terrain-style.ts';
+import { createTerrainSearchPin, TERRAIN_SEARCH_PIN_LAYER } from '../../terrain/terrain-search-pin.ts';
 import { MAP_MAX_LATITUDE } from '../coordinate-parse.ts';
-import { MAPTOOLKIT_BASEMAP } from '../vector-basemap.ts';
-import { vectorMapAvailability } from '../vector-map-availability.ts';
-import { createVectorMapRequest, VECTOR_PROTOCOL, vectorRequestUrl } from '../vector-map-request.ts';
 import type { InspectionPoint } from '../map-layer-inspection.ts';
+import { readMapPoint } from '../map-location-menu.ts';
 import { normalizeLongitude, PEAK_MAP_ZOOM, type CatalogPeak, type PeakBounds } from './peak-catalog.ts';
+import { createPeakBasemaps, peakMapRequest, type BasemapStatus, type PeakBasemap } from './peak-map-basemaps.ts';
+import { createPeakTerrain, type TerrainMode } from './peak-map-terrain.ts';
 
 export type MapPoint = { lat: number; lon: number };
-export type BaseMapStatus = { kind: 'loading' | 'ready' | 'unavailable' | 'unsupported'; retryAt?: number };
-type Camera = { bounds: PeakBounds; zoom: number };
-
+export type PeakMapCamera = { center: MapPoint; bounds: PeakBounds; zoom: number };
+export const isMapGPUError = (error: unknown) => error instanceof maplibre.GPUInitializationError;
 interface RendererOptions {
     host: HTMLElement;
     start: MapPoint;
+    zoom?: number;
     workerUrl: string;
+    initialBasemap: PeakBasemap;
+    baseCooldowns: Map<string, number>;
+    terrainRetryAt: number;
+    onReady: () => void;
+    onStartupError: () => void;
+    onLost: () => void;
     onMoving: (zoom: number, layout: boolean) => void;
-    onCamera: (camera: Camera) => void;
+    onCamera: (camera: PeakMapCamera) => void;
     onZoomBelowPeaks: () => void;
-    onStatus: (status: BaseMapStatus) => void;
+    onStatus: (status: BasemapStatus) => void;
+    onBasemap: (choice: PeakBasemap) => void;
+    onTerrain: (mode: TerrainMode, retryAt: number) => void;
+    onBearing: (bearing: number) => void;
     onContext: (point: InspectionPoint, invoker: HTMLElement) => void;
     onPick: (ids: number[], point: InspectionPoint) => void;
     keepPointVisible: () => InspectionPoint | null;
 }
 
 const EMPTY_STYLE: StyleSpecification = { version: 8, sources: {}, layers: [] };
-const PEAKS = 'bpb-peaks', SELECTED = 'bpb-peaks-selected';
 const HIT_RADIUS = 12;
-const overlayTile = /^bpb-overlay:\/\/(?:land|snow|slope)\/\d+\/\d+\/\d+\/\d+$/;
-const emptyCollection = () => ({ type: 'FeatureCollection' as const, features: [] });
 
-function drawPoint(kind: 'inspection' | 'search' | 'summit') {
+function drawPoint(kind: 'inspection' | 'summit') {
     const element = document.createElement('div');
-    element.className = `map-mark map-mark--${kind}`;
+    element.className = 'map-mark map-mark--' + kind;
     element.setAttribute('aria-hidden', 'true');
-    return new maplibre.Marker({ element, offset: kind === 'summit' ? [0, -29] : [0, 0] });
+    return new maplibre.Marker({ element, opacityWhenCovered: 1, offset: kind === 'summit' ? [0, -29] : [0, 0] });
 }
 
 export function createPeakMapRenderer(options: RendererOptions) {
-    const { host, start, workerUrl, onStatus } = options;
-    let disposed = false, suspended = false, canPick = false, mode = false, awaitingTiles = false, checkingView = false;
-    let attempt = 0, retryAt = 0, sourceIds: string[] = [];
-    let controller: AbortController | null = null;
-    let delay: ReturnType<typeof createVisibleDeadline> | null = null;
-    const requests = new Set<AbortController>();
+    const { host, start, workerUrl } = options;
+    let active = true, ready = false, disposed = false, canPick = false, inspecting = false;
     let map: maplibre.Map;
     try {
         maplibre.setWorkerUrl(workerUrl);
         map = new maplibre.Map({
-            container: host, style: EMPTY_STYLE, center: [start.lon, start.lat], zoom: PEAK_MAP_ZOOM,
-            maxZoom: 19, maxPitch: 0, dragRotate: false, touchPitch: false,
+            container: host, style: EMPTY_STYLE, center: [start.lon, start.lat], zoom: options.zoom ?? PEAK_MAP_ZOOM,
+            maxZoom: 19, maxPitch: 0, dragRotate: false, touchPitch: false, pitchWithRotate: true,
             attributionControl: false, trackResize: false, fadeDuration: 0,
-            transformRequest: url => (overlayTile.test(url) ? { url } : {
-                url: vectorRequestUrl(url), credentials: 'omit', referrerPolicy: 'no-referrer',
-            }) as RequestParameters,
+            transformRequest: peakMapRequest,
         });
     } catch (error) {
         host.replaceChildren();
         throw error;
     }
     const canvas = map.getCanvas();
-    canvas.setAttribute('aria-label', 'Hiking map. Use arrow keys to move and the context menu key to inspect the center.');
+    let startup = createVisibleDeadline(host.ownerDocument, 15000, failStartup);
+    function failStartup() {
+        if (!active || ready || disposed) return;
+        active = false; startup.clear(); options.onStartupError();
+    }
+    canvas.setAttribute('aria-label', 'Peak map. Use arrow keys to move and the context menu key to inspect the center.');
     map.touchZoomRotate.disableRotation();
     map.keyboard.disableRotation();
-    const markers = { inspection: drawPoint('inspection'), search: drawPoint('search'), summit: drawPoint('summit') };
-    let peaks: CatalogPeak[] = [], selected: number | null = null, search: MapPoint | null = null;
+    const basemaps = createPeakBasemaps({ map, maplibre, initial: options.initialBasemap, before: TERRAIN_SEARCH_PIN_LAYER, cooldowns: options.baseCooldowns,
+        onStatus: options.onStatus, onCommit: options.onBasemap });
+    const terrain = createPeakTerrain(map, maplibre, options.onTerrain, options.terrainRetryAt);
+    const markers = { inspection: drawPoint('inspection'), summit: drawPoint('summit') };
+    const peakMarkers = new Map<number, maplibre.Marker>();
+    let peaks: CatalogPeak[] = [], selected: number | null = null, searchInvoker: HTMLElement | null = null;
+    const search = createTerrainSearchPin({
+        reducedMotion: () => matchMedia('(prefers-reduced-motion: reduce)').matches,
+        post(_type, data) {
+            const point = readMapPoint(data), source = searchInvoker ?? canvas;
+            searchInvoker = null;
+            if (point && active && ready) options.onContext(point, source);
+        },
+    });
 
     const paintPeaks = () => {
-        const points = map.getZoom() >= PEAK_MAP_ZOOM ? peaks : [];
-        const source = map.getSource<GeoJSONSource>(PEAKS);
-        if (!source) return;
-        source.setData({ type: 'FeatureCollection', features: points.map(peak => ({
-            type: 'Feature', id: peak.id, geometry: { type: 'Point', coordinates: [peak.longitude, peak.latitude] },
-            properties: { peakId: peak.id, selected: selected === peak.id },
-        })) });
-        const peak = points.find(candidate => candidate.id === selected);
-        markers.summit.remove();
-        if (peak) {
-            markers.summit.getElement().textContent = peak.name;
-            markers.summit.setLngLat([peak.longitude, peak.latitude]).addTo(map);
+        if (!ready) return;
+        const visible = map.getZoom() >= PEAK_MAP_ZOOM ? peaks : [];
+        const ids = new Set(visible.map(peak => peak.id));
+        for (const [id, marker] of peakMarkers) if (!ids.has(id)) { marker.remove(); peakMarkers.delete(id); }
+        for (const peak of visible) {
+            let marker = peakMarkers.get(peak.id);
+            if (!marker) {
+                const element = document.createElement('div');
+                element.className = 'map-peak-dot'; element.dataset.peakId = String(peak.id);
+                element.setAttribute('aria-hidden', 'true');
+                // Use the native terrain map's billboard approach. A coplanar
+                // circle can vanish into the mesh while layer queries still hit it.
+                marker = new maplibre.Marker({ element, opacityWhenCovered: 1, subpixelPositioning: true })
+                    .setLngLat([peak.longitude, peak.latitude]).addTo(map);
+                peakMarkers.set(peak.id, marker);
+            }
+            marker.getElement().dataset.selected = String(peak.id === selected);
         }
+        const peak = visible.find(candidate => candidate.id === selected);
+        if (!peak) { markers.summit.remove(); return; }
+        const label = markers.summit.getElement();
+        label.textContent = peak.name;
+        markers.summit.setLngLat([peak.longitude, peak.latitude]);
+        if (!label.isConnected) markers.summit.addTo(map);
     };
-    const install = () => {
-        if (map.getSource(PEAKS)) return;
-        map.addSource(PEAKS, { type: 'geojson', data: emptyCollection() });
-        map.addLayer({ id: PEAKS, type: 'circle', source: PEAKS, minzoom: PEAK_MAP_ZOOM, paint: {
-            'circle-radius': 5, 'circle-color': '#ffc45d',
-            'circle-stroke-color': '#59400e', 'circle-stroke-width': 1.5,
-        } });
-        map.addLayer({ id: SELECTED, type: 'circle', source: PEAKS, minzoom: PEAK_MAP_ZOOM,
-            filter: ['==', ['get', 'selected'], true], paint: {
-                'circle-radius': 8, 'circle-color': '#ffd174', 'circle-stroke-color': '#264330', 'circle-stroke-width': 2,
-            } });
-        paintPeaks();
-    };
-    const camera = (): Camera => {
-        const bounds = map.getBounds();
-        return { zoom: map.getZoom(), bounds: {
+    const camera = (): PeakMapCamera => {
+        const bounds = map.getBounds(), center = map.getCenter();
+        return { center: { lat: center.lat, lon: normalizeLongitude(center.lng) }, zoom: map.getZoom(), bounds: {
             west: bounds.getWest(), east: bounds.getEast(),
             south: Math.max(-MAP_MAX_LATITUDE, bounds.getSouth()), north: Math.min(MAP_MAX_LATITUDE, bounds.getNorth()),
         } };
     };
-    const stopRequests = () => {
-        attempt++;
-        delay?.clear(); delay = null; awaitingTiles = false; checkingView = false;
-        controller?.abort(); controller = null;
-        for (const item of requests) item.abort();
-        requests.clear();
-    };
-    const fail = (error?: unknown) => {
-        if (disposed || suspended) return;
-        const limit = (error as { retryAt?: number } | undefined)?.retryAt;
-        if (typeof limit === 'number' && Number.isFinite(limit)) retryAt = Math.max(retryAt, limit);
-        stopRequests();
-        sourceIds = [];
-        map.setStyle(EMPTY_STYLE, { diff: false });
-        onStatus({ kind: 'unavailable', retryAt });
-    };
-    maplibre.addProtocol(VECTOR_PROTOCOL, (request, owner) => {
-        if (disposed || suspended || !sourceIds.length) return Promise.reject(new DOMException('Map inactive.', 'AbortError'));
-        const generation = attempt;
-        const vectorRequest = createVectorMapRequest({ onRateLimit: error => {
-            if (generation === attempt && !owner.signal.aborted) fail(error);
-        } });
-        requests.add(owner);
-        return vectorRequest(request, owner).finally(() => requests.delete(owner));
+    map.once('load', () => {
+        if (disposed) return;
+        startup.clear();
+        search.install(map);
+        map.addControl(new maplibre.ScaleControl({ maxWidth: 120, unit: 'metric' }), 'bottom-left');
+        ready = true; paintPeaks();
+        if (active) { options.onReady(); basemaps.start(); options.onCamera(camera()); }
     });
-    const inspectTiles = (progress = false) => {
-        if ((!awaitingTiles && !checkingView) || !map.getSource(PEAKS)) return;
-        if (progress && !awaitingTiles || !progress && !map.areTilesLoaded()) return;
-        try {
-            const style = { tileManagers: Object.fromEntries(sourceIds.map(id => [id, map.style?.tileManagers?.[id]]).filter(([, value]) => value)) };
-            const center = map.getCenter();
-            const availability = vectorMapAvailability({ style }, progress ? { center: [center.lat, normalizeLongitude(center.lng)] } : {});
-            if (!availability.usable) { if (!progress) fail(); return; }
-            delay?.clear(); delay = null; checkingView = false;
-            if (awaitingTiles) { awaitingTiles = false; onStatus({ kind: 'ready' }); }
-        } catch (error) { fail(error); }
-    };
-    const load = () => {
-        if (disposed || suspended || controller || retryAt > Date.now()) return;
-        onStatus({ kind: 'loading' });
-        const generation = ++attempt, owner = new AbortController();
-        controller = owner;
-        const basemap = MAPTOOLKIT_BASEMAP;
-        const fetchStyle = globalThis.fetch.bind(globalThis);
-        const loader = terrainStyle.createVectorStyleLoader({
-            styleUrl: basemap.styleUrl, basemap,
-            fetch: (url, init) => fetchStyle(url, { ...init,
-                signal: init?.signal ? AbortSignal.any([init.signal, owner.signal]) : owner.signal,
-            }),
-        });
-        void loader.load().then(style => {
-            if (generation !== attempt || disposed || suspended) return;
-            controller = null;
-            sourceIds = Object.keys(style.sources);
-            awaitingTiles = true;
-            delay = createVisibleDeadline(host.ownerDocument, 15000, fail);
-            map.setStyle(terrainStyle.renderingStyle(style) as unknown as StyleSpecification, { diff: false });
-        }).catch(error => { if (generation === attempt) fail(error); });
-    };
     const toInspection = (x: number, y: number) => {
         const { lat, lng } = map.unproject([x, y]);
         const rect = canvas.getBoundingClientRect();
         return { x: x + rect.left, y: y + rect.top, latitude: Math.max(-90, Math.min(90, lat)), longitude: normalizeLongitude(lng) };
     };
-    const inspectCenter = (invoker = canvas) => options.onContext(toInspection(canvas.clientWidth / 2, canvas.clientHeight / 2), invoker);
-    const context = (event: MouseEvent) => {
-        event.preventDefault();
-        const rect = canvas.getBoundingClientRect();
-        options.onContext(toInspection(event.clientX - rect.left, event.clientY - rect.top), canvas);
+    const context = (event: MapMouseEvent) => {
+        if (!active || !ready || event.originalEvent.target && event.originalEvent.target !== canvas) return;
+        options.onContext(toInspection(event.point.x, event.point.y), canvas);
     };
     const click = (event: MapMouseEvent) => {
-        if (event.originalEvent.ctrlKey) return; // Control-click is a context gesture on macOS.
+        if (!active || !ready) return;
+        if (event.originalEvent.ctrlKey) { event.preventDefault(); return; }
         const { x, y } = event.point;
         const point = toInspection(x, y);
-        if (mode) { options.onContext(point, canvas); return; }
-        if (!canPick || !map.getLayer(PEAKS) || map.getZoom() < PEAK_MAP_ZOOM) return;
-        const ids = new Set(map.queryRenderedFeatures([[x - HIT_RADIUS, y - HIT_RADIUS], [x + HIT_RADIUS, y + HIT_RADIUS]],
-            { layers: [PEAKS] }).map(feature => feature.properties.peakId as number));
-        if (ids.size) options.onPick([...ids], point);
+        if (inspecting) { event.preventDefault(); options.onContext(point, canvas); return; }
+        if (search.click(event)) { event.preventDefault(); return; }
+        if (!canPick || map.getZoom() < PEAK_MAP_ZOOM) return;
+        const hits: number[] = [];
+        for (const [id, marker] of peakMarkers) {
+            const rect = marker.getElement().getBoundingClientRect();
+            if (Math.hypot(point.x - rect.left - rect.width / 2, point.y - rect.top - rect.height / 2) <= HIT_RADIUS) hits.push(id);
+        }
+        if (hits.length) { event.preventDefault(); options.onPick(hits, point); }
     };
     const keydown = (event: KeyboardEvent) => {
-        if (event.key === 'ContextMenu' || event.key === 'F10' && event.shiftKey || event.key === 'Enter' && mode) {
-            event.preventDefault(); event.stopPropagation(); inspectCenter();
+        if (!active || !ready) return;
+        if (event.key === 'ContextMenu' || event.key === 'F10' && event.shiftKey || event.key === 'Enter' && inspecting) {
+            event.preventDefault(); event.stopPropagation();
+            options.onContext(toInspection(canvas.clientWidth / 2, canvas.clientHeight / 2), canvas);
         }
     };
-    canvas.addEventListener('contextmenu', context);
+    map.on('contextmenu', context);
     canvas.addEventListener('keydown', keydown);
+    map.on('error', event => {
+        if (!ready && !('sourceId' in event)) failStartup();
+    });
+    map.on('webglcontextlost', () => {
+        if (!active || disposed) return;
+        active = false; canPick = false; search.cancel(); options.onLost(); host.inert = true;
+    });
     map.on('click', click);
-    map.on('style.load', install);
-    map.on('idle', () => { inspectTiles(); });
-    map.on('render', () => { inspectTiles(true); });
+    map.on('rotate', () => { if (active) options.onBearing(map.getBearing()); });
     map.on('zoom', () => {
-        if (map.getZoom() < PEAK_MAP_ZOOM) { markers.summit.remove(); canPick = false; options.onZoomBelowPeaks(); }
+        if (active && map.getZoom() < PEAK_MAP_ZOOM) { markers.summit.remove(); canPick = false; options.onZoomBelowPeaks(); }
     });
     map.on('movestart', event => {
-        if (suspended) return;
-        canPick = false;
-        options.onMoving(map.getZoom(), 'layout' in event && event.layout === true);
+        if (!active || !ready) return;
+        const layout = 'layout' in event && event.layout === true;
+        if (!layout) canPick = false;
+        options.onMoving(map.getZoom(), layout);
     });
-    map.on('moveend', () => {
-        if (suspended) return;
-        checkingView = sourceIds.length > 0;
-        options.onCamera(camera());
-    });
-    canvas.addEventListener('webglcontextlost', () => { stopRequests(); onStatus({ kind: 'unsupported' }); });
-    canvas.addEventListener('webglcontextrestored', () => { sourceIds = []; load(); });
+    map.on('moveend', () => { if (active && ready) options.onCamera(camera()); });
     const observer = new ResizeObserver(() => {
-        if (suspended || disposed) return;
+        if (!active || !ready) return;
         map.resize({ layout: true });
         const point = options.keepPointVisible();
         if (point) {
@@ -226,15 +195,25 @@ export function createPeakMapRenderer(options: RendererOptions) {
         options.onCamera(camera());
     });
     observer.observe(host);
+    function searchPadding() {
+        const viewport = host.parentElement!, canvasRect = canvas.getBoundingClientRect();
+        const top = viewport.querySelector('.map-top-controls')?.getBoundingClientRect();
+        const navigation = viewport.querySelector('.map-navigation')?.getBoundingClientRect();
+        const footer = viewport.querySelector('.map-attribution')?.getBoundingClientRect();
+        const controlsToSide = navigation && navigation.height > navigation.width;
+        return { left: 24, top: Math.max(24, (top?.bottom ?? canvasRect.top) - canvasRect.top + 8),
+            right: controlsToSide ? Math.max(24, canvasRect.right - navigation.left + 8) : 24,
+            bottom: Math.max(24, canvasRect.bottom - (controlsToSide ? footer?.top ?? canvasRect.bottom : navigation?.top ?? canvasRect.bottom) + 8) };
+    }
     return {
-        map, canvas, camera, load, inspectCenter,
+        map, maplibre, canvas, camera, basemaps, terrain,
         project(point: InspectionPoint) {
             const center = map.getCenter().lng;
             const projected = map.project([center + normalizeLongitude(point.longitude - center), point.latitude]);
             const rect = canvas.getBoundingClientRect();
             return { x: rect.left + projected.x, y: rect.top + projected.y };
         },
-        setMode(value: boolean) { mode = value; canvas.dataset.inspecting = String(value); },
+        setMode(value: boolean) { inspecting = value; canvas.dataset.inspecting = String(value); },
         setPeaks(next: CatalogPeak[], id: number | null, interactive: boolean) {
             canPick = interactive;
             if (peaks === next && selected === id) return;
@@ -242,29 +221,28 @@ export function createPeakMapRenderer(options: RendererOptions) {
         },
         markPoint(point: InspectionPoint | null) {
             markers.inspection.remove();
-            if (point) markers.inspection.setLngLat([point.longitude, point.latitude]).addTo(map);
+            if (point && active) markers.inspection.setLngLat([point.longitude, point.latitude]).addTo(map);
         },
-        go(point: MapPoint) {
-            search = point;
-            markers.search.setLngLat([point.lon, point.lat]).addTo(map);
-            map.jumpTo({ center: [point.lon, point.lat], zoom: Math.max(map.getZoom(), PEAK_MAP_ZOOM) });
+        pin(point: MapPoint | null, summit: MapPoint | null = null, source?: HTMLElement | null) {
+            searchInvoker = source ?? null;
+            search.set({ coordinates: point ? [point.lon, point.lat] : null, summit: summit ? [summit.lon, summit.lat] : null, focus: !!source, padding: source ? searchPadding() : null });
         },
-        clearSearch() { search = null; markers.search.remove(); },
         zoom(delta: number) { map.jumpTo({ zoom: map.getZoom() + delta }); },
         zoomToPeaks() { map.jumpTo({ zoom: PEAK_MAP_ZOOM }); },
+        north() { map.easeTo({ bearing: 0, pitch: 0, duration: matchMedia('(prefers-reduced-motion: reduce)').matches ? 0 : 600 }, { layout: true }); },
         suspend() {
-            suspended = true; map.stop(); stopRequests();
-            sourceIds = []; map.setStyle(EMPTY_STYLE, { diff: false });
+            active = false; startup.clear(); search.cancel(); map.stop(); basemaps.suspend(); terrain.reset();
         },
         resume() {
-            suspended = false; map.resize({ layout: true }); options.onCamera(camera());
-            if (search) markers.search.setLngLat([search.lon, search.lat]).addTo(map);
-            if (retryAt > Date.now()) onStatus({ kind: 'unavailable', retryAt });
-            else load();
+            active = true;
+            if (ready) { map.resize({ layout: true }); options.onReady(); basemaps.start(); options.onCamera(camera()); }
+            else startup = createVisibleDeadline(host.ownerDocument, 15000, failStartup);
         },
         dispose() {
-            disposed = true; stopRequests(); observer.disconnect(); map.remove();
-            maplibre.removeProtocol(VECTOR_PROTOCOL);
+            disposed = true; active = false; startup.clear(); observer.disconnect(); search.dispose();
+            for (const marker of peakMarkers.values()) marker.remove();
+            markers.summit.remove(); markers.inspection.remove();
+            basemaps.dispose(); terrain.dispose(); map.remove();
         },
     };
 }

@@ -10,13 +10,17 @@ import { SENTINEL_MIN_ZOOM } from './sentinel-core.ts';
 import { registerLayerInspection, notifyLayerInspection } from './map-layer-inspection.ts';
 import type { LayerControlModel, LayerLegendEntry } from './map-layer-inspection.ts';
 
-const LABELS: Record<string, string> = { sentinel: 'Sentinel-2', snow: 'Snow depth', slope: 'Slope angle', land: 'Public lands', snotel: 'SNOTEL stations', wildfire: 'Wildfires' };
-const NAMES: Record<string, string> = { ...LABELS, sentinel: 'Sentinel-2 (experimental)' };
-const LAND_GUIDANCE: Record<string, [string, string]> = {
+export const MAP_LAYER_LABELS: Record<string, string> = { sentinel: 'Sentinel-2', snow: 'Snow depth', slope: 'Slope angle', land: 'Public lands', snotel: 'SNOTEL stations', wildfire: 'Wildfires' };
+export const MAP_LAYER_NAMES: Record<string, string> = { ...MAP_LAYER_LABELS, sentinel: 'Sentinel-2 (experimental)' };
+export const LAND_GUIDANCE: Record<string, [string, string]> = {
     blm: ['BLM camping rules', 'https://www.blm.gov/programs/recreation/camping'],
     bc: ['BC Crown land rules', 'https://www2.gov.bc.ca/gov/content/industry/crown-land-water/crown-land/crown-land-uses'],
     ab: ['Alberta camping rules', 'https://www.alberta.ca/camping-on-public-land'],
 };
+const LABELS = MAP_LAYER_LABELS, NAMES = MAP_LAYER_NAMES;
+export const mapLayerNeedsZoom = (id: string, zoom: number) => id === 'sentinel' ? zoom < SENTINEL_MIN_ZOOM
+    : id === 'snow' ? zoom < OVERLAY_MIN_ZOOM : id === 'wildfire' ? Math.round(zoom) < WILDFIRE_MIN_ZOOM
+        : (id === 'slope' || id === 'land') && Math.round(zoom) < OVERLAY_MIN_ZOOM;
 
 interface ControlOptions {
     document: Document; onToggle?: (id: string, enabled: boolean) => void; onOpacity?: (id: string, opacity: number) => void;
@@ -224,8 +228,7 @@ export function createMapLayerControl({ document: doc, onToggle = () => {}, onOp
         const landTypes = Schema.mapLandTypes(model.landTypes);
         const landEntries = model.statuses?.land?.legendEntries;
         const hasLandTypes = landTypes.length > 0 && (!Array.isArray(landEntries) || landEntries.some(entry => landTypes.includes(entry.value || '')));
-        const needsZoom = (key: string) => typeof model.zoom === 'number' && (key === 'sentinel' ? (model.zoom ?? 0) < SENTINEL_MIN_ZOOM
-            : key === 'snow' ? (model.zoom ?? 0) < OVERLAY_MIN_ZOOM : key === 'wildfire' ? Math.round(model.zoom ?? 0) < WILDFIRE_MIN_ZOOM : (key === 'slope' || key === 'land') && Math.round(model.zoom ?? 0) < OVERLAY_MIN_ZOOM);
+        const needsZoom = (key: string) => typeof model.zoom === 'number' && mapLayerNeedsZoom(key, model.zoom);
         const active = Schema.MAP_OVERLAY_IDS.filter(key => state[key].enabled && model.coverage?.[key] !== false);
         const failed = active.some(key => (key !== 'land' || hasLandTypes) && !needsZoom(key) && (key === 'snotel' || state[key].opacity > 0) && model.statuses?.[key]?.error && !model.statuses[key].permission);
         indicator.dataset.kind = failed ? 'error' : active.length ? 'active' : 'off';

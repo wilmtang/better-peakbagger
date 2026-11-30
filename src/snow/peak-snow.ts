@@ -149,9 +149,10 @@ export function mountPeakSnow({ client: sharedClient, embedded }: { client?: Sno
     }
 
     const client = sharedClient || createSnotelClient({ storage: chrome.storage.local });
-    const mapSource = embedded ? null : createSnotelMapSource({ client, subject, onSelect: (station, nearby) => {
-        if (!enabled()) return;
-        card.dispatchEvent(new Event('bpb:reveal-card'));
+    const mapSource = embedded && !embedded.onReveal ? null : createSnotelMapSource({ client, subject, onSelect: (station, nearby) => {
+        if (embedded ? !settingsReady || !preference.showSnotel || lifecycle?.state !== 'active' || document.hidden : !enabled()) return;
+        if (embedded) embedded.onReveal?.();
+        else card.dispatchEvent(new Event('bpb:reveal-card'));
         // This explicit map action reveals the card even before its lazy load.
         // Keep the ordinary three choices plus the chosen nearby map station.
         if (!cooldown.active()) {
@@ -159,10 +160,15 @@ export function mountPeakSnow({ client: sharedClient, embedded }: { client?: Sno
             noStations = false; observations.hidden = details.hidden = false;
             candidates = nearby.slice(0, 3);
             if (!candidates.some(candidate => candidate.id === station.id)) candidates.push(station);
-            if (!pending || requested?.id !== station.id) { requested = station; void load(station); }
+            if (!pending || requested?.id !== station.id) {
+                requested = station;
+                if (enabled()) void load(station);
+            }
         }
-        card.scrollIntoView({ block: 'start' });
-        select.focus({ preventScroll: true });
+        if (!embedded) {
+            card.scrollIntoView({ block: 'start' });
+            select.focus({ preventScroll: true });
+        }
     } });
     let preference: SettingsData = settings.DEFAULTS, settingsReady = false;
     let candidates: SnotelNearbyStation[] | null = null, current: SnotelView | null = null, requested: SnotelNearbyStation | null = null;
@@ -299,6 +305,7 @@ export function mountPeakSnow({ client: sharedClient, embedded }: { client?: Sno
     };
     const visibility = () => {
         if (embedded) {
+            mapSource?.setEnabled(settingsReady && preference.showSnotel && !document.hidden);
             chart.setEnabled(enabled());
             if (!enabled()) { cancel(); observer?.disconnect(); observer = null; cooldown.suspend(); return; }
             cooldown.resume();
@@ -314,7 +321,7 @@ export function mountPeakSnow({ client: sharedClient, embedded }: { client?: Sno
     const applyPreference = (next: SettingsData) => {
         if (lifecycle?.state === 'disposed') return;
         const wasEnabled = enabled(); preference = next; settingsReady = true;
-        mapSource?.setEnabled(preference.showSnotel);
+        mapSource?.setEnabled(preference.showSnotel && (!embedded || !document.hidden));
         chart.setEnabled(enabled());
         card.hidden = !preference.showSnotel;
         if (row) row.hidden = card.hidden;
@@ -329,7 +336,7 @@ export function mountPeakSnow({ client: sharedClient, embedded }: { client?: Sno
             hostActive = active;
             chart.setEnabled(enabled());
             if (!enabled()) { cancel(); observer?.disconnect(); observer = null; cooldown.suspend(); }
-            else { cooldown.resume(); if (!current || Date.now() - current.data.loadedAt >= 30 * 60_000) beginVisible(); }
+            else { cooldown.resume(); if (!current || requested?.id !== current.station.id || Date.now() - current.data.loadedAt >= 30 * 60_000) beginVisible(); }
         },
     };
 }

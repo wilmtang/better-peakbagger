@@ -24,6 +24,7 @@ export interface BCLandSender {
 export interface BCLandRouteOptions {
     ext: typeof chrome;
     isPeakbaggerSender: (sender: chrome.runtime.MessageSender) => boolean;
+    isStandaloneSender?: (sender: chrome.runtime.MessageSender) => boolean;
     isTerrainSender?: (sender: chrome.runtime.MessageSender) => boolean;
     fetchImpl?: BCLandFetch;
 }
@@ -44,6 +45,7 @@ export interface BCLandPermissionResult {
 export function createBCLandRoutes({
     ext,
     isPeakbaggerSender,
+    isStandaloneSender = () => false,
     isTerrainSender = () => false,
     fetchImpl = globalThis.fetch,
 }: BCLandRouteOptions) {
@@ -54,7 +56,7 @@ export function createBCLandRoutes({
         sender: BCLandSender | null | undefined,
     ): sender is BCLandSender & { tab: { id: number; windowId?: number; url?: string } } =>
         !!sender && typeof sender.tab?.id === 'number' && Number.isInteger(sender.tab.id)
-        && (isPeakbaggerSender(sender as chrome.runtime.MessageSender) || isTerrainSender(sender as chrome.runtime.MessageSender));
+        && (isStandaloneSender(sender as chrome.runtime.MessageSender) || isPeakbaggerSender(sender as chrome.runtime.MessageSender) || isTerrainSender(sender as chrome.runtime.MessageSender));
     const key = (
         message: Record<string, unknown>,
         sender: BCLandSender & { tab: { id: number } },

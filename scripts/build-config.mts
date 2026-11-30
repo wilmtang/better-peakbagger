@@ -60,7 +60,7 @@ export const ENTRIES: BundleEntry[] = [
     { out: 'custom-overlay/editor.js', sources: ['maps/custom-overlay-editor.ts'] },
     { out: 'custom-overlay/access.js', sources: ['maps/custom-layer-access.ts'] },
     { out: 'custom-overlay/access-head.js', sources: ['settings/settings-schema.ts', 'settings/settings.ts', 'theme/panel-theme.ts'] },
-    { out: 'content/custom-overlays-bridge.js', sources: ['maps/custom-overlay-bridge.ts'] },
+    { out: 'content/custom-overlays-bridge.js', sources: ['maps/custom-overlay-bridge-entry.ts'] },
     { out: 'options/garmin.js', sources: ['garmin-settings-page.js'], page: true },
     { out: 'options/inbox.js', sources: ['garmin-inbox-page.js'], page: true },
     { out: 'options/inbox-toolbar-setting.js', sources: ['inbox-toolbar-setting-page.js'], page: true },

@@ -57,6 +57,7 @@ export interface TrustedActionSender {
 export interface TrustedActionOptions {
     storage?: () => TrustedActionStorageArea;
     isPeakbaggerSender?: (sender: TrustedActionSender | null | undefined) => boolean;
+    isCustomMapSender?: (sender: TrustedActionSender | null | undefined) => boolean;
     now?: () => number;
     randomToken?: () => string;
 }
@@ -86,6 +87,7 @@ interface TrustedActionCapability extends TrustedActionIdentity {
 }
 
 const ACTION_SET: ReadonlySet<string> = new Set(Object.values(ACTIONS));
+const CUSTOM_MAP_ACTIONS: ReadonlySet<string> = new Set([ACTIONS.CUSTOM_LAYER_SETTINGS, ACTIONS.CUSTOM_LAYER_ACCESS, ACTIONS.CUSTOM_LAYER_REFRESH]);
 const WORKFLOW_ACTIONS: ReadonlySet<string> = new Set([
     ACTIONS.ASCENT_BACKUP,
     ACTIONS.PROFILE_BACKUP,
@@ -127,6 +129,7 @@ const generation = (value: unknown): string | null => {
 export function createTrustedActions({
     storage,
     isPeakbaggerSender,
+    isCustomMapSender = () => false,
     now = () => Date.now(),
     randomToken = defaultToken,
 }: TrustedActionOptions = {}) {
@@ -136,8 +139,8 @@ export function createTrustedActions({
     const capabilities = new Map<string, TrustedActionCapability>();
     let grantQueue: Promise<unknown> = Promise.resolve();
 
-    const senderIdentity = (sender: TrustedActionSender | null | undefined): TrustedActionIdentity | null => {
-        if (!isPeakbaggerSender(sender)) return null;
+    const senderIdentity = (sender: TrustedActionSender | null | undefined, action: string): TrustedActionIdentity | null => {
+        if (!isPeakbaggerSender(sender) && !(CUSTOM_MAP_ACTIONS.has(action) && isCustomMapSender(sender))) return null;
         const tabId = sender?.tab?.id;
         return typeof tabId === 'number' && Number.isInteger(tabId)
             ? {
@@ -151,7 +154,7 @@ export function createTrustedActions({
         record: TrustedActionCapability,
         sender: TrustedActionSender | null | undefined,
     ): boolean => {
-        const identity = senderIdentity(sender);
+        const identity = senderIdentity(sender, record.action);
         return !!identity && record.tabId === identity.tabId
             && record.frameId === identity.frameId
             && (record.documentId === null || identity.documentId === null
@@ -199,7 +202,7 @@ export function createTrustedActions({
         const msg = asRecord(message);
         const action = msg?.action;
         const actionGeneration = generation(msg?.generation);
-        const identity = senderIdentity(sender);
+        const identity = isAction(action) ? senderIdentity(sender, action) : null;
         if (!identity || !isAction(action) || !actionGeneration) {
             return { ok: false, reason: 'forbidden' };
         }

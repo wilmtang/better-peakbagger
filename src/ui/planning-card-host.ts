@@ -8,6 +8,7 @@ export interface PlanningCardHost {
     headingId: string;
     active: boolean;
     subject: WeatherSummit & { name: string };
+    onReveal?: () => void;
 }
 
 export interface PlanningCardContent {

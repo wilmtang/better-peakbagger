@@ -611,17 +611,27 @@ to Peakbagger. Zoom and viewport lookups run locally. The map sends no viewport
 query or summit-detail request to Peakbagger or Wikidata. Following a source
 link is ordinary browser navigation.
 
-**Load hiking map** starts the Maptoolkit basemap and Mapterhorn relief
-requests described below. Choosing a visible overlay or inspecting a point
-uses the same public tile and point providers. Public lands in this tab
-uses USGS and Alberta coverage. Weather, Summit Cloud Cover and Nearby snow
-start reads when their enabled cards are expanded and visible. The weather
-action in the point readout uses the selected coordinates and provider-model
-elevation. Sun & Moon calculates locally. Existing weather key and SNOTEL
-catalog policies apply.
+**Load map** starts the named starting basemap, usually Esri Topographic.
+Other choices are Esri Satellite, Esri Light Gray and the experimental
+Maptoolkit Hiking map. The selected provider receives tile coordinates for
+the visible area. The experimental basemap also uses Mapterhorn for relief.
+3D requires the existing **3D maps** setting and an explicit switch to 3D.
+After activation, Mapterhorn receives DEM tile requests for the visible area.
+The existing device cache limit applies. Both views require WebGL 2. If it is
+unavailable, the bundled peak list and planning cards can still be used.
 
-Map center, zoom, coordinate input, selection, disclosure and results live
-in the tab. Overlay opacity and land types use the existing synced preference.
+Choosing an overlay or inspecting a point uses the same public tile and point
+providers as the native maps. Public lands uses USGS and Alberta coverage.
+BC parcels require the same optional host access and use the bounded tile
+broker. Custom layers use the existing library and per-tab approval for
+private sources. Weather, Summit Cloud Cover and Nearby snow start reads when
+their enabled cards are expanded and visible. Choosing location weather
+uses the selected coordinates and provider-model elevation. Sun & Moon
+calculates locally. Existing weather key and SNOTEL catalog policies apply.
+
+Map center, zoom, coordinate input, selection, disclosure and results live in
+the tab. Overlay opacity, land types and a remembered compatible Esri basemap
+use their existing settings.
 The map does not request the device location.
 
 ## Optional map overlays and 3D terrain

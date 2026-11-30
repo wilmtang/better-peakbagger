@@ -46,6 +46,7 @@ const targets: Record<string, VerifierCommand[]> = {
     'api-rate-limits': [['verify-api-rate-limits.mts']],
     'ascent-backup-lifecycle': [['verify-ascent-backup-lifecycle.mts']],
     'peak-map-layout': [['verify-peak-map-layout.mts']],
+    'standalone-map': [['verify-standalone-map.mts']],
     'weather-intervals': [['verify-weather-intervals.mts']],
     weather: [['verify-ascent-weather.mts'], ['verify-ascent-weather.mts', '--firefox']],
     'peak-weather': [['verify-ascent-weather.mts', '--peak'], ['verify-ascent-weather.mts', '--peak', '--firefox']],

@@ -79,6 +79,7 @@ export interface CustomRendererOptions {
     pool?: NonNullable<Parameters<typeof createCustomClient>[0]>['pool'];
     onStatus: (id: string, status: CustomOverlayStatus) => void;
     requestWindow?: CustomRendererWindow | null;
+    beforeLayer?: () => string | undefined;
 }
 
 interface CustomErrorFields {
@@ -301,6 +302,7 @@ export function createCustomRenderer({
     pool,
     onStatus,
     requestWindow = initialWin,
+    beforeLayer,
 }: CustomRendererOptions) {
     if (!initialWin) throw new Error('Custom overlay renderer requires a window.');
     const win = initialWin;
@@ -330,7 +332,7 @@ export function createCustomRenderer({
     let canvasBytes = 0;
     let lastUpdate: [readonly CustomRenderSource[], Record<string, unknown>, Record<string, number | undefined>] | null = null;
 
-    const before = (): string | undefined =>
+    const before = (): string | undefined => beforeLayer?.() ??
         terrainMap.getStyle().layers.find(layer =>
             layer.type === 'symbol' || /^(bpb-(?:route|peaks|highlight|fire|snotel))/.test(layer.id))?.id;
 
@@ -1077,6 +1079,7 @@ export function createCustomRenderer({
         report(): void {
             for (const entry of entries.values()) status(entry);
         },
+        reorder: order,
         refresh(): void {
             if (!terrain || !terrainMap.coveringTiles) return;
             for (const entry of entries.values()) {

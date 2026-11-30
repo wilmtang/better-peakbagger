@@ -1681,6 +1681,26 @@ test('worker settings patches serialize and reject unrelated senders', async () 
         'a rejected sender must not reach the feature gate');
 });
 
+test('the top-level standalone map can change its three map preferences', async () => {
+    const harness = createHarness({ settings: { enable3dMap: false, units: 'imperial' } });
+    const map = { url: 'chrome-extension://test-extension/map/peak-map.html', tab: { id: 8 }, frameId: 0 };
+    const patch = (value: Values) => ({ type: 'SETTINGS_PATCH', patch: value });
+    for (const [request, sender] of [
+        [patch({ enable3dMap: true, units: 'metric' }), map],
+        [patch({ enable3dMap: true }), { ...map, frameId: 1 }],
+        [patch({ enable3dMap: true }), { ...map, url: map.url + '.other' }],
+    ] as const) {
+        const reply = await harness.send(request, sender);
+        assert.equal(reply.error.code, 'forbidden');
+        assert.equal(harness.syncValues.bpbSettings.enable3dMap, false);
+    }
+    assert.equal((await harness.send(patch({ enable3dMap: true, mapLastLayer: 'L_AI', bpbMapOverlayOpacityV1: { slope: 58 } }), map)).ok, true);
+    assert.equal(harness.syncValues.bpbSettings.enable3dMap, true);
+    assert.equal(harness.syncValues.bpbSettings.mapLastLayer, 'L_AI');
+    assert.equal((harness.syncValues.bpbSettings.bpbMapOverlayOpacityV1 as Values).slope, 58);
+    assert.equal(harness.syncValues.bpbSettings.units, 'imperial');
+});
+
 test('toolbar capture fails closed when privacy settings cannot be read', async () => {
     const sentinel = 'SYNC_CAPTURE_SETTINGS_SENTINEL';
     const harness = createHarness({ faults: { syncGet: sentinel } });
