@@ -38,6 +38,10 @@
 - [Avalanche forecast links and regional layer](avalanche-forecast-links-and-layer.md)
   — source links implemented; exact zone links and regional overlays remain proposed.
 
+- [Outdoor place search](outdoor-place-search.md)
+  — proposed name and coordinate search with desktop and narrow mocks, a
+  worldwide outdoor place index, and on-device summit results.
+
 - [Owned activity export from Garmin and Strava feeds](activity-feed-export.md)
   — proposed; implementation has not started.
 
