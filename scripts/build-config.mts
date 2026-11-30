@@ -169,6 +169,7 @@ export const COPY_FILES = [
     ['src/maps/standalone/peak-map.html', 'map/peak-map.html'],
     ['src/maps/standalone/peak-map.css', 'map/peak-map.css'],
     ['src/maps/standalone/peak-catalog.json', 'map/peak-catalog.json'],
+    ['src/maps/standalone/peak-search.json', 'map/peak-search.json'],
     ['src/maps/custom-overlay-editor.html', 'custom-overlay/editor.html'],
     ['src/maps/custom-overlay-editor.css', 'custom-overlay/editor.css'],
     ['src/maps/custom-layer-access.html', 'custom-overlay/access.html'],

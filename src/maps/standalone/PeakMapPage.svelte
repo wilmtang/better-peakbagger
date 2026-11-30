@@ -3,25 +3,29 @@
 <script lang="ts">
     import { onMount, tick } from 'svelte';
     import { units } from '../../ui/units.ts';
-    import CoordinateSearch from '../CoordinateSearch.svelte';
     import { describeOffset, summitOffset } from '../coordinate-parse.ts';
     import MapViewport from './MapViewport.svelte';
     import TerrainConsent from './TerrainConsent.svelte';
     import PeakList from './PeakList.svelte';
     import PointReadout from './PointReadout.svelte';
     import PeakDetails from './PeakDetails.svelte';
+    import PlaceDetails from './PlaceDetails.svelte';
+    import PlaceSearch from './PlaceSearch.svelte';
     import LivePeakStatus from './LivePeakStatus.svelte';
     import PeakPlanning from './PeakPlanning.svelte';
     import WeatherCard from './WeatherCard.svelte';
     import type { PeakMapCards } from './peak-map-cards.ts';
-    import { MAX_VIEW_PEAKS } from './peak-catalog.ts';
+    import { MAX_VIEW_PEAKS, type MapPeak } from './peak-catalog.ts';
     import type { MapControlActions, PeakMapState } from './peak-map-state.ts';
-    import type { MapPoint } from './peak-map-renderer.ts';
+    import type { PlaceHit } from './place-search-model.ts';
+    import type { PlaceSearchController } from './place-search.ts';
 
     interface Props {
         readonly model: PeakMapState;
         readonly cards: PeakMapCards;
+        readonly search: PlaceSearchController;
         readonly onForecastHere: () => void;
+        readonly onPlaceForecast: (event: MouseEvent) => void;
         readonly onCloseForecast: () => void;
         readonly onHost: (host: HTMLElement) => void;
         readonly controls: MapControlActions;
@@ -31,8 +35,10 @@
         readonly onRetryPeaks: () => void;
         readonly onRetryLive: (event: MouseEvent) => void;
         readonly onZoomToPeaks: () => void;
-        readonly onQuery: (query: string) => void;
-        readonly onGo: (point: MapPoint) => void;
+        readonly onSearchHit: (hit: PlaceHit) => void;
+        readonly onSearchScope: (useArea: boolean) => void;
+        readonly onInspectPlace: (event: MouseEvent) => void;
+        readonly onNearbySummit: (peak: MapPeak) => void;
         readonly onClear: () => void;
         readonly onInspectMode: () => void;
         readonly onClosePoint: () => void;
@@ -41,26 +47,30 @@
         readonly onToggleRail: () => void;
         readonly onRevealSnow: () => void;
     }
-    const { model, cards, onForecastHere, onCloseForecast, onHost, controls, onLoad, onRetryMap, onRetryGraphics, onRetryPeaks, onRetryLive, onZoomToPeaks,
-        onQuery, onGo, onClear, onInspectMode, onClosePoint, onSelectPeak, onBack, onToggleRail, onRevealSnow }: Props = $props();
+    const { model, cards, search, onForecastHere, onPlaceForecast, onCloseForecast, onHost, controls, onLoad, onRetryMap, onRetryGraphics,
+        onRetryPeaks, onRetryLive, onZoomToPeaks, onSearchHit, onSearchScope, onInspectPlace, onNearbySummit, onClear, onInspectMode,
+        onClosePoint, onSelectPeak, onBack, onToggleRail, onRevealSnow }: Props = $props();
 
     let narrow = $state(false);
     let showList = $state(false);
+    let searchOpen = $state(false);
     let rail = $state<HTMLElement>();
     let pointPanel = $state<HTMLElement>();
     let workspace = $state<HTMLElement>();
     let mobileList = $state<HTMLButtonElement>();
+    let searchTrigger: HTMLButtonElement;
     let detailsScroll = 0;
     let listScroll = 0;
     const selectedId = $derived(model.selected?.id);
+    const placeKey = $derived(model.place?.key);
     $effect.pre(() => {
         if (selectedId && rail?.querySelector('#peak-browser')) listScroll = rail.scrollTop;
     });
     $effect(() => {
-        if (selectedId) void tick().then(() => {
-            if (!rail || !selectedId) return;
+        if (selectedId || placeKey) void tick().then(() => {
+            if (!rail || searchOpen || !selectedId && !placeKey) return;
             rail.scrollTop = 0;
-            rail.querySelector<HTMLElement>('.summit-name')?.focus({ preventScroll: true });
+            rail.querySelector<HTMLElement>(selectedId ? '.summit-name' : '#named-place-heading')?.focus({ preventScroll: true });
         });
     });
     const forecastKey = $derived(model.weatherPoint ? `${model.weatherPoint.latitude}/${model.weatherPoint.longitude}` : null);
@@ -88,7 +98,7 @@
     const pinSummary = $derived(ready && model.pin ? model.selected
         ? describeOffset(summitOffset({ lat: model.selected.latitude, lon: model.selected.longitude }, model.pin), units.resolveUnits(model.settings, null, 'distance'))
         : 'Pin placed on the map' : null);
-    const temporarilyCovered = $derived(narrow && (model.inspection !== null || model.choices.length > 0));
+    const temporarilyCovered = $derived(narrow && (searchOpen || model.inspection !== null || model.choices.length > 0));
     const count = $derived(model.total > MAX_VIEW_PEAKS ? `Showing ${MAX_VIEW_PEAKS} mapped peaks. Zoom in for more.`
         : model.total === 1 ? '1 mapped peak' : `${model.total} mapped peaks`);
     const status = $derived(model.status === 'regional' ? 'Zoom in to see mapped peaks.'
@@ -106,8 +116,45 @@
         };
         update();
         query.addEventListener('change', update);
-        return () => query.removeEventListener('change', update);
+        const outsideSearch = (event: PointerEvent) => {
+            if (searchOpen && event.target instanceof Element && !event.target.closest('[data-bpb-search-trigger], [data-place-search-panel]')) {
+                closeSearch(false);
+            }
+        };
+        const openOtherPanel = (event: Event) => {
+            if ((event as CustomEvent).detail !== 'search') closeSearch(false);
+        };
+        const hideSearch = () => closeSearch(false);
+        document.addEventListener('pointerdown', outsideSearch, true);
+        document.addEventListener('bpb-map-panel-open', openOtherPanel);
+        window.addEventListener('pagehide', hideSearch);
+        return () => {
+            query.removeEventListener('change', update);
+            document.removeEventListener('pointerdown', outsideSearch, true);
+            document.removeEventListener('bpb-map-panel-open', openOtherPanel);
+            window.removeEventListener('pagehide', hideSearch);
+        };
     });
+
+    function openSearch() {
+        if (searchOpen) return;
+        searchOpen = true;
+        search.open();
+        document.dispatchEvent(new CustomEvent('bpb-map-panel-open', { detail: 'search' }));
+    }
+
+    function closeSearch(restore: boolean) {
+        if (!searchOpen) return;
+        searchOpen = false; search.close();
+        if (restore) searchTrigger.focus({ preventScroll: true });
+    }
+
+    function selectSearchHit(hit: PlaceHit) {
+        closeSearch(hit.kind === 'coordinate');
+        onSearchHit(hit);
+        if (hit.kind !== 'coordinate') void tick().then(() => rail?.querySelector<HTMLElement>('.summit-name, #named-place-heading')
+            ?.focus({ preventScroll: true }));
+    }
 
     const inspectorId = $derived(model.inspection?.id ?? (model.choices.length ? -1 : 0));
     const pointX = $derived(model.pointAnchor?.x ?? 24);
@@ -143,6 +190,7 @@
 
 <svelte:window onkeydown={event => {
     if (event.key !== 'Escape' || event.defaultPrevented || model.terrainConsent || event.target instanceof HTMLSelectElement) return;
+    if (searchOpen) { event.preventDefault(); closeSearch(true); return; }
     if (model.inspection || model.inspecting || model.choices.length) {
         event.preventDefault();
         onClosePoint();
@@ -173,12 +221,17 @@
     {/if}
 {/snippet}
 
-<main bind:this={workspace} class="map-workspace" class:map-cold={!model.authorized} class:map-only={model.mapOnly && !temporarilyCovered}>
+<main bind:this={workspace} class="map-workspace" class:map-cold={!model.authorized && !model.place}
+    class:map-only={model.mapOnly && !temporarilyCovered} class:map-search-open={searchOpen}>
     <MapViewport state={model} actions={controls} {onHost} {onLoad} onRetry={onRetryMap} {onRetryGraphics}>
         {#snippet tools()}
-            <CoordinateSearch query={model.query} pinned={ready && !!model.pin}
-                summary={pinSummary} notice={model.searchNotice} placeholder="46.8517, −121.7603"
-                mapReady={model.webgl !== 'starting'} closeOnSubmit={ready} {onQuery} onSubmit={onGo} {onClear} />
+            <button type="button" class="map-button icon-button map-search-trigger" data-bpb-search-trigger
+                aria-label="Search places or coordinates" aria-expanded={searchOpen} aria-controls="place-search-panel"
+                title="Search places or coordinates" bind:this={searchTrigger} onclick={() => searchOpen ? closeSearch(true) : openSearch()}>
+                <svg viewBox="0 0 20 20" width="20" height="20" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.6">
+                    <circle cx="8.5" cy="8.5" r="5.25"/><path d="m12.5 12.5 4.5 4.5" stroke-linecap="round"/>
+                </svg>
+            </button>
             <button type="button" class="map-button icon-button inspect-mode" aria-label="Inspect point"
                 title="Inspect point" hidden={!ready} aria-pressed={model.inspecting} onclick={onInspectMode}>
                 <svg viewBox="0 0 24 24" width="19" height="19" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.6">
@@ -187,11 +240,14 @@
             </button>
         {/snippet}
     </MapViewport>
-    {#if model.authorized}
+    <PlaceSearch {search} open={searchOpen} areaAvailable={ready} {pinSummary} onClose={() => closeSearch(true)}
+        onSelect={selectSearchHit} onScope={onSearchScope} onClearPin={onClear} />
+    {#if model.authorized || model.place}
         <aside id="map-peak-rail" class="peak-rail" aria-label="Peaks and planning" bind:this={rail} hidden={temporarilyCovered || model.mapOnly}>
             <div hidden={forecastOpen}>
             {#if model.selected}
-                <PeakDetails peak={model.selected} {system} backLabel={listHeading} onBack={() => {
+                <PeakDetails peak={model.selected} {system} backLabel={model.place ? 'Back to results' : listHeading} onBack={() => {
+                    if (model.place) { openSearch(); return; }
                     const previous = model.selected?.id;
                     showList = true; onBack();
                     void tick().then(() => {
@@ -208,6 +264,10 @@
                         {/key}
                     {/if}
                 </PeakDetails>
+            {:else if model.place}
+                <PlaceDetails place={model.place} {system} {ready} checkingSummit={model.livePending} nearby={model.nearbyPeak}
+                    onBack={openSearch} onInspect={onInspectPlace} onSummit={onNearbySummit}
+                    forecast={model.settings?.showWeather ? onPlaceForecast : undefined} forecastBlocked={model.weatherLimited} />
             {:else}
                 <button type="button" class="map-button rail-disclosure" aria-expanded={showList} aria-controls="peak-browser"
                     bind:this={mobileList} onclick={() => { showList = !showList; }}>{listHeading}</button>
@@ -238,7 +298,7 @@
             </div>
             {#if model.weatherPoint && model.settings?.showWeather}
                 <button type="button" class="back-button" onclick={returnFromForecast}><span aria-hidden="true">‹</span>
-                    {model.selected ? 'Back to summit' : listHeading}
+                    {model.selected ? 'Back to summit' : model.place ? 'Back to place' : listHeading}
                 </button>
                 {#key forecastKey}
                 <WeatherCard {cards} location={{ kind: 'point', subject: { name: 'Selected location', latitude: model.weatherPoint.latitude,
@@ -252,7 +312,7 @@
     {/if}
     {#if model.inspection || model.choices.length}
         <div class="point-panel" role="dialog" aria-label={model.inspection ? 'Map location' : 'Peaks at this point'}
-            bind:this={pointPanel}>
+            bind:this={pointPanel} hidden={searchOpen && narrow} inert={searchOpen}>
             {#if model.inspection}
                 <PointReadout inspection={model.inspection} {system} onClose={onClosePoint}
                     forecast={model.settings?.showWeather ? onForecastHere : undefined} forecastBlocked={model.weatherLimited} />

@@ -4,7 +4,7 @@ Better Peakbagger has:
 
 - no Better Peakbagger account;
 - no analytics, telemetry, or advertising; and
-- no developer-operated data server.
+- no developer-operated data server in the default extension build.
 
 The extension uses data only for the features described here. It does not sell
 data or use or transfer it for unrelated purposes or credit decisions.
@@ -12,6 +12,9 @@ data or use or transfer it for unrelated purposes or credit decisions.
 Data leaves the browser only when a feature requires it:
 
 - **Peakbagger** receives summit lookups and user-approved GPS Preview data.
+- **Better Peakbagger outdoor search**, when configured in a development
+  build, receives typed place names only after **Search online** is enabled.
+  **Search this area** also sends the selected map bounds.
 - **Open-Meteo** receives summit coordinates, elevation when available, and an
   ascent-day window or sixteen past days plus up to sixteen forecast days
   automatically when an enabled weather card approaches the viewport. If the
@@ -607,7 +610,9 @@ credits Open-Meteo; underlying datasets retain their provider licences.
 
 The popup's **Open peak map** button opens or reuses an extension tab. The
 bundled Wikidata catalog supplies peak locations, public metadata and links
-to Peakbagger. The bundled lookup runs locally. After **Load map**, a settled
+to Peakbagger. Its names, aliases and locality hints can be searched before
+loading the map. Coordinate and link parsing stays on-device.
+After **Load map**, a settled
 view at zoom 11 or higher sends the visible bounds to Peakbagger to check for
 additional summit markers. The browser may attach its existing Peakbagger
 session. If a direct request is challenged, the worker can use an existing
@@ -616,6 +621,16 @@ The worker handles logged-in responses within the browser and uses public
 marker fields. Opening Peakbagger for verification is a user action.
 Live results stay in memory. Following a source link is ordinary browser
 navigation.
+
+The default build has no online outdoor search endpoint. In a build
+configured for local service testing, **Search online** sends place names and
+typed qualifiers to that build's fixed HTTPS endpoint. It sends map bounds
+only after **Search this area**. Requests omit cookies, referrers and
+Peakbagger identity. The browser may include its extension origin on CORS
+requests. The local service does not log the origin, query or bounds.
+Consent and the short result cache live in page memory and clear when
+online search is turned off or the page is left. Only an online
+rate-limit deadline can be shared with other map tabs for the browser session.
 
 **Load map** starts the named starting basemap, usually Esri Topographic.
 Other choices are Esri Satellite, Esri Light Gray and the experimental
@@ -916,6 +931,7 @@ backup or sync may later transfer the imported change.
 | Service | When it receives data |
 | --- | --- |
 | Peakbagger | Summit-corridor lookup and user-approved GPS Preview; normal operation of Peakbagger page features. |
+| Better Peakbagger outdoor search | In builds configured for local service testing, the fixed search endpoint receives typed names and qualifiers after **Search online** and viewport bounds only after **Search this area**. No cookies or referrer. GeoNames data is served from an index, without sending queries to GeoNames. |
 | Open-Meteo | Summit coordinates, elevation when available, weather fields and an ascent-day window or sixteen past days plus up to sixteen forecast days when an enabled card approaches the viewport; selecting a map location requests that point without summit elevation. Model selection, Retry, Refresh or an automatic expired-data refresh may request data again. No cookies or referrer; the user's own API key only when one is saved. |
 | USDA NRCS | Public SNOTEL station catalog, then selected public station IDs, relative date ranges, snow fields, period convention and quality-filter options when the enabled snow card approaches the viewport, changes stations, refreshes or returns with expired data. Local proximity matching sends no summit coordinates; no credentials or referrer. |
 | Mapterhorn | DEM tiles after 3D activation, including an interaction-triggered pre-request when 3D is enabled; elevation shading when Maptoolkit Hiking is selected in 2D; or a bounded elevation lookup after an explicit map right-click, independently of 3D/weather settings. No credentials or referrer. |

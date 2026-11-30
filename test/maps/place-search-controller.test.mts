@@ -1,0 +1,125 @@
+/// <reference lib="dom" />
+// Copyright (C) 2026 wilmtang <wilm.tang@outlook.com>
+// SPDX-License-Identifier: AGPL-3.0-or-later
+
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import { waitForCondition } from '../../scripts/browser-verification-fixtures.mts';
+import { createSummitSearch } from '../../src/maps/standalone/place-search-model.ts';
+import { createPlaceSearchQuota, type PlaceRequest } from '../../src/maps/standalone/place-search-online.ts';
+import { createPlaceSearch, type PlaceSearchState } from '../../src/maps/standalone/place-search.ts';
+import { deferred } from '../helpers/deferred.mts';
+
+const endpoint = 'https://fixture.invalid/v1/place-search';
+const date = '2026-11-29';
+const localSearch = createSummitSearch([{ id: 2296, item: 'Q194057', name: 'Mount Rainier', latitude: 46.85,
+    longitude: -121.76, elevation: 4392, prominence: 4027, unitedStates: true }], new Map(), date);
+const row = { id: 42, kind: 'lake', name: 'Lake Serene', latitude: 47.8, longitude: -121.57, match: 0 };
+const body = (results: Record<string, unknown>[]) => Response.json({ version: 1, dataset: date, truncated: false, results });
+
+function setup(loadSummits = async () => localSearch, quota = createPlaceSearchQuota()) {
+    let model: PlaceSearchState;
+    const sends: Array<{ endpoint: string; init?: RequestInit; input: PlaceRequest; respond: (response: Response) => void }> = [];
+    const search = createPlaceSearch({ endpoint, bias: () => ({ lat: 32, lon: 77 }), loadSummits, quota,
+        fetcher: (url, init) => new Promise(resolve => sends.push({
+            endpoint: String(url), init, input: JSON.parse(String(init?.body)) as PlaceRequest, respond: resolve,
+        })),
+    });
+    search.subscribe(view => { model = view; });
+    const wait = (description: string, check: () => boolean) => waitForCondition(check, { description, timeoutMs: 3000, intervalMs: 10 });
+    return { search, model: () => model, sends, received: (index: number) => waitForCondition(() => sends[index],
+        { description: 'place request ' + index, timeoutMs: 3000, intervalMs: 10 }), wait };
+}
+
+test('online search sends only consented name queries and explicit area, separating locality cache clauses', async () => {
+    const { search, sends, received, model, wait } = setup();
+    try {
+        search.open();
+        search.query('Lake Serene, near Lynnwood WA');
+        await wait('local index ready', () => model().localState === 'ready');
+        assert.equal(sends.length, 0);
+        search.enable();
+        const first = await received(0);
+        assert.equal(first.endpoint, endpoint);
+        assert.equal(first.init?.credentials, 'omit');
+        assert.equal(first.init?.referrerPolicy, 'no-referrer');
+        assert.equal(first.init?.redirect, 'error');
+        assert.deepEqual(first.init?.headers, { 'Content-Type': 'text/plain' });
+        assert.deepEqual(first.input, { version: 1, name: 'Lake Serene', locality: 'near Lynnwood WA' });
+        first.respond(body([]));
+        await wait('first lookup complete', () => model().online === 'ready');
+        search.query('Lake Serene, near Lynnwood, WA');
+        const second = await received(1);
+        assert.equal(second.input.locality, 'near Lynnwood, WA');
+        second.respond(body([row]));
+        await wait('a result for the two locality clauses', () => model().hits[0]?.name === 'Lake Serene');
+        for (const value of ['46.85N/121.76W', 'my location 46 -121', 'maps.app.goo.gl/fixture note', '13,762']) {
+            search.query(value);
+            search.submitShort();
+            assert.notEqual(model().online, 'pending');
+        }
+        search.query('Lake Serene, near Lynnwood, WA');
+        await wait('same query can reuse the cache', () => model().hits[0]?.name === 'Lake Serene');
+        assert.equal(sends.length, 2);
+        search.scope({ west: 178.5, east: 181, south: -22, north: -16 });
+        const scoped = await received(2);
+        assert.deepEqual(scoped.input.bounds, { west: 178.5, east: -179, south: -22, north: -16 });
+        search.disable();
+        assert.ok(scoped.init?.signal?.aborted);
+        scoped.respond(body([row]));
+        assert.equal(model().consent, false);
+        assert.deepEqual(model().hits, []);
+    } finally { search.dispose(); }
+});
+
+test('a highlighted remote summit keeps its result key when bundled data finishes', async () => {
+    const load = deferred<typeof localSearch>();
+    const { search, received, wait, model } = setup(() => load.promise);
+    try {
+        search.open();
+        search.query('Mount Rainier');
+        search.enable();
+        const first = await received(0);
+        first.respond(body([{ ...row, kind: 'mountain', name: 'Mount Rainier', peakbaggerId: 2296 }]));
+        await wait('remote summit is available', () => model().hits[0]?.key === 'geo-42');
+        search.freezeOrder();
+        load.resolve(localSearch);
+        await wait('local index has finished', () => model().localState === 'ready');
+        assert.deepEqual(model().hits.map(hit => hit.key), ['geo-42']);
+    } finally { search.dispose(); }
+});
+
+test('a superseded response still shares a 429 deadline and local editing continues', async () => {
+    const quota = createPlaceSearchQuota();
+    const { search, received, wait, model, sends } = setup(undefined, quota);
+    try {
+        search.open();
+        search.query('Lake Serene');
+        search.enable();
+        const stale = await received(0);
+        search.query('Mount Rainier');
+        assert.ok(stale.init?.signal?.aborted);
+        stale.respond(new Response(null, { status: 429, headers: { 'Retry-After': '10' } }));
+        await wait('quota retained and local summit available', () => model().online === 'limited' && model().hits[0]?.key === 'peak-2296');
+        assert.ok(await quota.current() > Date.now());
+        assert.equal(model().canRetry, false);
+        assert.equal(sends.length, 1);
+    } finally { search.dispose(); }
+});
+
+test('endpoint retirement revokes page consent and preserves offline results', async () => {
+    const { search, received, wait, model } = setup();
+    try {
+        search.open();
+        search.query('Mount Rainier');
+        search.enable();
+        const first = await received(0);
+        first.respond(new Response(null, { status: 410 }));
+        await wait('retired online source and local results', () => model().online === 'retired' && model().hits[0]?.key === 'peak-2296');
+        assert.equal(model().consent, false);
+        search.query('Rainier');
+        search.enable();
+        assert.equal(model().offerOnline, false);
+        assert.equal(model().online, 'retired');
+    } finally { search.dispose(); }
+});

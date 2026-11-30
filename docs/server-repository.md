@@ -35,6 +35,12 @@ is `~/Dev/map-server/docs/ownership-transfer.json`. Unqualified paths are server
 repositories are not automatically synchronized; new backend work belongs in
 the server repository, with no executable copy maintained here.
 
+The server repository also owns the GeoNames outdoor search index build and
+loopback query service. Its outdoor search runbook is at
+`serving/PLACE-SEARCH.md` in that checkout. The extension owns the Svelte
+search panel and ships with the public endpoint disabled pending the release
+gates in [outdoor place search](plans/outdoor-place-search.md).
+
 ## Running jobs and data
 
 The extraction did not modify or restart the VPS services. Their deployed code

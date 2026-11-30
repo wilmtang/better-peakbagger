@@ -9,6 +9,7 @@ import type { MapPoint } from './peak-map-renderer.ts';
 import type { BasemapStatus } from './peak-map-basemaps.ts';
 import type { PeakOverlayView } from './peak-map-overlays.ts';
 import type { TerrainMode } from './peak-map-terrain.ts';
+import type { NamedPlace } from './place-search-model.ts';
 
 export interface PointReadoutState {
     id: number;
@@ -34,9 +35,9 @@ export interface PeakMapState {
     mapOnly: boolean;
     start: MapPoint;
     customStart: boolean;
-    query: string;
     pin: MapPoint | null;
-    searchNotice: string | null;
+    place: NamedPlace | null;
+    nearbyPeak: MapPeak | null;
     inspecting: boolean;
     inspection: PointReadoutState | null;
     weatherPoint: InspectionPoint | null;

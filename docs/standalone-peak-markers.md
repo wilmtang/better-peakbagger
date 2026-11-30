@@ -100,7 +100,18 @@ peaks and are accepted.
    node --test test/maps/standalone-peak-catalog.test.mts
    ```
 
-The build packages the committed file. Users get the new snapshot with the
-extension update. The date shown in the map is the snapshot date.
+4. Refresh the separate summit search metadata after regenerating the catalog.
+   The companion file adds Wikidata aliases and locality labels for accepted
+   catalog IDs. It takes the catalog's date. Search can still use canonical
+   summit names if this companion file is missing or from a different snapshot.
 
-[Catalog generator and SPARQL query](../scripts/refresh-peak-catalog.mts)
+   ~~~sh
+   node scripts/refresh-peak-search.mts
+   ~~~
+
+   The script also accepts a saved TSV from its search-metadata query. Commit
+   both generated files together. The extension build packages them for the
+   next update.
+
+[Catalog generator and SPARQL query](../scripts/refresh-peak-catalog.mts) ·
+[Search metadata generator](../scripts/refresh-peak-search.mts)

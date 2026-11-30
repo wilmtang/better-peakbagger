@@ -1,8 +1,9 @@
 # Outdoor place search
 
-This proposal builds on the standalone map’s coordinate control and live
-viewport markers. It replaces the coordinate control on the standalone map
-only. Maps on Peakbagger pages keep the existing coordinate-only control.
+The standalone map ships bundled summit search and coordinate entry. The
+GeoNames index builder, loopback service and consent-gated client are
+implemented for local verification. The default extension build leaves online
+search unconfigured. Maps on Peakbagger pages keep the coordinate-only control.
 
 ## Find and choose a place
 
@@ -10,8 +11,7 @@ The magnifier opens **Search places or coordinates** in the same toolbar
 position. Type a summit name, paste coordinates, or enter a place and
 region such as **Lake Serene, WA**. The panel opens before **Load map**,
 so a person can choose where to start. Opening it reads the packaged summit
-data without a network request. Today that data loads only with **Load
-map**. Browsing suggestions leaves the map in place. Selecting a result
+data in the browser. Browsing suggestions leaves the map in place. Selecting a result
 moves the camera and names the selection.
 
 - **Search as you type.** Show bundled summit matches immediately from
@@ -208,7 +208,7 @@ camera travel.
 
 ### Requests, rollout and privacy
 
-Implement a single versioned read-only search endpoint in the
+The single versioned read-only search endpoint lives in the
 [independent server repository](../server-repository.md). POST a bounded
 JSON body with the typed name and optional typed qualifiers, sent as
 `text/plain` so the query stays out of URLs and no CORS preflight adds a
@@ -249,11 +249,12 @@ the service can retire an endpoint without a release. Publish completed data sna
 and retain the previous snapshot if coverage checks fail.
 
 Hosting, service quotas, and coverage measurements are release gates.
-So is the privacy contract. `PRIVACY.md` promises no developer-operated
-data server and lists when data leaves the browser. Revise both, the
-standalone map section and the **Third-party services** table, and each
-store’s data-use disclosure in the change that first sends a query; map
-bounds are location data.
+The server requires an API key at the HTTPS edge for every public route.
+The search client omits credentials. The owner must agree on an admission
+mechanism before enabling a public endpoint. Public activation also needs
+verified edge log handling, confirmation of actual service costs and quotas,
+and updated privacy and store disclosures for names and selected map bounds.
+The project privacy guide describes the default build and local HTTPS tests.
 A cold local summit search and coordinate paste work while the service is
 being deployed or unavailable. Keep public community endpoints outside
 the autocomplete path. The public Nominatim service excludes client-side
@@ -261,20 +262,18 @@ autocomplete in its usage policy. [OpenStreetMap Foundation usage policy](https:
 
 ## Component handoff
 
-Use a reusable Svelte `PlaceSearch` combobox for the input, result list,
+The reusable Svelte `PlaceSearch` combobox owns the input, result list,
 scope controls, and status. It replaces `CoordinateSearch` on the
 standalone page; Peakbagger-page maps keep `CoordinateSearch`. Reuse the
 toolbar placement and the existing coordinate parser. The data
 controller owns input classification, normalized queries, online
 consent, cancelable requests, merges and ranking. It loads the packaged
-summit data on first open, separately from **Load map**. Update the
-standalone map row in `docs/architecture.md`, which lists shared
-coordinate entry, when `PlaceSearch` lands. Give the standalone
-map a separate catalog-ID action for named results. Its current dot and
-list action depends on membership in the settled viewport. The new
-action can set the starting point before the renderer is ready, and
+summit data on first open, separately from **Load map**. The standalone
+map has a separate catalog-ID action for named results, independent of
+membership in the settled viewport. Selection can set the starting point
+before the renderer is ready, and
 opens a named place without starting point inspection or auto-fetching
-additional cards. [Coordinate control](../../src/maps/CoordinateSearch.svelte) ·
+additional cards. [Place search](../../src/maps/standalone/PlaceSearch.svelte) ·
 [Standalone page controller](../../src/maps/standalone/peak-map-page.ts)
 
 ## Acceptance before shipping
@@ -304,3 +303,30 @@ additional cards. [Coordinate control](../../src/maps/CoordinateSearch.svelte) �
   is turned off. Confirm that nothing is sent before **Search online**,
   that links and coordinate attempts never leave the device, and that
   the built manifest gains no permission.
+
+## Verify the local implementation
+
+Run the [standalone map verifier](../development.md) with no endpoint to
+exercise packaged search and the masked network cases. The sibling server's
+`serving/PLACE-SEARCH.md` describes how to build a fixture index and start
+its loopback service with a disposable TLS certificate. Set
+`BPB_PLACE_SEARCH_FIXTURE_URL` to that service's printed HTTPS URL and run
+the following from the extension repo to test the complete request path.
+
+~~~sh
+node scripts/verify-standalone-map.mts --case 'outdoor search queries the GeoNames loopback service'
+~~~
+
+The verifier configures only its served fixture page and grants loopback
+access in a disposable browser context. The packaged map's endpoint meta tag
+stays empty. The HTTPS fixture returned both Lake Serene entries, Chinook
+Pass, Emmons Glacier, Carbon River, and Fryingpan Creek in hidden Chrome
+and Firefox at 1280×800.
+
+## Audit closure ledger
+
+| Status | Evidence |
+| --- | --- |
+| Fixed and verified | Closed-tab marker recovery, compass cancellation and Wikidata provenance. The bundled search covers catalog aliases, postal qualifiers, coordinates and wrapped bounds. Focused client and service tests cover consent, response order, bounded reads, duplicate names, cutoff order, typed results and snapshot rollback. Hidden hardware browser fixtures cover cold search, persistent selection, retry layout and consent at 1280×800 and 390×790, including 200% text on the narrow layout. |
+| Intentionally not changed | Public hostname and existing API-key gate, native Peakbagger-page search, trailhead and park expansion, and verified feature geometry. |
+| Changed but not fully proven | The implementation and fixture data do not establish worldwide coverage, full-index size, production ranking or latency, live deployment cost, public edge privacy, store disclosures, native IME or screen-reader behavior. |

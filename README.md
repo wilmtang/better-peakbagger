@@ -33,7 +33,8 @@ Find Settings in the extension's Details or Preferences page.
 
 ### Explore peaks from the popup
 
-Choose **Open peak map** beside Photo Topos, then **Load map**. Zoom in
+Choose **Open peak map** beside Photo Topos. **Search places or coordinates**
+finds bundled summits by name or alias before **Load map**. Zoom in
 for mapped summits and select a dot or a name to open the planning cards.
 The tab shows bundled Wikidata peaks first, then adds peaks from Peakbagger
 when the visible area settles at zoom 11 or higher. Right-click or use

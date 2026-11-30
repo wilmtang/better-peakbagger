@@ -30,6 +30,7 @@ independent of the existing targets.
 - [build.mts](build.mts)
 - [generate-map-overlay-regions.mts](generate-map-overlay-regions.mts)
 - [refresh-peak-catalog.mts](refresh-peak-catalog.mts)
+- [refresh-peak-search.mts](refresh-peak-search.mts) — Builds the bundled summit search aliases and localities against the catalog snapshot.
 - [install-git-hooks.mts](install-git-hooks.mts)
 - [maplibre-terrain-lod-patch.mts](maplibre-terrain-lod-patch.mts)
 - [run-development.mts](run-development.mts)

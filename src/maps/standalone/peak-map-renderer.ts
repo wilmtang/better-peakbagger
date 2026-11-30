@@ -14,6 +14,7 @@ import { createPeakTerrain, type TerrainMode } from './peak-map-terrain.ts';
 
 export type MapPoint = { lat: number; lon: number };
 export type PeakMapCamera = { center: MapPoint; bounds: PeakBounds; zoom: number };
+export type NamedMapSelection = { key: string; name: string; point: MapPoint; summitId: number | null };
 export const isMapGPUError = (error: unknown) => error instanceof maplibre.GPUInitializationError;
 interface RendererOptions {
     host: HTMLElement;
@@ -41,7 +42,7 @@ interface RendererOptions {
 const EMPTY_STYLE: StyleSpecification = { version: 8, sources: {}, layers: [] };
 const HIT_RADIUS = 12;
 
-function drawPoint(kind: 'inspection' | 'summit') {
+function drawPoint(kind: 'inspection' | 'summit' | 'place') {
     const element = document.createElement('div');
     element.className = 'map-mark map-mark--' + kind;
     element.setAttribute('aria-hidden', 'true');
@@ -76,9 +77,10 @@ export function createPeakMapRenderer(options: RendererOptions) {
     const basemaps = createPeakBasemaps({ map, maplibre, initial: options.initialBasemap, before: TERRAIN_SEARCH_PIN_LAYER, cooldowns: options.baseCooldowns,
         onStatus: options.onStatus, onCommit: options.onBasemap });
     const terrain = createPeakTerrain(map, maplibre, options.onTerrain, options.terrainRetryAt);
-    const markers = { inspection: drawPoint('inspection'), summit: drawPoint('summit') };
+    const markers = { inspection: drawPoint('inspection'), summit: drawPoint('summit'), place: drawPoint('place') };
     const peakMarkers = new Map<number, maplibre.Marker>();
     let peaks: MapPeak[] = [], selected: number | null = null, searchInvoker: HTMLElement | null = null;
+    let named: NamedMapSelection | null = null;
     const search = createTerrainSearchPin({
         reducedMotion: () => matchMedia('(prefers-reduced-motion: reduce)').matches,
         post(_type, data) {
@@ -92,6 +94,8 @@ export function createPeakMapRenderer(options: RendererOptions) {
         if (!ready) return;
         const visible = map.getZoom() >= PEAK_MAP_ZOOM ? peaks : [];
         const ids = new Set(visible.map(peak => peak.id));
+        const selectedDot = visible.find(peak => peak.id === selected && (!named
+            || peak.latitude === named.point.lat && normalizeLongitude(peak.longitude) === normalizeLongitude(named.point.lon)));
         for (const [id, marker] of peakMarkers) if (!ids.has(id)) { marker.remove(); peakMarkers.delete(id); }
         for (const peak of visible) {
             let marker = peakMarkers.get(peak.id);
@@ -110,9 +114,17 @@ export function createPeakMapRenderer(options: RendererOptions) {
                     marker.setLngLat([peak.longitude, peak.latitude]);
                 }
             }
-            marker.getElement().dataset.selected = String(peak.id === selected);
+            marker.getElement().dataset.selected = String(peak === selectedDot);
         }
-        const peak = visible.find(candidate => candidate.id === selected);
+        const ring = markers.place.getElement();
+        if (named && !selectedDot) {
+            ring.dataset.placeKey = named.key;
+            ring.dataset.summit = String(named.summitId !== null);
+            markers.place.setLngLat([named.point.lon, named.point.lat]);
+            if (!ring.isConnected) markers.place.addTo(map);
+        } else markers.place.remove();
+        const peak = named ? { name: named.name, latitude: named.point.lat, longitude: named.point.lon }
+            : selectedDot;
         if (!peak) { markers.summit.remove(); return; }
         const label = markers.summit.getElement();
         label.textContent = peak.name;
@@ -177,7 +189,10 @@ export function createPeakMapRenderer(options: RendererOptions) {
     map.on('click', click);
     map.on('rotate', () => { if (active) options.onBearing(map.getBearing()); });
     map.on('zoom', () => {
-        if (active && map.getZoom() < PEAK_MAP_ZOOM) { markers.summit.remove(); canPick = false; options.onZoomBelowPeaks(); }
+        if (active && map.getZoom() < PEAK_MAP_ZOOM) {
+            if (!named) markers.summit.remove();
+            canPick = false; options.onZoomBelowPeaks();
+        }
     });
     map.on('movestart', event => {
         if (!active || !ready) return;
@@ -224,6 +239,15 @@ export function createPeakMapRenderer(options: RendererOptions) {
             if (peaks === next && selected === id) return;
             peaks = next; selected = id; paintPeaks();
         },
+        namedPlace(place: NamedMapSelection | null, focus = false) {
+            named = place;
+            paintPeaks();
+            if (place && focus && ready && active) {
+                const currentLongitude = map.getCenter().lng;
+                map.jumpTo({ center: [currentLongitude + normalizeLongitude(place.point.lon - currentLongitude), place.point.lat],
+                    zoom: Math.max(map.getZoom(), PEAK_MAP_ZOOM) });
+            }
+        },
         markPoint(point: InspectionPoint | null) {
             markers.inspection.remove();
             if (point && active) markers.inspection.setLngLat([point.longitude, point.latitude]).addTo(map);
@@ -246,7 +270,7 @@ export function createPeakMapRenderer(options: RendererOptions) {
         dispose() {
             disposed = true; active = false; startup.clear(); observer.disconnect(); search.dispose();
             for (const marker of peakMarkers.values()) marker.remove();
-            markers.summit.remove(); markers.inspection.remove();
+            markers.summit.remove(); markers.inspection.remove(); markers.place.remove();
             basemaps.dispose(); terrain.dispose(); map.remove();
         },
     };

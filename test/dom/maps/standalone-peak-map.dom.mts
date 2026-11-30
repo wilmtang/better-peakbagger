@@ -11,6 +11,8 @@ import { defineDomSuite, type DomCase, type DomContext } from '../../../scripts/
 import { syntheticDemWebp } from '../../../scripts/terrain-dem-fixture.mts';
 import { fixtureContentType, waitForCondition } from '../../../scripts/browser-verification-fixtures.mts';
 import { LIVE_PEAKS_CANCEL, LIVE_PEAKS_REQUEST, type LivePeakReply } from '../../../src/maps/standalone/peak-map-markers.ts';
+import type { PlaceRequest } from '../../../src/maps/standalone/place-search-online.ts';
+import { validSearchEndpoint } from '../../../src/maps/standalone/place-search-model.ts';
 
 declare global {
     interface Window { bpbMarkerFixture(message: object, offlineVisible: boolean, resetElapsed?: number): Promise<unknown> }
@@ -18,14 +20,18 @@ declare global {
 
 // Use the shipped MapLibre bundle on the HTTPS fixture. Provider routes
 // inject deterministic imagery and keep the browser renderer real.
-async function prepare(context: DomContext, fixture = false) {
+async function prepare(context: DomContext, fixture = false, endpoint?: string) {
     const mock = fixture ? stripTypeScriptTypes(await readFile(new URL('./standalone-map-renderer-fixture.ts', import.meta.url), 'utf8')) : null;
     const html = await context.built('map/peak-map.html');
     assert.match(html.toString(), /vendor\/maplibre-gl\.css/);
     assert.doesNotMatch(html.toString(), /leaflet/i);
     await context.page.route('https://www.peakbagger.com/dist/**', async route => {
         const file = new URL(route.request().url()).pathname.slice('/dist/'.length);
-        await route.fulfill({ body: mock && file === 'vendor/maplibre-gl.mjs' ? mock : await context.built(file), contentType: fixtureContentType(file) });
+        const body = mock && file === 'vendor/maplibre-gl.mjs' ? mock
+            : endpoint && file === 'map/peak-map.html'
+                ? html.toString().replace('name="bpb-place-search-endpoint" content=""', 'name="bpb-place-search-endpoint" content="' + endpoint + '"')
+                : await context.built(file);
+        await route.fulfill({ body, contentType: fixtureContentType(file) });
     });
     const tile = await readFile(new URL('../../../scripts/showcase/terrain-basemap-tile.png', import.meta.url));
     await context.page.route('https://services.arcgisonline.com/**', route => route.fulfill({
@@ -226,9 +232,223 @@ const liveSupplement = (narrow: boolean, enlarged = false): DomCase => ({
     },
 });
 
+const coldPlaceSearch: DomCase = {
+    name: 'cold outdoor search finds aliases and retains a selected summit below the ordinary dot threshold',
+    viewport: { width: 1280, height: 800 },
+    async run(context) {
+        const { page } = context;
+        await prepare(context);
+        let externalRequests = 0;
+        page.on('request', request => { if (new URL(request.url()).host !== 'www.peakbagger.com') externalRequests++; });
+        await context.open('/dist/map/peak-map.html');
+        const trigger = page.getByRole('button', { name: 'Search places or coordinates' });
+        await trigger.press('Enter');
+        const field = page.getByRole('combobox', { name: 'Search places or coordinates' });
+        await field.fill('Glacier Peak');
+        const matches = page.getByRole('option', { name: /^Glacier Peak Mountain/ });
+        await matches.first().waitFor();
+        assert.ok(await matches.count() > 1);
+        await field.press('Enter');
+        assert.ok(await field.getAttribute('aria-activedescendant'));
+        assert.equal(await page.getByRole('heading', { name: 'Mount Rainier' }).count(), 1, 'an ambiguous Enter must leave the starting view alone');
+        await field.press('Escape');
+        assert.equal(await field.getAttribute('aria-expanded'), 'false');
+        assert.ok(await field.evaluate(node => node === document.activeElement));
+        await field.press('Escape');
+        assert.ok(await trigger.evaluate(node => node === document.activeElement));
+        await trigger.click();
+        await field.fill('珠穆朗玛峰');
+        await page.getByRole('option', { name: /^Mount Everest Mountain/ }).waitFor();
+        assert.equal(externalRequests, 0, 'cold bundled search must stay in the package');
+        await field.press('Enter');
+        const details = page.getByRole('heading', { name: 'Mount Everest' });
+        await details.waitFor();
+        assert.ok(await details.evaluate(node => node === document.activeElement));
+        await page.getByRole('button', { name: 'Back to results' }).click();
+        assert.equal(await field.inputValue(), '珠穆朗玛峰');
+        assert.ok(await field.getAttribute('aria-activedescendant'));
+        await page.getByRole('button', { name: 'Done with search' }).click();
+        assert.ok(await trigger.evaluate(node => node === document.activeElement));
+        await page.getByRole('button', { name: 'Load map' }).click();
+        const label = page.locator('.map-mark--summit').filter({ hasText: 'Mount Everest' });
+        await label.waitFor();
+        await page.getByRole('button', { name: 'Zoom out' }).click();
+        await page.locator('.map-mark--place[data-summit=true]').waitFor();
+        assert.equal(await page.locator('.map-peak-dot').count(), 0);
+        assert.equal(await label.isVisible(), true);
+    },
+};
+
+const placeSearchEndpoint = 'https://outdoor-search.example.invalid/v1/place-search';
+const onlinePlaceSearch = (size: 'desktop' | 'narrow' | 'enlarged'): DomCase => ({
+    name: 'outdoor search consent, result navigation and anchored failures in ' + size + ' layout',
+    viewport: size === 'desktop' ? { width: 1280, height: 800 } : { width: 390, height: 790 },
+    stub: { settings: { theme: size === 'desktop' ? 'light' : 'dark' } },
+    async run(context) {
+        const { page } = context;
+        await prepare(context, false, placeSearchEndpoint);
+        type Reply = { status?: number; json?: unknown };
+        const sent: { input: PlaceRequest; respond: (reply: Reply) => void }[] = [];
+        const waitForRead = (index: number) => waitForCondition(() => sent[index], { description: 'place request #' + (index + 1) });
+        await page.route(placeSearchEndpoint, async route => {
+            const request = route.request();
+            assert.equal(request.method(), 'POST');
+            assert.equal(request.headers()['content-type'], 'text/plain');
+            assert.equal(request.headers().referer, undefined);
+            assert.equal(request.headers().cookie, undefined);
+            const reply = await new Promise<Reply>(respond => sent.push({ input: request.postDataJSON() as PlaceRequest, respond }));
+            await route.fulfill({ ...reply, headers: { 'access-control-allow-origin': '*', 'content-type': 'application/json' } }).catch(() => {});
+        });
+        await context.open('/dist/map/peak-map.html');
+        if (size === 'enlarged') await page.evaluate(() => { document.documentElement.style.fontSize = '200%'; });
+        const evidence = process.env.BPB_PLACE_SEARCH_EVIDENCE;
+        const screenshot = async (stage: string) => {
+            if (evidence) await page.screenshot({ path: join(evidence, [context.engine, size, stage].join('-') + '.png') });
+        };
+        const trigger = page.getByRole('button', { name: 'Search places or coordinates' });
+        const field = page.getByRole('combobox', { name: 'Search places or coordinates' });
+        const searchPanel = page.getByRole('region', { name: 'Search places or coordinates' });
+        const feedback = searchPanel.getByRole('status');
+        const rect = () => field.evaluate(node => {
+            const area = document.querySelector('.place-search-scope .map-button');
+            const bounds = (element: Element | null) => {
+                const box = element?.getBoundingClientRect();
+                return box ? [box.x, box.y, box.width, box.height] : [];
+            };
+            return [...bounds(node), ...bounds(area), ...bounds(document.getElementById('bpb-map-viewport')), scrollY];
+        });
+        const lakes = [{ id: 41, name: 'Lake Serene', locality: 'near Index, WA', kind: 'lake', latitude: 47.8, longitude: -121.55, match: 0 },
+            { id: 42, name: 'Lake Serene', locality: 'near Lynnwood, WA', kind: 'lake', latitude: 47.88, longitude: -122.28, match: 0 }];
+        const response = (results: unknown[]) => ({ json: { version: 1, dataset: '2026-11-29', truncated: false, results } });
+        try {
+            await page.getByRole('button', { name: 'Load map' }).click();
+            await page.getByRole('link', { name: '© Esri' }).waitFor();
+            await trigger.click();
+            await field.fill('Lake Serene, WA');
+            const enable = searchPanel.getByRole('button', { name: 'Search online' });
+            await enable.waitFor();
+            assert.equal(sent.length, 0);
+            assert.ok((await enable.boundingBox())!.height >= 44);
+            await enable.press('Enter');
+            const first = await waitForRead(0);
+            assert.deepEqual(first.input, { version: 1, name: 'Lake Serene', locality: 'WA' });
+            await feedback.getByText('Searching for more places…', { exact: true }).waitFor();
+            const anchor = await rect();
+            await screenshot('pending');
+            first.respond(response(lakes));
+            const options = page.getByRole('option', { name: /^Lake Serene Lake/ });
+            await options.first().waitFor();
+            assert.equal(await options.count(), 2);
+            assert.deepEqual(await rect(), anchor);
+            assert.ok((await options.first().boundingBox())!.height >= 44);
+            const clearSpace = await field.evaluate(node => {
+                const clear = document.querySelector('.place-search-clear')!;
+                const { right } = node.getBoundingClientRect();
+                const style = getComputedStyle(node);
+                return clear.getBoundingClientRect().left - (right - parseFloat(style.paddingRight) - parseFloat(style.borderRightWidth));
+            });
+            assert.ok(clearSpace >= -.5, 'enlarged text must end before the clear button, which overlaps by ' + -clearSpace + 'px');
+            await screenshot('results');
+            await field.press('Enter');
+            assert.ok(await field.getAttribute('aria-activedescendant'), 'same-name lakes require a second selection');
+            const lynnwood = page.getByRole('option', { name: /Lake Serene.*near Lynnwood/ });
+            await lynnwood.click();
+            const title = page.getByRole('heading', { name: 'Lake Serene' });
+            await title.waitFor();
+            await page.locator('.place-details').getByText('Lake · near Lynnwood, WA', { exact: true }).waitFor();
+            await page.locator('.map-mark--place[data-place-key=geo-42]').waitFor();
+            await page.getByRole('button', { name: 'Back to results' }).click();
+            assert.equal(await field.inputValue(), 'Lake Serene, WA');
+            assert.match(await field.getAttribute('aria-activedescendant') ?? '', /geo-42$/);
+            await searchPanel.getByRole('button', { name: 'Search this area' }).click();
+            const scoped = await waitForRead(1);
+            assert.ok(scoped.input.bounds && scoped.input.bounds.north > scoped.input.bounds.south);
+            scoped.respond({ status: 503 });
+            await feedback.getByText('Online search unavailable.', { exact: true }).waitFor();
+            const retry = searchPanel.getByRole('button', { name: 'Retry', exact: true });
+            await retry.scrollIntoViewIfNeeded();
+            const before = await retry.boundingBox();
+            await retry.press('Enter');
+            const third = await waitForRead(2);
+            assert.deepEqual(third.input, scoped.input);
+            assert.equal(await retry.getAttribute('aria-disabled'), 'true');
+            assert.deepEqual(await retry.boundingBox(), before);
+            await retry.press('Enter');
+            assert.equal(sent.length, 3);
+            third.respond(response([lakes[1]]));
+            await options.first().waitFor();
+            await page.waitForFunction(() => document.activeElement?.classList.contains('place-search-input'));
+            await field.evaluate(node => {
+                const input = node as HTMLInputElement;
+                input.dispatchEvent(new CompositionEvent('compositionstart', { bubbles: true }));
+                input.value = '湖';
+                input.dispatchEvent(new InputEvent('input', { bubbles: true, inputType: 'insertCompositionText', data: '湖', isComposing: true }));
+                input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true, isComposing: true }));
+            });
+            assert.equal(await searchPanel.isVisible(), true, 'Escape during composition belongs to the input method');
+            await field.dispatchEvent('compositionend');
+            await field.fill('maps.app.goo.gl/secret note');
+            await feedback.getByText('No coordinates found in this link', { exact: true }).waitFor();
+            await field.press('Enter');
+            await field.fill('Emmons Glacier');
+            const final = await waitForRead(3);
+            assert.equal(final.input.name, 'Emmons Glacier');
+            final.respond({ status: 410 });
+            await feedback.getByText('Online search unavailable.', { exact: true }).waitFor();
+            assert.equal(await searchPanel.getByRole('button', { name: 'Search online' }).count(), 0);
+            assert.equal(await searchPanel.getByRole('button', { name: 'Turn off online search' }).count(), 0);
+            await searchPanel.getByRole('button', { name: 'Done with search' }).click();
+            assert.ok(await trigger.evaluate(node => node === document.activeElement));
+            assert.equal(await title.isVisible(), true, 'remote search failures preserve the last selection');
+        } finally { for (const request of sent) request.respond({ status: 503 }); }
+    },
+});
+
+const fixtureUrl = process.env.BPB_PLACE_SEARCH_FIXTURE_URL;
+if (fixtureUrl && (!validSearchEndpoint(fixtureUrl) || new URL(fixtureUrl).hostname !== '127.0.0.1')) {
+    throw new Error('Outdoor search integration requires a disposable TLS loopback service.');
+}
+const placeServiceCases: DomCase[] = fixtureUrl ? [{
+    name: 'outdoor search queries the GeoNames loopback service over HTTPS',
+    viewport: { width: 1280, height: 800 },
+    trustFixtureCertificate: true,
+    async run(context) {
+        const { page } = context;
+        await prepare(context, false, fixtureUrl);
+        // The DOM tier aborts every unplanned request; let only this exact
+        // fixture endpoint reach the real ephemeral service.
+        const endpoint = fixtureUrl!;
+        const replies: string[] = [];
+        await page.context().grantPermissions(['local-network-access'], { origin: 'https://www.peakbagger.com' });
+        await page.route(endpoint, route => route.continue());
+        page.on('requestfailed', request => { if (request.url() === endpoint) replies.push(request.failure()?.errorText ?? 'failed'); });
+        page.on('response', response => { if (response.url() === endpoint) replies.push('HTTP ' + response.status()); });
+        await context.open('/dist/map/peak-map.html');
+        await page.getByRole('button', { name: 'Search places or coordinates' }).click();
+        const field = page.getByRole('combobox', { name: 'Search places or coordinates' });
+        await field.fill('Lake Serene, WA');
+        await page.getByRole('button', { name: 'Search online' }).click();
+        await page.getByRole('option', { name: /Lake Serene.*near Index/ }).waitFor().catch(error => {
+            throw new Error('Expected a lake from the TLS fixture. Service requests: ' + replies.join(', '), { cause: error });
+        });
+        await page.getByRole('option', { name: /Lake Serene.*near Lynnwood/ }).waitFor();
+        for (const [name, label] of [['Chinook Pass', /Mountain pass/], ['Emmons Glacier', /Glacier/], ['Carbon River', /Waterway/],
+            ['Fryingpan Creek', /Waterway/]] as const) {
+            await field.fill(name);
+            await page.getByRole('option', { name: label }).filter({ hasText: name }).waitFor();
+        }
+        await field.press('Enter');
+        await page.getByRole('heading', { name: 'Fryingpan Creek' }).waitFor();
+        await page.getByRole('link', { name: 'GeoNames (CC BY 4.0)', exact: true }).waitFor();
+    },
+}] : [];
+
+const outdoorSearchCases = [coldPlaceSearch, onlinePlaceSearch('desktop'), onlinePlaceSearch('narrow'),
+    onlinePlaceSearch('enlarged'), ...placeServiceCases];
+
 export const standaloneGpuSuite = defineDomSuite({
     name: 'standalone peak map GPU',
-    cases: [pointForecast(false), webGlDenial, liveSupplement(false), liveSupplement(true), liveSupplement(true, true), {
+    cases: [pointForecast(false), webGlDenial, liveSupplement(false), liveSupplement(true), liveSupplement(true, true), ...outdoorSearchCases, {
         name: 'native overlay choices, exact search inspections and coverage reset',
         viewport: { width: 1280, height: 800 },
         async run(context) {
@@ -251,8 +471,8 @@ export const standaloneGpuSuite = defineDomSuite({
             await page.getByRole('link', { name: 'Add custom layer…' }).waitFor();
             const slope = page.getByRole('checkbox', { name: 'Slope angle', exact: true });
             await slope.check();
-            const search = page.getByRole('button', { name: /Go to coordinates/ });
-            const input = page.locator('.bpb-search-input');
+            const search = page.getByRole('button', { name: 'Search places or coordinates' });
+            const input = page.getByRole('combobox', { name: 'Search places or coordinates' });
             const go = async (coordinates: string) => {
                 await search.click(); await input.fill(coordinates); await input.press('Enter');
                 const dialog = page.getByRole('dialog', { name: 'Map location' });

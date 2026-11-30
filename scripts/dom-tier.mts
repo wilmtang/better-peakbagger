@@ -54,6 +54,7 @@ export interface DomCase {
     readonly name: string;
     readonly viewport?: { width: number; height: number };
     readonly stub?: DomStubOptions;
+    readonly trustFixtureCertificate?: boolean;
     run(context: DomContext): Promise<void>;
 }
 
@@ -202,7 +203,11 @@ const builtReader = async (dist: string) => {
 type BuiltReader = Awaited<ReturnType<typeof builtReader>>;
 
 const createContext = async (browser: Browser, engine: DomEngine, item: DomCase, built: BuiltReader) => {
-    const context = await browser.newContext({ viewport: item.viewport ?? { width: 1000, height: 760 } });
+    const context = await browser.newContext({
+        viewport: item.viewport ?? { width: 1000, height: 760 },
+        // Outbound requests still pass the fixture's closed route registry.
+        ignoreHTTPSErrors: item.trustFixtureCertificate === true,
+    });
     try {
         const routes = new Map<string, { body: string | Buffer; contentType: string }>();
         // Every request a case causes must be one it planned: a missing built

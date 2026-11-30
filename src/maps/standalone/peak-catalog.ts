@@ -78,24 +78,27 @@ export function readPeakCatalog(value: unknown) {
         throw new Error('Invalid peak catalog.');
     }
     const buckets = new Map<number, CatalogPeak[]>();
-    const ids = new Set<number>(), items = new Set<string>();
+    const peaksById = new Map<number, CatalogPeak>(), items = new Set<string>();
     const key = (latitude: number, longitude: number) => (Math.floor(latitude) + 90) * 360 + Math.floor(longitude) + 180;
     for (const entry of record.peaks) {
         const row = readCatalogRow(entry);
-        if (!row || ids.has(row[0]) || items.has(row[1])) throw new Error('Invalid or duplicate peak in catalog.');
+        if (!row || peaksById.has(row[0]) || items.has(row[1])) throw new Error('Invalid or duplicate peak in catalog.');
         const [id, item, name, latitude, rawLongitude, elevation, prominence, unitedStates] = row;
-        ids.add(id); items.add(item);
+        items.add(item);
         const longitude = normalizeLongitude(rawLongitude);
         const bucket = key(latitude, longitude);
         const peak = { id, item, name, latitude, longitude, elevation, prominence, unitedStates };
+        peaksById.set(id, peak);
         if (buckets.has(bucket)) buckets.get(bucket)!.push(peak);
         else buckets.set(bucket, [peak]);
     }
     const sortName = (a: CatalogPeak, b: CatalogPeak) => a.name.localeCompare(b.name) || a.id - b.id;
     return {
         date: record.date,
-        size: ids.size,
-        has(id: number) { return ids.has(id); },
+        size: peaksById.size,
+        has(id: number) { return peaksById.has(id); },
+        get(id: number) { return peaksById.get(id); },
+        all() { return peaksById.values(); },
         inView(bounds: PeakBounds) {
             const boxes = peakViewportBoxes(bounds);
             if (!boxes.length) return null;

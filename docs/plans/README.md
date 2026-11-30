@@ -39,8 +39,9 @@
   — source links implemented; exact zone links and regional overlays remain proposed.
 
 - [Outdoor place search](outdoor-place-search.md)
-  — proposed name and coordinate search with desktop and narrow mocks, a
-  worldwide outdoor place index, and on-device summit results.
+  — standalone bundled summit search and GeoNames loopback implementation.
+  Public endpoint admission, worldwide measurements and store disclosures
+  remain release gates.
 
 - [Owned activity export from Garmin and Strava feeds](activity-feed-export.md)
   — proposed; implementation has not started.
