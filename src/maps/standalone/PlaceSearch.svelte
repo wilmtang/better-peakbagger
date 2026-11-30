@@ -55,7 +55,7 @@
                 ? view.scoped ? 'No matches in this area.' : 'No matches found.'
                 : view?.localState === 'loading' && typed ? 'Loading bundled summits…'
                 : view?.localState === 'failed' ? 'Bundled summits unavailable.'
-                    : typed && !results.length && !view?.offerOnline && !view?.consent ? 'Bundled summits and coordinates are available.'
+                    : typed && !results.length && !view?.offerOnline && !view?.consent ? 'No matching summits. Coordinates also work.'
                         : null
     ));
 

@@ -127,7 +127,8 @@ Keep the field and scope action anchored when pending, empty, or
 unavailable. Use one status announcement such as **Searching for more
 places…**, **No matches in this area**, or **Online search unavailable**.
 Only a completed query with zero applicable results reports no matches.
-If offline, show **Bundled summits and coordinates are available**.
+With online search off, a name that matches no bundled summit shows
+**No matching summits. Coordinates also work.**
 A remote error or retry preserves local suggestions and any current map
 selection. Once keyboard navigation begins, remote results append
 without moving the active result or its preceding rows. Clearing or
