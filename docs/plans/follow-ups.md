@@ -50,6 +50,11 @@ Feature backlog is not tracked here. It stays in its own
 
 ### Local proof limits
 
+- **Standalone peak map live provider and input checks.** The hidden fixtures
+  cover raster and vector switching, terrain, point inspection and WebGL
+  recovery. Live Sentinel capture search, BC permission prompts, private
+  custom layers, SNOTEL card handoff and physical touch need release checks.
+  [Standalone map parity closure ledger](https://github.com/wilmtang/better-peakbagger/blob/335bf720af24fc9c39574c2551f4d0e3d5edcf08/docs/plans/standalone-peak-map.md#changed-but-not-fully-proven)
 - **Report source inspector.** Native picker keyboard navigation in Chrome and
   Firefox, Firefox popup focus return, browser chrome zoom and assistive speech
   remain unverified. Hidden fixtures prove source switching and layout stability

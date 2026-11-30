@@ -1,8 +1,5 @@
 # Active plans
 
-- [Standalone peak map](standalone-peak-map.md)
-  — implemented with a bundled peak catalog, reusable Svelte components and shared planning cards. Includes desktop and narrow-screen mocks and the verification record.
-
 - [Codebase size and redundancy reduction](codebase-reduction-2026-11-13.md)
   — all phases implemented; phase 5's prose cuts await owner review, and ten
   verifiers that already failed before phase 2 need separate work; see its ledger.
@@ -64,6 +61,9 @@ execution records, never the source of truth for shipped code.
 Historical weather records are consolidated in the
 [weather closure ledger](../weather.md#audit-closure-ledger).
 
+- [Standalone peak map and parity audit](https://github.com/wilmtang/better-peakbagger/blob/335bf720af24fc9c39574c2551f4d0e3d5edcf08/docs/plans/standalone-peak-map.md)
+  — one WebGL 2 renderer, Svelte controls and planning cards. Includes the
+  design mocks, rendered evidence and the parity closure ledger.
 - [CI: Linux by default, macOS only for hardware WebGL](https://github.com/wilmtang/better-peakbagger/blob/86c975a09f884e3726a726e05dc248048f589240/docs/plans/ci-macos-gpu-only.md)
   — follow-ups closed: `83cef8b0` / `c7347111` fixed CodeQL `#119` pipe escaping
   in `scripts/probe-chrome-extension-load.mts`, and `f599ca20` fixed Linux
