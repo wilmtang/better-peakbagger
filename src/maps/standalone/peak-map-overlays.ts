@@ -254,7 +254,7 @@ export function createPeakMapOverlays({ renderer, customHost, client, hasSubject
         },
         opacity(id: string, value: number) {
             if (!active || !state[id] || !Number.isFinite(value)) return;
-            state[id].opacity = Math.max(0, Math.min(100, value)); touched = true; updateSnowMetadata(); apply();
+            state[id].opacity = (Schema.mapOverlayPreferences({ [id]: value }) as Record<string, unknown>)[id] as number; touched = true; updateSnowMetadata(); apply();
         },
         save,
         landTypes(value: string[]) {
