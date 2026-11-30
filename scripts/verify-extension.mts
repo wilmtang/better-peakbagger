@@ -68,6 +68,7 @@ import { assertVerificationBrowser } from './verification-browser-identity.mts';
 import { installBuddyTabDiagnostics } from './buddy-tab-diagnostics.mts';
 import { waitForRichTableCellSelection, waitForRichTableInput } from './report-table-selection.mts';
 import { observeTerrainFrameCreation } from './terrain-frame-creation.mts';
+import { LIVE_PEAKS_REQUEST, type LivePeakReply } from '../src/maps/standalone/peak-map-markers.ts';
 
 import type { BrowserContext, ConsoleMessage, Download, JSHandle, Locator, Page } from 'playwright';
 
@@ -346,7 +347,22 @@ try {
         check(storageProbe.onChanged && storageProbe.values.join(',') === 'sync,local,session',
             `Chrome storage areas or storage.onChanged did not round-trip: ${JSON.stringify(storageProbe)}`);
         const peakMapPage = await context.newPage();
+        const markerFixturePage = 'https://www.peakbagger.com/Default.aspx?bpb-marker-fixture=1';
+        const markerFeed = 'https://www.peakbagger.com/Async/PLLBB.aspx?miny=46.8&maxy=46.9&minx=-121.9&maxx=-121.7&t=A';
+        const markerBody = '<ts><t i="-900000001" n="Fixture Summit" a="46.87" o="-121.74" r="10" /></ts>';
+        const markerContexts: string[] = [];
+        let challengeExtension = false, markerSite: Page | undefined;
         try {
+            await context.route(markerFixturePage, route => route.fulfill({ status: 200, contentType: 'text/html',
+                body: '<!doctype html><title>Peakbagger marker fixture</title>' }));
+            await context.route(markerFeed, route => {
+                let frame = '';
+                try { frame = route.request().frame().url(); } catch { /* The worker request has no frame. */ }
+                markerContexts.push(frame);
+                return challengeExtension && frame !== markerFixturePage
+                    ? route.fulfill({ status: 403, contentType: 'text/html', headers: { 'cf-mitigated': 'challenge' }, body: '<title>Just a moment</title>' })
+                    : route.fulfill({ status: 200, contentType: 'text/xml', body: markerBody });
+            });
             await peakMapPage.goto(`chrome-extension://${extensionId}/map/peak-map.html`);
             await peakMapPage.getByRole('button', { name: 'Load map', exact: true }).waitFor();
             const mapSettings = await peakMapPage.evaluate(async () => {
@@ -355,7 +371,30 @@ try {
                 return { allowed: allowed?.ok === true, denied: denied?.error?.code === 'forbidden' };
             });
             check(mapSettings.allowed && mapSettings.denied, `The standalone map's settings scope was wrong: ${JSON.stringify(mapSettings)}`);
-        } finally { await peakMapPage.close(); }
+            const readMarkers = () => waitForCondition<LivePeakReply>(async () => peakMapPage.evaluate(type => chrome.runtime.sendMessage({
+                type, id: crypto.randomUUID(), view: { zoom: 11, bounds: { west: -121.9, south: 46.8, east: -121.7, north: 46.9 } },
+            }), LIVE_PEAKS_REQUEST), { description: 'settled live marker reply', isReady: reply => !!reply && reply.kind !== 'busy' });
+            const directMarkers = await readMarkers();
+            check(directMarkers.kind === 'ready' && !directMarkers.viaTab && directMarkers.documents[0] === markerBody
+                && markerContexts.length === 1 && markerContexts[0] !== markerFixturePage,
+            'The real standalone map should obtain a bounded marker response directly.');
+            challengeExtension = true;
+            const verifyMarkers = await readMarkers();
+            check(verifyMarkers.kind === 'verify' && markerContexts.length === 2,
+                'A direct challenge with no Peakbagger tab should wait for the user.');
+            markerSite = await context.newPage();
+            await markerSite.goto(markerFixturePage);
+            await peakMapPage.bringToFront();
+            const tabMarkers = await readMarkers();
+            check(tabMarkers.kind === 'ready' && tabMarkers.viaTab && tabMarkers.documents[0] === markerBody
+                && markerContexts.length === 4 && markerContexts[3] === markerFixturePage,
+            'The real worker should recover a challenged marker request in the already-open Peakbagger tab.');
+        } finally {
+            await markerSite?.close();
+            await peakMapPage.close();
+            await context.unroute(markerFeed);
+            await context.unroute(markerFixturePage);
+        }
         await waitForCondition(async () => (await optionsPage.evaluate(readDisconnectedGithubControls)).ready, {
             description: 'opt-in GitHub climber sync disabled before setup',
         });

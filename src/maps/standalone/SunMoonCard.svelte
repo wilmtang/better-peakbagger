@@ -5,9 +5,9 @@
     import { createSunCalculator, type SunCalculator } from '../../sun/sun-calculator.ts';
     import { sunState } from '../../sun/sun-state.ts';
     import { mountainTime } from '../../time/mountain-time.ts';
-    import type { CatalogPeak } from './peak-catalog.ts';
+    import type { MapPeak } from './peak-catalog.ts';
 
-    interface Props { readonly peak: CatalogPeak }
+    interface Props { readonly peak: MapPeak }
     const { peak }: Props = $props();
     let target: HTMLElement;
     onMount(() => {

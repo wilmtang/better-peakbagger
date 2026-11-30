@@ -12,9 +12,9 @@ export type CatalogRow = readonly [
     meters: number | null, prominence: number | null, unitedStates: boolean,
 ];
 
-export interface CatalogPeak {
+export interface MapPeak {
     id: number;
-    item: string;
+    item: string | null;
     name: string;
     latitude: number;
     longitude: number;
@@ -22,6 +22,8 @@ export interface CatalogPeak {
     prominence: number | null;
     unitedStates: boolean;
 }
+
+export interface CatalogPeak extends MapPeak { item: string }
 
 export interface PeakBounds {
     west: number;
@@ -93,6 +95,7 @@ export function readPeakCatalog(value: unknown) {
     return {
         date: record.date,
         size: ids.size,
+        has(id: number) { return ids.has(id); },
         inView(bounds: PeakBounds) {
             const boxes = peakViewportBoxes(bounds);
             if (!boxes.length) return null;

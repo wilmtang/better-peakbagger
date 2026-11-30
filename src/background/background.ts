@@ -42,6 +42,8 @@ import { createSettingsFileRoutes } from './settings-file-routes.ts';
 import { createOptionsTabRoutes } from './options-tab-routes.ts';
 import { createPackagedPageMatcher } from './sender-policy.ts';
 import { createPeakMapTabOpener } from './peak-map-tab.ts';
+import { createPeakMapMarkerRoutes } from './peak-map-marker-routes.ts';
+import { LIVE_PEAKS_REQUEST, LIVE_PEAKS_CANCEL } from '../maps/standalone/peak-map-markers.ts';
 import { PEAK_MAP_PAGE } from '../maps/standalone/peak-map-path.ts';
 import { terrainActivation as TerrainActivation } from './terrain-activation.ts';
 import { createMapLayerHandoff } from './map-layer-handoff.ts';
@@ -130,12 +132,6 @@ type JobMap = Record<string, CaptureJob>;
 type WorkerError = Error & { code?: string; retryAt?: number; recoveryTabId?: number; resource?: string; source?: string; cause?: unknown };
 // The shared Peakbagger fetch helper's reply, as this worker reads it.
 interface PeakbaggerReply { kind: string; text?: string; error?: WorkerError | PeakbaggerFailure; url?: string; requestedUrl?: string; status?: number; [field: string]: unknown }
-interface RequestScheduler {
-    run<Result>(task: (signal: AbortSignal) => Promise<Result>, options?: { signal?: AbortSignal | null }): Promise<Result>;
-    stop(reason: unknown, options?: { exceptSignal?: AbortSignal | null }): void;
-    resume(): boolean;
-    state(): { stopped: boolean; reason?: unknown };
-}
 interface BrowserOperation<Result> {
     operation: () => Result | Promise<Result>; signal?: AbortSignal | null; timeoutMs?: number;
     onCancel?: (() => unknown) | null; onLateResult?: ((value: Result) => unknown) | null;
@@ -201,7 +197,7 @@ type DraftMap = Record<string, DraftRecord>;
     const PEAKBAGGER_OPERATION_TIMEOUT_MS = 20_000;
     const PEAKBAGGER_CLEANUP_TIMEOUT_MS = 2_000;
     const PROVIDER_CLEANUP_TIMEOUT_MS = 2_000;
-    const PEAKBAGGER_PAGE_VERSION = 3;
+    const PEAKBAGGER_PAGE_VERSION = 4;
     const UNEXPECTED_CAPTURE_ERROR = Object.freeze({
         code: 'capture-failed',
         message: captureErrorMessage('capture-failed'),
@@ -232,7 +228,7 @@ type DraftMap = Record<string, DraftRecord>;
     });
     const peakbaggerScheduler = createPeakbaggerRequestScheduler({
         concurrency: CaptureLimits.CORRIDOR_CONCURRENCY,
-    }) as unknown as RequestScheduler;
+    });
     const isFresh = (record: { expiresAt?: unknown } | null | undefined) => !!record && Number(record.expiresAt) > now();
     const makeId = () => `${now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`;
     const publicFailure = (context: string, error: unknown, fallback: { code: string; message: string }): { code: string; message: string; retryAt?: number } => {
@@ -1077,6 +1073,7 @@ type DraftMap = Record<string, DraftRecord>;
         if (!result || typeof result !== 'object'
             || result.requestedUrl !== requestedUrl
             || !isPeakbaggerUrl(result.url)
+            || (resource === 'markers' && (result.url !== requestedUrl || result.redirected !== false))
             || !Number.isInteger(result.status) || (result.status as number) < 0 || (result.status as number) > 599
             || typeof result.redirected !== 'boolean') {
             throw invalidPeakbaggerPageResponse(
@@ -3621,6 +3618,27 @@ type DraftMap = Record<string, DraftRecord>;
     const isPopupPage = createPackagedPageMatcher(ext, ['popup/popup.html']);
     const isPackagedPeakMap = createPackagedPageMatcher(ext, [PEAK_MAP_PAGE]);
     const isPeakMapSender = (sender: Sender | null | undefined) => !!sender?.tab && isPackagedPeakMap(sender);
+    const peakMapMarkers = createPeakMapMarkerRoutes({
+        ext, now, scheduler: peakbaggerScheduler, currentCooldown: activePeakbaggerCooldown, requestThroughPage: requestThroughPeakbaggerPage,
+        runBounded(operation, signal) {
+            const deadline = new AbortController();
+            return runPeakbaggerBrowserOperation({
+                phase: 'live peak markers', signal, onCancel: () => deadline.abort(),
+                operation: () => operation(AbortSignal.any([signal, deadline.signal])),
+            });
+        },
+        async isHelperTab(tabId) {
+            const leases = await readMap<HelperLease>(PEAKBAGGER_HELPER_LEASES_KEY);
+            return !!cleanPeakbaggerHelperLease(leases[tabId]);
+        },
+        async stopForCooldown(retryAt, signal) {
+            const failure = peakbaggerPublicError(PeakbaggerError.failure('rate-limit', { resource: 'markers', retryAt: cleanPeakbaggerRetryAt(retryAt) }));
+            const saved = retainPeakbaggerCooldown(failure.retryAt);
+            peakbaggerScheduler.stop(failure, { exceptSignal: signal });
+            failure.retryAt = await saved as number;
+            return failure.retryAt;
+        },
+    });
     const peakMapSettings = new Set(['enable3dMap', 'mapLastLayer', 'bpbMapOverlayOpacityV1']);
     const isCustomMapSender = (sender: Sender | null | undefined) => isPeakbaggerSender(sender) || isPeakMapSender(sender);
     const isCustomOptionsParent = (value: unknown) => {
@@ -3969,6 +3987,7 @@ type DraftMap = Record<string, DraftRecord>;
                 return { error: 'forbidden' };
             }
             if (type === 'PEAK_MAP_OPEN') return openPeakMapTab(sender);
+            if (type === LIVE_PEAKS_REQUEST || type === LIVE_PEAKS_CANCEL) return peakMapMarkers.handle(message, sender);
             const settingsFileHandler = (settingsFileRoutes.handlers as unknown as Record<string, RouteHandler>)[type];
             if (settingsFileHandler) return settingsFileHandler(message, sender);
             const photoHandler = (photoRoutes.handlers as unknown as Record<string, RouteHandler>)[type];
@@ -4123,6 +4142,7 @@ type DraftMap = Record<string, DraftRecord>;
     };
 
     ext.tabs.onRemoved.addListener(tabId => {
+        peakMapMarkers.forget(tabId);
         runDetachedCleanup('onX source cleanup', () => onxRoutes.forgetSource(tabId));
         runDetachedCleanup('Instagram tab cleanup', () => instagramFrames.forgetTab(tabId));
         customRelay.forgetTab(tabId);
@@ -4162,6 +4182,7 @@ type DraftMap = Record<string, DraftRecord>;
     ext.tabs.onUpdated?.addListener((tabId, changeInfo) => {
         if (changeInfo?.status === 'complete') runDetachedCleanup('Garmin queue on Peakbagger load', () => resumeGarminOnVisit(tabId));
         if (changeInfo?.status === 'loading') {
+            peakMapMarkers.forget(tabId);
             runDetachedCleanup('onX source navigation cleanup', () => onxRoutes.forgetSource(tabId));
             customRelay.forgetTab(tabId, false);
             runDetachedCleanup('Instagram navigation cleanup', () => instagramFrames.forgetTab(tabId));

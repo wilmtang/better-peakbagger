@@ -4,7 +4,7 @@
 import type { SettingsData } from '../../settings/settings.ts';
 import type { InspectionPoint, LayerReading } from '../map-layer-inspection.ts';
 import type { ElevationReading } from '../map-point-readings.ts';
-import type { CatalogPeak } from './peak-catalog.ts';
+import type { MapPeak } from './peak-catalog.ts';
 import type { MapPoint } from './peak-map-renderer.ts';
 import type { BasemapStatus } from './peak-map-basemaps.ts';
 import type { PeakOverlayView } from './peak-map-overlays.ts';
@@ -42,11 +42,15 @@ export interface PeakMapState {
     weatherPoint: InspectionPoint | null;
     weatherLimited: boolean;
     status: 'loading' | 'regional' | 'moving' | 'ready' | 'unavailable';
-    peaks: CatalogPeak[];
+    peaks: MapPeak[];
     total: number;
     catalogDate: string | null;
-    selected: CatalogPeak | null;
-    choices: CatalogPeak[];
+    selected: MapPeak | null;
+    choices: MapPeak[];
+    liveVisible: boolean;
+    livePending: boolean;
+    liveLimited: boolean;
+    liveState: 'idle' | 'ready' | 'verify' | 'unavailable' | 'limited';
     choicePoint?: InspectionPoint;
     pointAnchor?: { x: number; y: number };
 }

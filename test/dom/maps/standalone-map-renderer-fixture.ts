@@ -15,9 +15,11 @@ export class GPUInitializationError extends Error {}
 export class ScaleControl {}
 export class Marker {
     private readonly element: HTMLElement;
+    private point: Pair = [0, 0];
     constructor({ element }: { element: HTMLElement }) { this.element = element; }
     getElement() { return this.element; }
-    setLngLat() { return this; }
+    setLngLat(point: Pair) { this.point = point; return this; }
+    getLngLat() { return { lng: this.point[0], lat: this.point[1] }; }
     addTo(map: FixtureMap) { map.getContainer().append(this.getElement()); return this; }
     remove() { this.getElement().remove(); }
 }
@@ -32,6 +34,7 @@ class FixtureMap {
     private zoom: number;
     readonly touchZoomRotate = { disableRotation() {} };
     readonly keyboard = this.touchZoomRotate;
+    isMoving() { return false; }
     readonly style = { tileManagers: {} as Record<string, { getIds(): string[]; getRenderableIds(): string[] }> };
 
     constructor({ container, center, zoom }: { container: HTMLElement; center: Pair; zoom: number }) {

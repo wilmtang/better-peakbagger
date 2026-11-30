@@ -8,7 +8,7 @@ import { createTerrainSearchPin, TERRAIN_SEARCH_PIN_LAYER } from '../../terrain/
 import { MAP_MAX_LATITUDE } from '../coordinate-parse.ts';
 import type { InspectionPoint } from '../map-layer-inspection.ts';
 import { readMapPoint } from '../map-location-menu.ts';
-import { normalizeLongitude, PEAK_MAP_ZOOM, type CatalogPeak, type PeakBounds } from './peak-catalog.ts';
+import { normalizeLongitude, PEAK_MAP_ZOOM, type MapPeak, type PeakBounds } from './peak-catalog.ts';
 import { createPeakBasemaps, peakMapRequest, type BasemapStatus, type PeakBasemap } from './peak-map-basemaps.ts';
 import { createPeakTerrain, type TerrainMode } from './peak-map-terrain.ts';
 
@@ -78,7 +78,7 @@ export function createPeakMapRenderer(options: RendererOptions) {
     const terrain = createPeakTerrain(map, maplibre, options.onTerrain, options.terrainRetryAt);
     const markers = { inspection: drawPoint('inspection'), summit: drawPoint('summit') };
     const peakMarkers = new Map<number, maplibre.Marker>();
-    let peaks: CatalogPeak[] = [], selected: number | null = null, searchInvoker: HTMLElement | null = null;
+    let peaks: MapPeak[] = [], selected: number | null = null, searchInvoker: HTMLElement | null = null;
     const search = createTerrainSearchPin({
         reducedMotion: () => matchMedia('(prefers-reduced-motion: reduce)').matches,
         post(_type, data) {
@@ -104,6 +104,11 @@ export function createPeakMapRenderer(options: RendererOptions) {
                 marker = new maplibre.Marker({ element, opacityWhenCovered: 1, subpixelPositioning: true })
                     .setLngLat([peak.longitude, peak.latitude]).addTo(map);
                 peakMarkers.set(peak.id, marker);
+            } else {
+                const position = marker.getLngLat();
+                if (position.lat !== peak.latitude || normalizeLongitude(position.lng) !== normalizeLongitude(peak.longitude)) {
+                    marker.setLngLat([peak.longitude, peak.latitude]);
+                }
             }
             marker.getElement().dataset.selected = String(peak.id === selected);
         }
@@ -214,7 +219,7 @@ export function createPeakMapRenderer(options: RendererOptions) {
             return { x: rect.left + projected.x, y: rect.top + projected.y };
         },
         setMode(value: boolean) { inspecting = value; canvas.dataset.inspecting = String(value); },
-        setPeaks(next: CatalogPeak[], id: number | null, interactive: boolean) {
+        setPeaks(next: MapPeak[], id: number | null, interactive: boolean) {
             canPick = interactive;
             if (peaks === next && selected === id) return;
             peaks = next; selected = id; paintPeaks();

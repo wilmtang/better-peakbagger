@@ -9,6 +9,7 @@
 // endpoint that capture already uses.
 
 import { PEAKBAGGER_ORIGIN } from './peakbagger-origin.ts';
+import { peakMarkers } from '../maps/peak-markers.ts';
 import { peakbaggerAccount as PeakbaggerAccount, type AccountLinkCandidate } from './peakbagger-account.ts';
 import { peakbaggerError as PeakbaggerError } from './peakbagger-error.ts';
 import {
@@ -33,7 +34,7 @@ declare global {
     var BPBPeakbaggerPage: PeakbaggerPageApi | undefined;
 }
 
-const VERSION = 3;
+const VERSION = 4;
 const REQUEST_ID = /^[a-z0-9-]{1,80}$/i;
 const BOX_KEYS = Object.freeze(['miny', 'maxy', 'minx', 'maxx'] as const);
 const activeRequests = new Map<string, AbortController>();
@@ -61,7 +62,7 @@ const validBox = (url: URL): boolean => {
         && values.minx >= -180 && values.maxx <= 180 && values.minx <= values.maxx;
 };
 
-const validRequest = (urlValue: string, kind: string): kind is 'html' | 'peaks' => {
+const validRequest = (urlValue: string, kind: string): kind is 'html' | 'peaks' | 'markers' => {
     if (globalThis.location?.origin !== PEAKBAGGER_ORIGIN) return false;
     let url: URL;
     try { url = new URL(urlValue); }
@@ -70,6 +71,7 @@ const validRequest = (urlValue: string, kind: string): kind is 'html' | 'peaks' 
     if (kind === 'html') {
         return url.pathname === '/Default.aspx' && !url.search && !url.hash;
     }
+    if (kind === 'markers') return peakMarkers.isStandaloneUrl(url);
     return kind === 'peaks' && validBox(url);
 };
 
@@ -107,7 +109,9 @@ const request = async (
     const controller = new AbortController();
     activeRequests.set(requestId, controller);
     try {
-        return await fetchPeakbaggerResource(url, { kind, signal: controller.signal });
+        return await fetchPeakbaggerResource(url, kind === 'markers'
+            ? { kind, signal: controller.signal, timeoutMs: 8000, init: { redirect: 'error', headers: { Accept: 'text/xml' } } }
+            : { kind, signal: controller.signal });
     } finally {
         if (activeRequests.get(requestId) === controller) activeRequests.delete(requestId);
     }

@@ -17,6 +17,7 @@ export const MAX_GPX_WAYPOINTS = 3_000;
 export const MAX_PEAKBAGGER_HTML_BYTES = 8 * 1024 * 1024;
 export const MAX_PEAKBAGGER_GPX_BYTES = MAX_GPX_BYTES;
 export const MAX_PEAKBAGGER_PEAKS_BYTES = 1024 * 1024;
+export const MAX_PEAKBAGGER_MARKER_BYTES = 512 * 1024;
 export const MAX_PEAKBAGGER_PEAKS = 5_000;
 export const MAX_CAPTURE_MATCHES = 256;
 
@@ -28,6 +29,7 @@ export const CORRIDOR_TOTAL_TIMEOUT_MS = 60_000;
 export const peakbaggerResponseLimit = (kind?: string | null): number => {
     if (kind === 'gpx') return MAX_PEAKBAGGER_GPX_BYTES;
     if (kind === 'peaks') return MAX_PEAKBAGGER_PEAKS_BYTES;
+    if (kind === 'markers') return MAX_PEAKBAGGER_MARKER_BYTES;
     return MAX_PEAKBAGGER_HTML_BYTES;
 };
 

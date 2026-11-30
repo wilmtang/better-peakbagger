@@ -5,7 +5,8 @@
 **Open peak map** beside Photo Topos opens the extension's map tab. The map
 requires WebGL 2 in 2D and 3D. **Load map** starts the selected basemap.
 Choose Esri Topographic, Satellite, Light Gray or Maptoolkit Hiking at the
-upper right. Zoom to 11 in the map to see peaks from the bundled catalog.
+upper right. Zoom to 11 to see bundled peaks and any additional live
+summits from Peakbagger. [Summit sources and catalog updates](standalone-peak-markers.md)
 
 The 3D control uses the existing 3D setting and consent. The compass resets
 north and tilt. Switch between 2D and 3D without changing the selected summit

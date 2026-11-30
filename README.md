@@ -33,12 +33,13 @@ Find Settings in the extension's Details or Preferences page.
 
 ### Explore peaks from the popup
 
-Choose **Open peak map** beside Photo Topos, then **Load hiking map**. Zoom in
+Choose **Open peak map** beside Photo Topos, then **Load map**. Zoom in
 for mapped summits and select a dot or a name to open the planning cards.
-The tab uses a bundled Wikidata catalog of peaks linked to Peakbagger. Coverage
-varies by region. Right-click or use **Inspect point** for coordinates, estimated
-elevation and readings from enabled overlays. **View on Peakbagger** opens the
-selected summit's original page. [Map overlays and point inspection](docs/map-layers.md#location-menu)
+The tab shows bundled Wikidata peaks first, then adds peaks from Peakbagger
+when the visible area settles at zoom 11 or higher. Right-click or use
+**Inspect point** for coordinates, estimated elevation and readings from
+enabled overlays. **View on Peakbagger** opens the selected summit's original
+page. [Summit sources and catalog updates](docs/standalone-peak-markers.md)
 
 ### See the mountain in free 3D
 

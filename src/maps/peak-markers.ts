@@ -22,6 +22,8 @@
 
 import { boundedText as BoundedText } from '../net/bounded-text.ts';
 import { rateLimitError, cancelResponseBody, type RateLimitError } from '../net/rate-limit.ts';
+import { MAX_PEAKBAGGER_MARKER_BYTES } from '../capture/capture-resource-limits.ts';
+import { PEAKBAGGER_ORIGIN } from '../peakbagger/peakbagger-origin.ts';
 
 export type PeakMarkerState = 'climbed' | 'unknown' | 'unclimbed';
 
@@ -72,7 +74,7 @@ const MAX_PEAKS = 400;
 // server for a continent.
 const MAX_BBOX_SPAN_DEGREES = 6;
 const REQUEST_TIMEOUT_MS = 10000;
-const RESPONSE_MAX_BYTES = 512 * 1024;
+const RESPONSE_MAX_BYTES = MAX_PEAKBAGGER_MARKER_BYTES;
 const MAX_SOURCE_PEAKS = 2000;
 const MAX_XML_TAGS = MAX_SOURCE_PEAKS + 4;
 // Map types whose native map loads peak markers (the Leaflet renderer's
@@ -136,6 +138,16 @@ const requestUrl = (context: PeakMarkerContext | null | undefined, bounds: unkno
     return url;
 };
 
+const standaloneContext: PeakMarkerContext = {
+    endpoint: `${PEAKBAGGER_ORIGIN}/Async/PLLBB.aspx`, mapType: 'A', pid: null, cid: null, hj: 0,
+};
+const standaloneUrl = (bounds: PeakMarkerBounds) => requestUrl(standaloneContext, bounds);
+const STANDALONE_KEYS = ['miny', 'maxy', 'minx', 'maxx'] as const;
+const isStandaloneUrl = (url: URL) => standaloneUrl({
+    miny: Number(url.searchParams.get('miny')), maxy: Number(url.searchParams.get('maxy')),
+    minx: Number(url.searchParams.get('minx')), maxx: Number(url.searchParams.get('maxx')),
+}) === url.href && STANDALONE_KEYS.every(key => url.searchParams.has(key));
+
 const stateFromClimbedFlag = (flag: string | null): PeakMarkerState => {
     if (flag === '1') return 'climbed';
     if (flag === '2') return 'unknown';
@@ -146,22 +158,28 @@ const stateFromClimbedFlag = (flag: string | null): PeakMarkerState => {
 // not look exactly like a peak is dropped; a document that does not parse
 // yields no markers. Mirrors the native prominence filter (r >= hj, with
 // non-numeric prominence always dropped).
-const parsePeaks = (xmlText: unknown, hj: unknown = 0): PeakMarker[] => {
-    if (typeof xmlText !== 'string' || !xmlText) return [];
+const parseMarkerRows = (xmlText: unknown, hj: unknown, strict: boolean) => {
+    if (typeof xmlText !== 'string' || !xmlText) return null;
     // The feed is a flat <ts> list of self-closing <t> rows. Bound its node
     // count and reject DTD/entity input before DOMParser can expand anything.
-    if (/<!DOCTYPE|<!ENTITY/i.test(xmlText)) return [];
+    if (/<!DOCTYPE|<!ENTITY/i.test(xmlText)) return null;
     const tags = xmlText.match(/</g);
-    if ((tags?.length || 0) > MAX_XML_TAGS) return [];
+    if ((tags?.length || 0) > MAX_XML_TAGS) return null;
     const sourceRows = xmlText.match(/<t(?:\s|\/?>)/g);
-    if ((sourceRows?.length || 0) > MAX_SOURCE_PEAKS) return [];
+    if ((sourceRows?.length || 0) > MAX_SOURCE_PEAKS) return null;
     let doc: Document;
-    try { doc = new DOMParser().parseFromString(xmlText, 'text/xml'); } catch (error) { return []; }
-    if (!doc || doc.getElementsByTagName('parsererror').length) return [];
+    try { doc = new DOMParser().parseFromString(xmlText, 'text/xml'); } catch (error) { return null; }
+    if (!doc || doc.getElementsByTagName('parsererror').length) return null;
+    const root = doc.documentElement;
+    if (strict && (root.tagName !== 'ts' || root.namespaceURI !== null
+        || Array.from(root.childNodes).some(node => node.nodeType === 1
+            ? (node as Element).tagName !== 't' || node.childNodes.length > 0
+            : node.nodeType !== 3 || !!node.textContent?.trim()))) return null;
 
     const cutoff = typeof hj === 'number' && Number.isInteger(hj) && hj >= 0 ? hj : 0;
     const rows: { prominence: number; peak: PeakMarker }[] = [];
-    for (const row of Array.from(doc.getElementsByTagName('t'))) {
+    const elements = Array.from(doc.getElementsByTagName('t'));
+    for (const row of elements) {
         const id = parseIntegerParam(row.getAttribute('i'));
         const name = (row.getAttribute('n') || '').trim();
         const lat = Number(row.getAttribute('a'));
@@ -169,10 +187,17 @@ const parsePeaks = (xmlText: unknown, hj: unknown = 0): PeakMarker[] => {
         const prominence = parseIntegerParam(row.getAttribute('r'));
         if (id === null || id === 0 || prominence === null || prominence < cutoff) continue;
         if (!name || name.length > 120 || /[\u0000-\u001f\u007f]/.test(name)) continue;
+        if (strict && (!row.getAttribute('a')?.trim() || !row.getAttribute('o')?.trim()
+            || /[\u0080-\u009f\u202a-\u202e\u2066-\u2069]/u.test(name))) continue;
         if (!Number.isFinite(lat) || Math.abs(lat) > 85.0511287
                 || !Number.isFinite(lon) || Math.abs(lon) > 180) continue;
         rows.push({ prominence, peak: { id, name, lat, lon, state: stateFromClimbedFlag(row.getAttribute('c')) } });
     }
+    return strict && elements.length > 0 && !rows.length ? null : rows;
+};
+
+const parsePeaks = (xmlText: unknown, hj: unknown = 0): PeakMarker[] => {
+    const rows = parseMarkerRows(xmlText, hj, false) ?? [];
     // Keep the most significant peaks when the feed exceeds the cap.
     if (rows.length > MAX_PEAKS) rows.sort((left, right) => right.prominence - left.prominence);
     return rows.slice(0, MAX_PEAKS).map(row => row.peak);
@@ -295,6 +320,9 @@ export const peakMarkers = {
     MAX_SOURCE_PEAKS,
     contextFrom,
     requestUrl,
+    standaloneUrl,
+    isStandaloneUrl,
+    parseStandalone: (text: unknown) => parseMarkerRows(text, 0, true),
     parsePeaks,
     createClient,
     createTerrainResponder,

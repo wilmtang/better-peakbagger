@@ -18,7 +18,6 @@ import { overlayBounds, mapOverlayCoverage, OVERLAY_MIN_ZOOM, publicLandInfo, SL
 import { sentinelTarget } from '../sentinel-core.ts';
 import { createSnowDepthMetadata, SNOW_DEPTH_LEGEND } from '../snow-depth.ts';
 import { WILDFIRE_LEGEND } from '../wildfire-core.ts';
-import type { CatalogPeak } from './peak-catalog.ts';
 import type { createPeakMapRenderer } from './peak-map-renderer.ts';
 
 type LayerState = ReturnType<typeof Schema.mapOverlayState>;
@@ -40,7 +39,7 @@ interface Options {
     renderer: Renderer;
     customHost: HTMLElement;
     client: SnotelClient;
-    subject: () => CatalogPeak | null;
+    hasSubject: () => boolean;
     onView: (view: PeakOverlayView) => void;
     previous?: PeakOverlayView | null;
     previousCustom?: unknown;
@@ -48,7 +47,7 @@ interface Options {
 
 export const layerZoom = (zoom: number) => zoom + 1; // Provider zoom is the native 256 px convention.
 
-export function createPeakMapOverlays({ renderer, customHost, client, subject, onView, previous, previousCustom }: Options) {
+export function createPeakMapOverlays({ renderer, customHost, client, hasSubject, onView, previous, previousCustom }: Options) {
     const { map, maplibre } = renderer;
     let state = Schema.mapOverlayState(previous?.state);
     let landTypes = Schema.mapLandTypes(previous?.landTypes);
@@ -148,7 +147,7 @@ export function createPeakMapOverlays({ renderer, customHost, client, subject, o
     const cancelStations = () => { cancelStationRead(); reveal.cancel(); };
     const clearNearby = () => { nearbyId = null; nearbyReady = false; selectable.clear(); postSnow({ type: 'cancel' }); };
     const loadNearby = () => {
-        if (!active || !state.snotel.enabled || !subject() || !cardAvailable || nearbyId !== null || nearbyReady) return;
+        if (!active || !state.snotel.enabled || !hasSubject() || !cardAvailable || nearbyId !== null || nearbyReady) return;
         // Distinguish this reader from earlier subjects and rebuilt renderers.
         nearbyId = crypto.getRandomValues(new Uint32Array(1))[0] + 1;
         postSnow({ type: 'get', requestId: nearbyId });
@@ -224,7 +223,7 @@ export function createPeakMapOverlays({ renderer, customHost, client, subject, o
         }
     };
     window.addEventListener('message', handle);
-    if (subject()) postSnow({ type: 'availability' });
+    if (hasSubject()) postSnow({ type: 'availability' });
     const suspend = () => {
         active = false; cancelStations(); clearNearby(); markers.clear(); metadata.update(false); custom.suspend(); engine.suspend();
     };

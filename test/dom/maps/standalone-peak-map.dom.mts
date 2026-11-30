@@ -5,10 +5,16 @@
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import { stripTypeScriptTypes } from 'node:module';
+import { join } from 'node:path';
 import { fromGeojsonVt } from '@maplibre/vt-pbf';
 import { defineDomSuite, type DomCase, type DomContext } from '../../../scripts/dom-tier.mts';
 import { syntheticDemWebp } from '../../../scripts/terrain-dem-fixture.mts';
-import { fixtureContentType } from '../../../scripts/browser-verification-fixtures.mts';
+import { fixtureContentType, waitForCondition } from '../../../scripts/browser-verification-fixtures.mts';
+import { LIVE_PEAKS_CANCEL, LIVE_PEAKS_REQUEST, type LivePeakReply } from '../../../src/maps/standalone/peak-map-markers.ts';
+
+declare global {
+    interface Window { bpbMarkerFixture(message: object, offlineVisible: boolean): Promise<unknown> }
+}
 
 // Use the shipped MapLibre bundle on the HTTPS fixture. Provider routes
 // inject deterministic imagery and keep the browser renderer real.
@@ -121,9 +127,108 @@ const webGlDenial: DomCase = {
     },
 };
 
+const liveSupplement = (narrow: boolean, enlarged = false): DomCase => ({
+    name: 'live peak supplement keeps bundled dots and retry anchored in '
+        + (enlarged ? 'enlarged narrow dark' : narrow ? 'narrow dark' : 'desktop light') + ' layout',
+    viewport: narrow ? { width: 390, height: 790 } : { width: 1280, height: 800 },
+    stub: { settings: { theme: narrow ? 'dark' : 'light' } },
+    async run(context) {
+        const { page } = context;
+        await prepare(context);
+        type Request = { type: string; id: string; retry?: boolean };
+        const evidence = process.env.BPB_LIVE_PEAK_EVIDENCE;
+        const snapshot = async (stage: string) => {
+            if (evidence) await page.screenshot({ path: join(evidence,
+                `${context.engine}-${enlarged ? 'enlarged' : narrow ? 'narrow' : 'desktop'}-${stage}.png`) });
+        };
+        const requests: { message: Request; offlineVisible: boolean; respond: (reply: LivePeakReply) => void }[] = [];
+        const cancelled: string[] = [];
+        await page.exposeBinding('bpbMarkerFixture', (_source, message: Request, offlineVisible: boolean) => {
+            if (message.type === LIVE_PEAKS_CANCEL) { cancelled.push(message.id); return { kind: 'cancelled' }; }
+            return new Promise<LivePeakReply>(respond => requests.push({ message, offlineVisible, respond }));
+        });
+        await context.open('/dist/map/peak-map.html');
+        if (enlarged) await page.evaluate(() => { document.documentElement.style.fontSize = '200%'; });
+        await page.evaluate(({ request, cancel }) => {
+            const api = chrome.runtime;
+            const send = api.sendMessage.bind(api);
+            api.sendMessage = ((message: { type?: string }) => {
+                if (message.type !== request && message.type !== cancel) return send(message);
+                const bundled = document.querySelector('.map-peak-dot[data-peak-id="2296"]');
+                return window.bpbMarkerFixture(message, !!bundled?.getClientRects().length);
+            }) as typeof api.sendMessage;
+        }, { request: LIVE_PEAKS_REQUEST, cancel: LIVE_PEAKS_CANCEL });
+        const waitForRead = (index: number) => waitForCondition(() => requests[index], {
+            description: 'held viewport request #' + (index + 1),
+        });
+        assert.equal(requests.length, 0, 'the unopened map makes no live request');
+        const added = page.locator('.map-peak-dot[data-peak-id="-900000001"]');
+        const bundled = page.locator('.map-peak-dot[data-peak-id="2296"]');
+        const liveDocument = '<ts><t i="-900000001" n="Fixture Summit" a="46.87" o="-121.74" r="10" />'
+            + '<t i="2296" n="Duplicate Rainier" a="46.87" o="-121.73" r="999" />'
+            + '<t i="-900000001" n="Duplicate Fixture" a="46.87" o="-121.73" r="5" />'
+            + '<t i="-900000002" n="Outside View" a="28" o="-121" r="999" /></ts>';
+        try {
+            await page.getByRole('button', { name: 'Load map' }).click();
+            const first = await waitForRead(0);
+            assert.equal(first.offlineVisible, true, 'the marker is painted before the live request is dispatched');
+            await bundled.waitFor();
+            assert.equal(await added.count(), 0);
+            first.respond({ kind: 'verify' });
+            await page.getByText('Verify on Peakbagger, then refresh.', { exact: true }).filter({ visible: true }).waitFor();
+            assert.equal(await bundled.isVisible(), true);
+            await snapshot('verification');
+            const refresh = page.getByRole('button', { name: 'Refresh live peaks' });
+            await refresh.scrollIntoViewIfNeeded();
+            await refresh.focus();
+            const geometry = () => refresh.evaluate((node, narrowLayout) => {
+                const rect = (element: Element) => {
+                    const { x, y, width, height } = element.getBoundingClientRect();
+                    return [x, y, width, height];
+                };
+                const heading = document.querySelector(narrowLayout ? '.rail-disclosure' : '#peaks-in-view-heading')!;
+                const rail = document.getElementById('map-peak-rail')!;
+                return [...rect(node), ...rect(heading), ...rect(document.getElementById('bpb-map-viewport')!), rail.scrollTop, scrollY];
+            }, narrow);
+            const anchor = await geometry();
+            const dotBounds = await bundled.boundingBox();
+            await refresh.press('Enter');
+            const second = await waitForRead(1);
+            assert.equal(second.message.retry, true);
+            await page.getByText('Checking for more peaks…', { exact: true }).waitFor();
+            assert.equal(await refresh.getAttribute('aria-disabled'), 'true');
+            await refresh.press('Enter');
+            assert.equal(requests.length, 2, 'busy keyboard activation does not start a second read');
+            assert.deepEqual(await geometry(), anchor);
+            assert.ok(await refresh.evaluate(node => node === document.activeElement));
+            await snapshot('pending');
+            second.respond({ kind: 'ready', documents: [liveDocument], viaTab: true });
+            await added.waitFor();
+            await page.getByText('Live peaks checked.', { exact: true }).waitFor();
+            assert.equal(await added.count(), 1);
+            assert.equal(await page.locator('.map-peak-dot[data-peak-id="-900000002"]').count(), 0);
+            assert.deepEqual(await bundled.boundingBox(), dotBounds, 'an existing catalog ID keeps its bundled coordinates');
+            assert.deepEqual(await geometry(), anchor);
+            assert.ok(await refresh.evaluate(node => node === document.activeElement));
+            await snapshot('ready');
+            await refresh.press('Enter');
+            const stale = await waitForRead(2);
+            await page.getByRole('button', { name: 'Zoom out' }).click();
+            await page.getByText('Zoom in to see mapped peaks.', { exact: true }).filter({ visible: true }).waitFor();
+            await waitForCondition(() => cancelled.includes(stale.message.id), { description: 'cancel for below-threshold view' });
+            stale.respond({ kind: 'ready', documents: [liveDocument], viaTab: true });
+            await bundled.waitFor({ state: 'detached' });
+            assert.equal(await added.count(), 0);
+            assert.equal(requests.length, 3);
+        } finally {
+            for (const pending of requests) pending.respond({ kind: 'cancelled' });
+        }
+    },
+});
+
 export const standaloneGpuSuite = defineDomSuite({
     name: 'standalone peak map GPU',
-    cases: [pointForecast(false), webGlDenial, {
+    cases: [pointForecast(false), webGlDenial, liveSupplement(false), liveSupplement(true), liveSupplement(true, true), {
         name: 'native overlay choices, exact search inspections and coverage reset',
         viewport: { width: 1280, height: 800 },
         async run(context) {

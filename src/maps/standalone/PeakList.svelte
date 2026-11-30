@@ -2,11 +2,11 @@
 <!-- SPDX-License-Identifier: AGPL-3.0-or-later -->
 <script lang="ts">
     import { tick } from 'svelte';
-    import type { CatalogPeak } from './peak-catalog.ts';
+    import type { MapPeak } from './peak-catalog.ts';
     import { coordinateLabel } from './peak-map-state.ts';
 
     interface Props {
-        readonly peaks: CatalogPeak[];
+        readonly peaks: MapPeak[];
         readonly inactive?: boolean;
         readonly label: string;
         readonly onSelect: (id: number) => void;

@@ -3,11 +3,11 @@
 <script lang="ts">
     import type { Snippet } from 'svelte';
     import { units, type UnitSystem } from '../../ui/units.ts';
-    import type { CatalogPeak } from './peak-catalog.ts';
+    import type { MapPeak } from './peak-catalog.ts';
     import { coordinateLabel } from './peak-map-state.ts';
 
     interface Props {
-        readonly peak: CatalogPeak;
+        readonly peak: MapPeak;
         readonly system: UnitSystem;
         readonly backLabel: string;
         readonly onBack: () => void;
@@ -20,7 +20,7 @@
 <button type="button" class="back-button" onclick={onBack}><span aria-hidden="true">‹</span> {backLabel}</button>
 <h2 class="summit-name" tabindex="-1">{peak.name}</h2>
 {#if peak.elevation !== null}<p class="summit-altitude"><strong>{units.formatElevation(peak.elevation, system)}</strong>
-    <a href={`https://www.wikidata.org/wiki/${peak.item}`} target="_blank" rel="noopener noreferrer">Wikidata</a></p>{/if}
+    {#if peak.item}<a href={`https://www.wikidata.org/wiki/${peak.item}`} target="_blank" rel="noopener noreferrer">Wikidata</a>{/if}</p>{/if}
 <p class="summit-coordinates">{coordinateLabel(peak.latitude, peak.longitude)}</p>
 <a class="peak-external" href={`https://www.peakbagger.com/peak.aspx?pid=${peak.id}`} target="_blank" rel="noopener noreferrer">View on Peakbagger <span aria-hidden="true">↗</span></a>
 {@render children?.()}

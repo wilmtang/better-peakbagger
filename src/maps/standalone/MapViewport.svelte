@@ -57,7 +57,7 @@
             <div class="map-start-card">
                 <h2>{model.customStart ? 'Custom starting point' : 'Mount Rainier'}</h2>
                 {#if model.customStart}<p>{coordinateLabel(model.start.lat, model.start.lon)}</p>{/if}
-                <p>The starting map comes from {initialBase.provider}. Peak locations and Peakbagger links come from Wikidata.</p>
+                <p>{initialBase.provider} supplies the starting map. When zoomed in, Peakbagger receives the visible area to find more peaks using your existing browser session.</p>
                 <button type="button" class="panel-button primary" aria-disabled={loadingGraphics} onclick={onLoad}>Load map</button>
             </div>
         </div>

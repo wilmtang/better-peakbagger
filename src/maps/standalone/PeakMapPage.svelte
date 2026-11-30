@@ -10,6 +10,7 @@
     import PeakList from './PeakList.svelte';
     import PointReadout from './PointReadout.svelte';
     import PeakDetails from './PeakDetails.svelte';
+    import LivePeakStatus from './LivePeakStatus.svelte';
     import PeakPlanning from './PeakPlanning.svelte';
     import WeatherCard from './WeatherCard.svelte';
     import type { PeakMapCards } from './peak-map-cards.ts';
@@ -28,6 +29,7 @@
         readonly onRetryMap: (event: MouseEvent) => void;
         readonly onRetryGraphics: (event: MouseEvent) => void;
         readonly onRetryPeaks: () => void;
+        readonly onRetryLive: (event: MouseEvent) => void;
         readonly onZoomToPeaks: () => void;
         readonly onQuery: (query: string) => void;
         readonly onGo: (point: MapPoint) => void;
@@ -39,7 +41,7 @@
         readonly onToggleRail: () => void;
         readonly onRevealSnow: () => void;
     }
-    const { model, cards, onForecastHere, onCloseForecast, onHost, controls, onLoad, onRetryMap, onRetryGraphics, onRetryPeaks, onZoomToPeaks,
+    const { model, cards, onForecastHere, onCloseForecast, onHost, controls, onLoad, onRetryMap, onRetryGraphics, onRetryPeaks, onRetryLive, onZoomToPeaks,
         onQuery, onGo, onClear, onInspectMode, onClosePoint, onSelectPeak, onBack, onToggleRail, onRevealSnow }: Props = $props();
 
     let narrow = $state(false);
@@ -165,6 +167,12 @@
     {/if}
 </header>
 
+{#snippet liveStatus()}
+    {#if model.liveVisible}
+        <LivePeakStatus status={model.liveState} pending={model.livePending} limited={model.liveLimited} onRetry={onRetryLive} />
+    {/if}
+{/snippet}
+
 <main bind:this={workspace} class="map-workspace" class:map-cold={!model.authorized} class:map-only={model.mapOnly && !temporarilyCovered}>
     <MapViewport state={model} actions={controls} {onHost} {onLoad} onRetry={onRetryMap} {onRetryGraphics}>
         {#snippet tools()}
@@ -204,6 +212,7 @@
                 <button type="button" class="map-button rail-disclosure" aria-expanded={showList} aria-controls="peak-browser"
                     bind:this={mobileList} onclick={() => { showList = !showList; }}>{listHeading}</button>
                 {#if narrow && !showList}
+                    {@render liveStatus()}
                     <div class="rail-compact">
                         <p role="status">{status}</p>
                         {#if model.status === 'regional'}
@@ -215,6 +224,7 @@
                 {/if}
                 <div id="peak-browser" hidden={narrow && !showList}>
                     <h2 id="peaks-in-view-heading" tabindex="-1">{listHeading}</h2>
+                    {#if !narrow || showList}{@render liveStatus()}{/if}
                     <p class="peak-result-status" role="status">{status}</p>
                     {#if model.status === 'regional'}
                         <button type="button" class="panel-button primary" onclick={onZoomToPeaks}>Zoom to peaks</button>

@@ -10,6 +10,7 @@ const source = await fs.readFile(new URL('../../dist/peakbagger-page.js', import
 const ORIGIN = 'https://www.peakbagger.com';
 const LOGIN_URL = `${ORIGIN}/Default.aspx`;
 const PEAKS_URL = `${ORIGIN}/Async/pllbb2.aspx?miny=1&maxy=2&minx=3&maxx=4`;
+const MARKERS_URL = `${ORIGIN}/Async/PLLBB.aspx?miny=1&maxy=2&minx=3&maxx=4&t=A`;
 
 type FetchFn = (url: string, init: RequestInit) => Promise<unknown>;
 type PageResult = { kind: string; error?: { code: string } };
@@ -65,7 +66,7 @@ test('the page transport uses the signed-in page fetch policy for its two captur
     });
     const api = transport(dom);
 
-    assert.equal(api.version, 3);
+    assert.equal(api.version, 4);
     assert.equal(Object.isFrozen(api), true);
     assert.equal((await api.request('login-1', LOGIN_URL, 'html')).kind, 'ok');
     assert.equal((await api.request('peaks-1', PEAKS_URL, 'peaks')).kind, 'ok');
@@ -75,6 +76,23 @@ test('the page transport uses the signed-in page fetch policy for its two captur
         assert.equal(init.redirect, 'follow');
         assert.equal(init.cache, 'no-store');
     }
+});
+
+test('the marker handoff accepts only the bounded public viewport route and disallows redirects', async () => {
+    const calls: RequestInit[] = [];
+    const dom = await load({ fetchFn: async (url, init) => {
+        calls.push(init);
+        return { status: 200, ok: true, url, redirected: false, headers: new Headers(), text: async () => '<ts />' };
+    } });
+    const api = transport(dom);
+    assert.equal((await api.request('map-1', MARKERS_URL, 'markers')).kind, 'ok');
+    assert.equal(calls[0].credentials, 'include');
+    assert.equal(calls[0].redirect, 'error');
+    for (const url of [PEAKS_URL, MARKERS_URL + '&cid=77', MARKERS_URL.replace('t=A', 't=P'),
+        MARKERS_URL.replace('miny=1', 'miny=-10'), MARKERS_URL.replace('maxx=4', 'maxx=4&maxx=5')]) {
+        assert.equal((await api.request('invalid-marker', url, 'markers')).error?.code, 'invalid-request');
+    }
+    assert.equal(calls.length, 1);
 });
 
 test('fresh-page account evidence exposes only corroborated navigation links', async () => {

@@ -7,7 +7,7 @@
 
 import { peakbaggerCloudflare as Cloudflare } from './peakbagger-cloudflare.ts';
 
-export type PeakbaggerResourceKind = 'buddies' | 'climber' | 'edit' | 'list' | 'gpx' | 'peaks' | 'html';
+export type PeakbaggerResourceKind = 'buddies' | 'climber' | 'edit' | 'list' | 'gpx' | 'peaks' | 'markers' | 'html';
 export type PeakbaggerResponseClassification = 'ok' | 'challenged' | 'transient' | 'wrong-content';
 
 export interface ClassifyResponseOptions {
@@ -17,6 +17,8 @@ export interface ClassifyResponseOptions {
 const matchesExpectedContent = (body: string, kind: PeakbaggerResourceKind): boolean => {
     if (kind === 'html') return /<(?:!doctype\s+html|[a-z][a-z0-9:-]*)\b/i.test(body);
     if (kind === 'peaks') return !/<(?:!doctype\s+html|html|body|form)\b/i.test(body);
+    if (kind === 'markers') return /^\s*(?:<\?xml[^>]*\?>\s*)?<ts(?:\s*\/>|\s*>[\s\S]*<\/ts>)\s*$/.test(body)
+        && !/<!DOCTYPE|<!ENTITY/i.test(body);
     if (kind === 'gpx') return /<gpx\b/i.test(body);
     if (kind === 'list') {
         return /ClimbListC\.aspx/i.test(body) && /(?:My Ascents|Ascent List)/i.test(body);

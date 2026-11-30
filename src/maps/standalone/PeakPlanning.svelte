@@ -4,13 +4,13 @@
     import type { SettingsData } from '../../settings/settings.ts';
     import { snowCardCovers } from '../../snow/peak-snow.ts';
     import { eligibleSummitCloudModels } from '../../weather/summit-cloud-models.ts';
-    import type { CatalogPeak } from './peak-catalog.ts';
+    import type { MapPeak } from './peak-catalog.ts';
     import type { PeakMapCards } from './peak-map-cards.ts';
     import PlanningCard from './PlanningCard.svelte';
     import SunMoonCard from './SunMoonCard.svelte';
     import WeatherCard from './WeatherCard.svelte';
     interface Props {
-        readonly peak: CatalogPeak;
+        readonly peak: MapPeak;
         readonly preferences: SettingsData;
         readonly cards: PeakMapCards;
         readonly active: boolean;

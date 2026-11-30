@@ -607,9 +607,15 @@ credits Open-Meteo; underlying datasets retain their provider licences.
 
 The popup's **Open peak map** button opens or reuses an extension tab. The
 bundled Wikidata catalog supplies peak locations, public metadata and links
-to Peakbagger. Zoom and viewport lookups run locally. The map sends no viewport
-query or summit-detail request to Peakbagger or Wikidata. Following a source
-link is ordinary browser navigation.
+to Peakbagger. The bundled lookup runs locally. After **Load map**, a settled
+view at zoom 11 or higher sends the visible bounds to Peakbagger to check for
+additional summit markers. The browser may attach its existing Peakbagger
+session. If a direct request is challenged, the worker can use an existing
+Peakbagger tab in the same window and cookie store for the same request.
+The worker handles logged-in responses within the browser and uses public
+marker fields. Opening Peakbagger for verification is a user action.
+Live results stay in memory. Following a source link is ordinary browser
+navigation.
 
 **Load map** starts the named starting basemap, usually Esri Topographic.
 Other choices are Esri Satellite, Esri Light Gray and the experimental
