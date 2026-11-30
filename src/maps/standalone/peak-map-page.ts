@@ -242,7 +242,7 @@ const search = createPlaceSearch({
         const owner = new AbortController();
         searchRead = owner;
         try {
-            const [peaks, metadata] = await Promise.all([loadCatalog(), readMapData('peak-search.json', SEARCH_METADATA_LIMIT, owner, 2000).catch(() => null)]);
+            const [peaks, metadata] = await Promise.all([loadCatalog(), readMapData('peak-search.json', SEARCH_METADATA_LIMIT, owner, 10_000).catch(() => null)]);
             if (!peaks || owner.signal.aborted) return null;
             // Let the catalog's first paint and keyboard input proceed before
             // normalizing names for the separate search index.
