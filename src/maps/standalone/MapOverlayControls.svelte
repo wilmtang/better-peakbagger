@@ -12,6 +12,7 @@
     const { layers, actions, ready }: Props = $props();
     const uid = $props.id();
     let open = $state(false);
+    let trigger: HTMLButtonElement;
     let expanded = $state<string | null>(null);
     let now = $state(Date.now());
     const count = $derived(layers ? Object.values(layers.state).filter(layer => layer.enabled).length + layers.customCount : 0);
@@ -56,8 +57,15 @@
     }
 </script>
 
-<div class="bpb-map-layers" hidden={!ready}>
-    <button class="bpb-layers-trigger" type="button"
+<!-- Escape closes the open panel before it can reach the map behind it. -->
+<!-- svelte-ignore a11y_no_static_element_interactions -->
+<div class="bpb-map-layers" hidden={!ready} onkeydown={event => {
+    if (event.key !== 'Escape' || !open || event.defaultPrevented || event.target instanceof HTMLSelectElement) return;
+    event.preventDefault();
+    setOpen(false);
+    trigger.focus({ preventScroll: true });
+}}>
+    <button class="bpb-layers-trigger" type="button" bind:this={trigger}
         aria-label={'Overlays' + (count ? ', ' + count + ' active' : '') + (failed ? ', overlay unavailable' : '')}
         aria-expanded={open} aria-controls={uid} onclick={() => setOpen(!open)}>
         Overlays

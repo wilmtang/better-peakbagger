@@ -503,6 +503,12 @@ export const standaloneGpuSuite = defineDomSuite({
             await page.getByRole('link', { name: 'Add custom layer…' }).waitFor();
             const slope = page.getByRole('checkbox', { name: 'Slope angle', exact: true });
             await slope.check();
+            // Escape closes the panel and returns to its trigger rather than
+            // acting on the map behind it.
+            await slope.press('Escape');
+            assert.equal(await page.locator('.bpb-layers-panel').isHidden(), true);
+            assert.ok(await overlays.evaluate(node => node === document.activeElement));
+            assert.equal(await page.locator('.bpb-layers-row[data-layer=slope] input').isChecked(), true);
             const search = page.getByRole('button', { name: 'Search places or coordinates' });
             const input = page.getByRole('combobox', { name: 'Search places or coordinates' });
             const go = async (coordinates: string) => {
