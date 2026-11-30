@@ -228,15 +228,32 @@ const liveSupplement = (narrow: boolean, enlarged = false): DomCase => ({
             assert.deepEqual(await geometry(), anchor);
             assert.ok(await refresh.evaluate(node => node === document.activeElement));
             await snapshot('ready');
+            // A small pan keeps the live-only dot painted through the new
+            // view's settle, its request and an unavailable reply.
+            await added.evaluate(node => {
+                const watch = window as Window & { bpbLiveDotDropped?: boolean };
+                watch.bpbLiveDotDropped = false;
+                new MutationObserver(() => { if (!node.isConnected) watch.bpbLiveDotDropped = true; })
+                    .observe(document.body, { childList: true, subtree: true });
+            });
+            await page.locator('canvas.maplibregl-canvas').focus();
+            await page.keyboard.press('ArrowRight');
+            const panned = await waitForRead(2);
+            assert.equal(panned.message.retry, false);
+            panned.respond({ kind: 'unavailable' });
+            await page.getByText('Live peaks unavailable.', { exact: true }).filter({ visible: true }).waitFor();
+            assert.equal(await added.count(), 1);
+            assert.equal(await page.evaluate(() => (window as Window & { bpbLiveDotDropped?: boolean }).bpbLiveDotDropped), false,
+                'the live-only dot blinked off during the pan');
             await refresh.press('Enter');
-            const stale = await waitForRead(2);
+            const stale = await waitForRead(3);
             await page.getByRole('button', { name: 'Zoom out' }).click();
             await page.getByText('Zoom in to see mapped peaks.', { exact: true }).filter({ visible: true }).waitFor();
             await waitForCondition(() => cancelled.includes(stale.message.id), { description: 'cancel for below-threshold view' });
             stale.respond({ kind: 'ready', documents: [liveDocument], viaTab: true });
             await bundled.waitFor({ state: 'detached' });
             assert.equal(await added.count(), 0);
-            assert.equal(requests.length, 3);
+            assert.equal(requests.length, 4);
         } finally {
             for (const pending of requests) pending.respond({ kind: 'cancelled' });
         }

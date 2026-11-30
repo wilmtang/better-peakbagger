@@ -15,7 +15,7 @@ import { installCustomOverlayBridge } from '../custom-overlay-bridge.ts';
 import { createElevationClient } from '../map-elevation.ts';
 import { prepareMapPointReadings } from '../map-point-readings.ts';
 import { readPeakCatalog, PEAK_MAP_ZOOM, type MapPeak } from './peak-catalog.ts';
-import { LIVE_PEAKS_CANCEL, LIVE_PEAKS_REQUEST, mergeLivePeaks, type LivePeakReply, type LivePeakViewport } from './peak-map-markers.ts';
+import { LIVE_PEAKS_CANCEL, LIVE_PEAKS_REQUEST, carryLivePeaks, mergeLivePeaks, type LivePeakReply, type LivePeakViewport } from './peak-map-markers.ts';
 import { createPeakMapRenderer, isMapGPUError, type NamedMapSelection, type PeakMapCamera, type MapPoint } from './peak-map-renderer.ts';
 import { initialPeakBasemap, type PeakBasemap } from './peak-map-basemaps.ts';
 import { type MapControlActions, type PeakMapState } from './peak-map-state.ts';
@@ -149,8 +149,10 @@ function paintPeaks() {
     const next = catalog.inView(view.bounds);
     state.status = next ? 'ready' : 'regional';
     state.liveVisible = !!next && state.webgl === 'ready';
-    showPeaks(state.liveVisible && livePeaks?.key === boundsKey(view) ? livePeaks.value : next);
-    if (state.liveVisible && livePeaks?.key === boundsKey(view)) updateNearbySummit();
+    const current = livePeaks?.key === boundsKey(view);
+    showPeaks(!state.liveVisible || !next || !livePeaks ? next
+        : current ? livePeaks.value : carryLivePeaks(next, livePeaks.value.peaks, catalog.has, view.bounds));
+    if (state.liveVisible && current) updateNearbySummit();
     render();
     queueLivePeaks(view);
 }
@@ -159,7 +161,7 @@ function setCamera(next: NonNullable<typeof view>) {
     if (lifecycle.state !== 'active') return;
     const key = boundsKey(next);
     if (!view || boundsKey(view) !== key) {
-        cancelLive(); livePeaks = null; attemptedLiveView = '';
+        cancelLive(); attemptedLiveView = '';
         state.nearbyPeak = null;
         if (state.liveState !== 'verify' && !liveCooldown.active()) state.liveState = 'idle';
     }

@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 import { peakMarkers } from '../peak-markers.ts';
-import { MAX_VIEW_PEAKS, PEAK_MAP_ZOOM, peakViewportBoxes, type MapPeak, type PeakBounds } from './peak-catalog.ts';
+import { MAX_VIEW_PEAKS, PEAK_MAP_ZOOM, normalizeLongitude, peakViewportBoxes, type MapPeak, type PeakBounds } from './peak-catalog.ts';
 
 export const LIVE_PEAKS_REQUEST = 'PEAK_MAP_MARKERS';
 export const LIVE_PEAKS_CANCEL = 'PEAK_MAP_MARKERS_CANCEL';
@@ -50,4 +50,21 @@ export function mergeLivePeaks(
         }))
         .sort((a, b) => a.name.localeCompare(b.name) || a.id - b.id);
     return { peaks: added.length ? [...bundled.peaks, ...added] : bundled.peaks, total: bundled.total + distinct.size };
+}
+
+// Until the next reply for a new view arrives, keep the previous reply's
+// live-only summits that are still in view. Otherwise every pan, resize or
+// rail toggle blinks them off, and a cooldown or verification keeps them off.
+export function carryLivePeaks(
+    bundled: { peaks: MapPeak[]; total: number },
+    previous: readonly MapPeak[],
+    inCatalog: (id: number) => boolean,
+    bounds: PeakBounds,
+) {
+    const boxes = peakViewportBoxes(bounds);
+    const kept = previous.filter(peak => !inCatalog(peak.id) && boxes.some(box => {
+        const longitude = normalizeLongitude(peak.longitude);
+        return peak.latitude >= box.south && peak.latitude <= box.north && longitude >= box.west && longitude <= box.east;
+    })).slice(0, Math.max(0, MAX_VIEW_PEAKS - bundled.peaks.length));
+    return kept.length ? { peaks: [...bundled.peaks, ...kept], total: bundled.total + kept.length } : bundled;
 }

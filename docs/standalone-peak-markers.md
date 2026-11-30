@@ -50,9 +50,11 @@ elevation and Wikidata lines for them, and cards that need an elevation or
 country stay hidden: Summit Cloud Cover needs an elevation and the snow card
 needs a known US location. The feed’s per-account climbed flag is ignored.
 
-The viewport and live results stay in memory. Changing the view replaces
-the viewport’s dots, and an open summit detail remains available. A blocked,
-empty, or invalid reply leaves the bundled dots in place.
+The viewport and live results stay in memory. Changing the view keeps the
+previous reply’s live-only dots that remain in view until the new view’s
+reply replaces them, so a pan, resize or rail toggle does not blink them
+off. An open summit detail remains available. A blocked, empty, or invalid
+reply leaves the bundled dots and any carried live dots in place.
 The renderer draws both sources through the same marker, list and selection
 paths. Live dots are not a point-inspection layer: the feed lists summits in
 a box and has no reading for a clicked point, so right-click keeps the
