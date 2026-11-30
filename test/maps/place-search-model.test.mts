@@ -73,6 +73,13 @@ test('the shipped snapshot finds distant, accented, localized, numeric and missp
         const shown = lookup({ name }, null, null).slice(0, 5).map(hit => hit.name);
         assert.ok(shown.includes(expected), name + ': ' + shown.join(', '));
     }
+    // Without a view preference, a canonical-name prefix outranks an alias
+    // prefix (Rainbow Mountain is an alias of Vinicunca) and higher summits
+    // break the remaining ties rather than catalog IDs.
+    const rain = lookup({ name: 'rain' }, null, null).map(hit => hit.name);
+    assert.equal(rain[0], 'Mount Rainier', rain.join(', '));
+    assert.ok(!rain.slice(0, 5).includes('Vinicunca'), rain.join(', '));
+    assert.ok(lookup({ name: 'rainbow' }, null, null).some(hit => hit.name === 'Vinicunca'));
     for (const locality of ['Washington', 'WA', 'US', 'USA']) {
         assert.equal(lookup({ name: 'Rainier', locality }, null, null)[0]?.name, 'Mount Rainier');
     }

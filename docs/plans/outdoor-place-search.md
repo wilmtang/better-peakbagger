@@ -199,10 +199,12 @@ hints miss their 50 ms target. [SQLite FTS5](https://www.sqlite.org/fts5.html)
 
 Apply a confidently parsed locality or explicit type/scope before
 capping candidates. Rank exact canonical and exact alias matches first,
-then ordered prefix matches, then plausible typos. Use the current
+then ordered prefix matches of the canonical name, then alias-only
+prefixes and plausible typos. Use the current
 view as a soft preference for comparable matches after typed locality,
 name and type. The starting Rainier view carries no preference until
-the user moves or chooses a place. Stable source IDs break score ties.
+the user moves or chooses a place. Higher summits, then stable source
+IDs, break score ties.
 The client preserves the highlighted option when new results arrive.
 Across the date line, use wrapped longitudes for bounds, distance and
 camera travel.

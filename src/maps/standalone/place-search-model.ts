@@ -163,6 +163,7 @@ export const placeDistance = (a: PlacePoint, b: PlacePoint) => gpxMetrics.distan
 export function rankPlaces(hits: readonly NamedPlace[], bias: PlacePoint | null) {
     return hits.map(hit => ({ hit, distance: bias ? placeDistance(bias, hit.point) : 0 }))
         .sort((a, b) => a.hit.match - b.hit.match || a.distance - b.distance
+            || (b.hit.elevation ?? -Infinity) - (a.hit.elevation ?? -Infinity)
             || (a.hit.key < b.hit.key ? -1 : a.hit.key > b.hit.key ? 1 : 0)).map(({ hit }) => hit);
 }
 
@@ -237,7 +238,10 @@ export function createSummitSearch(peaks: Iterable<CatalogPeak>, metadata: Reado
             if ((bounds && !inBounds(entry.point, bounds)) || !regionTokens.every(token => entry.area.includes(token))) continue;
             if (name && entry.keys[0] === name) add(entry, 0);
             else if (name && entry.keys.includes(name)) add(entry, 1);
-            else if (!name || entry.words.some(key => matchingWords(words, key))) add(entry, 2);
+            // An alias-only prefix ("rain" in Rainbow Mountain, an alias of
+            // Vinicunca) ranks with typos, after canonical-name prefixes.
+            else if (!name || matchingWords(words, entry.words[0])) add(entry, 2);
+            else if (entry.words.some(key => matchingWords(words, key))) add(entry, 3);
             else if (canFuzz) fuzzy.push(entry);
         }
         if (hits.length < PLACE_SEARCH_LIMIT) {
