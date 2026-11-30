@@ -293,7 +293,7 @@ const coldPlaceSearch: DomCase = {
         await page.getByRole('option', { name: /^Mount Everest Mountain/ }).waitFor();
         assert.equal(externalRequests, 0, 'cold bundled search must stay in the package');
         await field.press('Enter');
-        const details = page.getByRole('heading', { name: 'Mount Everest' });
+        const details = page.getByRole('heading', { name: 'Mount Everest', exact: true });
         await details.waitFor();
         assert.ok(await details.evaluate(node => node === document.activeElement));
         await page.getByRole('button', { name: 'Back to results' }).click();
@@ -301,6 +301,7 @@ const coldPlaceSearch: DomCase = {
         assert.ok(await field.getAttribute('aria-activedescendant'));
         await page.getByRole('button', { name: 'Done with search' }).click();
         assert.ok(await trigger.evaluate(node => node === document.activeElement));
+        assert.equal(await page.locator('.map-start-card h2').textContent(), 'Start at Mount Everest');
         await page.getByRole('button', { name: 'Load map' }).click();
         const label = page.locator('.map-mark--summit').filter({ hasText: 'Mount Everest' });
         await label.waitFor();
