@@ -38,7 +38,8 @@ When no matching tab exists or the challenge persists, the status reads
 there and choose **Refresh** in the map. That action can also resume the
 shared activity-capture queue after a challenge. Activity capture has its
 own retry action. A rate limit shows **Peakbagger is busy** and disables
-**Refresh** until the shared cooldown ends.
+**Refresh** until the shared cooldown ends, then checks the current view
+again.
 
 The merge adds only IDs absent from the full bundled snapshot, so bundled
 names and positions win. Bundled dots fill the view first, up to 400 by

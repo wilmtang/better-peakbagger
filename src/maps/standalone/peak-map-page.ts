@@ -63,7 +63,16 @@ let liveTimer: number | undefined, liveRequest: string | null = null;
 let livePeaks: { key: string; value: { peaks: MapPeak[]; total: number } } | null = null;
 const model = () => ({ ...state });
 const render = () => island.update({ model: model() });
-const liveCooldown = createRetryCooldown(active => { state.liveLimited = active; render(); });
+const liveCooldown = createRetryCooldown(active => {
+    state.liveLimited = active;
+    // Once Peakbagger's cooldown ends, drop the busy message and check the
+    // current view again instead of waiting for the next pan.
+    if (!active && state.liveState === 'limited') {
+        state.liveState = 'idle'; attemptedLiveView = '';
+        if (view) queueLivePeaks(view);
+    }
+    render();
+});
 const boundsKey = ({ bounds }: LivePeakViewport) => Object.values(bounds).map(value => value.toFixed(6)).join('/');
 
 function cancelLive() {

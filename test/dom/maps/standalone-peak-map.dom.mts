@@ -249,15 +249,26 @@ const liveSupplement = (narrow: boolean, enlarged = false): DomCase => ({
             assert.equal(await added.count(), 1);
             assert.equal(await page.evaluate(() => (window as Window & { bpbLiveDotDropped?: boolean }).bpbLiveDotDropped), false,
                 'the live-only dot blinked off during the pan');
+            // A rate limit shows busy, then checks the view again by itself
+            // once the cooldown ends.
             await refresh.press('Enter');
-            const stale = await waitForRead(3);
+            const limited = await waitForRead(3);
+            limited.respond({ kind: 'limited', retryAt: Date.now() + 800 });
+            await page.getByText('Peakbagger is busy.', { exact: true }).filter({ visible: true }).waitFor();
+            const afterCooldown = await waitForRead(4);
+            assert.equal(afterCooldown.message.retry, false);
+            afterCooldown.respond({ kind: 'unavailable' });
+            await page.getByText('Live peaks unavailable.', { exact: true }).filter({ visible: true }).waitFor();
+            assert.equal(await added.count(), 1);
+            await refresh.press('Enter');
+            const stale = await waitForRead(5);
             await page.getByRole('button', { name: 'Zoom out' }).click();
             await page.getByText('Zoom in to see mapped peaks.', { exact: true }).filter({ visible: true }).waitFor();
             await waitForCondition(() => cancelled.includes(stale.message.id), { description: 'cancel for below-threshold view' });
             stale.respond({ kind: 'ready', documents: [liveDocument], viaTab: true });
             await bundled.waitFor({ state: 'detached' });
             assert.equal(await added.count(), 0);
-            assert.equal(requests.length, 4);
+            assert.equal(requests.length, 6);
         } finally {
             for (const pending of requests) pending.respond({ kind: 'cancelled' });
         }
