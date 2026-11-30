@@ -97,7 +97,8 @@ applicable details remain accessible. Points beyond the Web Mercator
 latitude limit keep a details-only result with coordinates and a clear
 coverage message. Search owns the selected place marker by stable ID. It
 stays drawn when a fresh viewport or the 400-dot cap drops that ID from
-ordinary dots, and when the view zooms out below the dot threshold.
+ordinary dots, and when the view zooms out below the dot threshold. A
+summit opened from **Peaks in view** keeps the same ring and label.
 
 Represent a feature’s actual extent only from a later verified geometry
 source matched by a stable identifier. Representative coordinates can

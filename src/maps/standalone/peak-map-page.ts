@@ -293,7 +293,7 @@ function selectPeak(id: number) {
     const peak = state.peaks.find(candidate => candidate.id === id);
     if (!peak) return;
     closePoint({ repaint: false }); state.weatherPoint = null; state.selected = peak; state.mapOnly = false;
-    state.place = null; state.nearbyPeak = null; renderer?.namedPlace(null);
+    state.place = null; state.nearbyPeak = null; renderer?.namedPlace(mapSelection());
     overlays?.subjectChanged();
     renderer?.setPeaks(state.peaks, id, true); render();
 }
@@ -352,7 +352,7 @@ function startMap() {
                 } else overlays.resume();
                 const focusPin = centerSelectionOnReady && state.pin;
                 renderer.pin(state.pin, null, focusPin ? mount.querySelector<HTMLElement>('[data-bpb-search-trigger]') : null);
-                renderer.namedPlace(namedSelection(), centerSelectionOnReady);
+                renderer.namedPlace(mapSelection(), centerSelectionOnReady && state.place !== null);
                 centerSelectionOnReady = false;
                 const restoreTerrain = rebuildTerrain && state.settings?.enable3dMap;
                 state.terrain = state.terrainRetryAt > Date.now() ? 'unavailable' : 'flat';
@@ -427,7 +427,7 @@ function goToCoordinate(value: MapPoint) {
     const point = validPoint(value.lat, value.lon);
     if (!point) return;
     closePoint();
-    state.place = null; state.nearbyPeak = null; renderer?.namedPlace(null); userCamera = true;
+    state.place = null; state.nearbyPeak = null; renderer?.namedPlace(mapSelection()); userCamera = true;
     if (state.webgl === 'ready' && renderer) {
         state.pin = point;
         const summit = state.selected ? { lat: state.selected.latitude, lon: state.selected.longitude } : null;
@@ -457,6 +457,15 @@ function namedSelection(): NamedMapSelection | null {
     if (!place) return null;
     const point = peak ? validPoint(peak.latitude, peak.longitude) : validPoint(place.point.lat, place.point.lon);
     return point ? { key: place.key, name: peak?.name ?? place.name, point, summitId: peak?.id ?? null } : null;
+}
+
+// The map keeps marking the open summit, whether it came from search or the
+// peak list, after zooming below the dot threshold or panning past it.
+function mapSelection(): NamedMapSelection | null {
+    const named = namedSelection(), peak = state.selected;
+    if (named || !peak) return named;
+    const point = validPoint(peak.latitude, peak.longitude);
+    return point ? { key: 'peak-' + peak.id, name: peak.name, point, summitId: peak.id } : null;
 }
 
 function openNamedPlace(place: NamedPlace, peak: MapPeak | null) {

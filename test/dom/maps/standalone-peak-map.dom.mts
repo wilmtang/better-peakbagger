@@ -66,6 +66,17 @@ const pointForecast = (fixture: boolean): DomCase => ({
         await page.getByRole('button', { name: 'Zoom to peaks' }).click();
         await rainier.click();
         await page.getByRole('heading', { name: 'Mount Rainier' }).waitFor();
+        if (!fixture) {
+            // A summit opened from the list stays marked below the dot
+            // threshold, as one chosen from search does.
+            await page.getByRole('button', { name: 'Zoom out' }).click();
+            await page.locator('.map-mark--place[data-summit=true][data-place-key="peak-2296"]').waitFor();
+            await page.locator('.map-mark--summit').filter({ hasText: 'Mount Rainier' }).waitFor();
+            assert.equal(await page.locator('.map-peak-dot').count(), 0);
+            await page.getByRole('button', { name: 'Zoom in' }).click();
+            await page.locator('.map-peak-dot[data-peak-id="2296"][data-selected=true]').waitFor();
+            assert.equal(await page.locator('.map-mark--place').count(), 0);
+        }
         const canvas = page.locator('canvas.maplibregl-canvas');
         const inspect = (x: number) => canvas.click({ button: 'right', position: { x, y: 150 } });
         const forecast = page.getByRole('button', { name: 'Forecast and archive for this location' });
