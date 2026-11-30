@@ -10,32 +10,51 @@ uses zoom 12 for approximately the same scale.
 
 The request uses Peakbagger’s native `/Async/PLLBB.aspx` map endpoint with the
 four edges of the current viewport and `t=A`. A view crossing the
-antimeridian uses two narrow boxes. One viewport lookup runs at a time, with
-at least a second between starts. Panning, zooming away, hiding the tab, or
-losing WebGL cancels obsolete work. The shared Peakbagger cooldown applies to
-either request path. A superseded reply cannot replace the current dots.
+antimeridian uses two narrow boxes. Lookups run only while the WebGL map is
+ready, and each waits briefly after the bundled dots paint so they always
+appear first. One viewport lookup runs at a time across all map tabs, with at
+least a second between starts, through the request scheduler shared with
+activity capture. The shared Peakbagger cooldown applies to either request
+path. Below zoom 11 no lookup runs. Moving the camera, hiding the tab,
+leaving the page, or losing WebGL cancels obsolete work. A superseded reply
+cannot replace the current dots.
 
-The worker checks the extension page and sends a bounded read using eligible
-browser-managed cookies. After a login refusal or Cloudflare challenge, it
-can retry the same box through an existing, loaded Peakbagger tab in the same
-window, privacy mode, and cookie store. Following a successful retry, the map
-prefers that path while the tab is available. Private and Firefox container
-tabs start with a matching site tab. The request uses the site’s normal
-verification flow. **Peakbagger** by the live status opens the site when the
-user chooses it. Complete the check there and choose **Refresh** in the map.
+The worker accepts the request only from the packaged map page. In an
+ordinary window it fetches each box directly with the browser’s Peakbagger
+cookies. After a login refusal or Cloudflare challenge, it retries the same
+box through an already-loaded Peakbagger tab in the same window, privacy mode
+and cookie store, never a tab that activity capture opened. Either path reads
+with an 8-second deadline, a 512 KiB response cap and no redirects, and the
+whole lookup stops after 20 seconds. After a tab read succeeds or a lookup
+needs verification, later lookups try a matching Peakbagger tab first and
+read directly when none is eligible. A private window or Firefox container
+has no eligible extension session, so it reads only through a matching tab.
+The extension never completes a challenge itself.
 
-The merge adds only IDs absent from the full bundled snapshot. Bundled
-names and positions keep their priority, and bundled rows keep their order
-when new results arrive. Up to 400 dots are shown per view, with the available
-space going to the most prominent additional results. Live-only dots have
-the name, position, and link supplied by Peakbagger. Cards that require a
-known elevation or country use those inputs only when available.
+When no matching tab exists or the challenge persists, the status reads
+**Verify on Peakbagger, then refresh** and automatic lookups pause. The
+**Peakbagger** link beside it opens the site in a new tab. Complete the check
+there and choose **Refresh** in the map. A challenge that paused activity
+capture also waits for **Refresh**, which resumes the shared queue for
+capture too. A rate limit shows **Peakbagger is busy** and disables
+**Refresh** until the shared cooldown ends.
 
-The viewport and live results are held in memory. A blocked, empty, or
-invalid reply leaves the bundled dots available. The renderer draws both
-sources through the same marker and selection paths. Right-click uses the
-existing point inspector because the marker feed supplies a viewport list
-and has no point readings. [Map overlays and point inspection](map-layers.md)
+The merge adds only IDs absent from the full bundled snapshot, so bundled
+names and positions win. Bundled dots fill the view first, up to 400 by
+prominence. Live-only results take any remaining space, ordered by the feed’s
+prominence, and follow the bundled rows in the list. The count includes
+every distinct live-only result, even one that is not drawn. Live-only dots
+keep only Peakbagger’s name, position and link. The summit rail omits the
+elevation and Wikidata lines for them, and cards that need an elevation or
+country stay hidden: Summit Cloud Cover needs an elevation and the snow card
+needs a known US location. The feed’s per-account climbed flag is ignored.
+
+The viewport and live results stay in memory and are dropped when the view
+changes. A blocked, empty, or invalid reply leaves the bundled dots in place.
+The renderer draws both sources through the same marker, list and selection
+paths. Live dots are not a point-inspection layer: the feed lists summits in
+a box and has no reading for a clicked point, so right-click keeps the
+existing point inspector. [Map overlays and point inspection](map-layers.md)
 
 Peakbagger runs the live endpoint and controls session availability and
 request limits. The bundled snapshot provides coverage when the live source
