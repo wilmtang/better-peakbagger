@@ -9,9 +9,11 @@
     import { WILDFIRE_MIN_ZOOM } from '../wildfire-core.ts';
     import type { MapControlActions, PeakMapState } from './peak-map-state.ts';
     import MapOverlayControls from './MapOverlayControls.svelte';
+    import { focusTargets } from './peak-map-focus.ts';
 
     interface Props { state: PeakMapState; actions: MapControlActions; tools?: Snippet; terrainBlocked: boolean; }
     const { state, actions, tools, terrainBlocked }: Props = $props();
+    const focus = focusTargets();
     const ready = $derived(state.webgl === 'ready');
     const base = $derived(state.basemap?.active?.id);
     const toolkit = $derived(base === MAPTOOLKIT_BASEMAP.code);
@@ -34,7 +36,7 @@
         <MapOverlayControls layers={state.layers} {actions} {ready} />
         {@render tools?.()}
     </div>
-    <select class="map-button map-basemap" aria-label="Base map" hidden={!ready}
+    <select class="map-button map-basemap" aria-label="Base map" hidden={!ready} {@attach focus.register('basemap')}
         value={state.basemap?.selected.id ?? PEAK_BASEMAPS[0].id}
         onchange={event => actions.basemap(event.currentTarget.value)}>
         {#each PEAK_BASEMAPS as choice (choice.id)}
@@ -44,11 +46,11 @@
 </div>
 
 <div class="map-navigation" aria-label="Map navigation" role="group" hidden={!ready}>
-    <button type="button" class="map-button icon-button map-terrain" aria-label={terrainName}
+    <button type="button" class="map-button icon-button map-terrain" aria-label={terrainName} {@attach focus.register('terrain')}
         aria-pressed={state.terrain === 'terrain'} aria-disabled={terrainBlocked} title={terrainName} onclick={actions.terrain}>
         {state.terrain === 'terrain' ? '2D' : '3D'}
     </button>
-    <button type="button" class="map-button icon-button map-compass" aria-label="Reset north" title="Reset north"
+    <button type="button" class="map-button icon-button map-compass" aria-label="Reset north" title="Reset north" {@attach focus.register('compass')}
         hidden={state.terrain !== 'terrain'} onclick={actions.north}>
         <svg class="map-compass-needle" style:transform={'rotate(' + -state.bearing + 'deg)'} viewBox="0 0 24 24" width="23" height="23" aria-hidden="true">
             <path d="M12 2 17 13 12 11 7 13Z" fill="#dd4f4f"/><path d="M12 22 7 11 12 13 17 11Z" fill="currentColor"/>

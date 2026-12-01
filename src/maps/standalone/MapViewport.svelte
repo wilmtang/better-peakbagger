@@ -6,6 +6,7 @@
     import { initialPeakBasemap } from './peak-map-basemaps.ts';
     import { normalizeLongitude } from './peak-catalog.ts';
     import MapControls from './MapControls.svelte';
+    import { focusTargets } from './peak-map-focus.ts';
 
     interface Props {
         readonly state: PeakMapState;
@@ -18,6 +19,7 @@
     }
 
     const { state: model, actions, onHost, onLoad, onRetry, onRetryGraphics, tools }: Props = $props();
+    const focus = focusTargets();
     // Name the searched place only when the map will open on it; a
     // details-only place beyond map coverage keeps the previous start.
     const startName = $derived.by(() => {
@@ -59,7 +61,7 @@
     onMount(() => { onHost(host); });
 </script>
 
-<div id="bpb-map-viewport" class="map-viewport" data-terrain={model.terrain} data-basemap={model.basemap?.active?.id}>
+<div id="bpb-map-viewport" class="map-viewport" {@attach focus.register('viewport')} data-terrain={model.terrain} data-basemap={model.basemap?.active?.id}>
     <div class="map-canvas" bind:this={host} inert={model.webgl !== 'ready'}></div>
     {#if model.webgl === 'idle' || loadingGraphics && !graphicsError}
         <div class="map-start">
@@ -78,7 +80,7 @@
                     : model.webgl === 'lost' ? 'The map lost its WebGL connection. Retry to reopen it.'
                     : model.webgl === 'unavailable' ? 'This map requires WebGL 2. Check that graphics acceleration is enabled in your browser.'
                     : 'The map couldn’t start. Retry to reopen it.'}</p>
-                <button class="panel-button map-graphics-retry" type="button" aria-disabled={loadingGraphics} onclick={onRetryGraphics}>Retry map</button>
+                <button class="panel-button map-graphics-retry" type="button" {@attach focus.register('graphicsRetry')} aria-disabled={loadingGraphics} onclick={onRetryGraphics}>Retry map</button>
             </div>
         </div>
     {/if}
@@ -98,7 +100,7 @@
                     <p role="status">{model.basemap?.kind === 'unavailable' ? retryBlocked ? 'Map service is busy.'
                         : model.basemap.selected.name + ' unavailable.' : 'Loading base map…'}</p>
                     {#if model.basemap?.kind === 'unavailable' || model.recovering}
-                        <button class="map-button map-basemap-retry" type="button" aria-disabled={retryBlocked || model.basemap?.kind === 'loading'} onclick={onRetry}>Retry map</button>
+                        <button class="map-button map-basemap-retry" type="button" {@attach focus.register('basemapRetry')} aria-disabled={retryBlocked || model.basemap?.kind === 'loading'} onclick={onRetry}>Retry map</button>
                     {/if}
                 </div>
             {/if}

@@ -5,6 +5,7 @@
     import type { PlanningCardContent } from '../../ui/planning-card-host.ts';
     import type { PlanningCardHost } from '../../ui/planning-card-host.ts';
     import type { PeakMapCards } from './peak-map-cards.ts';
+    import { focusTargets } from './peak-map-focus.ts';
 
     interface Props {
         readonly cards: PeakMapCards;
@@ -20,6 +21,7 @@
     const { cards, kind, subject, title, description, active, expanded = true, onToggle, onReveal }: Props = $props();
 
     const id = $props.id();
+    const focus = focusTargets();
     const headingId = `${id}-heading`;
     let target: HTMLElement;
     let content = $state.raw<PlanningCardContent | null>(null);
@@ -54,7 +56,7 @@
             </button>
         </h3>
     {:else}
-        <h2 class="location-weather-heading" id={headingId} tabindex="-1">{title}</h2>
+        <h2 class="location-weather-heading" id={headingId} tabindex="-1" {@attach focus.register('locationWeather')}>{title}</h2>
     {/if}
     <div {id} hidden={!expanded}>
         <div bind:this={target}></div>

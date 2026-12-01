@@ -5,6 +5,7 @@
     import { coordinateLabel } from './peak-map-state.ts';
     import { placeKinds, type PlaceHit } from './place-search-model.ts';
     import type { PlaceSearchController, PlaceSearchState } from './place-search.ts';
+    import { focusTargets } from './peak-map-focus.ts';
 
     interface Props {
         search: PlaceSearchController;
@@ -19,6 +20,7 @@
 
     const { search, open, areaAvailable, pinSummary, onClose, onSelect, onScope, onClearPin }: Props = $props();
     const uid = $props.id();
+    const focus = focusTargets();
     let view = $state<PlaceSearchState>();
     let field: HTMLInputElement;
     let list: HTMLDivElement;
@@ -159,7 +161,7 @@
 </script>
 
 <section id="place-search-panel" class="place-search-panel" data-place-search-panel hidden={!open}
-    aria-label="Search places or coordinates" {@attach listenForEscape}>
+    aria-label="Search places or coordinates" {@attach listenForEscape} {@attach focus.register('searchPanel')}>
     <div class="place-search-toolbar">
         <div class="place-search-field">
             <input type="text" class="place-search-input" role="combobox" aria-label="Search places or coordinates"

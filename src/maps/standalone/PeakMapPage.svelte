@@ -1,7 +1,7 @@
 <!-- Copyright (C) 2026 wilmtang <wilm.tang@outlook.com> -->
 <!-- SPDX-License-Identifier: AGPL-3.0-or-later -->
 <script lang="ts">
-    import { onMount, tick } from 'svelte';
+    import { onMount, tick, untrack } from 'svelte';
     import { units } from '../../ui/units.ts';
     import { describeOffset, summitOffset } from '../coordinate-parse.ts';
     import MapViewport from './MapViewport.svelte';
@@ -19,11 +19,13 @@
     import type { MapControlActions, PeakMapState } from './peak-map-state.ts';
     import type { PlaceHit } from './place-search-model.ts';
     import type { PlaceSearchController } from './place-search.ts';
+    import { provideFocusTargets, type FocusTargets } from './peak-map-focus.ts';
 
     interface Props {
         readonly model: PeakMapState;
         readonly cards: PeakMapCards;
         readonly search: PlaceSearchController;
+        readonly focus: FocusTargets;
         readonly onForecastHere: () => void;
         readonly onPlaceForecast: (event: MouseEvent) => void;
         readonly onCloseForecast: () => void;
@@ -47,10 +49,12 @@
         readonly onToggleRail: () => void;
         readonly onRevealSnow: () => void;
     }
-    const { model, cards, search, onForecastHere, onPlaceForecast, onCloseForecast, onHost, controls, onLoad, onRetryMap, onRetryGraphics,
+    const { model, cards, search, focus: targets, onForecastHere, onPlaceForecast, onCloseForecast, onHost, controls, onLoad, onRetryMap, onRetryGraphics,
         onRetryPeaks, onRetryLive, onZoomToPeaks, onSearchHit, onSearchScope, onInspectPlace, onNearbySummit, onClear, onInspectMode,
         onClosePoint, onSelectPeak, onBack, onToggleRail, onRevealSnow }: Props = $props();
 
+    // The controller creates the registry once; components read it from context.
+    provideFocusTargets(untrack(() => targets));
     let narrow = $state(false);
     let showList = $state(false);
     let searchOpen = $state(false);
@@ -82,7 +86,7 @@
         if (forecastKey) void tick().then(() => {
             if (!forecastOpen || !rail) return;
             rail.scrollTop = 0;
-            rail.querySelector<HTMLElement>('.location-weather-heading')?.focus({ preventScroll: true });
+            targets.focus('locationWeather');
         });
     });
     function returnFromForecast() {
@@ -117,7 +121,7 @@
         update();
         query.addEventListener('change', update);
         const outsideSearch = (event: PointerEvent) => {
-            if (searchOpen && event.target instanceof Element && !event.target.closest('[data-bpb-search-trigger], [data-place-search-panel]')) {
+            if (searchOpen && !targets.contains('searchTrigger', event.target) && !targets.contains('searchPanel', event.target)) {
                 closeSearch(false);
             }
         };
@@ -252,12 +256,12 @@
         {#snippet tools()}
             <button type="button" class="map-button icon-button map-search-trigger" data-bpb-search-trigger
                 aria-label="Search places or coordinates" aria-expanded={searchOpen} aria-controls="place-search-panel"
-                title="Search places or coordinates" bind:this={searchTrigger} onclick={() => searchOpen ? closeSearch(true) : openSearch()}>
+                title="Search places or coordinates" bind:this={searchTrigger} {@attach targets.register('searchTrigger')} onclick={() => searchOpen ? closeSearch(true) : openSearch()}>
                 <svg viewBox="0 0 20 20" width="20" height="20" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.6">
                     <circle cx="8.5" cy="8.5" r="5.25"/><path d="m12.5 12.5 4.5 4.5" stroke-linecap="round"/>
                 </svg>
             </button>
-            <button type="button" class="map-button icon-button inspect-mode" aria-label="Inspect point"
+            <button type="button" class="map-button icon-button inspect-mode" aria-label="Inspect point" {@attach targets.register('inspectMode')}
                 title="Inspect point" hidden={!ready} aria-pressed={model.inspecting} onclick={onInspectMode}>
                 <svg viewBox="0 0 24 24" width="19" height="19" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.6">
                     <circle cx="12" cy="12" r="7"/><circle cx="12" cy="12" r="2"/><path d="M12 2v4m0 12v4M2 12h4m12 0h4"/>
@@ -336,7 +340,7 @@
         </aside>
     {/if}
     {#if model.inspection || model.choices.length}
-        <div class="point-panel" role="dialog" aria-label={model.inspection ? 'Map location' : 'Peaks at this point'}
+        <div class="point-panel" {@attach targets.register('pointPanel')} role="dialog" aria-label={model.inspection ? 'Map location' : 'Peaks at this point'}
             bind:this={pointPanel} hidden={searchOpen && narrow} inert={searchOpen}>
             {#if model.inspection}
                 <PointReadout inspection={model.inspection} {system} onClose={onClosePoint}

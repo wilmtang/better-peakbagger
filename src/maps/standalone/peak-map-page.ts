@@ -26,6 +26,7 @@ import { SEARCH_METADATA_LIMIT, createSummitSearch, normalizePlaceName, placeDis
     type NamedPlace, type PlaceHit, type SearchMetadataRow } from './place-search-model.ts';
 import { createPlaceSearch } from './place-search.ts';
 import { createPlaceSearchQuota } from './place-search-online.ts';
+import { createFocusTargets } from './peak-map-focus.ts';
 import PeakMapPage from './PeakMapPage.svelte';
 
 const mount = document.getElementById('peak-map')!;
@@ -43,6 +44,7 @@ const state: PeakMapState = {
     liveVisible: false, livePending: false, liveLimited: false, liveState: 'idle',
 };
 const elevation = createElevationClient({ document });
+const focus = createFocusTargets();
 const layers = createInspectionLayers(fetch.bind(globalThis));
 let renderer: ReturnType<typeof createPeakMapRenderer> | null = null;
 let overlays: ReturnType<typeof createPeakMapOverlays> | null = null;
@@ -269,7 +271,7 @@ function selectPeak(id: number) {
 }
 
 function focusGraphicsRecovery() {
-    void tick().then(() => mount.querySelector<HTMLElement>('.map-graphics-retry')?.focus({ preventScroll: true }));
+    void tick().then(() => focus.focus('graphicsRetry'));
 }
 
 function stopGraphics(kind: 'lost' | 'error') {
@@ -280,7 +282,7 @@ function stopGraphics(kind: 'lost' | 'error') {
     recoveryBase = state.basemap?.active ?? state.basemap?.selected ?? null;
     rebuildTerrain = state.terrain === 'terrain' || state.terrain === 'loading';
     previousCustom = overlays?.customSelection();
-    const restoreFocus = host?.contains(document.activeElement) || !!document.activeElement?.closest('.map-viewport, .point-panel');
+    const restoreFocus = focus.contains('viewport', document.activeElement) || focus.contains('pointPanel', document.activeElement);
     renderer = null; overlays = null; state.webgl = kind; state.graphicsRetrying = false; state.mapOnly = false; state.terrainConsent = false;
     state.basemap = state.basemap && { ...state.basemap, active: null };
     closePoint({ repaint: false });
@@ -321,7 +323,7 @@ function startMap() {
                     if (state.settings) overlays.preferences(state.settings);
                 } else overlays.resume();
                 const focusPin = centerSelectionOnReady && state.pin;
-                renderer.pin(state.pin, null, focusPin ? mount.querySelector<HTMLElement>('[data-bpb-search-trigger]') : null);
+                renderer.pin(state.pin, null, focusPin ? focus.get('searchTrigger') : null);
                 renderer.namedPlace(mapSelection(), centerSelectionOnReady && state.place !== null);
                 centerSelectionOnReady = false;
                 const restoreTerrain = rebuildTerrain && state.settings?.enable3dMap;
@@ -333,7 +335,7 @@ function startMap() {
                 if (focusCanvas) {
                     focusCanvas = false;
                     if (!focusPin) void tick().then(() => {
-                        if (!mount.querySelector('#place-search-panel:not([hidden])')) renderer?.canvas.focus({ preventScroll: true });
+                        if (!focus.shown('searchPanel')) renderer?.canvas.focus({ preventScroll: true });
                     });
                 }
             },
@@ -355,17 +357,17 @@ function startMap() {
             onCamera: camera => setCamera({ zoom: camera.zoom, bounds: peakQueryBounds(camera.bounds, camera.center) }),
             onStatus(status) {
                 if (state.webgl !== 'ready') return;
-                const restore = status.kind === 'ready' && document.activeElement?.classList.contains('map-basemap-retry');
+                const restore = status.kind === 'ready' && focus.is('basemapRetry', document.activeElement);
                 state.basemap = status;
                 if (status.kind !== 'loading') state.recovering = false;
                 render();
-                if (restore) void tick().then(() => mount.querySelector<HTMLElement>('.map-basemap')?.focus({ preventScroll: true }));
+                if (restore) void tick().then(() => focus.focus('basemap'));
             },
             onBasemap: persistBasemap,
             onTerrain(mode, retryAt) {
-                const restore = mode !== 'terrain' && document.activeElement?.classList.contains('map-compass');
+                const restore = mode !== 'terrain' && focus.is('compass', document.activeElement);
                 state.terrain = mode; state.terrainRetryAt = retryAt; render();
-                if (restore) void tick().then(() => mount.querySelector<HTMLElement>('.map-terrain')?.focus({ preventScroll: true }));
+                if (restore) void tick().then(() => focus.focus('terrain'));
             },
             onBearing(bearing) { state.bearing = bearing; render(); },
             onContext: inspect,
@@ -376,7 +378,7 @@ function startMap() {
                     closePoint({ repaint: false }); invoker = renderer?.canvas ?? null; state.choices = candidates; state.choicePoint = point; state.pointAnchor = point; render();
                 }
             },
-            keepPointVisible: () => mount.querySelector('.map-search-open') ? null : state.inspection?.point ?? state.choicePoint ?? null,
+            keepPointVisible: () => focus.shown('searchPanel') ? null : state.inspection?.point ?? state.choicePoint ?? null,
         });
     } catch (error) {
         state.webgl = isMapGPUError(error) ? 'unavailable' : 'error';
@@ -401,7 +403,7 @@ function goToCoordinate(value: MapPoint) {
     if (state.webgl === 'ready' && renderer) {
         state.pin = point;
         const summit = state.selected ? { lat: state.selected.latitude, lon: state.selected.longitude } : null;
-        renderer.pin(point, summit, mount.querySelector<HTMLElement>('[data-bpb-search-trigger]') ?? renderer.canvas);
+        renderer.pin(point, summit, focus.get('searchTrigger') ?? renderer.canvas);
     } else {
         state.start = point; state.customStart = true; state.pin = point;
         if (state.webgl === 'starting') centerSelectionOnReady = true;
@@ -473,7 +475,7 @@ function forecastHere(event?: MouseEvent) {
     closePoint();
     render();
     if (previous?.latitude === point.latitude && previous.longitude === point.longitude) {
-        mount.querySelector<HTMLElement>('.location-weather-heading')?.focus({ preventScroll: true });
+        focus.focus('locationWeather');
     }
 }
 
@@ -493,7 +495,7 @@ function toggleTerrain() {
 
 function dismissTerrainConsent() {
     state.terrainConsent = false; render();
-    void tick().then(() => mount.querySelector<HTMLElement>('.map-terrain')?.focus({ preventScroll: true }));
+    void tick().then(() => focus.focus('terrain'));
 }
 
 const controls: MapControlActions = {
@@ -531,7 +533,7 @@ const controls: MapControlActions = {
 };
 
 const island = mountIsland(PeakMapPage, { target: mount, props: {
-    model: model(), cards, controls, search, onForecastHere: () => forecastHere(), onPlaceForecast: forecastHere, onCloseForecast: closeForecast,
+    model: model(), cards, controls, search, focus, onForecastHere: () => forecastHere(), onPlaceForecast: forecastHere, onCloseForecast: closeForecast,
     onHost: (target: HTMLElement) => { host = target; },
     onLoad,
     onRetryMap(event: MouseEvent) {
@@ -567,7 +569,7 @@ const island = mountIsland(PeakMapPage, { target: mount, props: {
         if (!renderer || state.webgl !== 'ready') return;
         if (state.inspecting) { closePoint({ restore: true }); return; }
         closePoint();
-        invoker = mount.querySelector<HTMLButtonElement>('.inspect-mode');
+        invoker = focus.get('inspectMode');
         state.inspecting = true; renderer.setMode(true); render(); renderer.canvas.focus({ preventScroll: true });
     },
     onClosePoint: () => closePoint({ restore: true }),
@@ -597,9 +599,8 @@ const hide = () => {
 document.addEventListener('visibilitychange', hide);
 const dismissOutside = (event: Event) => {
     if (!state.inspection && !state.choices.length || matchMedia('(width < 760px)').matches) return;
-    if (event.target instanceof Element && event.target.closest('[data-bpb-search-trigger], [data-place-search-panel]')) return;
-    const panel = mount.querySelector('.point-panel');
-    if (panel && event.target instanceof Node && !panel.contains(event.target)) closePoint();
+    if (focus.contains('searchTrigger', event.target) || focus.contains('searchPanel', event.target)) return;
+    if (focus.get('pointPanel') && !focus.contains('pointPanel', event.target)) closePoint();
 };
 document.addEventListener('pointerdown', dismissOutside, true);
 document.addEventListener('focusin', dismissOutside);
