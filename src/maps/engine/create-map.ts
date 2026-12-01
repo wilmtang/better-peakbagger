@@ -15,7 +15,11 @@ export const ENGINE_MAP_DEFAULTS = Object.freeze({
     // MapLibre 6 defaults this to 4, which changes source overscaling and
     // queryRenderedFeatures results; every map keeps the v5 behavior.
     zoomLevelsToOverscale: undefined,
-    // Tilting and tilting back must stay a cache hit (measured in terrain:lod).
+    // Tilting a few degrees and back is the most common 3D gesture, and the
+    // stock retention (5x the on-screen tile count per source) can evict the
+    // tiles of the pitch just left; 8x makes the reversal a cache hit. Memory
+    // is bounded by the visible tile count: terrain:lod measured 96 rather
+    // than 60 retained elevation tiles for an 1100x700 frame.
     maxTileCacheZoomLevels: TILE_CACHE_ZOOM_LEVELS,
 } satisfies Partial<MapLibre.MapOptions>);
 

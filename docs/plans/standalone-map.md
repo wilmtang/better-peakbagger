@@ -1121,7 +1121,7 @@ Recorded in [Decisions](#decisions).
 
 ## Part 3: Shared map engine and raster basemaps
 
-Status: design reviewed 2026-11-30 (approve with changes, all incorporated); not yet implemented.
+Status: design reviewed 2026-11-30 (approve with changes, all incorporated); partly implemented and code-reviewed 2026-12-01. See the [Engine closure ledger](#engine-closure-ledger) for what is done, what deviates and what remains.
 The EOX licence's non-commercial term awaits the owner's acceptance.
 
 ### Engine goal
@@ -1510,8 +1510,93 @@ so it cannot see real request headers. Two additions:
 
 ### Engine closure ledger
 
-To be filled when implemented:
+Status as of 2026-12-01. The commits are on `main` and not pushed:
+`60dc36d0`, `2fe7b0e3`, `db7e4b6e`, `1cb16941`, `0aab09e9` and the review
+fixes that follow them.
 
-- fixed and verified;
-- intentionally not changed;
-- changed but not fully proven.
+**Fixed and verified:**
+
+- **Catalog.** `src/maps/catalog/basemaps.ts` holds the canonical IDs, the
+  Maptoolkit alias, structured credits, per-surface zoom ceilings, LOD policy,
+  offer surfaces and the remember rule.
+  - The drape specs, the standalone picker and the remembered-layer rule
+    derive from it.
+  - Existing drape attribution was byte-identical when the catalog first
+    landed.
+- **Engine modules:**
+  - the `bpb-raster` protocol: no cookies, referrer or redirects; a deadline,
+    cancellation and a size cap checked before reading;
+  - the protocol registry, which now registers a protocol before recording
+    its hold;
+  - `tile-lod.ts`;
+  - `create-map.ts`.
+- **The standalone map** uses all four engine modules.
+  - Its 3D view gets the measured drape and DEM tuning.
+  - Direct catalog URLs are refused, so tiles only travel through the
+    protocol.
+  - A failed renderer construction cannot leak a protocol hold.
+- **The 3D frame on Peakbagger pages:**
+  - it fetches catalog drapes through `bpb-raster` too;
+  - its constructor shares the engine defaults;
+  - its payload validators moved unchanged to `src/terrain/frame-protocol.ts`.
+- **Native pages** read `#selmap` through one helper,
+  `terrainBasemap.fromWindow`.
+- **New layers.** OpenTopoMap (2D z17, drape z15, thrifty) and Satellite (EOX,
+  cloud-free) (z14, thrifty), with credits.
+  - EOX is never remembered on any surface.
+  - EOX is appended to 3D pickers after the page's own layers.
+  - `PRIVACY.md`, `docs/map-layers.md` and `docs/3d-map.md` are updated.
+- **Checks run:** unit tests for the catalog, raster protocol and frame
+  protocol, including exact zoom ceilings, the attribution snapshot, the
+  600-character credit limit, a 429 without a readable `Retry-After`, and the
+  size cap. Browser cases cover:
+  - both new layers painting and crediting;
+  - a rate-limited provider cooling down;
+  - the 3D picker's appended entry.
+
+  The full DOM tier, the terrain verifiers and the vector-map verifier ran in
+  Chrome and Firefox, plus `verify -- chrome`.
+
+**Intentionally not changed yet** (remaining Part 3 work):
+
+- **The frame's basemap swap.** It still uses its own remove-then-add swap, not
+  the shared staged `basemap-controller.ts`; that needs the step 0
+  characterization tests and the opacity-0 probe first.
+- **Frame split.** `frame-picker`, `frame-routes` and `frame-peaks` are not
+  extracted.
+- **The page→frame boundary:**
+  - catalog IDs do not cross it;
+  - the relay validator is not derived from the catalog;
+  - live URLs are not canonicalized;
+  - the frame still accepts the page's `thriftyLod` and attribution HTML.
+
+  One consequence: EOX's 3D picker index can shift on resume when an
+  uncatalogued live layer appears or disappears.
+- **Missing modules and fields:**
+  - `request-policy.ts` and `dem.ts`;
+  - shared peak dots and the shared overlay session;
+  - structured credits for overlays and the DEM;
+  - the `inspection` field;
+  - `rememberableLayers()` feeding the settings schema; a test pins the
+    subset relation instead.
+- **Partial adoption.** The registry is not used by the frame's own DEM,
+  vector and overlay protocols, nor by custom overlays. `create-map` does not
+  own `trackResize`, the startup deadline or context loss.
+- **Migration order.** The new layers landed before steps 0, 2, 6 and 7.
+
+**Changed but not fully proven:**
+
+- **EOX release gate.** Release still needs the owner's acceptance of the CC
+  BY-NC-SA licence and a check of the EOX tile service's terms. EOX is on
+  `main` but not released.
+- **OpenTopoMap in the standalone 3D view** asks for up to z17 under pitch,
+  while the measured drape ceiling is z15. No `terrain:lod` probe exists for
+  the standalone map.
+- **`Retry-After`** is unreadable from real providers unless they expose it.
+  The fallback is a five-minute cooldown.
+- **Standalone memory.** The standalone map and the vector frame now keep 8x
+  tile retention and v5 overscaling; memory was not measured there.
+- **Not exercised:**
+  - the real-extension `Origin`, `Referer` and `Cookie` header case;
+  - a live CORS spot check of EOX and OpenTopoMap;
+  - narrow-layout visuals for the longer credits and the wider 3D picker.

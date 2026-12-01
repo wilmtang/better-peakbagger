@@ -2983,8 +2983,8 @@ test('3D overlays retain a pinned pass and native base through suspend, refresh,
         assert.deepEqual(Array.from(offered.choices, choice => String(choice.label)),
             ['Native topo', 'Satellite (EOX, cloud-free)', 'Maptoolkit Hiking (BPB experiment)', 'Terrain only']);
         dispatch({ type: 'layerAction', action: 'basemap', selection: '1' });
-        assert.deepEqual(Array.from((map!.getSource('basemap') as { tiles: string[] }).tiles, String),
-            ['https://tiles.maps.eox.at/wmts/1.0.0/s2cloudless-2024_3857/default/g/{z}/{y}/{x}.jpg']);
+        assert.deepEqual(Array.from((map!.getSource('basemap') as { tiles: string[] }).tiles, String), ['bpb-raster://BPB_S2C/{z}/{x}/{y}'],
+            'a catalog drape is fetched through the credential-free raster protocol');
         dispatch({ type: 'layerAction', action: 'basemap', selection: '0' });
         assert.deepEqual(Array.from((map!.getSource('basemap') as { tiles: string[] }).tiles, String), ['https://example.com/{z}/{x}/{y}.png']);
         const beforeInteraction = messages.length;

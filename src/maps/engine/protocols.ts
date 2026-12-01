@@ -17,7 +17,7 @@ export function holdProtocol(maplibre: typeof MapLibre, name: string, handler: H
     const current = byName.get(name);
     if (current && current.handler !== handler) throw new Error(`Protocol ${name} already has another owner.`);
     if (current) current.count++;
-    else { byName.set(name, { handler, count: 1 }); maplibre.addProtocol(name, handler); }
+    else { maplibre.addProtocol(name, handler); byName.set(name, { handler, count: 1 }); }
     let released = false;
     return () => {
         if (released) return;

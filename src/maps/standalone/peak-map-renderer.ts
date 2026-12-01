@@ -78,9 +78,6 @@ export function createPeakMapRenderer(options: RendererOptions) {
     canvas.setAttribute('aria-label', 'Peak map. Use arrow keys to move and the context menu key to inspect the center.');
     map.touchZoomRotate.disableRotation();
     map.keyboard.disableRotation();
-    const basemaps = createPeakBasemaps({ map, maplibre, initial: options.initialBasemap, before: TERRAIN_SEARCH_PIN_LAYER, cooldowns: options.baseCooldowns,
-        onStatus: options.onStatus, onCommit: options.onBasemap });
-    const terrain = createPeakTerrain(map, maplibre, options.onTerrain, options.terrainRetryAt);
     const markers = { inspection: drawPoint('inspection'), summit: drawPoint('summit'), place: drawPoint('place') };
     const peakMarkers = new Map<number, maplibre.Marker>();
     let peaks: MapPeak[] = [], selected: number | null = null, searchInvoker: HTMLElement | null = null;
@@ -231,6 +228,13 @@ export function createPeakMapRenderer(options: RendererOptions) {
             right: controlsToSide ? Math.max(24, canvasRect.right - navigation.left + 8) : 24,
             bottom: Math.max(24, canvasRect.bottom - (controlsToSide ? footer?.top ?? canvasRect.bottom : navigation?.top ?? canvasRect.bottom) + 8) };
     }
+    // Take the document-global protocol holds last, so nothing above can throw
+    // while they are held; a failed terrain setup releases the basemap hold.
+    const basemaps = createPeakBasemaps({ map, maplibre, initial: options.initialBasemap, before: TERRAIN_SEARCH_PIN_LAYER, cooldowns: options.baseCooldowns,
+        onStatus: options.onStatus, onCommit: options.onBasemap });
+    let terrain: ReturnType<typeof createPeakTerrain>;
+    try { terrain = createPeakTerrain(map, maplibre, options.onTerrain, options.terrainRetryAt); }
+    catch (error) { basemaps.dispose(); throw error; }
     return {
         map, maplibre, canvas, camera, basemaps, terrain,
         project(point: InspectionPoint) {

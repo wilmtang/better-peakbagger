@@ -792,7 +792,11 @@ After confirmation:
   the page loaded.
 - In 3D, Maptoolkit receives requests only when Maptoolkit Hiking is selected.
 - A compatible selected Peakbagger map layer may request raster tiles from its
-  existing provider for the 3D camera's view.
+  existing provider for the 3D camera's view. Layers the extension knows
+  (Esri, OpenTopoMap, CalTopo, USFS, MyTopo, OpenStreetMap and EOX) are fetched
+  without cookies or a referrer; each provider still sees the extension's
+  `Origin`. An uncatalogued national layer uses the browser's normal image
+  request.
 - EOX receives tile requests for the 3D camera's view only when
   **Satellite (EOX, cloud-free)** is chosen in the 3D picker.
 
@@ -943,8 +947,8 @@ backup or sync may later transfer the imported change.
 | USDA NRCS | Public SNOTEL station catalog, then selected public station IDs, relative date ranges, snow fields, period convention and quality-filter options when the enabled snow card approaches the viewport, changes stations, refreshes or returns with expired data. Local proximity matching sends no summit coordinates; no credentials or referrer. |
 | Mapterhorn | DEM tiles after 3D activation, including an interaction-triggered pre-request when 3D is enabled; elevation shading when Maptoolkit Hiking is selected in 2D; or a bounded elevation lookup after an explicit map right-click, independently of 3D/weather settings. No credentials or referrer. |
 | Selected map provider | Selected compatible raster-provider tiles in 3D. |
-| OpenTopoMap | Viewed-area tiles only while OpenTopoMap is selected on the standalone map or in 3D. No cookies or referrer from the standalone map. |
-| EOX (Sentinel-2 cloudless) | Viewed-area tiles only while Satellite (EOX, cloud-free) is selected on the standalone map or in 3D. No cookies or referrer from the standalone map. The imagery is licensed CC BY-NC-SA 4.0: non-commercial use only. |
+| OpenTopoMap | Viewed-area tiles only while OpenTopoMap is selected on the standalone map or in 3D. No cookies or referrer; the extension's `Origin` is visible. |
+| EOX (Sentinel-2 cloudless) | Viewed-area tiles only while Satellite (EOX, cloud-free) is selected on the standalone map or in 3D. No cookies or referrer; the extension's `Origin` is visible. The imagery is licensed CC BY-NC-SA 4.0: non-commercial use only. |
 | Maptoolkit | Style, vector/raster tile, glyph and sprite requests only when Maptoolkit Hiking is selected in 2D or 3D. No cookies, referrers, source GPX or Peakbagger identity. |
 | NOAA NOHRSC | Viewed-area snow tiles when enabled, public analysis time and legend; an explicitly right-clicked point for visible snow-depth readings. No credentials or referrers. |
 | USGS 3DEP / PAD-US | Viewed-area tile bounds when enabled; an explicitly right-clicked point for visible slope/land readings. No credentials or referrers. |

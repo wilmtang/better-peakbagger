@@ -56,6 +56,7 @@ export function createRasterRequest({ fetch = globalThis.fetch, onRateLimit = ()
             }
             if (!response.ok) throw Object.assign(new Error(`Raster tile unavailable (${response.status}).`), { status: response.status, url });
             if (response.url && catalogMatch(response.url)?.id !== entry.id) throw new Error('Unapproved raster tile response.');
+            if (Number(response.headers.get('content-length')) > MAX_TILE_BYTES) throw new Error('Raster tile too large.');
             const data = await run(response.arrayBuffer());
             if (data.byteLength > MAX_TILE_BYTES) throw new Error('Raster tile too large.');
             return { data, cacheControl: response.headers.get('cache-control'), expires: response.headers.get('expires') };

@@ -67,14 +67,29 @@ test('legacy IDs resolve to canonical entries and the standalone picker comes fr
     assert.equal(initialPeakBasemap('L_AI').id, 'L_AI');
 });
 
-test('the standalone map admits only its own catalog rasters directly', () => {
+test('the standalone map fetches catalog rasters only through the raster protocol', () => {
     for (const entry of PEAK_BASEMAPS) {
         if (entry.kind !== 'raster') continue;
-        assert.deepEqual(peakMapRequest(tile(entry.tiles)), { url: tile(entry.tiles) });
         assert(isCatalogTileUrl(tile(entry.tiles), 'standalone'));
+        assert.throws(() => peakMapRequest(tile(entry.tiles)), /Unapproved/, `${entry.id} is never requested directly`);
+        assert.deepEqual(peakMapRequest(`bpb-raster://${entry.id}/12/654/1432`), { url: `bpb-raster://${entry.id}/12/654/1432` });
     }
-    const drapeOnly = rasterById('L_MT')!;
-    assert(!isCatalogTileUrl(tile(drapeOnly.tiles), 'standalone'));
-    assert.throws(() => peakMapRequest(tile(drapeOnly.tiles)), /Unapproved/,
-        'a drape-only provider is refused rather than fetched directly');
+    assert.throws(() => peakMapRequest('bpb-raster://L_MT/12/654/1432'), /Unapproved raster tile/,
+        'a drape-only provider is refused even through the protocol');
+});
+
+test('zoom ceilings, LOD policies and drape attribution are pinned', () => {
+    const zoom = (id: string) => rasterById(id)!.maxzoom;
+    assert.deepEqual(zoom('L_OT'), { standalone: 17, drape: 15 });
+    assert.deepEqual(zoom('BPB_S2C'), { standalone: 14, drape: 14 });
+    assert.deepEqual(zoom('L_AG'), { standalone: 19, drape: 19 });
+    assert.deepEqual(BASEMAPS.filter(entry => entry.kind === 'raster' && entry.lod === 'thrifty').map(entry => entry.id), ['L_OT', 'BPB_S2C']);
+    for (const entry of BASEMAPS) assert(creditsHtml(entry.credits).length < 600, `${entry.id} credits fit the frame's attribution limit`);
+    const esri = '&copy; <a href="https://www.esri.com" target="_blank" rel="noopener noreferrer">Esri</a>';
+    assert.deepEqual(Object.fromEntries(['L_AG', 'L_AI', 'L_XX', 'L_AU', 'L_CT', 'L_MT', 'L_OS'].map(id => [id, creditsHtml(rasterById(id)!.credits)])), {
+        L_AG: esri, L_AI: esri, L_XX: esri, L_AU: esri,
+        L_CT: '&copy; <a href="https://caltopo.com" target="_blank" rel="noopener noreferrer">CalTopo</a>',
+        L_MT: '&copy; <a href="https://mytopo.com" target="_blank" rel="noopener noreferrer">MyTopo</a>',
+        L_OS: '&copy; <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener noreferrer">OpenStreetMap</a> contributors',
+    });
 });

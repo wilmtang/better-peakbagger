@@ -56,6 +56,26 @@ test('a 429 reports a rate limit with its retry time; other failures and foreign
     await assert.rejects(createRasterRequest()({ url: 'bpb-raster://L_ZZ/1/0/0' }, new AbortController()), /Unapproved raster tile/);
 });
 
+test('a 429 whose Retry-After is not readable cross-origin still cools down for five minutes', async () => {
+    let retryAt = 0;
+    const now = Date.now();
+    const request = createRasterRequest({ onRateLimit: (_, error) => { retryAt = error.retryAt!; },
+        fetch: async url => withUrl(new Response('', { status: 429 }), String(url)) });
+    await assert.rejects(request({ url: 'bpb-raster://L_AG/3/2/5' }, new AbortController()));
+    assert(retryAt >= now + 299_000 && retryAt <= now + 301_000 + 1000);
+});
+
+test('an oversized tile is refused before its body is read', async () => {
+    let read = false;
+    const request = createRasterRequest({ fetch: async url => {
+        const response = withUrl(new Response('x', { headers: { 'content-length': String(5 * 1024 * 1024) } }), String(url));
+        Object.defineProperty(response, 'arrayBuffer', { value: async () => { read = true; return new ArrayBuffer(0); } });
+        return response;
+    } });
+    await assert.rejects(request({ url: 'bpb-raster://L_AG/3/2/5' }, new AbortController()), /too large/);
+    assert.equal(read, false);
+});
+
 test('cancellation stops a pending raster fetch', async () => {
     const controller = new AbortController();
     const request = createRasterRequest({ fetch: () => new Promise<Response>(() => {}) });

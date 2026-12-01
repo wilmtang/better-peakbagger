@@ -3,9 +3,10 @@
 //
 // Better Peakbagger — injectable MapLibre renderer runtime.
 
-import { applyLod, TILE_CACHE_ZOOM_LEVELS } from '../maps/engine/tile-lod.ts';
+import { applyLod } from '../maps/engine/tile-lod.ts';
 import { createEngineMap } from '../maps/engine/create-map.ts';
 import { BASEMAPS, creditsHtml, type RasterBasemap } from '../maps/catalog/basemaps.ts';
+import { createRasterRequest, rasterSourceTemplate, RASTER_PROTOCOL } from '../maps/engine/raster-protocol.ts';
 import { isPeakbaggerPageOrigin } from '../peakbagger/peakbagger-origin.ts';
 import { settingsSchema } from '../settings/settings-schema.ts';
 import type * as MapLibre from 'maplibre-gl';
@@ -470,6 +471,7 @@ export const startTerrainFrame = (maplibre: typeof MapLibre, { authorize = autho
         if (terrainProtocolRegistered && typeof maplibre?.removeProtocol === 'function') {
             try { maplibre.removeProtocol(TerrainCache.PROTOCOL); } catch (error) { /* The frame may already be unloading. */ }
             try { maplibre.removeProtocol(VECTOR_PROTOCOL); } catch (error) { /* The frame may already be unloading. */ }
+            try { maplibre.removeProtocol(RASTER_PROTOCOL); } catch (error) { /* The frame may already be unloading. */ }
         }
         if (terrainCache) void terrainCache.close();
         terrainCache = null;
@@ -787,9 +789,12 @@ export const startTerrainFrame = (maplibre: typeof MapLibre, { authorize = autho
 
     const addBasemapLayer = (basemap: TerrainDrape) => {
         drapedBasemapTiles = basemap.tiles[0];
+        // A known catalog template is fetched through the raster protocol;
+        // only an uncatalogued live layer uses MapLibre's own image loader.
+        const catalogEntry = BASEMAPS.find((entry): entry is RasterBasemap => entry.kind === 'raster' && entry.tiles === basemap.tiles[0]);
         map!.addSource('basemap', {
             type: 'raster',
-            tiles: basemap.tiles,
+            tiles: catalogEntry ? [rasterSourceTemplate(catalogEntry)] : basemap.tiles,
             tileSize: basemap.tileSize,
             minzoom: basemap.minzoom,
             maxzoom: basemap.maxzoom,
@@ -1853,6 +1858,8 @@ export const startTerrainFrame = (maplibre: typeof MapLibre, { authorize = autho
                     throw error;
                 }));
             terrainProtocolRegistered = true;
+            // Catalog drapes: no cookies, referrer or redirects, and a readable 429.
+            maplibre.addProtocol(RASTER_PROTOCOL, createRasterRequest());
             maplibre.addProtocol(VECTOR_PROTOCOL, (parameters, controller) => {
                 const owner = map, basemap = vectorChoice, token = vectorSwapToken;
                 if (!basemap) return Promise.reject(Object.assign(new Error('Vector map removed.'), { name: 'AbortError' }));
@@ -1897,21 +1904,8 @@ export const startTerrainFrame = (maplibre: typeof MapLibre, { authorize = autho
                 bearing: 0,
                 maxPitch: 80,
                 maxZoom: 18,
-                attributionControl: false,
-                fadeDuration: 0,
-                // MapLibre 6 defaults this to 4, which changes source
-                // overscaling and queryRenderedFeatures results. Preserve the
-                // v5 behavior for this migration; LOD changes need their own
-                // measured decision.
-                zoomLevelsToOverscale: undefined,
-                // Tilting a few degrees and tilting back is the most common
-                // gesture in this view, and MapLibre's stock retention (5x the
-                // on-screen tile count per source) can evict the tiles of the
-                // pitch just left. Keeping 8x makes the reversal a cache hit.
-                // The cost is memory and it is bounded: retention is a multiple
-                // of the *visible* tile count, measured by terrain:lod at 96
-                // rather than 60 retained elevation tiles for an 1100x700 frame.
-                maxTileCacheZoomLevels: TILE_CACHE_ZOOM_LEVELS,
+                // Attribution, fade, overscaling and tile retention come from
+                // the shared engine defaults (src/maps/engine/create-map.ts).
                 transformRequest: (url: string, resourceType?: MapLibre.ResourceType) => {
                     if (!(vectorInstalling || vectorActive)) return { url };
                     if (vectorChoice && TerrainStyle.providerUrl(url, { basemap: vectorChoice })) {

@@ -131,11 +131,13 @@ test('fromLayer rejects WMS and reprojected layers, expands subdomains and retin
 // make against hosts that tolerate the volume, so the opt-out is a boundary
 // worth pinning: OpenTopoMap is volunteer-run under a tile usage policy, and a
 // live Leaflet layer is an unknown host on unknown terms.
-test('drape specs keep the stock LOD for OpenTopoMap and for unknown live layers', () => {
+test('drape specs use the thrifty LOD for OpenTopoMap, EOX and unknown live layers', () => {
     const B = load();
 
     assert.equal(B.drapeFromCode('L_OT', 'OpenTopoMap')!.thriftyLod, true,
-        'OpenTopoMap must stay on the stock LOD to respect its tile usage policy');
+        'OpenTopoMap takes the cheaper LOD to respect its tile usage policy');
+    assert.equal(B.drapeFromCode('BPB_S2C', 'EOX')!.thriftyLod, true);
+    assert.equal(B.drapeFromCode('BPB_S2C', 'EOX')!.maxzoom, 14);
 
     for (const code of ['L_CT', 'L_FS', 'L_MT', 'L_OS', 'L_AG', 'L_AI', 'L_XX', 'L_AU']) {
         assert.equal(B.drapeFromCode(code, code)!.thriftyLod, false,

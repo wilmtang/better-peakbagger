@@ -16,8 +16,10 @@
 - [Standalone map plan](standalone-map.md) — one document with contents for
   outdoor place search (bundled summits shipped; GeoNames loopback harness),
   static GitHub Pages delivery of place data (reviewed, accepted; phase 0
-  measurements gate the format) and the shared map engine with OpenTopoMap and
-  EOX satellite (reviewed; not started). Owner decisions are recorded at its top.
+  measurements done; phase 1 normalization committed) and the shared map
+  engine (partly implemented: catalog, engine modules, OpenTopoMap and EOX;
+  the frame's controller adoption and split remain). Owner decisions are
+  recorded at its top.
 
 - [Repository follow-up ledger](follow-ups.md)
   — outstanding browser verifier failures, the Garmin distribution review, and

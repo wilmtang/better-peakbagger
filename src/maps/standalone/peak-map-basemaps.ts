@@ -9,7 +9,7 @@ import { MAPTOOLKIT_BASEMAP } from '../vector-basemap.ts';
 import { vectorMapAvailability } from '../vector-map-availability.ts';
 import { createVectorMapRequest, VECTOR_PROTOCOL, vectorRequestUrl } from '../vector-map-request.ts';
 import { normalizeLongitude } from './peak-catalog.ts';
-import { basemapById, basemapsFor, isCatalogTileUrl, type CatalogBasemap } from '../catalog/basemaps.ts';
+import { basemapById, basemapsFor, type CatalogBasemap } from '../catalog/basemaps.ts';
 import { createRasterRequest, rasterProviderUrl, rasterSourceTemplate, RASTER_PROTOCOL } from '../engine/raster-protocol.ts';
 import { holdProtocol } from '../engine/protocols.ts';
 import { applyLod } from '../engine/tile-lod.ts';
@@ -37,7 +37,6 @@ export function peakMapRequest(url: string): MapLibre.RequestParameters {
         if (!target || !target.entry.surfaces.includes('standalone')) throw new Error('Unapproved raster tile.');
         return { url };
     }
-    if (isCatalogTileUrl(url, 'standalone')) return { url };
     return { url: vectorRequestUrl(url) }; // The protocol fetch omits credentials and referrers.
 }
 

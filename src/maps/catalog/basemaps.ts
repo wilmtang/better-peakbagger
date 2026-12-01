@@ -60,8 +60,9 @@ export const BASEMAPS: readonly CatalogBasemap[] = Object.freeze([
     // The 3D drape stays at 15, the ceiling docs/3d-map.md measured; the 2D
     // standalone map asks for the service's full depth.
     raster({ id: 'L_OT', name: 'OpenTopoMap', provider: 'OpenTopoMap',
-        credits: [{ text: 'OpenStreetMap contributors', href: 'https://www.openstreetmap.org/copyright', copyright: true }, { text: 'SRTM' },
-            { text: 'OpenTopoMap', href: 'https://opentopomap.org', copyright: true }, { text: '(CC-BY-SA)', href: 'https://creativecommons.org/licenses/by-sa/3.0/' }],
+        credits: [{ text: 'Map data:' }, { text: 'OpenStreetMap contributors', href: 'https://www.openstreetmap.org/copyright', copyright: true },
+            { text: 'SRTM ·' }, { text: 'Map style:' }, { text: 'OpenTopoMap', href: 'https://opentopomap.org', copyright: true },
+            { text: '(CC-BY-SA)', href: 'https://creativecommons.org/licenses/by-sa/3.0/' }],
         license: { label: 'CC-BY-SA 3.0', href: 'https://creativecommons.org/licenses/by-sa/3.0/' },
         surfaces: ['standalone', 'drape'], remember: 'native',
         tiles: 'https://a.tile.opentopomap.org/{z}/{x}/{y}.png', minzoom: 0, maxzoom: { standalone: 17, drape: 15 }, lod: 'thrifty' }),
