@@ -55,6 +55,12 @@ Feature backlog is not tracked here. It stays in its own
   recovery. Live Sentinel capture search, BC permission prompts, private
   custom layers, SNOTEL card handoff and physical touch need release checks.
   [Standalone map parity closure ledger](https://github.com/wilmtang/better-peakbagger/blob/335bf720af24fc9c39574c2551f4d0e3d5edcf08/docs/plans/standalone-peak-map.md#changed-but-not-fully-proven)
+- **Standalone map audit proof gaps.** The steep-tilt regional state did
+  not reproduce in hidden Chrome; the query clamp is unit tested. A full hidden
+  Firefox run twice timed out on the post-cooldown live recheck before its wait
+  was widened to 30 s. Browser alias-index build time, IME, screen readers and
+  physical touch remain unverified.
+  [Standalone map audit closure ledger](https://github.com/wilmtang/better-peakbagger/blob/30b0c99115a3e8fe8ea9c7a32f6266f0a753f7f8/docs/plans/standalone-map-audit-2026-11-30.md)
 - **Report source inspector.** Native picker keyboard navigation in Chrome and
   Firefox, Firefox popup focus return, browser chrome zoom and assistive speech
   remain unverified. Hidden fixtures prove source switching and layout stability
