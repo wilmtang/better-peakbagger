@@ -79,10 +79,10 @@ const cleanupFailure = (label: string, error: unknown): Error => new Error(
     { cause: error },
 );
 
-const settleWithTimeout = async (promise: Promise<unknown>, label: string, timeoutMs: number): Promise<void> => {
+export async function settleWithTimeout<T>(promise: Promise<T>, label: string, timeoutMs: number): Promise<T> {
     let timer: ReturnType<typeof setTimeout> | undefined;
     try {
-        await Promise.race([
+        return await Promise.race([
             promise,
             new Promise<never>((_resolve, reject) => {
                 timer = setTimeout(
@@ -94,7 +94,7 @@ const settleWithTimeout = async (promise: Promise<unknown>, label: string, timeo
     } finally {
         clearTimeout(timer);
     }
-};
+}
 
 export function createResourceStack({ finalizerTimeoutMs = 10_000 }: ResourceStackOptions = {}): ResourceStack {
     const finalizers: ResourceFinalizer[] = [];

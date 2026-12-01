@@ -20,11 +20,11 @@ import assert from 'node:assert/strict';
 import { access, readdir, readFile, realpath } from 'node:fs/promises';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
-import { chromium, firefox, type Browser, type Page, type Route } from 'playwright';
+import { chromium, firefox, type Browser, type BrowserContext, type Page, type Route } from 'playwright';
 import { retainBrowserFailure, watchFixtureRequests } from './browser-verification-evidence.mts';
 import { fixtureContentType, fixtureHost, projectRoot } from './browser-verification-fixtures.mts';
 import { assertChromeLaunchAllowed } from './chrome-launch-guard.mts';
-import { createResourceStack } from './resource-stack.mts';
+import { createResourceStack, settleWithTimeout } from './resource-stack.mts';
 
 export const DOM_ORIGIN = `https://${fixtureHost}`;
 export const DOM_ENGINES = ['chrome', 'firefox'] as const;
@@ -202,54 +202,56 @@ const builtReader = async (dist: string) => {
 
 type BuiltReader = Awaited<ReturnType<typeof builtReader>>;
 
-const createContext = async (browser: Browser, engine: DomEngine, item: DomCase, built: BuiltReader) => {
+// Playwright newPage() has no timeout, even when the context has a default.
+// On setup failure the runner aborts the engine and closes its owned browser.
+// Allow Playwright's 30 s graceful-close watchdog time to kill it and reap its profile.
+export const DOM_BROWSER_CLEANUP_MS = 45_000;
+export const openDomTestPage = (context: BrowserContext, label: string) =>
+    settleWithTimeout(context.newPage(), `${label} context.newPage()`, 30_000);
+
+const createContext = async (browser: Browser, engine: DomEngine, item: DomCase, built: BuiltReader, label: string) => {
     const context = await browser.newContext({
         viewport: item.viewport ?? { width: 1000, height: 760 },
         // Outbound requests still pass the fixture's closed route registry.
         ignoreHTTPSErrors: item.trustFixtureCertificate === true,
     });
-    try {
-        const routes = new Map<string, { body: string | Buffer; contentType: string }>();
-        // Every request a case causes must be one it planned: a missing built
-        // asset or a request leaving the fixture origin fails the case.
-        const unexpected: string[] = [];
-        await context.route('**/*', async (route: Route) => {
-            const url = new URL(route.request().url());
-            if (url.origin !== DOM_ORIGIN) {
-                unexpected.push(`aborted ${url.origin}`);
-                return route.abort();
+    const routes = new Map<string, { body: string | Buffer; contentType: string }>();
+    // Every request a case causes must be one it planned: a missing built
+    // asset or a request leaving the fixture origin fails the case.
+    const unexpected: string[] = [];
+    await context.route('**/*', async (route: Route) => {
+        const url = new URL(route.request().url());
+        if (url.origin !== DOM_ORIGIN) {
+            unexpected.push(`aborted ${url.origin}`);
+            return route.abort();
+        }
+        const fixture = routes.get(url.pathname);
+        if (fixture) return route.fulfill({ status: 200, body: fixture.body, contentType: fixture.contentType });
+        if (url.pathname.startsWith('/dist/')) {
+            try {
+                const file = decodeURIComponent(url.pathname.slice('/dist/'.length));
+                return await route.fulfill({ status: 200, body: await built(file), contentType: fixtureContentType(file) });
             }
-            const fixture = routes.get(url.pathname);
-            if (fixture) return route.fulfill({ status: 200, body: fixture.body, contentType: fixture.contentType });
-            if (url.pathname.startsWith('/dist/')) {
-                try {
-                    const file = decodeURIComponent(url.pathname.slice('/dist/'.length));
-                    return await route.fulfill({ status: 200, body: await built(file), contentType: fixtureContentType(file) });
-                }
-                catch { unexpected.push(`missing ${url.pathname}`); return route.fulfill({ status: 404, body: 'Missing built file' }); }
-            }
-            unexpected.push(`unrouted ${url.pathname}`);
-            return route.fulfill({ status: 404, body: 'Not a DOM tier fixture' });
-        });
-        const requests = watchFixtureRequests(context, DOM_ORIGIN);
-        await context.addInitScript(installExtensionStub, { settings: item.stub?.settings ?? {}, local: item.stub?.local ?? {} });
-        const page = await context.newPage();
-        page.setDefaultTimeout(10_000);
-        const pageErrors: string[] = [];
-        page.on('pageerror', error => pageErrors.push(error.message));
-        const domContext: DomContext = {
-            page, engine, built,
-            async route(pathname, body, contentType = 'text/html') { routes.set(pathname, { body, contentType }); },
-            async open(pathname) { await page.goto(new URL(pathname, DOM_ORIGIN).href, { waitUntil: 'load' }); },
-            async inject(...bundles) {
-                for (const bundle of bundles) await page.addScriptTag({ content: (await built(bundle)).toString('utf8') });
-            },
-        };
-        return { context, domContext, pageErrors, unexpected, requests };
-    } catch (error) {
-        await context.close().catch(() => {});
-        throw error;
-    }
+            catch { unexpected.push(`missing ${url.pathname}`); return route.fulfill({ status: 404, body: 'Missing built file' }); }
+        }
+        unexpected.push(`unrouted ${url.pathname}`);
+        return route.fulfill({ status: 404, body: 'Not a DOM tier fixture' });
+    });
+    const requests = watchFixtureRequests(context, DOM_ORIGIN);
+    await context.addInitScript(installExtensionStub, { settings: item.stub?.settings ?? {}, local: item.stub?.local ?? {} });
+    const page = await openDomTestPage(context, `${engine} ${label}`);
+    page.setDefaultTimeout(10_000);
+    const pageErrors: string[] = [];
+    page.on('pageerror', error => pageErrors.push(error.message));
+    const domContext: DomContext = {
+        page, engine, built,
+        async route(pathname, body, contentType = 'text/html') { routes.set(pathname, { body, contentType }); },
+        async open(pathname) { await page.goto(new URL(pathname, DOM_ORIGIN).href, { waitUntil: 'load' }); },
+        async inject(...bundles) {
+            for (const bundle of bundles) await page.addScriptTag({ content: (await built(bundle)).toString('utf8') });
+        },
+    };
+    return { context, domContext, pageErrors, unexpected, requests };
 };
 
 export async function runDomTier(
@@ -280,10 +282,10 @@ export async function runDomTier(
                 ? chromium.launch({ channel: 'chromium', headless: true,
                     ...(hardwareWebGL ? { ignoreDefaultArgs: ['--enable-unsafe-swiftshader'] } : {}) })
                 : firefox.launch({ headless: true }));
-            resources.defer(`${engine} DOM tier browser`, () => browser.close());
+            resources.defer(`${engine} DOM tier browser`, () => browser.close(), { timeoutMs: DOM_BROWSER_CLEANUP_MS });
             for (const { item, label } of selected) {
                 const startedAt = performance.now();
-                const { context, domContext, pageErrors, unexpected, requests } = await createContext(browser, engine, item, built);
+                const { context, domContext, pageErrors, unexpected, requests } = await createContext(browser, engine, item, built, label);
                 let caseError: unknown = null;
                 try {
                     await item.run(domContext);
