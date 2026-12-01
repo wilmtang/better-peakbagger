@@ -45,3 +45,32 @@ test('carried live dots expire with age and after a verification reply', async (
         assert.deepEqual(live.peaksFor(at(-121.84), catalog.inView(at(-121.84).bounds)!).peaks.map(peak => peak.id), [2296]);
     } finally { live.dispose(); }
 });
+
+test('a cooldown recheck waits out a briefly busy map instead of being lost', async () => {
+    const state: Pick<PeakMapState, 'liveVisible' | 'livePending' | 'liveLimited' | 'liveState' | 'status'> = {
+        liveVisible: true, livePending: false, liveLimited: false, liveState: 'idle', status: 'ready',
+    };
+    const view = at(-121.85);
+    let busy = false;
+    const sent: string[] = [];
+    const live = createLivePeaks({
+        state, view: () => view, catalog: () => catalog, canRequest: () => !busy, render() {}, onPeaks() {},
+        send: async message => {
+            const { type } = message as { type: string };
+            if (type.endsWith('CANCEL')) return { kind: 'cancelled' };
+            sent.push(type);
+            return sent.length === 1 ? { kind: 'limited', retryAt: Date.now() + 200 } : { kind: 'unavailable' };
+        },
+        merge: bundled => bundled,
+    });
+    try {
+        live.queue(view, false, 0);
+        await waitForCondition(() => state.liveState === 'limited', { description: 'rate limit', timeoutMs: 3000, intervalMs: 5 });
+        busy = true;
+        await waitForCondition(() => state.liveState === 'idle', { description: 'cooldown end', timeoutMs: 3000, intervalMs: 5 });
+        assert.equal(sent.length, 1, 'no request while the map is busy');
+        busy = false;
+        await waitForCondition(() => sent.length === 2, { description: 'recheck once the map settles', timeoutMs: 6000, intervalMs: 20 });
+        await waitForCondition(() => state.liveState === 'unavailable', { description: 'recheck reply', timeoutMs: 3000, intervalMs: 5 });
+    } finally { live.dispose(); }
+});

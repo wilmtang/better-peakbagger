@@ -36,30 +36,39 @@ interface Options {
 export function createLivePeaks({ state, send, catalog, view, canRequest, onPeaks, render, now = Date.now, merge = mergeLivePeaks }: Options) {
     let timer: number | undefined, request: string | null = null;
     let attempted = '', cooldownRecheck = '', preferTab = false;
+    let recheckTimer: number | undefined, recheckTries = 0;
     let last: { key: string; value: PeakList; at: number } | null = null;
     const cooldown = createRetryCooldown(active => {
         state.liveLimited = active;
         // Once Peakbagger's cooldown ends, drop the busy message and check the
         // current view once more. A repeated limit for the same view waits for
         // a pan or Refresh, so an idle tab cannot poll on every Retry-After.
-        const current = view();
         if (!active && state.liveState === 'limited') {
-            state.liveState = 'idle';
-            if (current && cooldownRecheck !== viewKey(current)) {
-                cooldownRecheck = viewKey(current); attempted = ''; queue(current);
-            }
+            state.liveState = 'idle'; recheckTries = 0; recheck();
         }
         render();
     });
 
+    // The recheck counts as used only once its request is sent. If the map is
+    // briefly busy (moving, resizing), try again a few times, locally only.
+    function recheck() {
+        clearTimeout(recheckTimer); recheckTimer = undefined;
+        const current = view();
+        if (!current || state.liveState !== 'idle' || cooldownRecheck === viewKey(current)) return;
+        attempted = '';
+        queue(current, false, 350, () => { cooldownRecheck = viewKey(current); });
+        if (timer === undefined && request === null && recheckTries++ < 10) recheckTimer = window.setTimeout(recheck, 500);
+    }
+
     function cancel() {
+        clearTimeout(recheckTimer); recheckTimer = undefined;
         if (timer !== undefined || request) attempted = '';
         clearTimeout(timer); timer = undefined;
         if (request) void send({ type: LIVE_PEAKS_CANCEL, id: request }).catch(() => {});
         request = null; state.livePending = false;
     }
 
-    function queue(current: LivePeakViewport, retry = false, delay = 350) {
+    function queue(current: LivePeakViewport, retry = false, delay = 350, onSend?: () => void) {
         const key = viewKey(current);
         const eligible = () => {
             const settled = view();
@@ -74,9 +83,13 @@ export function createLivePeaks({ state, send, catalog, view, canRequest, onPeak
         timer = window.setTimeout(async () => {
             timer = undefined;
             const peaks = catalog();
-            if (!eligible() || !peaks) { state.livePending = false; render(); return; }
+            if (!eligible() || !peaks) {
+                state.livePending = false; render();
+                if (onSend && recheckTries++ < 10) recheckTimer = window.setTimeout(recheck, 500);
+                return;
+            }
             const owner = crypto.randomUUID();
-            request = owner; attempted = key;
+            request = owner; attempted = key; onSend?.();
             let reply: LivePeakReply | undefined;
             try {
                 reply = await send({ type: LIVE_PEAKS_REQUEST, id: owner, view: current, preferTab, retry }) as LivePeakReply | undefined;
