@@ -4,6 +4,7 @@
     import { onMount, type Snippet } from 'svelte';
     import { coordinateLabel, type PeakMapState, type MapControlActions } from './peak-map-state.ts';
     import { initialPeakBasemap } from './peak-map-basemaps.ts';
+    import { normalizeLongitude } from './peak-catalog.ts';
     import MapControls from './MapControls.svelte';
 
     interface Props {
@@ -17,6 +18,14 @@
     }
 
     const { state: model, actions, onHost, onLoad, onRetry, onRetryGraphics, tools }: Props = $props();
+    // Name the searched place only when the map will open on it; a
+    // details-only place beyond map coverage keeps the previous start.
+    const startName = $derived.by(() => {
+        const place = model.place, peak = model.selected;
+        if (!place || !model.customStart) return null;
+        const lat = peak?.latitude ?? place.point.lat, lon = normalizeLongitude(peak?.longitude ?? place.point.lon);
+        return model.start.lat === lat && normalizeLongitude(model.start.lon) === lon ? peak?.name ?? place.name : null;
+    });
     const initialBase = $derived(initialPeakBasemap(model.settings?.rememberMapLayer ? model.settings.mapLastLayer : null));
     const loadingGraphics = $derived(model.webgl === 'starting');
     const graphicsError = $derived(model.webgl === 'unavailable' || model.webgl === 'lost' || model.webgl === 'error' || model.graphicsRetrying);
@@ -55,7 +64,7 @@
     {#if model.webgl === 'idle' || loadingGraphics && !graphicsError}
         <div class="map-start">
             <div class="map-start-card">
-                <h2>{model.place ? 'Start at ' + model.place.name : model.customStart ? 'Custom starting point' : 'Mount Rainier'}</h2>
+                <h2>{startName ? 'Start at ' + startName : model.customStart ? 'Custom starting point' : 'Mount Rainier'}</h2>
                 {#if model.customStart}<p>{coordinateLabel(model.start.lat, model.start.lon)}</p>{/if}
                 <p>The starting map comes from {initialBase.provider}. When zoomed in, Peakbagger receives the visible area to find more peaks using your existing browser session.</p>
                 <button type="button" class="panel-button primary" aria-disabled={loadingGraphics} onclick={onLoad}>Load map</button>
