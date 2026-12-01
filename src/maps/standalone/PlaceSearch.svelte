@@ -2,7 +2,6 @@
 <!-- SPDX-License-Identifier: AGPL-3.0-or-later -->
 <script lang="ts">
     import { onMount, tick } from 'svelte';
-    import { formatPoint } from '../coordinate-parse.ts';
     import { coordinateLabel } from './peak-map-state.ts';
     import { placeKinds, type PlaceHit } from './place-search-model.ts';
     import type { PlaceSearchController, PlaceSearchState } from './place-search.ts';
@@ -146,7 +145,7 @@
     }
 
     function subtitle(hit: PlaceHit) {
-        if (hit.kind === 'coordinate') return (hit.swapped ? 'Longitude first · ' : '') + formatPoint(hit.point.lat, hit.point.lon);
+        if (hit.kind === 'coordinate') return (hit.swapped ? 'Longitude first · ' : '') + coordinateLabel(hit.point.lat, hit.point.lon);
         const identical = results.filter(other => other.kind !== 'coordinate' && other.name === hit.name
             && other.kind === hit.kind && other.locality === hit.locality).length > 1;
         return [placeKinds[hit.kind], hit.locality, identical ? coordinateLabel(hit.point.lat, hit.point.lon) : null].filter(Boolean).join(' · ');

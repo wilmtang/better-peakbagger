@@ -288,6 +288,9 @@ const coldPlaceSearch: DomCase = {
         const trigger = page.getByRole('button', { name: 'Search places or coordinates' });
         await trigger.press('Enter');
         const field = page.getByRole('combobox', { name: 'Search places or coordinates' });
+        // Coordinates read the same in results as in the rail and readout.
+        await field.fill('-121.76, 46.85');
+        await page.getByRole('option', { name: 'Go to coordinates Longitude first · 46.8500°, -121.7600°' }).waitFor();
         await field.fill('Glacier Peak');
         const matches = page.getByRole('option', { name: /^Glacier Peak Mountain/ });
         await matches.first().waitFor();
