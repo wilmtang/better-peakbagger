@@ -689,6 +689,53 @@ export const standaloneGpuSuite = defineDomSuite({
             assert.equal(await canvas.getAttribute('data-test-original'), 'yes');
         },
     }, {
+        name: 'a hidden tab keeps the point readout and resumes its unfinished reads',
+        viewport: { width: 1280, height: 800 },
+        async run(context) {
+            const { page } = context;
+            await prepare(context);
+            // Hold elevation tiles until released; each lookup then walks
+            // the missing zoom levels without further holds.
+            const tiles: { release: () => void }[] = [];
+            let holding = true;
+            await page.route('https://tiles.mapterhorn.com/**', async route => {
+                if (holding) await new Promise<void>(release => tiles.push({ release }));
+                else tiles.push({ release() {} });
+                await route.fulfill({ status: 404, body: '' }).catch(() => {});
+            });
+            await context.open('/dist/map/peak-map.html');
+            await page.getByRole('button', { name: 'Load map' }).click();
+            await page.locator('button[data-peak-id="2296"]').waitFor();
+            const visibility = (hidden: boolean) => page.evaluate(value => {
+                if (value) {
+                    Object.defineProperty(document, 'hidden', { configurable: true, get: () => true });
+                    Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => 'hidden' });
+                } else {
+                    delete (document as { hidden?: boolean }).hidden;
+                    delete (document as { visibilityState?: string }).visibilityState;
+                }
+                document.dispatchEvent(new Event('visibilitychange'));
+            }, hidden);
+            try {
+                await page.locator('canvas.maplibregl-canvas').click({ button: 'right', position: { x: 300, y: 300 } });
+                const dialog = page.getByRole('dialog', { name: 'Map location' });
+                await dialog.waitFor();
+                await waitForCondition(() => tiles.length, { description: 'held elevation tile request' });
+                const requested = tiles.length;
+                await dialog.getByText('Loading…').first().waitFor();
+                await visibility(true);
+                await visibility(false);
+                assert.equal(await dialog.isVisible(), true, 'switching tabs keeps the readout open');
+                await waitForCondition(() => tiles.length > requested, { description: 'resumed elevation request' });
+                holding = false;
+                for (const tile of tiles) tile.release();
+                await dialog.getByText('Unavailable', { exact: true }).waitFor();
+            } finally {
+                holding = false;
+                for (const tile of tiles) tile.release();
+            }
+        },
+    }, {
         name: 'peak dots take 24 px mouse and 44 px touch targets',
         viewport: { width: 1280, height: 800 },
         async run(context) {

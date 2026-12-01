@@ -16,13 +16,14 @@ export function prepareMapPointReadings(point: InspectionPoint, context: LayerIn
     const applicable = context ? layers.filter(layer => layer.applicable(context, point)) : [];
     return {
         applicable,
+        // `only` resumes a subset, such as the reads a hidden tab paused.
         start(client: ElevationReader, signal: AbortSignal, output: {
             elevation: (reading: ElevationReading) => void;
             layer: (layer: InspectableMapLayer, reading: LayerReading) => void;
-        }) {
+        }, only?: { elevation: boolean; layer: (layer: InspectableMapLayer) => boolean }) {
             const deliverElevation = (value: ElevationReading) => { if (!signal.aborted) output.elevation(value); };
             const deliverLayer = (layer: InspectableMapLayer, value: LayerReading) => { if (!signal.aborted) output.layer(layer, value); };
-            void (async () => {
+            if (!only || only.elevation) void (async () => {
                 try {
                     if (signal.aborted) return;
                     const meters = await client.lookup(point, { signal });
@@ -32,6 +33,7 @@ export function prepareMapPointReadings(point: InspectionPoint, context: LayerIn
                 }
             })();
             for (const layer of applicable) {
+                if (only && !only.layer(layer)) continue;
                 void Promise.resolve().then(() => layer.rightClick(point, context!, signal)).then(
                     reading => deliverLayer(layer, reading),
                     (error: unknown) => deliverLayer(layer, {

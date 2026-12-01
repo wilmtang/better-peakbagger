@@ -54,6 +54,7 @@ let recoveryBase: PeakBasemap | null = null;
 let previousCustom: unknown, rebuildTerrain = false, focusCanvas = false;
 let view: LivePeakViewport | null = null;
 let dataRead: AbortController | null = null, pointRead: AbortController | null = null;
+let pointReads: { id: number; readings: ReturnType<typeof prepareMapPointReadings>; elevation: boolean; layers: Set<string> } | null = null;
 let dataPromise: Promise<ReturnType<typeof readPeakCatalog> | null> | null = null;
 let searchRead: AbortController | null = null, aliasesInvalid = false;
 let userCamera = false, centerSelectionOnReady = false;
@@ -211,7 +212,7 @@ const search = createPlaceSearch({
 
 function closePoint({ restore = false, repaint = true } = {}) {
     const hadPoint = state.inspection !== null || state.choices.length > 0 || state.inspecting;
-    pointRead?.abort(); pointRead = null;
+    pausePoint(); pointReads = null;
     state.inspecting = false; state.inspection = null; state.choices = EMPTY_PEAKS; state.choicePoint = undefined; state.pointAnchor = undefined;
     renderer?.setMode(false); renderer?.markPoint(null);
     if (!hadPoint) return;
@@ -231,18 +232,31 @@ function inspect(point: InspectionPoint, source: HTMLElement) {
     state.inspection = { id, point, elevation: { kind: 'loading' },
         rows: readings.applicable.map(layer => ({ id: layer.id, label: layer.label, reading: { value: 'Loading…', detail: '' } })) };
     state.pointAnchor = point; renderer.markPoint(point); render();
-    const owner = new AbortController(); pointRead = owner;
-    readings.start(elevation, owner.signal, {
+    pointReads = { id, readings, elevation: true, layers: new Set(readings.applicable.map(layer => layer.id)) };
+    readPoint();
+}
+
+// Starts the open readout's unfinished reads. A hidden tab aborts them and
+// keeps the readout; showing the tab again resumes only what was missing.
+function readPoint() {
+    const reads = pointReads;
+    if (!reads || state.inspection?.id !== reads.id || pointRead || !reads.elevation && !reads.layers.size) return;
+    const { id } = reads, owner = new AbortController(); pointRead = owner;
+    reads.readings.start(elevation, owner.signal, {
         elevation(reading) {
             if (state.inspection?.id !== id) return;
+            reads.elevation = false;
             state.inspection = { ...state.inspection, elevation: reading }; render();
         },
         layer(layer, reading) {
             if (state.inspection?.id !== id) return;
+            reads.layers.delete(layer.id);
             state.inspection = { ...state.inspection, rows: state.inspection.rows.map(row => row.id === layer.id ? { ...row, reading } : row) }; render();
         },
-    });
+    }, { elevation: reads.elevation, layer: layer => reads.layers.has(layer.id) });
 }
+
+function pausePoint() { pointRead?.abort(); pointRead = null; }
 
 function selectPeak(id: number) {
     if (state.status !== 'ready') return;
@@ -576,8 +590,9 @@ const unsubscribe = settings.subscribe(apply);
 void settings.requireCurrent().then(next => { if (!state.settings && lifecycle.state !== 'disposed') apply(next); }).catch(() => {});
 const unsubscribeInspection = subscribeLayerInspection(document, () => closePoint());
 const hide = () => {
-    if (document.hidden) { closePoint(); live.cancel(); render(); }
-    else if (view) live.queue(view);
+    if (document.hidden) { pausePoint(); live.cancel(); render(); return; }
+    readPoint();
+    if (view) live.queue(view);
 };
 document.addEventListener('visibilitychange', hide);
 const dismissOutside = (event: Event) => {
