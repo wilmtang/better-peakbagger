@@ -736,6 +736,77 @@ export const standaloneGpuSuite = defineDomSuite({
             }
         },
     }, {
+        name: 'retry and zoom actions hand focus to the list only when they held it',
+        viewport: { width: 1280, height: 800 },
+        async run(context) {
+            const { page } = context;
+            await prepare(context);
+            let failCatalog = true;
+            await page.route('https://www.peakbagger.com/dist/map/peak-catalog.json', async route => {
+                if (failCatalog) await route.fulfill({ status: 503, body: '' });
+                else await route.fulfill({ body: await context.built('map/peak-catalog.json'), contentType: 'application/json' });
+            });
+            await context.open('/dist/map/peak-map.html');
+            await page.getByRole('button', { name: 'Load map' }).click();
+            const retry = page.getByRole('button', { name: 'Retry peaks' });
+            await retry.waitFor();
+            failCatalog = false;
+            await retry.press('Enter');
+            await page.locator('button[data-peak-id="2296"]').waitFor();
+            await waitForCondition(() => page.evaluate(() => document.activeElement?.id === 'peaks-in-view-heading'),
+                { description: 'focus on the peaks heading after Retry peaks' });
+            // A pointer user who clicked elsewhere keeps their place when the
+            // action leaves because the map was zoomed by other means.
+            await page.getByRole('button', { name: 'Zoom out' }).click();
+            const zoomToPeaks = page.getByRole('button', { name: 'Zoom to peaks' });
+            await zoomToPeaks.focus();
+            await page.locator('.map-brand h1').click();
+            await page.mouse.move(400, 400);
+            // Three wheel steps pass the dot threshold; then let the camera settle.
+            for (let step = 0; step < 3; step++) await page.mouse.wheel(0, -300);
+            await page.locator('button[data-peak-id="2296"]').waitFor();
+            assert.equal(await page.evaluate(() => document.activeElement === document.body), true,
+                'focus stays where the pointer user left it');
+        },
+    }, {
+        name: 'narrow zoom to peaks keeps focus on the peak list button',
+        viewport: { width: 390, height: 790 },
+        stub: { settings: { theme: 'dark' } },
+        async run(context) {
+            const { page } = context;
+            await prepare(context);
+            await context.open('/dist/map/peak-map.html');
+            await page.getByRole('button', { name: 'Load map' }).click();
+            await page.locator('.map-peak-dot[data-peak-id="2296"]').waitFor();
+            await page.getByRole('button', { name: 'Zoom out' }).click();
+            const zoomToPeaks = page.getByRole('button', { name: 'Zoom to peaks' });
+            await zoomToPeaks.press('Enter');
+            await page.locator('.map-peak-dot[data-peak-id="2296"]').waitFor();
+            await waitForCondition(() => page.evaluate(() => document.activeElement?.classList.contains('rail-disclosure')),
+                { description: 'focus on the Peaks in view button after Zoom to peaks' });
+        },
+    }, {
+        name: 'a place beyond map coverage leaves the start card on the current start',
+        viewport: { width: 1280, height: 800 },
+        async run(context) {
+            const { page } = context;
+            await prepare(context, false, placeSearchEndpoint);
+            await page.route(placeSearchEndpoint, route => route.fulfill({
+                headers: { 'access-control-allow-origin': '*', 'content-type': 'application/json' },
+                json: { version: 1, dataset: '2026-11-29', truncated: false, results: [
+                    { id: 77, name: 'Polar Fixture Lake', kind: 'lake', latitude: 87, longitude: 10, match: 0 }] },
+            }));
+            await context.open('/dist/map/peak-map.html');
+            await page.getByRole('button', { name: 'Search places or coordinates' }).click();
+            const field = page.getByRole('combobox', { name: 'Search places or coordinates' });
+            await field.fill('Polar Fixture Lake');
+            await page.getByRole('button', { name: 'Search online' }).click();
+            await page.getByRole('option', { name: /^Polar Fixture Lake/ }).click();
+            await page.getByRole('heading', { name: 'Polar Fixture Lake', exact: true }).waitFor();
+            await page.getByText(/Outside map coverage/).waitFor();
+            assert.equal(await page.locator('.map-start-card h2').textContent(), 'Mount Rainier');
+        },
+    }, {
         name: 'peak dots take 24 px mouse and 44 px touch targets',
         viewport: { width: 1280, height: 800 },
         async run(context) {
