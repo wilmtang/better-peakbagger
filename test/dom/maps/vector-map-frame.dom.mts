@@ -9,9 +9,11 @@ import { defineDomSuite } from '../../../scripts/dom-tier.mts';
 interface FrameMessage { type?: string; generation?: number; view?: unknown; width?: number; height?: number; }
 interface FrameSnapshot { width: number; height: number; close(): void; }
 interface FrameRenderer { usable: boolean; ready: boolean; resizes?: number; jumps?: number; lastStyle: { sources: object }; emit(type: string): void; }
+type FrameProtocol = (parameters: { url: string; type?: string }, controller: AbortController) => Promise<unknown>;
 type FrameWindow = Window & typeof globalThis & {
     renderer: FrameRenderer;
-    protocol(parameters: { url: string; type?: string }, controller: AbortController): Promise<unknown>;
+    addProtocol(name: string, handler: FrameProtocol): void;
+    removeProtocol(name: string): void;
 };
 
 export default defineDomSuite({
@@ -30,7 +32,7 @@ export default defineDomSuite({
                         builder.onResolve({ filter: /^maplibre-gl$/ }, () => ({ path: 'renderer', namespace: 'fixture' }));
                         builder.onResolve({ filter: /terrain-style\.ts$/ }, () => ({ path: 'style', namespace: 'fixture' }));
                         builder.onLoad({ filter: /.*/, namespace: 'fixture' }, ({ path }) => ({ contents: path === 'renderer' ? `
-                            export const setWorkerUrl = () => {}, addProtocol = (_name, handler) => { window.protocol = handler; };
+                            export const setWorkerUrl = () => {}, { addProtocol, removeProtocol } = window;
                             export class Map {
                                 constructor() { window.renderer = this; this.events = {}; this.ready = false;
                                     this.style = { tileManagers: { base: { getSource: () => ({ type: 'vector' }), getTileByID: () => ({ tileID: { canonical: { z: 0, x: 0, y: 0 } } }), getIds: () => ['failed', 'pending'], getRenderableIds: () => this.usable || this.ready ? ['good'] : [] } } }; }
@@ -51,6 +53,10 @@ export default defineDomSuite({
 
             const report = await context.page.evaluate(async () => {
                 const win = window as unknown as FrameWindow;
+                const protocols = new Map<string, FrameProtocol>();
+                const removedProtocols: string[] = [];
+                win.addProtocol = (name, handler) => { protocols.set(name, handler); };
+                win.removeProtocol = name => { protocols.delete(name); removedProtocols.push(name); };
                 const messages: FrameMessage[] = [];
                 const snapshots: ((snapshot: FrameSnapshot) => void)[] = [];
                 const deadlines: (() => void)[] = [];
@@ -150,7 +156,7 @@ export default defineDomSuite({
                 const countAfterObsolete = messages.filter(message => message.type === 'painted').length;
                 const lastPaintedView = JSON.parse(JSON.stringify(messages.at(-1)!.view));
 
-                const request = win.protocol({ url: 'bpb-vector://https://tiles.maptoolkit.org/tile.pbf', type: 'arrayBuffer' }, new win.AbortController());
+                const request = protocols.get('bpb-vector')!({ url: 'bpb-vector://https://tiles.maptoolkit.org/tile.pbf', type: 'arrayBuffer' }, new win.AbortController());
                 let abortErrorName: string | null = null;
                 const rejected = request.then(() => null, (error: Error) => { abortErrorName = error.name; });
                 send({ type: 'release' });
@@ -160,7 +166,7 @@ export default defineDomSuite({
 
                 let inactiveErrorMessage = '';
                 try {
-                    await win.protocol({ url: 'bpb-vector://https://tiles.maptoolkit.org/tile.pbf' }, new win.AbortController());
+                    await protocols.get('bpb-vector')!({ url: 'bpb-vector://https://tiles.maptoolkit.org/tile.pbf' }, new win.AbortController());
                 } catch (error) {
                     inactiveErrorMessage = (error as Error).message;
                 }
@@ -186,6 +192,7 @@ export default defineDomSuite({
                 win.renderer.emit('render');
                 deadlines.at(-1)!();
                 const errorAfterDeadline = messages.at(-1)!.type;
+                const registeredAfterDeadline = protocols.has('bpb-vector');
                 let expiredClosed = false;
                 snapshots.shift()!({ width: 640, height: 480, close() { expiredClosed = true; } });
                 await tick();
@@ -217,6 +224,8 @@ export default defineDomSuite({
                     warmGeneration,
                     closedAfterRelease,
                     errorAfterDeadline,
+                    registeredAfterDeadline,
+                    removedProtocols,
                     expiredClosed,
                 };
             });
@@ -244,6 +253,8 @@ export default defineDomSuite({
             assert.equal(report.warmGeneration, 2, 'Warm output belongs to its new activation');
             assert.equal(report.closedAfterRelease, true, 'A snapshot completing after suspension releases its GPU bitmap');
             assert.equal(report.errorAfterDeadline, 'error', 'A hung GPU capture has a deadline, including after the initial load');
+            assert.equal(report.registeredAfterDeadline, false, 'Fatal disposal unregisters the vector protocol');
+            assert.deepEqual(report.removedProtocols, ['bpb-vector'], 'Page teardown after disposal must not remove the protocol twice');
             assert.equal(report.expiredClosed, true, 'An image arriving after the deadline is closed');
         },
     }],
