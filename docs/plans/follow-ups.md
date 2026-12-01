@@ -12,7 +12,7 @@ with `node scripts/` before its filename.
 
 | Verifier | Browser | What to investigate |
 | --- | --- | --- |
-| `verify-ascent-weather.mts --peak` | Chrome and Firefox (add `--firefox`) | The check expects the location in the disclosure header. After measuring the actual title and toolbar, a disposable Chrome probe timed out waiting for the weather-menu message after a right-click on the fixture map. |
+| `verify-ascent-weather.mts --peak` | Chrome and Firefox (add `--firefox`) | The check expects the location in the disclosure header. In a disposable Chrome probe that measured the actual title and toolbar, right-clicking the fixture map left the menu hidden and recorded no weather-menu message. |
 | `verify-custom-layer-settings.mts chrome` | Chrome | During keyboard reorder the content scroll position and both rows moved by 3 px. Establish when the scroll moved before changing the geometry assertion. |
 | `verify-custom-layer-settings.mts firefox` | Firefox | Scrolling the editor fields to the top leaves the bounds-help tooltip open when the verifier expects it to close. |
 | `verify-climber-list-ui.mts` | Chrome | The test expects Climber lists immediately after the beta heading. Settings places the main filter controls there, before the Climber lists subsection. Reconcile the placement with the [climber lists guide](../climber-lists.md). |
