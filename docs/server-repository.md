@@ -38,8 +38,10 @@ the server repository, with no executable copy maintained here.
 The server repository also owns the GeoNames outdoor search index build and
 loopback query service. Its outdoor search runbook is at
 `serving/PLACE-SEARCH.md` in that checkout. The extension owns the Svelte
-search panel and ships with the public endpoint disabled pending the release
-gates in [outdoor place search](plans/outdoor-place-search.md).
+search panel and ships with online search disabled. The accepted plan moves
+the builder to a public `better-peakbagger/places` data repository that
+publishes static files instead of running a query service; see the
+[standalone map plan](plans/standalone-map.md#part-2-static-place-data-on-github-pages).
 
 ## Running jobs and data
 

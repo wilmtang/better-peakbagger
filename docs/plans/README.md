@@ -13,15 +13,11 @@
   — early store readiness, permanent capture evidence, exact package promotion,
   parallel browser checks and a protected post-upload Chrome checkpoint.
 
-- [Shared map engine and raster basemap catalog](shared-map-engine.md)
-  — design reviewed and revised; implementation not started. One basemap
-  catalog, a MapLibre engine for the 3D frame, the standalone map and the vector
-  frame, and OpenTopoMap plus EOX cloud-free satellite on the standalone map.
-
-- [Place search over static files on GitHub Pages](place-search-static-delivery.md)
-  — reviewed design (approve with changes, incorporated): signed, prefix-bucketed
-  GeoNames search with no server; phase 0 measurements and owner decisions
-  gate the file format.
+- [Standalone map plan](standalone-map.md) — one document with contents for
+  outdoor place search (bundled summits shipped; GeoNames loopback harness),
+  static GitHub Pages delivery of place data (reviewed, accepted; phase 0
+  measurements gate the format) and the shared map engine with OpenTopoMap and
+  EOX satellite (reviewed; not started). Owner decisions are recorded at its top.
 
 - [Repository follow-up ledger](follow-ups.md)
   — the single list of what completed audits left open: the development-only
@@ -47,11 +43,6 @@
 
 - [Avalanche forecast links and regional layer](avalanche-forecast-links-and-layer.md)
   — source links implemented; exact zone links and regional overlays remain proposed.
-
-- [Outdoor place search](outdoor-place-search.md)
-  — standalone bundled summit search and GeoNames loopback implementation.
-  Public endpoint admission, worldwide measurements and store disclosures
-  remain release gates.
 
 - [Owned activity export from Garmin and Strava feeds](activity-feed-export.md)
   — proposed; implementation has not started.
