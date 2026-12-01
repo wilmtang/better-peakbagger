@@ -15,7 +15,10 @@ import type { PlaceRequest } from '../../../src/maps/standalone/place-search-onl
 import { validSearchEndpoint } from '../../../src/maps/standalone/place-search-model.ts';
 
 declare global {
-    interface Window { bpbMarkerFixture(message: object, offlineVisible: boolean, resetElapsed?: number): Promise<unknown> }
+    interface Window {
+        bpbMarkerFixture(message: object, offlineVisible: boolean, resetElapsed?: number): Promise<unknown>;
+        bpbDeadlineFixture: { retries: boolean[]; crossedDuringBusy: boolean };
+    }
 }
 
 // Use the shipped MapLibre bundle on the HTTPS fixture. Provider routes
@@ -153,6 +156,53 @@ const webGlDenial: DomCase = {
     },
 };
 
+// A reply can also arrive with only a millisecond left. Exercise that
+// boundary during the first busy render with the shipped controller and UI.
+const expiringLiveReply: DomCase = {
+    name: 'live peaks automatically recheck when the first busy render crosses the deadline',
+    viewport: { width: 390, height: 790 }, stub: { settings: { theme: 'dark' } },
+    async run(context) {
+        const { page } = context;
+        await prepare(context, true);
+        await page.addInitScript(requestType => {
+            const fixture: Window['bpbDeadlineFixture'] = { retries: [], crossedDuringBusy: false };
+            window.bpbDeadlineFixture = fixture;
+            const wallTime = Date.now;
+            let deadline = 0;
+            Date.now = () => {
+                if (!deadline || fixture.crossedDuringBusy) return wallTime();
+                // Hold the final millisecond only until the app commits its busy status.
+                const status = document.querySelector('.peak-live [role="status"]');
+                if (status?.textContent !== 'Peakbagger is busy.') return deadline - 1;
+                fixture.crossedDuringBusy = true;
+                return wallTime();
+            };
+            document.addEventListener('DOMContentLoaded', () => {
+                const send = chrome.runtime.sendMessage.bind(chrome.runtime);
+                chrome.runtime.sendMessage = ((message: { type?: string; retry?: boolean }) => {
+                    if (message.type !== requestType) return send(message);
+                    fixture.retries.push(message.retry === true);
+                    if (fixture.retries.length === 1) {
+                        deadline = wallTime();
+                        return Promise.resolve({ kind: 'limited', retryAt: deadline });
+                    }
+                    return Promise.resolve({ kind: 'unavailable' });
+                }) as typeof send;
+            }, { once: true });
+        }, LIVE_PEAKS_REQUEST);
+        await context.open('/dist/map/peak-map.html');
+        await page.getByRole('button', { name: 'Load map' }).click();
+        const result = await waitForCondition(() => page.evaluate(() => ({
+            ...window.bpbDeadlineFixture, status: document.querySelector('.peak-live [role="status"]')?.textContent,
+        })), {
+            description: 'automatic live recheck after the busy render crosses the deadline',
+            isReady: reading => reading.status === 'Live peaks unavailable.',
+        });
+        assert.equal(result.crossedDuringBusy, true);
+        assert.deepEqual(result.retries, [false, false]);
+    },
+};
+
 const liveSupplement = (narrow: boolean, enlarged = false): DomCase => ({
     name: 'live peak supplement keeps bundled dots and retry anchored in '
         + (enlarged ? 'enlarged narrow dark' : narrow ? 'narrow dark' : 'desktop light') + ' layout',
@@ -184,10 +234,8 @@ const liveSupplement = (narrow: boolean, enlarged = false): DomCase => ({
                 return window.bpbMarkerFixture(message, !!bundled?.getClientRects().length);
             }) as typeof api.sendMessage;
         }, { request: LIVE_PEAKS_REQUEST, cancel: LIVE_PEAKS_CANCEL });
-        // The post-cooldown recheck rides two page timers, which hidden
-        // Firefox can delay well past their nominal 3.35 s under load.
-        const waitForRead = (index: number, timeoutMs?: number) => waitForCondition(() => requests[index], {
-            description: 'held viewport request #' + (index + 1), timeoutMs,
+        const waitForRead = (index: number) => waitForCondition(() => requests[index], {
+            description: 'held viewport request #' + (index + 1),
         });
         assert.equal(requests.length, 0, 'the unopened map makes no live request');
         const added = page.locator('.map-peak-dot[data-peak-id="-900000001"]');
@@ -262,8 +310,11 @@ const liveSupplement = (narrow: boolean, enlarged = false): DomCase => ({
             const limited = await waitForRead(3);
             // Generous enough to outlast the binding round trip under load.
             limited.respond({ kind: 'limited', retryAt: Date.now() + 3000 });
-            await page.getByText('Peakbagger is busy.', { exact: true }).filter({ visible: true }).waitFor();
-            const afterCooldown = await waitForRead(4, 30_000);
+            const busy = page.getByText('Peakbagger is busy.', { exact: true }).filter({ visible: true });
+            await busy.waitFor();
+            // Distinguish a cooldown stuck on busy from a missing request after it clears.
+            await busy.waitFor({ state: 'hidden', timeout: 30_000 });
+            const afterCooldown = await waitForRead(4);
             assert.equal(afterCooldown.message.retry, false);
             afterCooldown.respond({ kind: 'unavailable' });
             await page.getByText('Live peaks unavailable.', { exact: true }).filter({ visible: true }).waitFor();
@@ -1244,4 +1295,4 @@ export const standaloneGpuSuite = defineDomSuite({
     }],
 });
 
-export default defineDomSuite({ name: 'standalone peak map', cases: [pointForecast(true), webGlDenial] });
+export default defineDomSuite({ name: 'standalone peak map', cases: [pointForecast(true), webGlDenial, expiringLiveReply] });
