@@ -54,7 +54,7 @@ let previousCustom: unknown, rebuildTerrain = false, focusCanvas = false;
 let view: LivePeakViewport | null = null;
 let dataRead: AbortController | null = null, pointRead: AbortController | null = null;
 let dataPromise: Promise<ReturnType<typeof readPeakCatalog> | null> | null = null;
-let searchRead: AbortController | null = null;
+let searchRead: AbortController | null = null, aliasesInvalid = false;
 let userCamera = false, centerSelectionOnReady = false;
 let settleTimer: number | undefined, inspectionId = 0;
 let renderedBounds = '';
@@ -251,18 +251,26 @@ const search = createPlaceSearch({
     quota: createPlaceSearchQuota(searchEndpoint ? extension.storage.session : undefined, navigator.locks),
     bias: () => userCamera ? renderer?.camera().center ?? state.start : null,
     async loadSummits() {
+        const peaks = await loadCatalog();
+        if (!peaks) return null;
+        // Let the catalog's first paint and keyboard input proceed before
+        // normalizing names for the search index.
+        await new Promise<void>(resolve => setTimeout(resolve, 0));
+        return lifecycle.state === 'disposed' ? null : createSummitSearch(peaks.all(), new Map(), peaks.date);
+    },
+    async loadAliases() {
+        const peaks = catalog;
+        if (!peaks || aliasesInvalid) return null;
         const owner = new AbortController();
         searchRead = owner;
         try {
-            const [peaks, metadata] = await Promise.all([loadCatalog(), readMapData('peak-search.json', SEARCH_METADATA_LIMIT, owner, 10_000).catch(() => null)]);
-            if (!peaks || owner.signal.aborted) return null;
-            // Let the catalog's first paint and keyboard input proceed before
-            // normalizing names for the separate search index.
-            await new Promise<void>(resolve => setTimeout(resolve, 0));
+            const metadata = await readMapData('peak-search.json', SEARCH_METADATA_LIMIT, owner, 10_000);
             if (owner.signal.aborted) return null;
-            let labels = new Map<number, SearchMetadataRow>();
-            try { labels = readSearchMetadata(metadata, peaks.date); } catch { /* Canonical summit names are always searchable. */ }
-            return createSummitSearch(peaks.all(), labels, peaks.date);
+            let labels: Map<number, SearchMetadataRow>;
+            // Invalid packaged metadata will not improve on a retry.
+            try { labels = readSearchMetadata(metadata, peaks.date); } catch { aliasesInvalid = true; return null; }
+            await new Promise<void>(resolve => setTimeout(resolve, 0));
+            return owner.signal.aborted ? null : createSummitSearch(peaks.all(), labels, peaks.date);
         } finally { if (searchRead === owner) searchRead = null; }
     },
 });

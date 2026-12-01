@@ -152,3 +152,35 @@ test('offline guidance yields to local matches and never suggests an unreachable
         assert.equal(model?.guidance, 'Choose Search this area or add a region.');
     } finally { unsubscribe(); search.dispose(); }
 });
+
+test('canonical summit names answer before aliases, and a failed alias read retries on the next open', async () => {
+    const rainier = { id: 2296, item: 'Q194057', name: 'Mount Rainier', latitude: 46.85, longitude: -121.76,
+        elevation: 4392, prominence: 4027, unitedStates: true };
+    const canonical = createSummitSearch([rainier], new Map(), date);
+    const aliased = createSummitSearch([rainier], new Map([[2296, [2296, 'Washington, United States', ['Tahoma']] as const]]), date);
+    const reads: Array<ReturnType<typeof deferred<typeof aliased | null>>> = [];
+    let model: PlaceSearchState | undefined;
+    const search = createPlaceSearch({ endpoint: null, bias: () => null, quota: createPlaceSearchQuota(),
+        loadSummits: async () => canonical,
+        loadAliases: () => { const read = deferred<typeof aliased | null>(); reads.push(read); return read.promise; } });
+    const unsubscribe = search.subscribe(view => { model = view; });
+    const wait = (description: string, check: () => boolean) => waitForCondition(check, { description, timeoutMs: 3000, intervalMs: 10 });
+    try {
+        search.open();
+        await wait('canonical index', () => model?.localState === 'ready');
+        search.query('Rainier');
+        assert.deepEqual(model?.hits.map(hit => hit.name), ['Mount Rainier']);
+        search.query('Tahoma');
+        assert.deepEqual(model?.hits, []);
+        await wait('first alias read', () => reads.length === 1);
+        reads[0].resolve(null);
+        await new Promise(resolve => setTimeout(resolve, 0));
+        assert.deepEqual(model?.hits, [], 'a failed alias read keeps canonical search');
+        search.close(); search.open();
+        await wait('retried alias read', () => reads.length === 2);
+        reads[1].resolve(aliased);
+        await wait('alias match', () => model?.hits[0]?.name === 'Mount Rainier');
+        search.close(); search.open();
+        assert.equal(reads.length, 2, 'a loaded alias index is not read again');
+    } finally { unsubscribe(); search.dispose(); }
+});

@@ -12,7 +12,10 @@ import { requestPlaces, type createPlaceSearchQuota, type PlaceRequest } from '.
 type OnlineStatus = 'idle' | 'pending' | 'ready' | 'failed' | 'limited' | 'retired';
 interface Options {
     endpoint: string | null;
+    // Canonical names answer first; the alias and locality index replaces
+    // them when it arrives, and a failed alias read retries on the next open.
     loadSummits: () => Promise<ReturnType<typeof createSummitSearch> | null>;
+    loadAliases?: () => Promise<ReturnType<typeof createSummitSearch> | null>;
     bias: () => PlacePoint | null;
     quota: ReturnType<typeof createPlaceSearchQuota>;
     fetcher?: typeof fetch;
@@ -35,11 +38,12 @@ export interface PlaceSearchState {
 const CACHE_TTL = 120_000, CACHE_LIMIT = 24;
 type RemoteResults = NonNullable<ReturnType<typeof readPlaceReply>>;
 
-export function createPlaceSearch({ endpoint, loadSummits, bias, quota, fetcher = fetch }: Options) {
+export function createPlaceSearch({ endpoint, loadSummits, loadAliases, bias, quota, fetcher = fetch }: Options) {
     let active = false, paused = false, disposed = false, consent = false, frozen = false, blocked = false;
     let phase: OnlineStatus = 'idle', localState: PlaceSearchState['localState'] = 'loading';
     let text = '', input = classifyPlaceQuery(''), area: PeakBounds | null = null, near: PlacePoint | null = null;
     let localIndex: Awaited<ReturnType<typeof loadSummits>> = null, indexing: Promise<void> | null = null;
+    let aliased = !loadAliases, aliasing: Promise<void> | null = null;
     let remote: RemoteResults | null = null, dataset: string | null = null;
     let local: NamedPlace[] = [], hits: PlaceHit[] = [];
     let timer: ReturnType<typeof setTimeout> | null = null, pending: AbortController | null = null;
@@ -100,13 +104,25 @@ export function createPlaceSearch({ endpoint, loadSummits, bias, quota, fetcher 
     }
 
     function indexSummits() {
-        if (indexing || localIndex) return;
+        if (localIndex) { indexAliases(); return; }
+        if (indexing) return;
         localState = 'loading';
         indexing = loadSummits().catch(() => null).then(index => {
             indexing = null;
-            if (disposed) return;
+            if (disposed || localIndex) return;
             localIndex = index;
             localState = index ? 'ready' : 'failed';
+            updateLocal();
+            if (active && !paused) indexAliases();
+        });
+    }
+
+    function indexAliases() {
+        if (aliased || aliasing || !loadAliases) return;
+        aliasing = loadAliases().catch(() => null).then(index => {
+            aliasing = null;
+            if (disposed || !index) return;
+            aliased = true; localIndex = index; localState = 'ready';
             updateLocal();
         });
     }
@@ -233,7 +249,7 @@ export function createPlaceSearch({ endpoint, loadSummits, bias, quota, fetcher 
         suspend() { paused = true; cancel(); cooldown.suspend(); publish(); },
         resume() {
             paused = false; cooldown.resume();
-            if (active && !localIndex) indexSummits();
+            if (active) indexSummits();
             if (phase === 'idle') schedule();
         },
         dispose() { disposed = true; cancel(); unsubscribe(); quota.dispose(); cooldown.dispose(); listeners.clear(); },

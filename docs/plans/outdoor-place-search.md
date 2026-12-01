@@ -194,7 +194,10 @@ such as **Mt** / **Mount**, and an accent-folded match key while retaining
 the original spelling. Use an indexed trigram lookup for likely typos on longer tokens, then
 rerank a bounded candidate set by edit distance. That candidate lookup makes a typo such as **Rainer** reachable
 even when the prefix index finds nothing. The local summit index uses the
-same normalization. Build it on the page’s main thread; the catalog holds
+same normalization. Canonical summit names become searchable as soon as
+the catalog loads; aliases and localities replace that index when their
+separate file arrives, and a failed read retries the next time search
+opens. Build it on the page’s main thread; the catalog holds
 9,361 summits and is capped at 20,000. Move it to a Web Worker only if the
 cold build of catalog and aliases blocks input for more than 50 ms, or
 hints miss their 50 ms target. [SQLite FTS5](https://www.sqlite.org/fts5.html)
