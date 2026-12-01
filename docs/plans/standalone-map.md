@@ -1057,7 +1057,7 @@ values include edge cache misses on first requests.
 - the Peakbagger ID crosswalk column;
 - a real Merkle tree; only its depth is computed.
 
-The temporary repository is deleted once these results are recorded.
+The temporary repository and its Pages site were deleted on 2026-12-01, after these results were recorded.
 
 ### Static delivery verification
 
