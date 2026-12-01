@@ -195,16 +195,10 @@ type NativeMapWindow = Window & {
     };
 
     const terrainBasemaps = () => {
-        const B = terrainBasemap;
-        if (!B) return { basemap: null, basemaps: [] };
         const context = resolveMapContext();
-        let select: HTMLSelectElement | null = null;
-        try { select = iframe.contentDocument && iframe.contentDocument.getElementById('selmap') as HTMLSelectElement | null; }
-        catch (error) { select = null; }
-        return {
-            basemap: context ? B.active(context.win, context.map, select) : null,
-            basemaps: B.enumerate(select)
-        };
+        let win: NativeMapWindow | null = null;
+        try { win = iframe.contentWindow as unknown as NativeMapWindow | null; } catch { win = null; }
+        return terrainBasemap.fromWindow(win as never, context?.map as never);
     };
 
     const measureNative2dZoomTop = () => {

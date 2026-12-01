@@ -4,6 +4,7 @@
 // Better Peakbagger — injectable MapLibre renderer runtime.
 
 import { applyLod, TILE_CACHE_ZOOM_LEVELS } from '../maps/engine/tile-lod.ts';
+import { createEngineMap } from '../maps/engine/create-map.ts';
 import { BASEMAPS, creditsHtml, type RasterBasemap } from '../maps/catalog/basemaps.ts';
 import { MAX_MAP_ROUTE_POINTS, MAX_MAP_ROUTE_SEGMENTS } from '../gpx/map-route-limits.ts';
 import { isPeakbaggerPageOrigin } from '../peakbagger/peakbagger-origin.ts';
@@ -2028,7 +2029,6 @@ export const startTerrainFrame = (maplibre: typeof MapLibre, { authorize = autho
         reservePickerWidth();
 
         try {
-            maplibre.setWorkerUrl(chrome.runtime.getURL('vendor/maplibre-gl-worker.mjs'));
             terrainCache = TerrainCache.create({ limitMb: cacheLimitMb } as Parameters<typeof TerrainCache.create>[0]);
             terrainCacheWarmable = cacheLimitMb > 0;
             const cacheOwner = terrainCache;
@@ -2077,7 +2077,7 @@ export const startTerrainFrame = (maplibre: typeof MapLibre, { authorize = autho
                         fitBoundsOptions: { padding: 46, maxZoom: 15.5, pitch: 60, bearing: 0 }
                     }
                     : { center: focus!.center, zoom: focus!.zoom });
-            map = new maplibre.Map({
+            map = createEngineMap(maplibre, chrome.runtime.getURL('vendor/maplibre-gl-worker.mjs'), {
                 container: canvas,
                 // A raster drape must never gate MapLibre's initial `load`:
                 // throttled or pending provider tiles can otherwise hold the

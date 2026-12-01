@@ -1,6 +1,8 @@
 // Copyright (C) 2026 wilmtang <wilm.tang@outlook.com>
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
+import { createEngineMap } from './engine/create-map.ts';
+import { holdProtocol } from './engine/protocols.ts';
 import * as maplibre from 'maplibre-gl';
 import type { Map as MapLibreMap, RequestParameters, StyleSpecification } from 'maplibre-gl';
 import { terrainStyle } from '../terrain/terrain-style.ts';
@@ -16,6 +18,7 @@ import type { VisibleDeadline } from '../ui/visible-deadline.ts';
 
 let map: MapLibreMap | null = null, parentOrigin: string | null = null, attempted = false, disposed = false, timer: VisibleDeadline | null = null, view: VectorView | null = null, settledView: string | null = null, lastSize = '', lastCamera = '';
 let active = false, style: VectorStyle | null = null, revision = 0, generation: number | null = null;
+let releaseProtocol: (() => void) | null = null;
 let capturing = false, captureAgain = false;
 let drawRequested = false;
 let nextFrame = 0;
@@ -68,7 +71,7 @@ const release = () => {
     for (const controller of requests) controller.abort(); requests.clear();
     map?.stop?.(); map?.setStyle({ version: 8, sources: {}, layers: [] }, { diff: false });
 };
-const dispose = () => { disposed = true; active = false; revision++; timer?.clear(); timer = null; for (const controller of requests) controller.abort(); requests.clear(); map?.remove(); map = null; frames.clear(); };
+const dispose = () => { disposed = true; active = false; revision++; timer?.clear(); timer = null; for (const controller of requests) controller.abort(); requests.clear(); map?.remove(); map = null; releaseProtocol?.(); releaseProtocol = null; frames.clear(); };
 const fail = (error?: unknown) => { if (!disposed) { post('error', { retryAt: readRetryAt((error as { retryAt?: number } | undefined)?.retryAt) }); dispose(); } };
 const update = () => {
     if (!active || !map || !view) return;
@@ -135,19 +138,18 @@ window.addEventListener('message', async event => {
         style = terrainStyle.renderingStyle(raw);
         if (disposed) return;
         active = true;
-        maplibre.setWorkerUrl(ext.runtime.getURL('vendor/maplibre-gl-worker.mjs'));
         const request = createVectorMapRequest({ basemap, onRateLimit: fail });
-        maplibre.addProtocol(VECTOR_PROTOCOL, (parameters, controller) => {
+        releaseProtocol = holdProtocol(maplibre, VECTOR_PROTOCOL, (parameters, controller) => {
             if (!active) return Promise.reject(Object.assign(new Error('Vector map inactive.'), { name: 'AbortError' }));
             requests.add(controller);
             return request(parameters, controller).finally(() => requests.delete(controller));
         });
-        map = new maplibre.Map({ container: document.getElementById('map')!, style: style as unknown as StyleSpecification,
+        map = createEngineMap(maplibre, ext.runtime.getURL('vendor/maplibre-gl-worker.mjs'), { container: document.getElementById('map')!, style: style as unknown as StyleSpecification,
             center: [view!.center[1], view!.center[0]], zoom: view!.zoom, minZoom: -1, maxZoom: 23,
             // Leaflet owns the camera, including world views and polar edges.
             // Fitting this overscanned frame to Mercator bounds shifts geometry.
             transformConstrain: (center, zoom) => ({ center, zoom }),
-            interactive: false, attributionControl: false, fadeDuration: 0, zoomLevelsToOverscale: undefined,
+            interactive: false,
             transformRequest(url) {
                 return { url: vectorRequestUrl(url, basemap), credentials: 'omit', referrerPolicy: 'no-referrer' } as unknown as RequestParameters;
             },

@@ -74,7 +74,7 @@ export interface MapOverlayOptions<TSettings extends MapOverlaySettings = MapOve
     getRouteSegments(): readonly RouteSegment[];
     routeStyleFor(settings: TSettings): RouteStyle;
     scheduleInvalidate(): void;
-    terrainBasemap?: Pick<typeof TerrainBasemapModule, 'active' | 'enumerate'> | null;
+    terrainBasemap?: Pick<typeof TerrainBasemapModule, 'fromWindow'> | null;
     onFrameReload?(): void;
 }
 
@@ -134,23 +134,16 @@ export const createMapOverlay = <TSettings extends MapOverlaySettings = MapOverl
     // src/terrain/terrain-basemap.js (terrainBasemap) so the 2D layer
     // menu and the 3D drape picker cannot diverge. These wrappers only
     // resolve the Ascent page's MasterMap frame and delegate.
-    const getTerrainBasemap = (): ActiveBasemap | null => {
+    const nativeBasemaps = () => {
         const B = terrainBasemap;
-        if (!B) return null;
+        if (!B) return { basemap: null, basemaps: [] };
         try {
-            const iframe = findMapIframe();
-            const iframeWin = iframe && (iframe.contentWindow as OverlayFrameWindow | null);
-            const map = iframeWin && iframeWin.mapsPlaceholder;
-            const select = iframeWin && iframeWin.document && iframeWin.document.getElementById('selmap');
-            return B.active(iframeWin, map, select as HTMLSelectElement | null);
-        } catch (error) { /* Peakbagger may replace or restrict its map frame. */ }
-        return null;
+            const iframeWin = findMapIframe()?.contentWindow as OverlayFrameWindow | null | undefined;
+            return B.fromWindow(iframeWin as never, iframeWin?.mapsPlaceholder as never);
+        } catch { return { basemap: null, basemaps: [] }; } // Peakbagger may replace or restrict its map frame.
     };
-
-    const enumerateTerrainBasemaps = (): BasemapDrape[] => {
-        const B = terrainBasemap;
-        return B ? B.enumerate(findMapLayerSelect()) : [];
-    };
+    const getTerrainBasemap = (): ActiveBasemap | null => nativeBasemaps().basemap;
+    const enumerateTerrainBasemaps = (): BasemapDrape[] => nativeBasemaps().basemaps;
 
     const mapLayerExists = (select: HTMLSelectElement, value: string) =>
         !!value && Array.from(select.options).some(option => option.value === value);

@@ -1,6 +1,7 @@
 // Copyright (C) 2026 wilmtang <wilm.tang@outlook.com>
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
+import { createEngineMap, isGpuInitializationError } from '../engine/create-map.ts';
 import * as maplibre from 'maplibre-gl';
 import type { MapMouseEvent, StyleSpecification } from 'maplibre-gl';
 import { createVisibleDeadline } from '../../ui/visible-deadline.ts';
@@ -15,7 +16,7 @@ import { createPeakTerrain, type TerrainMode } from './peak-map-terrain.ts';
 export type MapPoint = { lat: number; lon: number };
 export type PeakMapCamera = { center: MapPoint; bounds: PeakBounds; zoom: number };
 export type NamedMapSelection = { key: string; name: string; point: MapPoint; summitId: number | null };
-export const isMapGPUError = (error: unknown) => error instanceof maplibre.GPUInitializationError;
+export const isMapGPUError = (error: unknown) => isGpuInitializationError(maplibre, error);
 interface RendererOptions {
     host: HTMLElement;
     start: MapPoint;
@@ -59,12 +60,10 @@ export function createPeakMapRenderer(options: RendererOptions) {
     let active = true, ready = false, disposed = false, canPick = false, inspecting = false;
     let map: maplibre.Map;
     try {
-        maplibre.setWorkerUrl(workerUrl);
-        map = new maplibre.Map({
+        map = createEngineMap(maplibre, workerUrl, {
             container: host, style: EMPTY_STYLE, center: [start.lon, start.lat], zoom: options.zoom ?? PEAK_MAP_ZOOM,
             maxZoom: 19, maxPitch: 0, dragRotate: false, touchPitch: false, pitchWithRotate: true,
-            attributionControl: false, trackResize: false, fadeDuration: 0,
-            transformRequest: peakMapRequest,
+            trackResize: false, transformRequest: peakMapRequest,
         });
     } catch (error) {
         host.replaceChildren();

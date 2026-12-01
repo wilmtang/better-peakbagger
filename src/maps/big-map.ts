@@ -519,14 +519,7 @@ import { pageLifecycle as PageLifecycle } from '../ui/page-lifecycle.ts';
         });
     };
 
-    const terrainBasemaps = () => {
-        const B = terrainBasemap;
-        if (!B) return { basemap: null, basemaps: [] };
-        let select = null;
-        try { select = activeMapWin && activeMapWin.document && activeMapWin.document.getElementById('selmap'); }
-        catch (error) { select = null; }
-        return { basemap: B.active(activeMapWin, activeMap, select), basemaps: B.enumerate(select) };
-    };
+    const terrainBasemaps = () => terrainBasemap.fromWindow(activeMapWin, activeMap);
 
     const unavailableTerrainCopy = mapType === 'P'
         ? {
