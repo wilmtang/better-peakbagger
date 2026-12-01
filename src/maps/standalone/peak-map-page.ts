@@ -62,7 +62,7 @@ let searchRead: AbortController | null = null, aliasesInvalid = false;
 let userCamera = false, centerSelectionOnReady = false;
 let settleTimer: number | undefined, inspectionId = 0;
 let renderedBounds = '';
-let cameraMoving = false;
+let cameraMoving = false, bearingFrame = 0;
 const model = () => ({ ...state });
 const render = () => island.update({ model: model() });
 const live = createLivePeaks({
@@ -369,7 +369,11 @@ function startMap() {
                 state.terrain = mode; state.terrainRetryAt = retryAt; render();
                 if (restore) void tick().then(() => focus.focus('terrain'));
             },
-            onBearing(bearing) { state.bearing = bearing; render(); },
+            onBearing(bearing) {
+                // Rotation fires every frame; repaint the compass at most once per frame.
+                state.bearing = bearing;
+                bearingFrame ||= requestAnimationFrame(() => { bearingFrame = 0; render(); });
+            },
             onContext: inspect,
             onPick(ids, point) {
                 const candidates = state.peaks.filter(peak => ids.includes(peak.id));
@@ -606,7 +610,7 @@ document.addEventListener('pointerdown', dismissOutside, true);
 document.addEventListener('focusin', dismissOutside);
 
 function suspend() {
-    closePoint(); clearTimeout(settleTimer); live.suspend();
+    closePoint(); clearTimeout(settleTimer); live.suspend(); cancelAnimationFrame(bearingFrame); bearingFrame = 0;
     search.suspend(); search.disable(); searchRead?.abort(); searchRead = null;
     dataRead?.abort(); dataRead = null; dataPromise = null;
     weatherCooldown.suspend(); overlays?.suspend();
