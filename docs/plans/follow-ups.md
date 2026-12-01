@@ -8,8 +8,27 @@ archived documents; add new open items here rather than reopening them.
 Feature backlog is not tracked here. It stays in its own
 [active plan](README.md).
 
+## Fixed and verified
+
+- **Standalone live peaks stuck on “Peakbagger is busy.”** A blocked render
+  could cross the retry deadline and leave the shared cooldown without an
+  expiry timer. A Firefox trace caught this on an early timer. A hidden Chrome
+  159 probe with native time and a fixture reply carrying 1 ms of cooldown
+  caught it during the initial reply's render, before the cooldown armed its
+  first timer. The fixed gate schedules a refresh whenever it reports blocked.
+  The browser regression crosses that deadline during rendering and checks
+  the automatic request and its visible result. It failed on the old build and passed on the
+  fixed build in both engines.
+- **Hidden browser stalls while opening the first page.** Both DOM runners
+  give `context.newPage()` 30 seconds and identify the engine and case or file
+  on timeout. A deliberately stopped Chrome for Testing process hit that
+  deadline. The verifier finished teardown in 61 seconds from launch,
+  including forced browser termination and temporary profile removal.
+
 ## Intentionally not changed
 
+- **Live peak retry budget.** The existing one-automatic-recheck-per-view rule
+  still applies. The traced failures occurred before a recheck was queued.
 - **Development-only `picomatch` advisory chain.** Ten `npm audit` findings
   (`@typescript-eslint/*`, `fdir`, `picomatch`, `svelte-check`, `tinyglobby`,
   `typescript-eslint`) trace to `picomatch@4.0.7`, which is the newest upstream
@@ -55,16 +74,13 @@ Feature backlog is not tracked here. It stays in its own
   recovery. Live Sentinel capture search, BC permission prompts, private
   custom layers, SNOTEL card handoff and physical touch need release checks.
   [Standalone map parity closure ledger](https://github.com/wilmtang/better-peakbagger/blob/335bf720af24fc9c39574c2551f4d0e3d5edcf08/docs/plans/standalone-peak-map.md#changed-but-not-fully-proven)
-- **Standalone map audit proof gaps.** The steep-tilt regional state did
-  not reproduce in hidden Chrome; the query clamp is unit tested. A full hidden
-  Firefox run twice timed out on the post-cooldown live recheck before its wait
-  was widened to 30 s; on 2026-11-30 one full hidden Chrome run timed out on the
-  same request (narrow dark layout), then nine reruns, including two traced full
-  runs and four parallel copies under CPU load, passed. The cause is unproven.
-  The next failure should be captured with tracing of `recheck`, `queue` and
-  `cancel` in `src/maps/standalone/peak-map-live.ts`. Browser alias-index build
-  time, IME, screen readers and
-  physical touch remain unverified.
+- **Standalone map audit proof gaps.** The November 30, 2026 narrow dark Chrome
+  run recorded a missing fifth viewport request. Its retained log contains no
+  clock or map-state trace, so the cause of that specific run remains unknown.
+  The earlier desktop Chrome timeout was an intentional negative control with
+  the recheck removed. The steep-tilt regional state also did not reproduce in
+  hidden Chrome. The query clamp has unit coverage. Browser alias-index build
+  time, IME, screen readers and physical touch remain unverified.
   [Standalone map audit closure ledger](https://github.com/wilmtang/better-peakbagger/blob/30b0c99115a3e8fe8ea9c7a32f6266f0a753f7f8/docs/plans/standalone-map-audit-2026-11-30.md)
 - **Report source inspector.** Native picker keyboard navigation in Chrome and
   Firefox, Firefox popup focus return, browser chrome zoom and assistive speech

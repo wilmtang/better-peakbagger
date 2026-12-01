@@ -10,6 +10,7 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
 import { fileURLToPath } from 'node:url';
+import { firefox } from 'playwright';
 import { domSelection, loadDomSuites, runDomTier } from '../../scripts/dom-tier.mts';
 import { verificationPlan } from '../../scripts/verify.mts';
 
@@ -39,6 +40,47 @@ test('an empty selection or a missing build fails before any browser launches', 
     await assert.rejects(runDomTier(['--suite', 'fixture', '--case', 'missing'], suites), /No DOM tier case matches/);
     await assert.rejects(runDomTier(['--suite=owner/test.dom.mts', '--dist', 'no-such-build'], suites), /does not exist; run npm run build/);
     await assert.rejects(runDomTier(['--dist', 'test'], suites), /is not a built extension/);
+});
+
+test('a stalled first page fails the named case and releases the owned browser', async t => {
+    let starting!: () => void;
+    const creating = new Promise<void>(resolve => { starting = resolve; });
+    let disconnect!: (error: Error) => void;
+    const page = new Promise<never>((_, reject) => { disconnect = reject; });
+    let closing = false, reaped = false, ran = false;
+    const context = {
+        route() {}, on() {}, addInitScript() {},
+        newPage() { starting(); return page; },
+        close() { return page; }, // The protocol can be stuck here too.
+    };
+    t.mock.method(firefox, 'launch', async () => ({
+        newContext: async () => context,
+        async close() {
+            closing = true;
+            await new Promise(resolve => setTimeout(resolve, 31_000));
+            reaped = true;
+            disconnect(new Error('browser closed'));
+        },
+    }));
+    t.mock.timers.enable({ apis: ['setTimeout'] });
+    const dist = await mkdtemp(path.join(tmpdir(), 'bpb-dom-startup-'));
+    t.after(() => rm(dist, { recursive: true, force: true }));
+    await writeFile(path.join(dist, 'manifest.json'), '{}');
+    const run = runDomTier(['firefox', '--dist', dist], [{ name: 'maps', cases: [{ name: 'first page', async run() { ran = true; } }] }]);
+    // Attach the rejection handler before advancing the watchdog.
+    const failure = assert.rejects(run, (error: Error) => {
+        assert.match(error.message, /firefox maps: first page.*newPage.*30000 ms/);
+        assert.ok(reaped, 'the runner must wait for browser cleanup after the 30 s graceful-close deadline');
+        assert.doesNotMatch(error.message, /Cleanup also failed/);
+        return true;
+    });
+    await creating;
+    t.mock.timers.tick(30_000);
+    await new Promise<void>(resolve => setImmediate(resolve));
+    assert.equal(closing, true, 'the startup deadline must release the browser');
+    t.mock.timers.tick(31_000);
+    await failure;
+    assert.equal(ran, false);
 });
 
 test('DOM tier discovers nested suites in relative path order and excludes supporting modules', async t => {

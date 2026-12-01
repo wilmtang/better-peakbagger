@@ -30,8 +30,11 @@ export function createRetryCooldown(
         if (timer !== null) cancel(timer);
         timer = null;
         if (suspended) return;
-        update(active());
-        if (active()) timer = schedule(refresh, until - now());
+        // Rendering the blocked state can cross the deadline on the initial
+        // reply or an early timer. Always schedule its next refresh.
+        const blocked = active();
+        update(blocked);
+        if (blocked) timer = schedule(refresh, Math.max(0, until - now()));
     };
     return {
         active,

@@ -25,3 +25,25 @@ test('missing or unreasonable retry timestamps never leave an action permanently
     for (const value of [null, undefined, NaN, 0, 1000 + 25 * 3600_000]) gate.set(value);
     assert.equal(values.every(value => value === false), true); gate.dispose();
 });
+test('an early expiry timer still reports the end when the blocked update outlasts the cooldown', () => {
+    // Hidden Firefox fires timers up to a millisecond before Date.now()
+    // reaches their target. The blocked update's render can then cross the
+    // end, and the cooldown must still schedule the refresh that ends it.
+    let now = 1000;
+    const values: boolean[] = [];
+    let queued: (() => void) | null = null;
+    const gate = createRetryCooldown(value => { values.push(value); if (value) now += 2; },
+        { now: () => now, schedule: fn => { queued = fn; return 1; }, cancel: () => { queued = null; } });
+    gate.set(4000);
+    now = 3999;
+    const expiry = queued as (() => void) | null;
+    assert.ok(expiry, 'a known cooldown must schedule its expiry');
+    expiry();
+    assert.equal(gate.active(), false);
+    const end = queued as (() => void) | null;
+    assert.ok(end, 'a blocked update must be followed by another refresh');
+    end();
+    assert.deepEqual(values, [true, true, false]);
+    assert.equal(queued, null);
+    gate.dispose();
+});

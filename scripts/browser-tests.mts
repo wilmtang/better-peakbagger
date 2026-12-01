@@ -25,7 +25,7 @@ import { chromium, firefox, type Browser, type BrowserContext, type ElementHandl
 import { fixtureContentType, projectRoot } from './browser-verification-fixtures.mts';
 import { assertChromeLaunchAllowed } from './chrome-launch-guard.mts';
 import { createResourceStack } from './resource-stack.mts';
-import type { DomEngine, DomSelection } from './dom-tier.mts';
+import { DOM_BROWSER_CLEANUP_MS, openDomTestPage, type DomEngine, type DomSelection } from './dom-tier.mts';
 import type { TrustedAction } from '../test/helpers/fixture-dom.mts';
 
 const DEFAULT_ORIGIN = 'https://www.peakbagger.com';
@@ -234,7 +234,7 @@ async function performTrustedInput(page: Page, action: TrustedAction, stageFiles
     }
 }
 
-async function openTestPage(browser: Browser, test: BrowserTestFile, serve: Awaited<ReturnType<typeof fileServer>>,
+async function openTestPage(browser: Browser, engine: DomEngine, test: BrowserTestFile, serve: Awaited<ReturnType<typeof fileServer>>,
     serveIife: Awaited<ReturnType<typeof iifeServer>>, script: string) {
     const context = await browser.newContext({ viewport: { width: 1000, height: 760 } });
     let tempDir: string | null = null;
@@ -347,7 +347,7 @@ async function openTestPage(browser: Browser, test: BrowserTestFile, serve: Awai
         if (process.env.BPB_BROWSER_TEST_CONSOLE === '1') target.on('console', message => console.error(`[${test.file}] ${message.type()}: ${message.text()}`));
     };
     context.on('page', attachPageListeners);
-    const page = await context.newPage();
+    const page = await openDomTestPage(context, `${engine} ${test.file}`);
     runnerPage = page;
     attachPageListeners(page);
     await page.exposeBinding('__bpbTrustedInput', (_source, action: TrustedAction) => performTrustedInput(page, action, stageFiles));
@@ -387,12 +387,12 @@ export async function runBrowserTests(selection: DomSelection, report: (record: 
             const browser = await (engine === 'chrome'
                 ? chromium.launch({ channel: 'chromium', headless: true })
                 : firefox.launch({ headless: true }));
-            resources.defer(`${engine} browser test browser`, () => browser.close());
+            resources.defer(`${engine} browser test browser`, () => browser.close(), { timeoutMs: DOM_BROWSER_CLEANUP_MS });
             for (const test of selected) {
                 let context: BrowserContext | null = null;
                 let cleanupFiles: (() => Promise<void>) | null = null;
                 try {
-                    const opened = await openTestPage(browser, test, serve, serveIife, scripts.get(test.file)!);
+                    const opened = await openTestPage(browser, engine, test, serve, serveIife, scripts.get(test.file)!);
                     context = opened.context;
                     cleanupFiles = opened.cleanupFiles;
                     let timer: ReturnType<typeof setTimeout> | undefined;
