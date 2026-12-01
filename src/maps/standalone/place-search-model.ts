@@ -1,6 +1,7 @@
 // Copyright (C) 2026 wilmtang <wilm.tang@outlook.com>
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
+import { normalizePlace } from '../place-normalize.ts';
 import { gpxMetrics } from '../../gpx/gpx-metrics.ts';
 import { PARSE_MESSAGES, parseCoordinates } from '../coordinate-parse.ts';
 import { MAX_CATALOG_PEAKS, isCatalogDate, normalizeLongitude, type CatalogPeak, type PeakBounds } from './peak-catalog.ts';
@@ -58,12 +59,10 @@ const controls = /[\p{Cc}\p{Cs}\u202a-\u202e\u2066-\u2069]/u;
 export const placeText = (value: unknown, max: number): value is string =>
     typeof value === 'string' && value.length <= max && value.trim().length > 0 && !controls.test(value);
 
-export function normalizePlaceLocality(value: string) {
-    return value.normalize('NFKD').replace(/\p{M}+/gu, '').toLowerCase().replace(/['‘’ʻʼ]/gu, '')
-        .replace(/[^\p{L}\p{N}]+/gu, ' ').trim();
-}
-
-export const normalizePlaceName = (value: string) => normalizePlaceLocality(value).replace(/(^| )mt(?= |$)/g, '$1mount');
+// Names and localities follow the normalization shared with the place-data
+// builder (src/maps/place-normalization.json), so keys and matches agree.
+export const normalizePlaceLocality = (value: string) => normalizePlace(value);
+export const normalizePlaceName = (value: string) => normalizePlace(value);
 
 export function classifyPlaceQuery(input: string): ClassifiedQuery {
     const text = input.trim();

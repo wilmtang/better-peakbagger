@@ -1,0 +1,91 @@
+{
+  "version": 1,
+  "description": "Place-name normalization shared by the extension (src/maps/place-normalize.ts) and the place-data builder. Steps: delete apostrophes; NFKD; drop combining marks whose base is in latinBases, and every mark in dropMarks; lowercase; foldLetters; foldArabic; NFC; delete apostrophes again (compatibility forms); split on Unicode categories Z, P, S, Cc and Cf (format characters such as zero-width joiners); replace whole words with abbreviations. Keys are the first keyLength code points of a word; keys sort by UTF-8 bytes.",
+  "latinBases": [
+    [
+      "0041",
+      "005A"
+    ],
+    [
+      "0061",
+      "007A"
+    ],
+    [
+      "00C0",
+      "024F"
+    ],
+    [
+      "0250",
+      "02AF"
+    ],
+    [
+      "0370",
+      "03FF"
+    ],
+    [
+      "0400",
+      "052F"
+    ],
+    [
+      "1E00",
+      "1FFF"
+    ]
+  ],
+  "dropMarks": [
+    [
+      "0591",
+      "05C7"
+    ],
+    [
+      "064B",
+      "065F"
+    ],
+    [
+      "0670",
+      "0670"
+    ],
+    [
+      "06D6",
+      "06ED"
+    ]
+  ],
+  "foldLetters": {
+    "ß": "ss",
+    "ø": "o",
+    "ł": "l",
+    "æ": "ae",
+    "œ": "oe",
+    "ð": "d",
+    "þ": "th",
+    "ı": "i",
+    "đ": "d",
+    "ħ": "h",
+    "ŧ": "t"
+  },
+  "foldArabic": {
+    "ي": "ی",
+    "ى": "ی",
+    "ك": "ک",
+    "ة": "ه",
+    "ٱ": "ا"
+  },
+  "apostrophes": "'‘’ʻʼ`´",
+  "abbreviations": {
+    "mt": "mount",
+    "mtn": "mountain",
+    "mte": "monte",
+    "pk": "peak",
+    "st": "saint",
+    "ft": "fort",
+    "lk": "lake",
+    "cr": "creek"
+  },
+  "keyLength": 3,
+  "separatorCategories": [
+    "Z",
+    "P",
+    "S",
+    "Cc",
+    "Cf"
+  ]
+}

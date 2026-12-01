@@ -1,0 +1,3128 @@
+{
+ "version": 1,
+ "source": "GeoNames 2026-11-30 alternateNames sample (CC BY 4.0) plus hand-written rule cases",
+ "keyOrder": [
+  "137",
+  "3",
+  "a",
+  "aeg",
+  "al",
+  "aor",
+  "ash",
+  "b",
+  "bat",
+  "bea",
+  "bei",
+  "ber",
+  "bla",
+  "bon",
+  "cac",
+  "cer",
+  "col",
+  "coo",
+  "cub",
+  "dag",
+  "dan",
+  "dar",
+  "de",
+  "del",
+  "der",
+  "din",
+  "diw",
+  "du",
+  "dyr",
+  "en",
+  "fan",
+  "gro",
+  "hel",
+  "hid",
+  "hok",
+  "hoo",
+  "hor",
+  "htt",
+  "hul",
+  "ijе",
+  "ist",
+  "jab",
+  "k2",
+  "khu",
+  "khw",
+  "kil",
+  "kiz",
+  "la",
+  "lak",
+  "lan",
+  "lar",
+  "les",
+  "lom",
+  "mac",
+  "maj",
+  "mat",
+  "mij",
+  "mil",
+  "mon",
+  "mou"
+ ],
+ "vectors": [
+  {
+   "rule": "latin diacritics fold",
+   "input": "Großglockner",
+   "words": [
+    "grossglockner"
+   ],
+   "keys": [
+    "gro"
+   ]
+  },
+  {
+   "rule": "latin diacritics fold",
+   "input": "Säntis",
+   "words": [
+    "santis"
+   ],
+   "keys": [
+    "san"
+   ]
+  },
+  {
+   "rule": "latin diacritics fold",
+   "input": "Piz Bernina Ñuñoa Čerešňa",
+   "words": [
+    "piz",
+    "bernina",
+    "nunoa",
+    "ceresna"
+   ],
+   "keys": [
+    "piz",
+    "ber",
+    "nun",
+    "cer"
+   ]
+  },
+  {
+   "rule": "non-decomposing latin",
+   "input": "Łomnický štít",
+   "words": [
+    "lomnicky",
+    "stit"
+   ],
+   "keys": [
+    "lom",
+    "sti"
+   ]
+  },
+  {
+   "rule": "non-decomposing latin",
+   "input": "Snøhetta",
+   "words": [
+    "snohetta"
+   ],
+   "keys": [
+    "sno"
+   ]
+  },
+  {
+   "rule": "non-decomposing latin",
+   "input": "Ægir Œuf Þórsmörk Dýrfjörður",
+   "words": [
+    "aegir",
+    "oeuf",
+    "thorsmork",
+    "dyrfjordur"
+   ],
+   "keys": [
+    "aeg",
+    "oeu",
+    "tho",
+    "dyr"
+   ]
+  },
+  {
+   "rule": "non-decomposing latin",
+   "input": "Kızıldağ",
+   "words": [
+    "kizildag"
+   ],
+   "keys": [
+    "kiz"
+   ]
+  },
+  {
+   "rule": "non-decomposing latin",
+   "input": "Đỉnh Fansipan",
+   "words": [
+    "dinh",
+    "fansipan"
+   ],
+   "keys": [
+    "din",
+    "fan"
+   ]
+  },
+  {
+   "rule": "turkish dotted capital",
+   "input": "İstanbul Dağı",
+   "words": [
+    "istanbul",
+    "dagi"
+   ],
+   "keys": [
+    "ist",
+    "dag"
+   ]
+  },
+  {
+   "rule": "greek accents and final sigma",
+   "input": "ΌΛΥΜΠΟΣ",
+   "words": [
+    "ολυμπος"
+   ],
+   "keys": [
+    "ολυ"
+   ]
+  },
+  {
+   "rule": "greek accents",
+   "input": "Όλυμπος",
+   "words": [
+    "ολυμπος"
+   ],
+   "keys": [
+    "ολυ"
+   ]
+  },
+  {
+   "rule": "cyrillic",
+   "input": "Эльбрус",
+   "words": [
+    "эльбрус"
+   ],
+   "keys": [
+    "эль"
+   ]
+  },
+  {
+   "rule": "cyrillic breve folds (Й→и)",
+   "input": "Йошкар-Ола",
+   "words": [
+    "иошкар",
+    "ола"
+   ],
+   "keys": [
+    "иош",
+    "ола"
+   ]
+  },
+  {
+   "rule": "arabic hamza and vowels fold",
+   "input": "دَمَاوَنْد",
+   "words": [
+    "دماوند"
+   ],
+   "keys": [
+    "دما"
+   ]
+  },
+  {
+   "rule": "arabic hamza",
+   "input": "أحمد",
+   "words": [
+    "احمد"
+   ],
+   "keys": [
+    "احم"
+   ]
+  },
+  {
+   "rule": "arabic letters fold",
+   "input": "كوه دماوند",
+   "words": [
+    "کوه",
+    "دماوند"
+   ],
+   "keys": [
+    "کوه",
+    "دما"
+   ]
+  },
+  {
+   "rule": "arabic letters fold",
+   "input": "جبل الشيخ",
+   "words": [
+    "جبل",
+    "الشیخ"
+   ],
+   "keys": [
+    "جبل",
+    "الش"
+   ]
+  },
+  {
+   "rule": "arabic ta marbuta",
+   "input": "قمة",
+   "words": [
+    "قمه"
+   ],
+   "keys": [
+    "قمه"
+   ]
+  },
+  {
+   "rule": "hebrew points",
+   "input": "הַר חֶרְמוֹן",
+   "words": [
+    "הר",
+    "חרמון"
+   ],
+   "keys": [
+    "הר",
+    "חרמ"
+   ]
+  },
+  {
+   "rule": "devanagari marks kept",
+   "input": "हिमालय",
+   "words": [
+    "हिमालय"
+   ],
+   "keys": [
+    "हिम"
+   ]
+  },
+  {
+   "rule": "thai marks kept",
+   "input": "ดอยอินทนนท์",
+   "words": [
+    "ดอยอินทนนท์"
+   ],
+   "keys": [
+    "ดอย"
+   ]
+  },
+  {
+   "rule": "hangul recomposed",
+   "input": "한라산",
+   "words": [
+    "한라산"
+   ],
+   "keys": [
+    "한라산"
+   ]
+  },
+  {
+   "rule": "kana voicing recomposed",
+   "input": "ふじさん ガッサン",
+   "words": [
+    "ふじさん",
+    "ガッサン"
+   ],
+   "keys": [
+    "ふじさ",
+    "ガッサ"
+   ]
+  },
+  {
+   "rule": "han unchanged",
+   "input": "黄山",
+   "words": [
+    "黄山"
+   ],
+   "keys": [
+    "黄山"
+   ]
+  },
+  {
+   "rule": "fullwidth compatibility",
+   "input": "ＫＩＬＩＭＡＮＪＡＲＯ",
+   "words": [
+    "kilimanjaro"
+   ],
+   "keys": [
+    "kil"
+   ]
+  },
+  {
+   "rule": "apostrophes join",
+   "input": "O'Neil Peak",
+   "words": [
+    "oneil",
+    "peak"
+   ],
+   "keys": [
+    "one",
+    "pea"
+   ]
+  },
+  {
+   "rule": "apostrophes join",
+   "input": "Hokuleʻa",
+   "words": [
+    "hokulea"
+   ],
+   "keys": [
+    "hok"
+   ]
+  },
+  {
+   "rule": "apostrophes join",
+   "input": "D’Arbois",
+   "words": [
+    "darbois"
+   ],
+   "keys": [
+    "dar"
+   ]
+  },
+  {
+   "rule": "acute accent as apostrophe",
+   "input": "O´Neil",
+   "words": [
+    "oneil"
+   ],
+   "keys": [
+    "one"
+   ]
+  },
+  {
+   "rule": "punctuation splits",
+   "input": "Aoraki / Mount Cook",
+   "words": [
+    "aoraki",
+    "mount",
+    "cook"
+   ],
+   "keys": [
+    "aor",
+    "mou",
+    "coo"
+   ]
+  },
+  {
+   "rule": "punctuation splits",
+   "input": "Mont-Blanc du Tacul",
+   "words": [
+    "mont",
+    "blanc",
+    "du",
+    "tacul"
+   ],
+   "keys": [
+    "mon",
+    "bla",
+    "du",
+    "tac"
+   ]
+  },
+  {
+   "rule": "punctuation splits",
+   "input": "Lake (North)",
+   "words": [
+    "lake",
+    "north"
+   ],
+   "keys": [
+    "lak",
+    "nor"
+   ]
+  },
+  {
+   "rule": "symbols split",
+   "input": "Peak #3 + Ridge",
+   "words": [
+    "peak",
+    "3",
+    "ridge"
+   ],
+   "keys": [
+    "pea",
+    "3",
+    "rid"
+   ]
+  },
+  {
+   "rule": "format characters split",
+   "input": "A‍B Reservoir",
+   "words": [
+    "a",
+    "b",
+    "reservoir"
+   ],
+   "keys": [
+    "a",
+    "b",
+    "res"
+   ]
+  },
+  {
+   "rule": "persian zero-width non-joiner splits",
+   "input": "کوه‌های البرز",
+   "words": [
+    "کوه",
+    "های",
+    "البرز"
+   ],
+   "keys": [
+    "کوه",
+    "های",
+    "الب"
+   ]
+  },
+  {
+   "rule": "soft hyphen splits",
+   "input": "Matter­horn",
+   "words": [
+    "matter",
+    "horn"
+   ],
+   "keys": [
+    "mat",
+    "hor"
+   ]
+  },
+  {
+   "rule": "controls split",
+   "input": "Mount\tHood",
+   "words": [
+    "mount",
+    "hood"
+   ],
+   "keys": [
+    "mou",
+    "hoo"
+   ]
+  },
+  {
+   "rule": "abbreviations",
+   "input": "Mt. Rainier",
+   "words": [
+    "mount",
+    "rainier"
+   ],
+   "keys": [
+    "mou",
+    "rai"
+   ]
+  },
+  {
+   "rule": "abbreviations",
+   "input": "St Helens",
+   "words": [
+    "saint",
+    "helens"
+   ],
+   "keys": [
+    "sai",
+    "hel"
+   ]
+  },
+  {
+   "rule": "abbreviations",
+   "input": "Bear Lk",
+   "words": [
+    "bear",
+    "lake"
+   ],
+   "keys": [
+    "bea",
+    "lak"
+   ]
+  },
+  {
+   "rule": "abbreviations whole words only",
+   "input": "Mtatsminda",
+   "words": [
+    "mtatsminda"
+   ],
+   "keys": [
+    "mta"
+   ]
+  },
+  {
+   "rule": "numbers kept",
+   "input": "Peak 13762",
+   "words": [
+    "peak",
+    "13762"
+   ],
+   "keys": [
+    "pea",
+    "137"
+   ]
+  },
+  {
+   "rule": "empty",
+   "input": " -- ",
+   "words": [],
+   "keys": []
+  },
+  {
+   "rule": "case",
+   "input": "K2",
+   "words": [
+    "k2"
+   ],
+   "keys": [
+    "k2"
+   ]
+  },
+  {
+   "rule": "corpus: latin-diacritics",
+   "input": "Wādī Shuaib",
+   "words": [
+    "wadi",
+    "shuaib"
+   ],
+   "keys": [
+    "wad",
+    "shu"
+   ]
+  },
+  {
+   "rule": "corpus: latin-diacritics",
+   "input": "Za‘āb",
+   "words": [
+    "zaab"
+   ],
+   "keys": [
+    "zaa"
+   ]
+  },
+  {
+   "rule": "corpus: latin-diacritics",
+   "input": "Wādī Waraiya",
+   "words": [
+    "wadi",
+    "waraiya"
+   ],
+   "keys": [
+    "wad",
+    "war"
+   ]
+  },
+  {
+   "rule": "corpus: latin-diacritics",
+   "input": "Wādī al Ḩulw",
+   "words": [
+    "wadi",
+    "al",
+    "hulw"
+   ],
+   "keys": [
+    "wad",
+    "al",
+    "hul"
+   ]
+  },
+  {
+   "rule": "corpus: latin-diacritics",
+   "input": "Z̧ahūriyīn",
+   "words": [
+    "zahuriyin"
+   ],
+   "keys": [
+    "zah"
+   ]
+  },
+  {
+   "rule": "corpus: latin-diacritics",
+   "input": "La Maçana",
+   "words": [
+    "la",
+    "macana"
+   ],
+   "keys": [
+    "la",
+    "mac"
+   ]
+  },
+  {
+   "rule": "corpus: latin-diacritics",
+   "input": "Khushūm al Majann",
+   "words": [
+    "khushum",
+    "al",
+    "majann"
+   ],
+   "keys": [
+    "khu",
+    "al",
+    "maj"
+   ]
+  },
+  {
+   "rule": "corpus: latin-diacritics",
+   "input": "Wādī ash Shayk",
+   "words": [
+    "wadi",
+    "ash",
+    "shayk"
+   ],
+   "keys": [
+    "wad",
+    "ash",
+    "sha"
+   ]
+  },
+  {
+   "rule": "corpus: latin-diacritics",
+   "input": "Wādī Yamān",
+   "words": [
+    "wadi",
+    "yaman"
+   ],
+   "keys": [
+    "wad",
+    "yam"
+   ]
+  },
+  {
+   "rule": "corpus: latin-diacritics",
+   "input": "Ţawī ‘Uwayyir",
+   "words": [
+    "tawi",
+    "uwayyir"
+   ],
+   "keys": [
+    "taw",
+    "uwa"
+   ]
+  },
+  {
+   "rule": "corpus: latin-diacritics",
+   "input": "Ţawī Yaḩfar",
+   "words": [
+    "tawi",
+    "yahfar"
+   ],
+   "keys": [
+    "taw",
+    "yah"
+   ]
+  },
+  {
+   "rule": "corpus: latin-diacritics",
+   "input": "Khushūm al Mijann",
+   "words": [
+    "khushum",
+    "al",
+    "mijann"
+   ],
+   "keys": [
+    "khu",
+    "al",
+    "mij"
+   ]
+  },
+  {
+   "rule": "corpus: latin-diacritics",
+   "input": "Collada de Beixalís",
+   "words": [
+    "collada",
+    "de",
+    "beixalis"
+   ],
+   "keys": [
+    "col",
+    "de",
+    "bei"
+   ]
+  },
+  {
+   "rule": "corpus: latin-diacritics",
+   "input": "Wādī Saqṭah",
+   "words": [
+    "wadi",
+    "saqtah"
+   ],
+   "keys": [
+    "wad",
+    "saq"
+   ]
+  },
+  {
+   "rule": "corpus: latin-diacritics",
+   "input": "Qa‘ā’id Ḩulaywīn",
+   "words": [
+    "qaaid",
+    "hulaywin"
+   ],
+   "keys": [
+    "qaa",
+    "hul"
+   ]
+  },
+  {
+   "rule": "corpus: cyrillic",
+   "input": "Аскалдес-Ангурдањ",
+   "words": [
+    "аскалдес",
+    "ангурдањ"
+   ],
+   "keys": [
+    "аск",
+    "анг"
+   ]
+  },
+  {
+   "rule": "corpus: cyrillic",
+   "input": "Аеродром Абу Даби",
+   "words": [
+    "аеродром",
+    "абу",
+    "даби"
+   ],
+   "keys": [
+    "аер",
+    "абу",
+    "даб"
+   ]
+  },
+  {
+   "rule": "corpus: cyrillic",
+   "input": "Wādi Zirе̄b",
+   "words": [
+    "wadi",
+    "zirеb"
+   ],
+   "keys": [
+    "wad",
+    "zir"
+   ]
+  },
+  {
+   "rule": "corpus: cyrillic",
+   "input": "Тоссалет і Віньяльс",
+   "words": [
+    "тоссалет",
+    "і",
+    "віньяльс"
+   ],
+   "keys": [
+    "тос",
+    "і",
+    "він"
+   ]
+  },
+  {
+   "rule": "corpus: cyrillic",
+   "input": "Шаржа",
+   "words": [
+    "шаржа"
+   ],
+   "keys": [
+    "шар"
+   ]
+  },
+  {
+   "rule": "corpus: cyrillic",
+   "input": "Башта Троянди",
+   "words": [
+    "башта",
+    "троянди"
+   ],
+   "keys": [
+    "баш",
+    "тро"
+   ]
+  },
+  {
+   "rule": "corpus: cyrillic",
+   "input": "Jabal Hidе̄hid",
+   "words": [
+    "jabal",
+    "hidеhid"
+   ],
+   "keys": [
+    "jab",
+    "hid"
+   ]
+  },
+  {
+   "rule": "corpus: cyrillic",
+   "input": "Wādī Lakhbе̄b",
+   "words": [
+    "wadi",
+    "lakhbеb"
+   ],
+   "keys": [
+    "wad",
+    "lak"
+   ]
+  },
+  {
+   "rule": "corpus: cyrillic",
+   "input": "Wādī Diwе̄rah",
+   "words": [
+    "wadi",
+    "diwеrah"
+   ],
+   "keys": [
+    "wad",
+    "diw"
+   ]
+  },
+  {
+   "rule": "corpus: cyrillic",
+   "input": "Sha'biyyat Milе̄hah",
+   "words": [
+    "shabiyyat",
+    "milеhah"
+   ],
+   "keys": [
+    "sha",
+    "mil"
+   ]
+  },
+  {
+   "rule": "corpus: cyrillic",
+   "input": "Варисан",
+   "words": [
+    "варисан"
+   ],
+   "keys": [
+    "вар"
+   ]
+  },
+  {
+   "rule": "corpus: cyrillic",
+   "input": "Емірат Рас-ель-Хайма",
+   "words": [
+    "емірат",
+    "рас",
+    "ель",
+    "хаима"
+   ],
+   "keys": [
+    "емі",
+    "рас",
+    "ель",
+    "хаи"
+   ]
+  },
+  {
+   "rule": "corpus: cyrillic",
+   "input": "Sha'biyyah Al 'Ijе̄lī",
+   "words": [
+    "shabiyyah",
+    "al",
+    "ijеli"
+   ],
+   "keys": [
+    "sha",
+    "al",
+    "ijе"
+   ]
+  },
+  {
+   "rule": "corpus: cyrillic",
+   "input": "Эль-Айн",
+   "words": [
+    "эль",
+    "аин"
+   ],
+   "keys": [
+    "эль",
+    "аин"
+   ]
+  },
+  {
+   "rule": "corpus: cyrillic",
+   "input": "ОАЭ",
+   "words": [
+    "оаэ"
+   ],
+   "keys": [
+    "оаэ"
+   ]
+  },
+  {
+   "rule": "corpus: greek",
+   "input": "Μιχαέλερπλάτς",
+   "words": [
+    "μιχαελερπλατς"
+   ],
+   "keys": [
+    "μιχ"
+   ]
+  },
+  {
+   "rule": "corpus: greek",
+   "input": "Πόγραδετς",
+   "words": [
+    "πογραδετς"
+   ],
+   "keys": [
+    "πογ"
+   ]
+  },
+  {
+   "rule": "corpus: greek",
+   "input": "Γκράφτον",
+   "words": [
+    "γκραφτον"
+   ],
+   "keys": [
+    "γκρ"
+   ]
+  },
+  {
+   "rule": "corpus: greek",
+   "input": "Ντάργουιν",
+   "words": [
+    "νταργουιν"
+   ],
+   "keys": [
+    "ντα"
+   ]
+  },
+  {
+   "rule": "corpus: greek",
+   "input": "Εμιράτο του Άμπου Ντάμπι",
+   "words": [
+    "εμιρατο",
+    "του",
+    "αμπου",
+    "νταμπι"
+   ],
+   "keys": [
+    "εμι",
+    "του",
+    "αμπ",
+    "ντα"
+   ]
+  },
+  {
+   "rule": "corpus: greek",
+   "input": "Σιουνίκ",
+   "words": [
+    "σιουνικ"
+   ],
+   "keys": [
+    "σιο"
+   ]
+  },
+  {
+   "rule": "corpus: greek",
+   "input": "Κάλενμπεργκ",
+   "words": [
+    "καλενμπεργκ"
+   ],
+   "keys": [
+    "καλ"
+   ]
+  },
+  {
+   "rule": "corpus: greek",
+   "input": "Νήσος Ρος",
+   "words": [
+    "νησος",
+    "ρος"
+   ],
+   "keys": [
+    "νησ",
+    "ρος"
+   ]
+  },
+  {
+   "rule": "corpus: greek",
+   "input": "Άγιος Ανδρέας",
+   "words": [
+    "αγιος",
+    "ανδρεας"
+   ],
+   "keys": [
+    "αγι",
+    "ανδ"
+   ]
+  },
+  {
+   "rule": "corpus: greek",
+   "input": "Ταβούς",
+   "words": [
+    "ταβους"
+   ],
+   "keys": [
+    "ταβ"
+   ]
+  },
+  {
+   "rule": "corpus: greek",
+   "input": "Αραγκατσότν",
+   "words": [
+    "αραγκατσοτν"
+   ],
+   "keys": [
+    "αρα"
+   ]
+  },
+  {
+   "rule": "corpus: greek",
+   "input": "Μπαρμπούντα",
+   "words": [
+    "μπαρμπουντα"
+   ],
+   "keys": [
+    "μπα"
+   ]
+  },
+  {
+   "rule": "corpus: greek",
+   "input": "Σωφράτικα",
+   "words": [
+    "σωφρατικα"
+   ],
+   "keys": [
+    "σωφ"
+   ]
+  },
+  {
+   "rule": "corpus: greek",
+   "input": "Ζωολογικός Κήπος της Βιέννης",
+   "words": [
+    "ζωολογικος",
+    "κηπος",
+    "της",
+    "βιεννης"
+   ],
+   "keys": [
+    "ζωο",
+    "κηπ",
+    "της",
+    "βιε"
+   ]
+  },
+  {
+   "rule": "corpus: greek",
+   "input": "Μάουντ Γκάμπιερ",
+   "words": [
+    "μαουντ",
+    "γκαμπιερ"
+   ],
+   "keys": [
+    "μαο",
+    "γκα"
+   ]
+  },
+  {
+   "rule": "corpus: arabic",
+   "input": "ند الحمر",
+   "words": [
+    "ند",
+    "الحمر"
+   ],
+   "keys": [
+    "ند",
+    "الح"
+   ]
+  },
+  {
+   "rule": "corpus: arabic",
+   "input": "ال تارتر",
+   "words": [
+    "ال",
+    "تارتر"
+   ],
+   "keys": [
+    "ال",
+    "تار"
+   ]
+  },
+  {
+   "rule": "corpus: arabic",
+   "input": "جزيرة السعديات",
+   "words": [
+    "جزیره",
+    "السعدیات"
+   ],
+   "keys": [
+    "جزی",
+    "الس"
+   ]
+  },
+  {
+   "rule": "corpus: arabic",
+   "input": "دبئی بین الاقوامی ہوائی اڈا",
+   "words": [
+    "دبیی",
+    "بین",
+    "الاقوامی",
+    "ہوایی",
+    "اڈا"
+   ],
+   "keys": [
+    "دبی",
+    "بین",
+    "الا",
+    "ہوا",
+    "اڈا"
+   ]
+  },
+  {
+   "rule": "corpus: arabic",
+   "input": "جبل المعيرض",
+   "words": [
+    "جبل",
+    "المعیرض"
+   ],
+   "keys": [
+    "جبل",
+    "الم"
+   ]
+  },
+  {
+   "rule": "corpus: arabic",
+   "input": "مطار أبوظبي الدولي",
+   "words": [
+    "مطار",
+    "ابوظبی",
+    "الدولی"
+   ],
+   "keys": [
+    "مطا",
+    "ابو",
+    "الد"
+   ]
+  },
+  {
+   "rule": "corpus: arabic",
+   "input": "خريمة المرخة",
+   "words": [
+    "خریمه",
+    "المرخه"
+   ],
+   "keys": [
+    "خری",
+    "الم"
+   ]
+  },
+  {
+   "rule": "corpus: arabic",
+   "input": "إمارة أبو ظبي",
+   "words": [
+    "اماره",
+    "ابو",
+    "ظبی"
+   ],
+   "keys": [
+    "اما",
+    "ابو",
+    "ظبی"
+   ]
+  },
+  {
+   "rule": "corpus: arabic",
+   "input": "ابۋ-دابىي",
+   "words": [
+    "ابۋ",
+    "دابیی"
+   ],
+   "keys": [
+    "ابۋ",
+    "داب"
+   ]
+  },
+  {
+   "rule": "corpus: arabic",
+   "input": "وادي اصفي",
+   "words": [
+    "وادی",
+    "اصفی"
+   ],
+   "keys": [
+    "واد",
+    "اصف"
+   ]
+  },
+  {
+   "rule": "corpus: arabic",
+   "input": "الحميدية",
+   "words": [
+    "الحمیدیه"
+   ],
+   "keys": [
+    "الح"
+   ]
+  },
+  {
+   "rule": "corpus: arabic",
+   "input": "سيح سليلية",
+   "words": [
+    "سیح",
+    "سلیلیه"
+   ],
+   "keys": [
+    "سیح",
+    "سلی"
+   ]
+  },
+  {
+   "rule": "corpus: arabic",
+   "input": "خريمة النصى",
+   "words": [
+    "خریمه",
+    "النصی"
+   ],
+   "keys": [
+    "خری",
+    "الن"
+   ]
+  },
+  {
+   "rule": "corpus: arabic",
+   "input": "سكمكم",
+   "words": [
+    "سکمکم"
+   ],
+   "keys": [
+    "سکم"
+   ]
+  },
+  {
+   "rule": "corpus: arabic",
+   "input": "ابوظہبی",
+   "words": [
+    "ابوظہبی"
+   ],
+   "keys": [
+    "ابو"
+   ]
+  },
+  {
+   "rule": "corpus: hebrew",
+   "input": "אביגדור",
+   "words": [
+    "אביגדור"
+   ],
+   "keys": [
+    "אבי"
+   ]
+  },
+  {
+   "rule": "corpus: hebrew",
+   "input": "רכס פוזי",
+   "words": [
+    "רכס",
+    "פוזי"
+   ],
+   "keys": [
+    "רכס",
+    "פוז"
+   ]
+  },
+  {
+   "rule": "corpus: hebrew",
+   "input": "אַלבאַניע",
+   "words": [
+    "אלבאניע"
+   ],
+   "keys": [
+    "אלב"
+   ]
+  },
+  {
+   "rule": "corpus: hebrew",
+   "input": "הואמבו",
+   "words": [
+    "הואמבו"
+   ],
+   "keys": [
+    "הוא"
+   ]
+  },
+  {
+   "rule": "corpus: hebrew",
+   "input": "האי ת'ואוד",
+   "words": [
+    "האי",
+    "תואוד"
+   ],
+   "keys": [
+    "האי",
+    "תוא"
+   ]
+  },
+  {
+   "rule": "corpus: hebrew",
+   "input": "אנדורה",
+   "words": [
+    "אנדורה"
+   ],
+   "keys": [
+    "אנד"
+   ]
+  },
+  {
+   "rule": "corpus: hebrew",
+   "input": "נונאטאקי צ'רץ'",
+   "words": [
+    "נונאטאקי",
+    "צרץ"
+   ],
+   "keys": [
+    "נונ",
+    "צרץ"
+   ]
+  },
+  {
+   "rule": "corpus: hebrew",
+   "input": "ים ודל",
+   "words": [
+    "ים",
+    "ודל"
+   ],
+   "keys": [
+    "ים",
+    "ודל"
+   ]
+  },
+  {
+   "rule": "corpus: hebrew",
+   "input": "רמת מלטה",
+   "words": [
+    "רמת",
+    "מלטה"
+   ],
+   "keys": [
+    "רמת",
+    "מלט"
+   ]
+  },
+  {
+   "rule": "corpus: hebrew",
+   "input": "לה קיאקה",
+   "words": [
+    "לה",
+    "קיאקה"
+   ],
+   "keys": [
+    "לה",
+    "קיא"
+   ]
+  },
+  {
+   "rule": "corpus: hebrew",
+   "input": "מאר דל פלאטה",
+   "words": [
+    "מאר",
+    "דל",
+    "פלאטה"
+   ],
+   "keys": [
+    "מאר",
+    "דל",
+    "פלא"
+   ]
+  },
+  {
+   "rule": "corpus: hebrew",
+   "input": "אפגניסטן",
+   "words": [
+    "אפגניסטן"
+   ],
+   "keys": [
+    "אפג"
+   ]
+  },
+  {
+   "rule": "corpus: hebrew",
+   "input": "פטר הראשון",
+   "words": [
+    "פטר",
+    "הראשון"
+   ],
+   "keys": [
+    "פטר",
+    "הרא"
+   ]
+  },
+  {
+   "rule": "corpus: hebrew",
+   "input": "ריו קוארטו",
+   "words": [
+    "ריו",
+    "קוארטו"
+   ],
+   "keys": [
+    "ריו",
+    "קוא"
+   ]
+  },
+  {
+   "rule": "corpus: hebrew",
+   "input": "האי סקוט",
+   "words": [
+    "האי",
+    "סקוט"
+   ],
+   "keys": [
+    "האי",
+    "סקו"
+   ]
+  },
+  {
+   "rule": "corpus: devanagari",
+   "input": "सयाद",
+   "words": [
+    "सयाद"
+   ],
+   "keys": [
+    "सया"
+   ]
+  },
+  {
+   "rule": "corpus: devanagari",
+   "input": "घोरियान",
+   "words": [
+    "घोरियान"
+   ],
+   "keys": [
+    "घोर"
+   ]
+  },
+  {
+   "rule": "corpus: devanagari",
+   "input": "डौलताबाद",
+   "words": [
+    "डौलताबाद"
+   ],
+   "keys": [
+    "डौल"
+   ]
+  },
+  {
+   "rule": "corpus: devanagari",
+   "input": "एन्कम्प पल्ली",
+   "words": [
+    "एन्कम्प",
+    "पल्ली"
+   ],
+   "keys": [
+    "एन्",
+    "पल्"
+   ]
+  },
+  {
+   "rule": "corpus: devanagari",
+   "input": "ज़ैबक",
+   "words": [
+    "ज़ैबक"
+   ],
+   "keys": [
+    "ज़ै"
+   ]
+  },
+  {
+   "rule": "corpus: devanagari",
+   "input": "डौर-ए रबात",
+   "words": [
+    "डौर",
+    "ए",
+    "रबात"
+   ],
+   "keys": [
+    "डौर",
+    "ए",
+    "रबा"
+   ]
+  },
+  {
+   "rule": "corpus: devanagari",
+   "input": "अंडोरा",
+   "words": [
+    "अंडोरा"
+   ],
+   "keys": [
+    "अंड"
+   ]
+  },
+  {
+   "rule": "corpus: devanagari",
+   "input": "नांजरघर",
+   "words": [
+    "नांजरघर"
+   ],
+   "keys": [
+    "नां"
+   ]
+  },
+  {
+   "rule": "corpus: devanagari",
+   "input": "कंदाहार",
+   "words": [
+    "कंदाहार"
+   ],
+   "keys": [
+    "कंद"
+   ]
+  },
+  {
+   "rule": "corpus: devanagari",
+   "input": "कलाकन",
+   "words": [
+    "कलाकन"
+   ],
+   "keys": [
+    "कला"
+   ]
+  },
+  {
+   "rule": "corpus: devanagari",
+   "input": "गर्देज़",
+   "words": [
+    "गर्देज़"
+   ],
+   "keys": [
+    "गर्"
+   ]
+  },
+  {
+   "rule": "corpus: devanagari",
+   "input": "स्पिन बोल्दक",
+   "words": [
+    "स्पिन",
+    "बोल्दक"
+   ],
+   "keys": [
+    "स्प",
+    "बोल"
+   ]
+  },
+  {
+   "rule": "corpus: devanagari",
+   "input": "ऐबक",
+   "words": [
+    "ऐबक"
+   ],
+   "keys": [
+    "ऐबक"
+   ]
+  },
+  {
+   "rule": "corpus: devanagari",
+   "input": "'उनाबाह",
+   "words": [
+    "उनाबाह"
+   ],
+   "keys": [
+    "उना"
+   ]
+  },
+  {
+   "rule": "corpus: devanagari",
+   "input": "अलाकहदारी दिशु",
+   "words": [
+    "अलाकहदारी",
+    "दिशु"
+   ],
+   "keys": [
+    "अला",
+    "दिश"
+   ]
+  },
+  {
+   "rule": "corpus: thai",
+   "input": "สแมนแกน",
+   "words": [
+    "สแมนแกน"
+   ],
+   "keys": [
+    "สแม"
+   ]
+  },
+  {
+   "rule": "corpus: thai",
+   "input": "อันดอร์รา",
+   "words": [
+    "อันดอร์รา"
+   ],
+   "keys": [
+    "อัน"
+   ]
+  },
+  {
+   "rule": "corpus: thai",
+   "input": "ตำบลเซนต์ แมรี่",
+   "words": [
+    "ตําบลเซนต์",
+    "แมรี่"
+   ],
+   "keys": [
+    "ตํา",
+    "แมร"
+   ]
+  },
+  {
+   "rule": "corpus: thai",
+   "input": "แคว้นโลเรโต",
+   "words": [
+    "แคว้นโลเรโต"
+   ],
+   "keys": [
+    "แคว"
+   ]
+  },
+  {
+   "rule": "corpus: thai",
+   "input": "เขตซาบีราบัด",
+   "words": [
+    "เขตซาบีราบัด"
+   ],
+   "keys": [
+    "เขต"
+   ]
+  },
+  {
+   "rule": "corpus: thai",
+   "input": "ทะเลสาบนอยซีเดิล",
+   "words": [
+    "ทะเลสาบนอยซีเดิล"
+   ],
+   "keys": [
+    "ทะเ"
+   ]
+  },
+  {
+   "rule": "corpus: thai",
+   "input": "สถานีรถไฟถนนฟินเดอร์",
+   "words": [
+    "สถานีรถไฟถนนฟินเดอร์"
+   ],
+   "keys": [
+    "สถา"
+   ]
+  },
+  {
+   "rule": "corpus: thai",
+   "input": "อินส์บรุค",
+   "words": [
+    "อินส์บรุค"
+   ],
+   "keys": [
+    "อิน"
+   ]
+  },
+  {
+   "rule": "corpus: thai",
+   "input": "ทัคฮาร์",
+   "words": [
+    "ทัคฮาร์"
+   ],
+   "keys": [
+    "ทัค"
+   ]
+  },
+  {
+   "rule": "corpus: thai",
+   "input": "โรสทาวเวอร์",
+   "words": [
+    "โรสทาวเวอร์"
+   ],
+   "keys": [
+    "โรส"
+   ]
+  },
+  {
+   "rule": "corpus: thai",
+   "input": "ชาร์เลอรัว",
+   "words": [
+    "ชาร์เลอรัว"
+   ],
+   "keys": [
+    "ชาร"
+   ]
+  },
+  {
+   "rule": "corpus: thai",
+   "input": "ลิเบร์ตัด",
+   "words": [
+    "ลิเบร์ตัด"
+   ],
+   "keys": [
+    "ลิเ"
+   ]
+  },
+  {
+   "rule": "corpus: thai",
+   "input": "เมลเบิร์น",
+   "words": [
+    "เมลเบิร์น"
+   ],
+   "keys": [
+    "เมล"
+   ]
+  },
+  {
+   "rule": "corpus: thai",
+   "input": "รัฐลาริโอฆา",
+   "words": [
+    "รัฐลาริโอฆา"
+   ],
+   "keys": [
+    "รัฐ"
+   ]
+  },
+  {
+   "rule": "corpus: thai",
+   "input": "จังหวัดเฮรัท",
+   "words": [
+    "จังหวัดเฮรัท"
+   ],
+   "keys": [
+    "จัง"
+   ]
+  },
+  {
+   "rule": "corpus: han",
+   "input": "古拿省",
+   "words": [
+    "古拿省"
+   ],
+   "keys": [
+    "古拿省"
+   ]
+  },
+  {
+   "rule": "corpus: han",
+   "input": "喀布尔国际机场",
+   "words": [
+    "喀布尔国际机场"
+   ],
+   "keys": [
+    "喀布尔"
+   ]
+  },
+  {
+   "rule": "corpus: han",
+   "input": "ナンガルハール州",
+   "words": [
+    "ナンガルハール州"
+   ],
+   "keys": [
+    "ナンガ"
+   ]
+  },
+  {
+   "rule": "corpus: han",
+   "input": "Al Bateen行政機場",
+   "words": [
+    "al",
+    "bateen行政機場"
+   ],
+   "keys": [
+    "al",
+    "bat"
+   ]
+  },
+  {
+   "rule": "corpus: han",
+   "input": "ファラー空港",
+   "words": [
+    "ファラー空港"
+   ],
+   "keys": [
+    "ファラ"
+   ]
+  },
+  {
+   "rule": "corpus: han",
+   "input": "赫爾曼德省",
+   "words": [
+    "赫爾曼德省"
+   ],
+   "keys": [
+    "赫爾曼"
+   ]
+  },
+  {
+   "rule": "corpus: han",
+   "input": "興都庫什山脈",
+   "words": [
+    "興都庫什山脈"
+   ],
+   "keys": [
+    "興都庫"
+   ]
+  },
+  {
+   "rule": "corpus: han",
+   "input": "帕克蒂卡省",
+   "words": [
+    "帕克蒂卡省"
+   ],
+   "keys": [
+    "帕克蒂"
+   ]
+  },
+  {
+   "rule": "corpus: han",
+   "input": "ラアス・アル＝ハイマ国際空港",
+   "words": [
+    "ラアス",
+    "アル",
+    "ハイマ国際空港"
+   ],
+   "keys": [
+    "ラアス",
+    "アル",
+    "ハイマ"
+   ]
+  },
+  {
+   "rule": "corpus: han",
+   "input": "迪拜大清真寺",
+   "words": [
+    "迪拜大清真寺"
+   ],
+   "keys": [
+    "迪拜大"
+   ]
+  },
+  {
+   "rule": "corpus: han",
+   "input": "Khwahan空港",
+   "words": [
+    "khwahan空港"
+   ],
+   "keys": [
+    "khw"
+   ]
+  },
+  {
+   "rule": "corpus: han",
+   "input": "ドバイ国際空港",
+   "words": [
+    "ドバイ国際空港"
+   ],
+   "keys": [
+    "ドバイ"
+   ]
+  },
+  {
+   "rule": "corpus: han",
+   "input": "セント・ピーター教区",
+   "words": [
+    "セント",
+    "ピーター教区"
+   ],
+   "keys": [
+    "セント",
+    "ピータ"
+   ]
+  },
+  {
+   "rule": "corpus: han",
+   "input": "古尔省",
+   "words": [
+    "古尔省"
+   ],
+   "keys": [
+    "古尔省"
+   ]
+  },
+  {
+   "rule": "corpus: han",
+   "input": "赫尔曼德省",
+   "words": [
+    "赫尔曼德省"
+   ],
+   "keys": [
+    "赫尔曼"
+   ]
+  },
+  {
+   "rule": "corpus: kana",
+   "input": "ファラー",
+   "words": [
+    "ファラー"
+   ],
+   "keys": [
+    "ファラ"
+   ]
+  },
+  {
+   "rule": "corpus: kana",
+   "input": "ヘルマンド州",
+   "words": [
+    "ヘルマンド州"
+   ],
+   "keys": [
+    "ヘルマ"
+   ]
+  },
+  {
+   "rule": "corpus: kana",
+   "input": "パサバンド",
+   "words": [
+    "パサバンド"
+   ],
+   "keys": [
+    "パサバ"
+   ]
+  },
+  {
+   "rule": "corpus: kana",
+   "input": "ウレスワリビフスッド",
+   "words": [
+    "ウレスワリビフスッド"
+   ],
+   "keys": [
+    "ウレス"
+   ]
+  },
+  {
+   "rule": "corpus: kana",
+   "input": "アブダビ国際空港",
+   "words": [
+    "アブダビ国際空港"
+   ],
+   "keys": [
+    "アブダ"
+   ]
+  },
+  {
+   "rule": "corpus: kana",
+   "input": "カラット",
+   "words": [
+    "カラット"
+   ],
+   "keys": [
+    "カラッ"
+   ]
+  },
+  {
+   "rule": "corpus: kana",
+   "input": "クシュカク",
+   "words": [
+    "クシュカク"
+   ],
+   "keys": [
+    "クシュ"
+   ]
+  },
+  {
+   "rule": "corpus: kana",
+   "input": "ツァムカニ",
+   "words": [
+    "ツァムカニ"
+   ],
+   "keys": [
+    "ツァム"
+   ]
+  },
+  {
+   "rule": "corpus: kana",
+   "input": "サヤガズ",
+   "words": [
+    "サヤガズ"
+   ],
+   "keys": [
+    "サヤガ"
+   ]
+  },
+  {
+   "rule": "corpus: kana",
+   "input": "'アリ・シェル・アラカフダリ",
+   "words": [
+    "アリ",
+    "シェル",
+    "アラカフダリ"
+   ],
+   "keys": [
+    "アリ",
+    "シェル",
+    "アラカ"
+   ]
+  },
+  {
+   "rule": "corpus: kana",
+   "input": "ファーリヤーブ州",
+   "words": [
+    "ファーリヤーブ州"
+   ],
+   "keys": [
+    "ファー"
+   ]
+  },
+  {
+   "rule": "corpus: kana",
+   "input": "ショールガラ",
+   "words": [
+    "ショールガラ"
+   ],
+   "keys": [
+    "ショー"
+   ]
+  },
+  {
+   "rule": "corpus: kana",
+   "input": "ザルガラン",
+   "words": [
+    "ザルガラン"
+   ],
+   "keys": [
+    "ザルガ"
+   ]
+  },
+  {
+   "rule": "corpus: kana",
+   "input": "タイワラ",
+   "words": [
+    "タイワラ"
+   ],
+   "keys": [
+    "タイワ"
+   ]
+  },
+  {
+   "rule": "corpus: kana",
+   "input": "アンドホイ",
+   "words": [
+    "アンドホイ"
+   ],
+   "keys": [
+    "アンド"
+   ]
+  },
+  {
+   "rule": "corpus: hangul",
+   "input": "라그만주",
+   "words": [
+    "라그만주"
+   ],
+   "keys": [
+    "라그만"
+   ]
+  },
+  {
+   "rule": "corpus: hangul",
+   "input": "라텐베르크",
+   "words": [
+    "라텐베르크"
+   ],
+   "keys": [
+    "라텐베"
+   ]
+  },
+  {
+   "rule": "corpus: hangul",
+   "input": "바부다섬",
+   "words": [
+    "바부다섬"
+   ],
+   "keys": [
+    "바부다"
+   ]
+  },
+  {
+   "rule": "corpus: hangul",
+   "input": "카사 로사다",
+   "words": [
+    "카사",
+    "로사다"
+   ],
+   "keys": [
+    "카사",
+    "로사다"
+   ]
+  },
+  {
+   "rule": "corpus: hangul",
+   "input": "쿤두즈주",
+   "words": [
+    "쿤두즈주"
+   ],
+   "keys": [
+    "쿤두즈"
+   ]
+  },
+  {
+   "rule": "corpus: hangul",
+   "input": "보스토크 기지",
+   "words": [
+    "보스토크",
+    "기지"
+   ],
+   "keys": [
+    "보스토",
+    "기지"
+   ]
+  },
+  {
+   "rule": "corpus: hangul",
+   "input": "그라츠",
+   "words": [
+    "그라츠"
+   ],
+   "keys": [
+    "그라츠"
+   ]
+  },
+  {
+   "rule": "corpus: hangul",
+   "input": "캥거루 섬",
+   "words": [
+    "캥거루",
+    "섬"
+   ],
+   "keys": [
+    "캥거루",
+    "섬"
+   ]
+  },
+  {
+   "rule": "corpus: hangul",
+   "input": "슈타이어",
+   "words": [
+    "슈타이어"
+   ],
+   "keys": [
+    "슈타이"
+   ]
+  },
+  {
+   "rule": "corpus: hangul",
+   "input": "슈테판 대성당",
+   "words": [
+    "슈테판",
+    "대성당"
+   ],
+   "keys": [
+    "슈테판",
+    "대성당"
+   ]
+  },
+  {
+   "rule": "corpus: hangul",
+   "input": "쿠나르주",
+   "words": [
+    "쿠나르주"
+   ],
+   "keys": [
+    "쿠나르"
+   ]
+  },
+  {
+   "rule": "corpus: hangul",
+   "input": "애시모어 카르티에 제도",
+   "words": [
+    "애시모어",
+    "카르티에",
+    "제도"
+   ],
+   "keys": [
+    "애시모",
+    "카르티",
+    "제도"
+   ]
+  },
+  {
+   "rule": "corpus: hangul",
+   "input": "루안다",
+   "words": [
+    "루안다"
+   ],
+   "keys": [
+    "루안다"
+   ]
+  },
+  {
+   "rule": "corpus: hangul",
+   "input": "카타마르카주",
+   "words": [
+    "카타마르카주"
+   ],
+   "keys": [
+    "카타마"
+   ]
+  },
+  {
+   "rule": "corpus: hangul",
+   "input": "영섬",
+   "words": [
+    "영섬"
+   ],
+   "keys": [
+    "영섬"
+   ]
+  },
+  {
+   "rule": "corpus: georgian",
+   "input": "სერო-ესკორიალი",
+   "words": [
+    "სერო",
+    "ესკორიალი"
+   ],
+   "keys": [
+    "სერ",
+    "ესკ"
+   ]
+  },
+  {
+   "rule": "corpus: georgian",
+   "input": "ბერდი",
+   "words": [
+    "ბერდი"
+   ],
+   "keys": [
+    "ბერ"
+   ]
+  },
+  {
+   "rule": "corpus: georgian",
+   "input": "მარ-დელ-პლატა",
+   "words": [
+    "მარ",
+    "დელ",
+    "პლატა"
+   ],
+   "keys": [
+    "მარ",
+    "დელ",
+    "პლა"
+   ]
+  },
+  {
+   "rule": "corpus: georgian",
+   "input": "დებედა",
+   "words": [
+    "დებედა"
+   ],
+   "keys": [
+    "დებ"
+   ]
+  },
+  {
+   "rule": "corpus: georgian",
+   "input": "უშუაია",
+   "words": [
+    "უშუაია"
+   ],
+   "keys": [
+    "უშუ"
+   ]
+  },
+  {
+   "rule": "corpus: georgian",
+   "input": "გეტიკვანქი",
+   "words": [
+    "გეტიკვანქი"
+   ],
+   "keys": [
+    "გეტ"
+   ]
+  },
+  {
+   "rule": "corpus: georgian",
+   "input": "კენტრონის რაიონი",
+   "words": [
+    "კენტრონის",
+    "რაიონი"
+   ],
+   "keys": [
+    "კენ",
+    "რაი"
+   ]
+  },
+  {
+   "rule": "corpus: georgian",
+   "input": "ვაღარშაპატი",
+   "words": [
+    "ვაღარშაპატი"
+   ],
+   "keys": [
+    "ვაღ"
+   ]
+  },
+  {
+   "rule": "corpus: georgian",
+   "input": "ტრელევი",
+   "words": [
+    "ტრელევი"
+   ],
+   "keys": [
+    "ტრე"
+   ]
+  },
+  {
+   "rule": "corpus: georgian",
+   "input": "ვილია-მარია",
+   "words": [
+    "ვილია",
+    "მარია"
+   ],
+   "keys": [
+    "ვილ",
+    "მარ"
+   ]
+  },
+  {
+   "rule": "corpus: georgian",
+   "input": "ჰერათის პროვინცია",
+   "words": [
+    "ჰერათის",
+    "პროვინცია"
+   ],
+   "keys": [
+    "ჰერ",
+    "პრო"
+   ]
+  },
+  {
+   "rule": "corpus: georgian",
+   "input": "დუბაი მარინა",
+   "words": [
+    "დუბაი",
+    "მარინა"
+   ],
+   "keys": [
+    "დუბ",
+    "მარ"
+   ]
+  },
+  {
+   "rule": "corpus: georgian",
+   "input": "გიროკასტრა",
+   "words": [
+    "გიროკასტრა"
+   ],
+   "keys": [
+    "გირ"
+   ]
+  },
+  {
+   "rule": "corpus: georgian",
+   "input": "ታቅቻህ ხანህ",
+   "words": [
+    "ታቅቻህ",
+    "ხანህ"
+   ],
+   "keys": [
+    "ታቅቻ",
+    "ხან"
+   ]
+  },
+  {
+   "rule": "corpus: georgian",
+   "input": "უჩთაფალარი",
+   "words": [
+    "უჩთაფალარი"
+   ],
+   "keys": [
+    "უჩთ"
+   ]
+  },
+  {
+   "rule": "corpus: armenian",
+   "input": "Սպանդարյան",
+   "words": [
+    "սպանդարյան"
+   ],
+   "keys": [
+    "սպա"
+   ]
+  },
+  {
+   "rule": "corpus: armenian",
+   "input": "Թազագյուղ, Թազաքենդ",
+   "words": [
+    "թազագյուղ",
+    "թազաքենդ"
+   ],
+   "keys": [
+    "թազ",
+    "թազ"
+   ]
+  },
+  {
+   "rule": "corpus: armenian",
+   "input": "Օխտար",
+   "words": [
+    "օխտար"
+   ],
+   "keys": [
+    "օխտ"
+   ]
+  },
+  {
+   "rule": "corpus: armenian",
+   "input": "Միկոյան",
+   "words": [
+    "միկոյան"
+   ],
+   "keys": [
+    "միկ"
+   ]
+  },
+  {
+   "rule": "corpus: armenian",
+   "input": "Որոտնավան",
+   "words": [
+    "որոտնավան"
+   ],
+   "keys": [
+    "որո"
+   ]
+  },
+  {
+   "rule": "corpus: armenian",
+   "input": "Վերին Հանդ",
+   "words": [
+    "վերին",
+    "հանդ"
+   ],
+   "keys": [
+    "վեր",
+    "հան"
+   ]
+  },
+  {
+   "rule": "corpus: armenian",
+   "input": "Բերատ",
+   "words": [
+    "բերատ"
+   ],
+   "keys": [
+    "բեր"
+   ]
+  },
+  {
+   "rule": "corpus: armenian",
+   "input": "Նորաշենիկ",
+   "words": [
+    "նորաշենիկ"
+   ],
+   "keys": [
+    "նոր"
+   ]
+  },
+  {
+   "rule": "corpus: armenian",
+   "input": "Աստազուր",
+   "words": [
+    "աստազուր"
+   ],
+   "keys": [
+    "աստ"
+   ]
+  },
+  {
+   "rule": "corpus: armenian",
+   "input": "Գյալուր, Կյալի, Կյալուր, Քյալուր",
+   "words": [
+    "գյալուր",
+    "կյալի",
+    "կյալուր",
+    "քյալուր"
+   ],
+   "keys": [
+    "գյա",
+    "կյա",
+    "կյա",
+    "քյա"
+   ]
+  },
+  {
+   "rule": "corpus: armenian",
+   "input": "Գնիշիկ",
+   "words": [
+    "գնիշիկ"
+   ],
+   "keys": [
+    "գնի"
+   ]
+  },
+  {
+   "rule": "corpus: armenian",
+   "input": "Անդոկավան",
+   "words": [
+    "անդոկավան"
+   ],
+   "keys": [
+    "անդ"
+   ]
+  },
+  {
+   "rule": "corpus: armenian",
+   "input": "Սալլի",
+   "words": [
+    "սալլի"
+   ],
+   "keys": [
+    "սալ"
+   ]
+  },
+  {
+   "rule": "corpus: armenian",
+   "input": "Խնածախ",
+   "words": [
+    "խնածախ"
+   ],
+   "keys": [
+    "խնա"
+   ]
+  },
+  {
+   "rule": "corpus: armenian",
+   "input": "Լոր",
+   "words": [
+    "լոր"
+   ],
+   "keys": [
+    "լոր"
+   ]
+  },
+  {
+   "rule": "corpus: ethiopic",
+   "input": "ፑል-ዌ ሳንጊ",
+   "words": [
+    "ፑል",
+    "ዌ",
+    "ሳንጊ"
+   ],
+   "keys": [
+    "ፑል",
+    "ዌ",
+    "ሳንጊ"
+   ]
+  },
+  {
+   "rule": "corpus: ethiopic",
+   "input": "አንዶራ",
+   "words": [
+    "አንዶራ"
+   ],
+   "keys": [
+    "አንዶ"
+   ]
+  },
+  {
+   "rule": "corpus: ethiopic",
+   "input": "ባል ቺራግ",
+   "words": [
+    "ባል",
+    "ቺራግ"
+   ],
+   "keys": [
+    "ባል",
+    "ቺራግ"
+   ]
+  },
+  {
+   "rule": "corpus: ethiopic",
+   "input": "ኣንቲጓን ባርቡዳን",
+   "words": [
+    "ኣንቲጓን",
+    "ባርቡዳን"
+   ],
+   "keys": [
+    "ኣንቲ",
+    "ባርቡ"
+   ]
+  },
+  {
+   "rule": "corpus: ethiopic",
+   "input": "ዱባይ",
+   "words": [
+    "ዱባይ"
+   ],
+   "keys": [
+    "ዱባይ"
+   ]
+  },
+  {
+   "rule": "corpus: ethiopic",
+   "input": "ካንዳይ",
+   "words": [
+    "ካንዳይ"
+   ],
+   "keys": [
+    "ካንዳ"
+   ]
+  },
+  {
+   "rule": "corpus: ethiopic",
+   "input": "ቱላክ",
+   "words": [
+    "ቱላክ"
+   ],
+   "keys": [
+    "ቱላክ"
+   ]
+  },
+  {
+   "rule": "corpus: ethiopic",
+   "input": "ኮቶዋል",
+   "words": [
+    "ኮቶዋል"
+   ],
+   "keys": [
+    "ኮቶዋ"
+   ]
+  },
+  {
+   "rule": "corpus: ethiopic",
+   "input": "ሴንት ፖል ወገን",
+   "words": [
+    "ሴንት",
+    "ፖል",
+    "ወገን"
+   ],
+   "keys": [
+    "ሴንት",
+    "ፖል",
+    "ወገን"
+   ]
+  },
+  {
+   "rule": "corpus: ethiopic",
+   "input": "ፓስናይ",
+   "words": [
+    "ፓስናይ"
+   ],
+   "keys": [
+    "ፓስና"
+   ]
+  },
+  {
+   "rule": "corpus: ethiopic",
+   "input": "ሚር ባጫህ ኮት",
+   "words": [
+    "ሚር",
+    "ባጫህ",
+    "ኮት"
+   ],
+   "keys": [
+    "ሚር",
+    "ባጫህ",
+    "ኮት"
+   ]
+  },
+  {
+   "rule": "corpus: ethiopic",
+   "input": "ሲድቃባድ",
+   "words": [
+    "ሲድቃባድ"
+   ],
+   "keys": [
+    "ሲድቃ"
+   ]
+  },
+  {
+   "rule": "corpus: ethiopic",
+   "input": "ቃርቅን",
+   "words": [
+    "ቃርቅን"
+   ],
+   "keys": [
+    "ቃርቅ"
+   ]
+  },
+  {
+   "rule": "corpus: ethiopic",
+   "input": "ካኒሎ",
+   "words": [
+    "ካኒሎ"
+   ],
+   "keys": [
+    "ካኒሎ"
+   ]
+  },
+  {
+   "rule": "corpus: ethiopic",
+   "input": "ዛርጋራን",
+   "words": [
+    "ዛርጋራን"
+   ],
+   "keys": [
+    "ዛርጋ"
+   ]
+  },
+  {
+   "rule": "corpus: tamil",
+   "input": "ராஜசாகி கோட்டம்",
+   "words": [
+    "ராஜசாகி",
+    "கோட்டம்"
+   ],
+   "keys": [
+    "ராஜ",
+    "கோட"
+   ]
+  },
+  {
+   "rule": "corpus: tamil",
+   "input": "முயங்க மாகாணம்",
+   "words": [
+    "முயங்க",
+    "மாகாணம்"
+   ],
+   "keys": [
+    "முய",
+    "மாக"
+   ]
+  },
+  {
+   "rule": "corpus: tamil",
+   "input": "மிசியோன்ஸ் மாகாணம்",
+   "words": [
+    "மிசியோன்ஸ்",
+    "மாகாணம்"
+   ],
+   "keys": [
+    "மிச",
+    "மாக"
+   ]
+  },
+  {
+   "rule": "corpus: tamil",
+   "input": "ஆப்கானிஸ்தான்",
+   "words": [
+    "ஆப்கானிஸ்தான்"
+   ],
+   "keys": [
+    "ஆப்"
+   ]
+  },
+  {
+   "rule": "corpus: tamil",
+   "input": "சார்லரோய்",
+   "words": [
+    "சார்லரோய்"
+   ],
+   "keys": [
+    "சார"
+   ]
+  },
+  {
+   "rule": "corpus: tamil",
+   "input": "கோர் விரப்",
+   "words": [
+    "கோர்",
+    "விரப்"
+   ],
+   "keys": [
+    "கோர",
+    "விர"
+   ]
+  },
+  {
+   "rule": "corpus: tamil",
+   "input": "கோசுட்",
+   "words": [
+    "கோசுட்"
+   ],
+   "keys": [
+    "கோச"
+   ]
+  },
+  {
+   "rule": "corpus: tamil",
+   "input": "ஷிர்க் பகுதி",
+   "words": [
+    "ஷிர்க்",
+    "பகுதி"
+   ],
+   "keys": [
+    "ஷிர",
+    "பகு"
+   ]
+  },
+  {
+   "rule": "corpus: tamil",
+   "input": "அடிலெய்டு நீள்வட்ட அரங்கம்",
+   "words": [
+    "அடிலெய்டு",
+    "நீள்வட்ட",
+    "அரங்கம்"
+   ],
+   "keys": [
+    "அடி",
+    "நீள",
+    "அரங"
+   ]
+  },
+  {
+   "rule": "corpus: tamil",
+   "input": "ஆத்திரேலியத் தலைநகர ஆட்புலம்",
+   "words": [
+    "ஆத்திரேலியத்",
+    "தலைநகர",
+    "ஆட்புலம்"
+   ],
+   "keys": [
+    "ஆத்",
+    "தலை",
+    "ஆட்"
+   ]
+  },
+  {
+   "rule": "corpus: tamil",
+   "input": "சாப்ரான் மாவட்டம்",
+   "words": [
+    "சாப்ரான்",
+    "மாவட்டம்"
+   ],
+   "keys": [
+    "சாப",
+    "மாவ"
+   ]
+  },
+  {
+   "rule": "corpus: tamil",
+   "input": "தாசுமேனியா",
+   "words": [
+    "தாசுமேனியா"
+   ],
+   "keys": [
+    "தாச"
+   ]
+  },
+  {
+   "rule": "corpus: tamil",
+   "input": "னேஉயூன் மாகாணம்",
+   "words": [
+    "னேஉயூன்",
+    "மாகாணம்"
+   ],
+   "keys": [
+    "னேஉ",
+    "மாக"
+   ]
+  },
+  {
+   "rule": "corpus: tamil",
+   "input": "சாங்கிலன் மாவட்டம்",
+   "words": [
+    "சாங்கிலன்",
+    "மாவட்டம்"
+   ],
+   "keys": [
+    "சாங",
+    "மாவ"
+   ]
+  },
+  {
+   "rule": "corpus: tamil",
+   "input": "அல்பேனியா",
+   "words": [
+    "அல்பேனியா"
+   ],
+   "keys": [
+    "அல்"
+   ]
+  },
+  {
+   "rule": "corpus: apostrophe-or-punct",
+   "input": "Bony del Cubil d’Erts",
+   "words": [
+    "bony",
+    "del",
+    "cubil",
+    "derts"
+   ],
+   "keys": [
+    "bon",
+    "del",
+    "cub",
+    "der"
+   ]
+  },
+  {
+   "rule": "corpus: apostrophe-or-punct",
+   "input": "Pic de l’Estanyó",
+   "words": [
+    "pic",
+    "de",
+    "lestanyo"
+   ],
+   "keys": [
+    "pic",
+    "de",
+    "les"
+   ]
+  },
+  {
+   "rule": "corpus: apostrophe-or-punct",
+   "input": "Sha'biyyat Sakamkam",
+   "words": [
+    "shabiyyat",
+    "sakamkam"
+   ],
+   "keys": [
+    "sha",
+    "sak"
+   ]
+  },
+  {
+   "rule": "corpus: apostrophe-or-punct",
+   "input": "Wādī Ya’a",
+   "words": [
+    "wadi",
+    "yaa"
+   ],
+   "keys": [
+    "wad",
+    "yaa"
+   ]
+  },
+  {
+   "rule": "corpus: apostrophe-or-punct",
+   "input": "Сант-Жулиа-де-Лория",
+   "words": [
+    "сант",
+    "жулиа",
+    "де",
+    "лория"
+   ],
+   "keys": [
+    "сан",
+    "жул",
+    "де",
+    "лор"
+   ]
+  },
+  {
+   "rule": "corpus: apostrophe-or-punct",
+   "input": "एस्कलडेस-एनगोर्डानी",
+   "words": [
+    "एस्कलडेस",
+    "एनगोर्डानी"
+   ],
+   "keys": [
+    "एस्",
+    "एनग"
+   ]
+  },
+  {
+   "rule": "corpus: apostrophe-or-punct",
+   "input": "Les Vallées d’Andorre",
+   "words": [
+    "les",
+    "vallees",
+    "dandorre"
+   ],
+   "keys": [
+    "les",
+    "val",
+    "dan"
+   ]
+  },
+  {
+   "rule": "corpus: apostrophe-or-punct",
+   "input": "Các Tiểu Vương quốc A-rập Thống nhất",
+   "words": [
+    "cac",
+    "tieu",
+    "vuong",
+    "quoc",
+    "a",
+    "rap",
+    "thong",
+    "nhat"
+   ],
+   "keys": [
+    "cac",
+    "tie",
+    "vuo",
+    "quo",
+    "a",
+    "rap",
+    "tho",
+    "nha"
+   ]
+  },
+  {
+   "rule": "corpus: apostrophe-or-punct",
+   "input": "Wādī Al-Wurayʿah",
+   "words": [
+    "wadi",
+    "al",
+    "wurayʿah"
+   ],
+   "keys": [
+    "wad",
+    "al",
+    "wur"
+   ]
+  },
+  {
+   "rule": "corpus: apostrophe-or-punct",
+   "input": "L’Andorre",
+   "words": [
+    "landorre"
+   ],
+   "keys": [
+    "lan"
+   ]
+  },
+  {
+   "rule": "corpus: apostrophe-or-punct",
+   "input": "https://en.wikipedia.org/wiki/Shawkah",
+   "words": [
+    "https",
+    "en",
+    "wikipedia",
+    "org",
+    "wiki",
+    "shawkah"
+   ],
+   "keys": [
+    "htt",
+    "en",
+    "wik",
+    "org",
+    "wik",
+    "sha"
+   ]
+  },
+  {
+   "rule": "corpus: apostrophe-or-punct",
+   "input": "Umm al-Shayf",
+   "words": [
+    "umm",
+    "al",
+    "shayf"
+   ],
+   "keys": [
+    "umm",
+    "al",
+    "sha"
+   ]
+  },
+  {
+   "rule": "corpus: apostrophe-or-punct",
+   "input": "Ла-Масана",
+   "words": [
+    "ла",
+    "масана"
+   ],
+   "keys": [
+    "ла",
+    "мас"
+   ]
+  },
+  {
+   "rule": "corpus: apostrophe-or-punct",
+   "input": "எஸ்கேல்ட்ஸ் -எங்கோர்தானி",
+   "words": [
+    "எஸ்கேல்ட்ஸ்",
+    "எங்கோர்தானி"
+   ],
+   "keys": [
+    "எஸ்",
+    "எங்"
+   ]
+  },
+  {
+   "rule": "corpus: apostrophe-or-punct",
+   "input": "L’Armiana",
+   "words": [
+    "larmiana"
+   ],
+   "keys": [
+    "lar"
+   ]
+  }
+ ]
+}

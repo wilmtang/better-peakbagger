@@ -572,27 +572,41 @@ differ:
 
 The shared spec fixes all of these:
 
-- **Folding, in this order:**
-  1. NFKD.
-  2. Remove combining marks whose base is Latin, Greek or Cyrillic, and all
+- **One data file.** `src/maps/place-normalization.json` holds every rule
+  below: the base ranges, the marks to drop, the fold tables, the apostrophes,
+  the separator categories, the abbreviations and the key length. The
+  extension (`src/maps/place-normalize.ts`) and the builder
+  (`place_normalize.py`, with a copy of that file and a test that it still
+  matches) both read it.
+- **Steps, in this order:**
+  1. Delete apostrophes (' ‘ ’ ʻ ʼ ` ´). This happens before NFKD, because
+     NFKD turns ´ into a space plus an accent.
+  2. NFKD.
+  3. Remove combining marks whose base is Latin, Greek or Cyrillic, and all
      Arabic and Hebrew vowel marks, including hamza marks. Other marks stay
      with their letter.
-  3. Lowercase, then fold the Latin letters that do not decompose: ß→ss,
-     ø→o, ł→l, æ→ae, œ→oe, ð→d, þ→th, ı→i, đ→d, ħ→h, ŧ→t.
-  4. Fold Arabic-script letters: ي/ى→ی, ك→ک, ة→ه, ٱ→ا.
-  5. NFC, so Hangul syllables and kana with voicing marks recompose.
-  6. Delete apostrophes (' ’ ʻ ʼ ` ´), so **O'Neil** becomes `oneil`.
-- **Words:** split on Unicode categories Z, P and S, never on marks.
+  4. Lowercase, then fold the Latin letters that do not decompose: ß→ss, ø→o,
+     ł→l, æ→ae, œ→oe, ð→d, þ→th, ı→i, đ→d, ħ→h, ŧ→t.
+  5. Fold Arabic-script letters: ي/ى→ی, ك→ک, ة→ه, ٱ→ا.
+  6. NFC, so Hangul syllables and kana with voicing marks recompose.
+  7. Delete apostrophes again, for compatibility forms.
+- **Words:** split on Unicode categories Z, P, S, Cc and Cf, never on marks.
+  Format characters such as zero-width joiners, the Persian zero-width
+  non-joiner and the soft hyphen split words, as the earlier normalizers did.
 - **Abbreviations:** exactly `mt`→`mount`, `mtn`→`mountain`, `mte`→`monte`,
-  `pk`→`peak`, `st`→`saint`, `ft`→`fort`, `lk`→`lake`, `cr`→`creek`.
-  `place-search-model.ts` adopts the same list; today it has only `mt`.
+  `pk`→`peak`, `st`→`saint`, `ft`→`fort`, `lk`→`lake`, `cr`→`creek`, as whole
+  words only.
 - **Unspaced scripts:** position keys start only at characters that are not
   combining marks, after NFC.
 - **Keys:** the first three **code points** of a word, or the whole word if it
   is shorter. Keys sort by **UTF-8 bytes** everywhere.
-- **Golden vectors:** 200 or more cases across all scripts in the acceptance
-  corpus. They are checked in to both repositories and run by both test
-  suites.
+- **Golden vectors:** `test/fixtures/place-search/normalization-vectors.json`
+  holds 269 cases: 44 hand-written rule cases with expected words, plus 225
+  real GeoNames names sampled across 15 scripts. A copy lives in the
+  builder's fixtures. `test/maps/place-normalize.test.mts` and the builder's
+  `test_place_normalize.py` run every vector, check the keys, and check UTF-8
+  key order. The vector generator refuses to write a file whose hand-written
+  expectations disagree with the builder.
 
 ### Search keys and buckets
 
