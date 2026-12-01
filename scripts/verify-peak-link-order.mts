@@ -45,7 +45,10 @@ try {
             set: async (values: { bpbSettings: object }) => localStorage.setItem('fixture-settings', JSON.stringify(values.bpbSettings)),
         };
         let queue: Promise<unknown> = Promise.resolve();
-        (globalThis as unknown as { chrome: unknown }).chrome = { storage: { sync }, runtime: { sendMessage: (message: { patch: object }) => {
+        // This device has no local settings. The shipped settings reader reads
+        // both storage areas before it can restore the saved portable order.
+        const local = { get: async () => ({}) };
+        (globalThis as unknown as { chrome: unknown }).chrome = { storage: { sync, local }, runtime: { sendMessage: (message: { patch: object }) => {
             const operation = queue.then(async () => {
                 const current = (await sync.get()).bpbSettings;
                 const next = { ...current, ...message.patch };
