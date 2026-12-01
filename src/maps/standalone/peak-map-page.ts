@@ -59,17 +59,20 @@ let userCamera = false, centerSelectionOnReady = false;
 let settleTimer: number | undefined, inspectionId = 0;
 let renderedBounds = '';
 let cameraMoving = false, preferPeakbaggerTab = false, attemptedLiveView = '';
-let liveTimer: number | undefined, liveRequest: string | null = null;
+let liveTimer: number | undefined, liveRequest: string | null = null, cooldownRecheck = '';
 let livePeaks: { key: string; value: { peaks: MapPeak[]; total: number } } | null = null;
 const model = () => ({ ...state });
 const render = () => island.update({ model: model() });
 const liveCooldown = createRetryCooldown(active => {
     state.liveLimited = active;
     // Once Peakbagger's cooldown ends, drop the busy message and check the
-    // current view again instead of waiting for the next pan.
+    // current view once more. A repeated limit for the same view waits for a
+    // pan or Refresh, so an idle tab cannot poll on every Retry-After.
     if (!active && state.liveState === 'limited') {
-        state.liveState = 'idle'; attemptedLiveView = '';
-        if (view) queueLivePeaks(view);
+        state.liveState = 'idle';
+        if (view && cooldownRecheck !== boundsKey(view)) {
+            cooldownRecheck = boundsKey(view); attemptedLiveView = ''; queueLivePeaks(view);
+        }
     }
     render();
 });
@@ -584,7 +587,7 @@ const island = mountIsland(PeakMapPage, { target: mount, props: {
         state.graphicsRetrying = true; startMap();
     },
     onRetryPeaks: loadCatalog,
-    onRetryLive(event: MouseEvent) { if (event.isTrusted && view) queueLivePeaks(view, true); },
+    onRetryLive(event: MouseEvent) { if (event.isTrusted && view) { cooldownRecheck = ''; queueLivePeaks(view, true); } },
     onZoomToPeaks() {
         if (renderer) renderer.zoomToPeaks();
         else fallbackCamera();

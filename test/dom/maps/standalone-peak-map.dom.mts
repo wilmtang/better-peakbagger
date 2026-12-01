@@ -253,7 +253,8 @@ const liveSupplement = (narrow: boolean, enlarged = false): DomCase => ({
             // once the cooldown ends.
             await refresh.press('Enter');
             const limited = await waitForRead(3);
-            limited.respond({ kind: 'limited', retryAt: Date.now() + 800 });
+            // Generous enough to outlast the binding round trip under load.
+            limited.respond({ kind: 'limited', retryAt: Date.now() + 3000 });
             await page.getByText('Peakbagger is busy.', { exact: true }).filter({ visible: true }).waitFor();
             const afterCooldown = await waitForRead(4);
             assert.equal(afterCooldown.message.retry, false);
