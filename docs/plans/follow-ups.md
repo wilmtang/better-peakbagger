@@ -55,11 +55,6 @@ Feature backlog is not tracked here. It stays in its own
   recovery. Live Sentinel capture search, BC permission prompts, private
   custom layers, SNOTEL card handoff and physical touch need release checks.
   [Standalone map parity closure ledger](https://github.com/wilmtang/better-peakbagger/blob/335bf720af24fc9c39574c2551f4d0e3d5edcf08/docs/plans/standalone-peak-map.md#changed-but-not-fully-proven)
-- **Online place search without a name.** The static place data launches as
-  name lookup only. Name-free **Search this area** and type-plus-locality
-  queries ("Lakes, WA") need spatial files, and misspellings (including first
-  characters) need trigram files. Until then those queries show guidance.
-  [Standalone map plan, static delivery phases](standalone-map.md#static-delivery-phases)
 - **Standalone map audit proof gaps.** The steep-tilt regional state did
   not reproduce in hidden Chrome; the query clamp is unit tested. A full hidden
   Firefox run twice timed out on the post-cooldown live recheck before its wait

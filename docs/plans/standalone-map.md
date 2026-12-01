@@ -8,7 +8,8 @@ The standalone peak map's open work, in one place:
 - **Part 3:** the shared map engine and raster basemaps.
 
 Completed audits are indexed by permalink in [the plans index](README.md). The
-[follow-up ledger](follow-ups.md) holds work deferred from here.
+[repository follow-up ledger](follow-ups.md) holds proof gaps from completed
+work; feature follow-ups stay in this plan.
 
 ## Contents
 
@@ -33,7 +34,9 @@ Completed audits are indexed by permalink in [the plans index](README.md). The
   - [Privacy and store disclosures](#privacy-and-store-disclosures)
   - [Abuse, availability and bandwidth](#abuse-availability-and-bandwidth)
   - [Static delivery phases](#static-delivery-phases)
+  - [Phase 0 results (2026-11-30)](#phase-0-results-2026-11-30)
   - [Static delivery verification](#static-delivery-verification)
+  - [Static delivery follow-ups](#static-delivery-follow-ups)
   - [Static delivery owner decisions](#static-delivery-owner-decisions)
 - [Part 3: Shared map engine and raster basemaps](#part-3-shared-map-engine-and-raster-basemaps)
   - [Engine goal](#engine-goal)
@@ -56,7 +59,7 @@ The owner made these on 2026-11-30.
 | Integrity | Ed25519-signed manifests verified with WebCrypto. `minimum_chrome_version` rises from 128 to 137 in the phase 3 change that adds verification, so the floor rises only when it buys something |
 | Privacy boundary | Accepted: GitHub sees IP addresses, the extension origin (per install in Firefox) and the start of typed words |
 | Mirror | No Cloudflare mirror at launch. Revisit only if traffic or abuse appears |
-| Reduced capability | Name-free area search and online typo tolerance are follow-ups ([ledger](follow-ups.md)), not launch requirements |
+| Reduced capability | Name-free area search and online typo tolerance are [follow-ups](#static-delivery-follow-ups), not launch requirements |
 | New basemaps | OpenTopoMap and EOX cloud-free satellite on the standalone map ([Part 3](#part-3-shared-map-engine-and-raster-basemaps)). The EOX licence's non-commercial term still needs the owner's acceptance before release |
 
 ## Part 1: Outdoor place search
@@ -98,9 +101,9 @@ moves the camera and names the selection.
   appears for a name.
 - **Search more outdoor places.** Offer **Search online** in the results
   panel when the user enters a name and online search is off. Before
-  activation, say **Sends typed names, and the map area when you search
-  this area, to Better Peakbagger while this page is open**. Activation
-  sends the current name at once, whatever its length. Consent lives in
+  activation, show the consent copy in [Part 2](#privacy-and-store-disclosures).
+  Activation looks up the current name at once if it has a usable key
+  ([Part 2](#extension-client)); otherwise it shows **Keep typing**. Consent lives in
   page memory, so a reload, a duplicated tab or a restored session asks
   again. Online hints then appear as the user types, with **Turn off** in
   the results panel. Turning it off clears online hints while the chosen
@@ -215,7 +218,7 @@ measured below and designed in Part 2. [GeoNames extract format and CC BY 4.0](h
 
 | Search family | Initial GeoNames classes |
 | --- | --- |
-| Mountain and summit | Mountain and peak, including `T.MT` and `T.PK` |
+| Mountain and summit | Mountain, peak and volcano, including `T.MT`, `T.PK` and `T.VLC`. Volcano is required: GeoNames files Mount Fuji as `T.VLC`, and phase 0 missed 富士山 without it |
 | Mountain pass | Pass, gap and saddle, including `T.PASS`, `T.GAP` and `T.SDL` |
 | Lake and reservoir | Lake, named lake group and reservoir, including `H.LK`, `H.LKS` and `H.RSV` |
 | Glacier | `H.GLCR` |
@@ -353,43 +356,14 @@ What the measurements show:
 - **Context:** the whole extension package is 12.7 MB zipped today. Bundling
   the summit tier would add 60–80%, and all tiers would roughly triple it.
 
-**Static shards.** Each name and alias is listed under the first three
-characters of each of its words.
+**First shard measurement (superseded).** On the same date, a first layout
+listed every word under its first three characters as its own file: 65,364
+files, 68 MB. Part 2 replaces it with capped buckets, split keys and compound
+continuations, measured in [Phase 0](#phase-0-results-2026-11-30).
 
-- Very common words are skipped, so they never get shards of their own. That
-  covers 35 words used more than 15,000 times, such as **lake**, **creek**,
-  **rio** and **ozero**. A name made only of such words still falls back to its
-  first word.
-- The result is 65,364 files totalling 68 MB. Each place appears in about 1.5
-  files.
-- Compressed file sizes: median 46 bytes, p95 2.5 KB, p99 22 KB, largest
-  447 KB.
-- The few prefixes over a size cap, such as 64 KB, split again on their
-  fourth character.
-- A query fetches the shard of its most distinctive typed word, so it costs
-  one small request. Responses are cached under immutable, dataset-versioned
-  URLs.
-- Typo tolerance needs a separate trigram shard set, not yet measured.
-
-**Accepted delivery.** The owner accepted this on 2026-11-30; [Part 2](#part-2-static-place-data-on-github-pages) is the detailed design.
-
-- **Bundled.** Keep today's Wikidata summit search. At most, add glaciers and
-  waterfalls (0.3 MB).
-- **Online.** After **Search online**, fetch prefix shards from the static
-  host. The consent copy, typed-name limits, cooldowns and retirement rules
-  above still apply.
-  - The host sees the client address, the extension origin and the shard
-    prefix: two or three characters of one word, not the query.
-  - Area search filters the fetched shard locally, so bounds never leave the
-    device.
-  - The API key, edge log handling and per-query service cost go away.
-  - The publishing pipeline must still be atomic, with rollback.
-- **Offline.** An optional user-started download of the full packed tiers
-  (about 34 MB worldwide, less per region), kept in extension storage, so
-  search works with no network.
-- **Builder.** The map-server builder writes shards and packed tiers instead of
-  the SQLite snapshot. Ranking stays in the client model shared with bundled
-  summits (`src/maps/standalone/place-search-model.ts`).
+**Accepted delivery.** The owner accepted static delivery on 2026-11-30.
+[Part 2](#part-2-static-place-data-on-github-pages) is the design, and it
+supersedes any shard, privacy, builder or offline-size detail stated here.
 
 ### Component handoff
 
@@ -459,8 +433,8 @@ and Firefox at 1280×800.
 | Status | Evidence |
 | --- | --- |
 | Fixed and verified | Closed-tab marker recovery, compass cancellation and Wikidata provenance. The bundled search covers catalog aliases, postal qualifiers, coordinates and wrapped bounds. Focused client and service tests cover consent, response order, bounded reads, duplicate names, cutoff order, typed results and snapshot rollback. Hidden hardware browser fixtures cover cold search, persistent selection, retry layout and consent at 1280×800 and 390×790, including 200% text on the narrow layout. |
-| Intentionally not changed | Public hostname and existing API-key gate, native Peakbagger-page search, trailhead and park expansion, and verified feature geometry. |
-| Changed but not fully proven | The implementation and fixture data do not establish worldwide coverage, production ranking or latency, live deployment cost, public edge privacy, store disclosures, native IME or screen-reader behavior. Full-index size is measured (2026-11-30, above); shard transfer latency from a real host is not. |
+| Intentionally not changed | Native Peakbagger-page search, trailhead and park expansion, and verified feature geometry. The public hostname, API-key gate and edge-log items are superseded by Part 2's static delivery. |
+| Changed but not fully proven | The implementation and fixture data do not establish worldwide coverage, production ranking or latency, live deployment cost, public edge privacy, store disclosures, native IME or screen-reader behavior. Full-index size is measured (2026-11-30, above). Transfer latency from GitHub Pages is a Part 2 phase 0 item. |
 
 ## Part 2: Static place data on GitHub Pages
 
@@ -531,10 +505,11 @@ extension ── Search online ──► manifest (+sig) → dir → bucket   (v
 
 **The data repository.**
 
-- A new public repository, such as `better-peakbagger-places`, in a separate
-  free GitHub organization. An Acceptable Use Policy bandwidth action on that
-  organization then cannot affect `wilmtang`, which hosts the extension and
-  the Firefox gecko ID domain.
+- The public repository `better-peakbagger/places`, in a separate free GitHub
+  organization. The intent is that an Acceptable Use Policy bandwidth action on
+  the organization leaves `wilmtang` untouched, since that account hosts the
+  extension and the Firefox gecko ID domain. That is unverified: the
+  organization is created from the owner's account.
 - It holds the builder, the normalization spec and its golden vectors, the
   coverage policy, the workflows and the attribution README.
 - No data lives in Git history.
@@ -569,9 +544,10 @@ and the signature makes it safe to trust.
 3. **Write the outputs:**
    - **Name buckets** with Merkle proofs, the directory, and the generic-word
      list;
-   - **Spatial files** for name-free area search (phase 4);
    - **Offline packs** per region and tier.
-4. **Gate.** Coverage minimums, required IDs and the curated acceptance
+4. **Gate.** Every client size limit, with a 20% margin: manifest, directory,
+   bucket and decompressed size. Also the population self-retrieval rate
+   (below), coverage minimums, required IDs, and the curated acceptance
    queries must pass. The queries run through a **shared decoder contract**:
    the TypeScript decoder itself, run with Node in CI, so the gate tests the
    code that ships.
@@ -596,15 +572,22 @@ differ:
 
 The shared spec fixes all of these:
 
-- **Folding:**
-  - NFKD, then lowercase, then `ß→ss`;
-  - Arabic-script letters folded (ي→ی, ك→ک, ة→ه, alef variants→ا);
-  - combining marks removed only when the base character is Latin, Greek or
-    Cyrillic. Marks in other scripts are part of the letter.
-- **Words:** split on whitespace and punctuation (`\p{P}`, `\p{S}`, `\p{Z}`),
-  never on marks.
-- **Abbreviations:** `mt`→`mount`, plus the other abbreviations
-  `place-search-model.ts` uses.
+- **Folding, in this order:**
+  1. NFKD.
+  2. Remove combining marks whose base is Latin, Greek or Cyrillic, and all
+     Arabic and Hebrew vowel marks, including hamza marks. Other marks stay
+     with their letter.
+  3. Lowercase, then fold the Latin letters that do not decompose: ß→ss,
+     ø→o, ł→l, æ→ae, œ→oe, ð→d, þ→th, ı→i, đ→d, ħ→h, ŧ→t.
+  4. Fold Arabic-script letters: ي/ى→ی, ك→ک, ة→ه, ٱ→ا.
+  5. NFC, so Hangul syllables and kana with voicing marks recompose.
+  6. Delete apostrophes (' ’ ʻ ʼ ` ´), so **O'Neil** becomes `oneil`.
+- **Words:** split on Unicode categories Z, P and S, never on marks.
+- **Abbreviations:** exactly `mt`→`mount`, `mtn`→`mountain`, `mte`→`monte`,
+  `pk`→`peak`, `st`→`saint`, `ft`→`fort`, `lk`→`lake`, `cr`→`creek`.
+  `place-search-model.ts` adopts the same list; today it has only `mt`.
+- **Unspaced scripts:** position keys start only at characters that are not
+  combining marks, after NFC.
 - **Keys:** the first three **code points** of a word, or the whole word if it
   is shorter. Keys sort by **UTF-8 bytes** everywhere.
 - **Golden vectors:** 200 or more cases across all scripts in the acceptance
@@ -617,11 +600,12 @@ The shared spec fixes all of these:
 
 - Every word of every searchable name and alias produces a key, unless the
   word is generic. Two-code-point words (`si`, `k2`, `黄山`) produce
-  exact-word keys.
+  exact-word keys, which never split. An oversized two-code-point key keeps
+  its top-ranked rows and is flagged truncated in the directory.
 - **Unspaced scripts** (Han, Kana, Thai): each name also keys at every
   code-point position. Unspaced names have no word boundaries, so this is how
-  a later run of characters can be found. Phase 0 measures how much that
-  duplication costs.
+  a later run of characters can be found. In phase 0's first pass this raised
+  duplication from 1.48 to 1.63 references per searchable name.
 - **Generic words** are frequency-derived per build, such as "lake", "creek",
   "rio", "san" and "کوه". The list ships in the versioned directory. A name
   made only of generic words keys by its first word.
@@ -630,22 +614,48 @@ The shared spec fixes all of these:
 
 - Adjacent keys merge into buckets of at most 32 KB gzipped.
 - A key over the cap splits recursively on further characters (such as
-  `san` → `sant` → `santa`, …).
-- Each split key also gets a **head bucket** holding:
-  - its exact and short names;
-  - the top-ranked rows by feature importance (summit elevation, lake area
-    where known, then source order).
+  `san` → `sant` → `santa`, …). A row follows **every** string that
+  produced the key: each distinctive word starting with it, or each unspaced
+  position where it occurs.
+- **Compound continuation.** When a split key equals a whole word (such as
+  `bear` or `peak`), rows whose word ends there continue as that word, a
+  space, and each other word of the name, generic words included: `bear l…`,
+  `bear la…`. These continuations split like any key.
+- **Locality continuation.** A full name that still overflows continues with
+  the place's country and admin1 code (`green lake|us.wa`). This also applies
+  to a single-word name with no other word. The client maps a typed qualifier
+  (", WA", ", Brazil") to codes using a bundled 32 KB table. It applies the
+  qualifier only after every typed word is used, so **Bear Lake, UT** and
+  **Rio Negro, Brazil** reach their own buckets.
+- **Heads.** A head previews the most important rows of a split key for a
+  query that stops there. It is capped and flagged truncated.
+- Each split key also gets a **head bucket** with the names that end exactly
+  there. It is capped by **importance**:
+  1. more GeoNames alternate names, a notability proxy that applies to every
+     class;
+  2. canonical name before alias;
+  3. higher summit elevation;
+  4. source ID.
 
-  The head bucket is flagged `truncated`.
+  The same order ranks exact matches in results. Phase 0 showed that
+  canonical-first ranking buried Italy's Lake Como under US ponds of the same
+  name.
+
+  A capped head is flagged truncated.
 
 **Directory** (`dir.bin.gz`, one per version):
 
 - the generic-word list;
-- each bucket's first key and byte size;
-- split markers.
+- each bucket's first key, byte size and truncated flag;
+- the set of split keys, so the client knows when to descend.
 
-Phase 0 measures it. The target is under 30 KB, which it can meet because it
-holds no hashes.
+A key absent from the split set resolves to the bucket whose range holds it.
+That bucket is complete, so finding no rows there means no online match.
+
+Phase 0 measured the binary, front-coded directory, with the split set and
+truncated flags, at 31.5 KB gzipped for 6,446 buckets. The client limit is
+40 KB. The build gate's 20% margin allows 32 KB, so the directory is at the
+edge, and the builder must trim it or the limit must rise before launch.
 
 **Bucket file** (`b/<n>.bin.gz`), columnar, per row:
 
@@ -674,8 +684,19 @@ Each bucket ends with its **Merkle proof**: about 13 sibling hashes, roughly
 - Verification uses WebCrypto Ed25519, which shipped in Chrome 137 and
   Firefox 129.
   - The phase 3 change that adds verification raises
-    `minimum_chrome_version` from 128 to 137, with the manifest test that pins
-    it.
+    `minimum_chrome_version` from 128 to 137. Every place that pins 128
+    moves together:
+    - `manifest.json` and `test/project/manifest-capture.test.mts`;
+    - the `chrome128` build target in `scripts/vite-build.mts`;
+    - `scripts/browser-tests.mts`;
+    - the Chrome 128 smoke job in `.github/workflows/test.yml`;
+    - `.github/workflows/release.yml`;
+    - `test/project/release.test.mts` and
+      `test/project/release-rehearsal.test.mts`;
+    - `scripts/release-preflight.mts`;
+    - `docs/development.md` and `docs/releasing.md`.
+
+    Users on Chrome 128–136 stop receiving updates at that release.
   - Firefox's existing minimum already qualifies.
   - No verifier library is bundled.
 
@@ -707,7 +728,7 @@ alongside `readBoundedResponseText`. Names render only as text.
 origin changes hands: an account rename, deletion or takeover. A simpler
 alternative needs no crypto: pin the data root in each extension build, so
 data refreshes follow releases, and let the unsigned manifest only switch
-search *off*. The owner can choose that instead.
+search *off*. The owner chose signing (see [Decisions](#decisions)).
 
 ### Extension client
 
@@ -719,9 +740,10 @@ online search is off.
 **Activation and prefetch.**
 
 - **Search online** is still the only activation.
-- The click immediately fetches `manifest.json` + `manifest.sig`, then the
-  directory, in parallel with the first bucket where the key is already
-  known.
+- The click immediately fetches `manifest.json` + `manifest.sig`, verifies
+  them, then fetches the directory, then the bucket. That is three serial
+  round trips plus verification, and the 600 ms p95 target must cover the
+  whole chain.
 - The manifest is fetched once per activation, not on a timer, so no periodic
   request reveals that a map tab is open.
 
@@ -735,12 +757,25 @@ online search is off.
    - words of three or more code points, as prefix keys.
 
    If the query is generic-only, key by its first word, matching the build.
-4. Pick the candidate whose bucket is **smallest**, using the directory's
-   sizes.
-5. If no candidate exists, show **Keep typing to search online places** and
-   offer **Search this area** where it applies. This amends the outdoor
-   plan's three-character rule: online autocomplete starts when a usable key
-   exists. Enter can look up a complete one- or two-character name with an
+4. **Resolve** each candidate to its deepest directory key. Follow split keys
+   with the word's further characters.
+   - A word that ends at a split key gets that key's head bucket, which is
+     truncated.
+   - A word that ends at a split key continues with each other typed word as a
+     compound key. Once every typed word is used, a typed locality
+     continues it. Otherwise it uses the head bucket, which may be truncated.
+   - A key outside the split set uses the bucket whose range holds it. That
+     bucket is complete, so finding no rows means no online match.
+5. Prefer candidates that resolve to a **complete** bucket, and pick the
+   smallest of those. A truncated head bucket is used only when no complete
+   one exists. Phase 0 showed that a plain "smallest bucket" rule picks
+   truncated heads of common words, such as **Pea**k or **Fal**ls, and misses
+   the place.
+6. If no candidate exists, show **Keep typing to search online places** and
+   offer **Search this area** where it applies. Online autocomplete starts
+   when a usable key exists; a fixed character count no longer applies. A
+   truncated bucket with no matching row also shows **Keep typing**, not
+   **More matches found**. Enter can look up a complete one- or two-character name with an
    exact-word key.
 
 **Fetching and ranking.**
@@ -784,7 +819,7 @@ online search is off.
 
 **Limits.**
 
-- Size: 2 KB for the manifest and its signature; 30 KB compressed for the
+- Size: 2 KB for the manifest and its signature; 40 KB compressed for the
   directory; 40 KB compressed per bucket; 512 KB decompressed for any file.
 - Time: a 3-second total deadline per lookup.
 - Concurrency: at most two requests in flight.
@@ -797,6 +832,8 @@ online search is off.
   three-character threshold.
 - The 120 s, 24-entry cache becomes the bucket cache.
 - The consent string in `PlaceSearch.svelte` changes.
+- The HTTP 410 branch in `place-search-online.ts` is removed. `retired` keeps
+  today's behavior of clearing consent, from `place-search.ts`.
 - The `PRIVACY.md` sections are rewritten.
 
 **Offline packs.**
@@ -824,8 +861,8 @@ the start of words you type."
 - the IP address;
 - the extension origin. Firefox's per-install `moz-extension://<uuid>` lets
   GitHub link one installation's requests over time. The owner cannot disable
-  GitHub's logging, so the old plan's "no Origin logging at the edge" promise
-  no longer holds, and `PRIVACY.md` must say so and cite GitHub's privacy
+  GitHub's logging, so the query-service design's promise not to log Origin
+  no longer holds. `PRIVACY.md` must say so and cite GitHub's privacy
   statement;
 - the bucket path. It reveals a key range, and more for short names, unspaced
   names, split keys and multi-word queries; for those, the whole query can
@@ -839,7 +876,7 @@ GitHub never receives map bounds, cookies or a referrer.
   optional permission requested at **Search online**. Today the manifest
   declares only `locationInfo`, and the manifest test pins that.
 - **Chrome Web Store:** update the data disclosures.
-- The outdoor plan's public-activation gates still apply: owner sign-off,
+- Part 1's release gate still applies: owner sign-off,
   privacy and store text, cost and quota confirmation.
 
 **Permissions.** No CSP change and no required host permission. Search relies
@@ -849,9 +886,15 @@ on CORS; packs use only an optional permission.
 
 **Bandwidth.**
 
-- One user costs about 0.3–0.5 MB per dataset version: the directory plus
-  buckets across sessions. The soft 100 GB/month therefore covers about
-  200–350 thousand monthly users, not millions.
+- Measured transfer sizes:
+  - a cold start costs about 55 KB: the manifest, the 31.5 KB directory and a
+    median bucket of 21.6 KB;
+  - each later lookup fetches one bucket of about 22 KB;
+  - typing usually crosses two or three lookups per word, from a short key's
+    head to a deeper key. That is not yet simulated per session.
+- A user who searches a few times a month uses about 0.3–0.5 MB per dataset
+  version. The soft 100 GB/month therefore covers about 200–350 thousand
+  monthly users, not millions.
 - Packs are off Pages, so they cannot exhaust it.
 
 **Attacks.**
@@ -859,14 +902,15 @@ on CORS; packs use only an optional permission.
 - Anyone can still download search files to burn bandwidth. GitHub may then
   throttle or suspend the site.
 - The client then backs off, and bundled search keeps working.
-- The separate organization limits the blast radius.
+- The separate organization is meant to limit the blast radius; see the unverified isolation note above.
 - There is no mirror at launch. If GitHub ever suspends the site, online
   search is down until it is restored or a mirror is added.
 - A custom domain is not required.
 
 ### Static delivery phases
 
-0. **Measure before freezing the format.**
+0. **Measure before freezing the format.** The local half is done; see
+   [Phase 0 results](#phase-0-results-2026-11-30).
    - Build real buckets with every column: gzip, display names, near labels,
      Peakbagger IDs, per-bucket localities, and unspaced-script keys.
    - Record:
@@ -897,12 +941,92 @@ on CORS; packs use only an optional permission.
      disclosures.
 4. **Offline packs:** UI, optional permission and storage.
 
-Two capabilities are follow-ups in the [ledger](follow-ups.md), not phases.
+Two capabilities are [follow-ups](#static-delivery-follow-ups), not phases.
 Until then, those queries show guidance to add a name or check the spelling.
 
 - **Spatial files** for name-free **Search this area** and type-plus-locality
   searches ("Lakes, WA").
 - **Trigram typo files** for misspellings, including first-character ones.
+
+### Phase 0 results (2026-11-30)
+
+A local measurement build ran on the real 2026-11-30 GeoNames extracts. It
+implements this plan's rules:
+
+- normalization;
+- keys from every producing word;
+- splits, compound and locality continuation, and notability-ranked heads;
+- the binary directory;
+- the client's key resolution, using only what the directory tells it.
+
+The builder will reimplement these rules.
+
+| Measure | Result |
+| --- | --- |
+| Places in scope (with volcanoes) | 2,214,506 |
+| Searchable names (with 969,760 aliases) | 3,184,266 |
+| Same-name duplicates with a **near** label | 298,672 of 357,001 (83.7%) |
+| Keys | 119,017; generic words 35 |
+| Splits; compound continuations; locality continuations | 1,704 split keys; 932,389 compound rows; 135,453 locality rows |
+| Bucket files | 6,446; 133.2 MB gzipped per version |
+| Bucket size | median 21.6 KB, p95 29.2 KB, cap 32 KB |
+| Truncated buckets | 234 (208 capped heads and 26 capped two-letter keys) |
+| Directory (binary, front-coded, with split set and truncated flags) | 31.5 KB gzipped |
+| Qualifier table (country, admin1 and US postal names to codes) | 32.2 KB gzipped; bundled with the extension, not fetched |
+| Merkle proof per bucket (depth only) | 13 × 32 = 416 B |
+| Curated acceptance (59 queries, by expected ID, in the 12 shown) | 59 of 59 |
+| Sample of 40,000 places: expected place in the fetched bucket | 99.7% |
+| Same sample: shown in the top 12 by name alone | 87.7% |
+| Same sample: shown with its state or country typed (", WA") | 93.5% |
+| Typing 4,000 names keystroke by keystroke: place shown at some point | 88.6%; median first at 67% of the name |
+
+**How acceptance is judged.** Each corpus query names its expected GeoNames
+IDs, pinned by ID where GeoNames uses another name (for example "Fujiyama" or
+"Lago di Como"). A query passes only if the expected place is among the 12
+results shown after local filtering and ranking. The corpus mixes:
+
+- famous summits, passes, glaciers, lakes, rivers and waterfalls;
+- crowded US names with a state (**Bear Lake, UT**, **Green Lake, WA**,
+  **Twin Lakes, CO**, **Mill Creek, WA**, **Fish Lake, UT**);
+- Cyrillic, Persian, Korean, Chinese, Thai and Polish names.
+
+Typing is simulated keystroke by keystroke, with a half-typed generic word at
+the cursor ignored.
+
+**What earlier passes taught.** The first pass reported 50 of 50, but its test
+only checked that *some* name in the fetched bucket matched, and only for
+fully typed names. A review showed that was self-confirming. The measures now
+used, and the design changes that followed:
+
+- **Splits:** resolve split keys, and prefer complete buckets over truncated
+  heads.
+- **Coverage:** include volcanoes (`T.VLC`).
+- **Routing:** route rows by every producing word.
+- **Compound continuation:** continue exhausted common words with the next
+  word of the name (`bear l…`). Without it, about 80,000 places could not be
+  found by their full name.
+- **Locality continuation:** continue exhausted full names with country and
+  admin1, so a typed **, WA** or **, Brazil** reaches the right bucket.
+- **Ranking:** rank by notability (alternate-name count) before
+  canonical-versus-alias, so Italy's Lake Como outranks a US pond of the same
+  name.
+- **Normalization:** recompose with NFC and fold Arabic, Hebrew and
+  non-decomposing Latin letters.
+
+**Still open in phase 0.** These need the throwaway Pages site under the
+`better-peakbagger` organization:
+
+- latency from several regions in Chrome and Firefox, cold and steady state;
+- 429 behavior and CORS on GitHub Pages;
+- whether `.bin.gz` is served without `Content-Encoding`;
+- the real Origin header;
+- Firefox private-window storage;
+- JavaScript decode time and requests per query.
+
+Two more items stay open:
+
+- the Peakbagger ID crosswalk column;
+- a real Merkle tree; only its depth is computed.
 
 ### Static delivery verification
 
@@ -933,6 +1057,18 @@ Until then, those queries show guidance to add a name or check the spelling.
 - turning online search off clears the cache and stops requests;
 - the offline pack install, then an offline search;
 - the captured Origin header matches the privacy text.
+
+### Static delivery follow-ups
+
+Deferred by the owner on 2026-11-30:
+
+- **Name-free area search.** **Search this area** without a name, and
+  type-plus-locality queries such as "Lakes, WA". These need spatial files
+  grouped by map tile.
+- **Online typo tolerance.** Misspellings, including first-character ones,
+  need trigram files.
+
+Until then, those queries show guidance to add a name or check the spelling.
 
 ### Static delivery owner decisions
 
@@ -1061,7 +1197,7 @@ CalTopo's S3 buckets, OSM's standard tiles) stay `drape`-only.
 
 #### 2. MapLibre engine: new src/maps/engine/ (extension-origin documents only)
 
-Five MapLibre documents use the engine:
+Three MapLibre documents use the engine:
 
 - the 3D frame;
 - the standalone map;
