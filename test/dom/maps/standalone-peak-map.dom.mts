@@ -807,6 +807,46 @@ export const standaloneGpuSuite = defineDomSuite({
             assert.equal(await page.locator('.map-start-card h2').textContent(), 'Mount Rainier');
         },
     }, {
+        name: 'inspecting a place panned out of view recenters it and reads its overlays',
+        viewport: { width: 1280, height: 800 },
+        async run(context) {
+            const { page } = context;
+            await prepare(context, false, placeSearchEndpoint);
+            await page.route('https://elevation.nationalmap.gov/**', route => route.fulfill({
+                status: 503, headers: { 'access-control-allow-origin': '*' }, body: '',
+            }));
+            await page.route(placeSearchEndpoint, route => route.fulfill({
+                headers: { 'access-control-allow-origin': '*', 'content-type': 'application/json' },
+                json: { version: 1, dataset: '2026-11-29', truncated: false, results: [
+                    { id: 41, name: 'Lake Serene', locality: 'near Index, WA', kind: 'lake', latitude: 47.8, longitude: -121.55, match: 0 }] },
+            }));
+            await context.open('/dist/map/peak-map.html');
+            await page.getByRole('button', { name: 'Load map' }).click();
+            await page.getByRole('link', { name: '© Esri' }).waitFor();
+            await page.getByRole('button', { name: 'Overlays' }).click();
+            await page.getByRole('checkbox', { name: 'Slope angle', exact: true }).check();
+            await page.getByRole('button', { name: 'Overlays' }).click();
+            await page.getByRole('button', { name: 'Search places or coordinates' }).click();
+            await page.getByRole('combobox', { name: 'Search places or coordinates' }).fill('Lake Serene');
+            await page.getByRole('button', { name: 'Search online' }).click();
+            await page.getByRole('option', { name: /^Lake Serene/ }).click();
+            await page.getByRole('heading', { name: 'Lake Serene', exact: true }).waitFor();
+            const ring = page.locator('.map-mark--place[data-place-key=geo-41]');
+            await ring.waitFor();
+            await page.mouse.move(150, 400); await page.mouse.down();
+            await page.mouse.move(850, 400, { steps: 8 }); await page.mouse.up();
+            await waitForCondition(async () => {
+                const box = await ring.boundingBox();
+                return !box || box.x > 900;
+            }, { description: 'the place out of the map view' });
+            await page.getByRole('button', { name: 'Inspect point' }).last().click();
+            const dialog = page.getByRole('dialog', { name: 'Map location' });
+            await dialog.waitFor();
+            await dialog.getByText('Slope angle').waitFor();
+            const box = (await ring.boundingBox())!;
+            assert.ok(box.x > 0 && box.x < 900, 'the place is back in view');
+        },
+    }, {
         name: 'peak dots take 24 px mouse and 44 px touch targets',
         viewport: { width: 1280, height: 800 },
         async run(context) {

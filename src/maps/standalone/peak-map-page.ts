@@ -560,9 +560,13 @@ const island = mountIsland(PeakMapPage, { target: mount, props: {
         else if (renderer && state.webgl === 'ready') search.scope(renderer.camera().bounds);
     },
     onInspectPlace(event: MouseEvent) {
-        const point = namedSelection()?.point;
-        if (!point || !renderer || !(event.currentTarget instanceof HTMLElement)) return;
-        const location = { latitude: point.lat, longitude: point.lon, x: 0, y: 0 };
+        const named = namedSelection();
+        if (!named || !renderer || state.webgl !== 'ready' || !(event.currentTarget instanceof HTMLElement)) return;
+        const location = { latitude: named.point.lat, longitude: named.point.lon, x: 0, y: 0 };
+        // Overlay rows read the canvas, so bring a place panned out of view back
+        // before inspecting it; otherwise only elevation could be read.
+        const rect = renderer.canvas.getBoundingClientRect(), shown = renderer.project(location);
+        if (shown.x < rect.left || shown.x > rect.right || shown.y < rect.top || shown.y > rect.bottom) renderer.namedPlace(named, true);
         inspect({ ...location, ...renderer.project(location) }, event.currentTarget);
     },
     onNearbySummit(peak: MapPeak) {
