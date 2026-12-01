@@ -686,6 +686,48 @@ export const standaloneGpuSuite = defineDomSuite({
             assert.equal(await canvas.getAttribute('data-test-original'), 'yes');
         },
     }, {
+        name: 'peak dots take 24 px mouse and 44 px touch targets',
+        viewport: { width: 1280, height: 800 },
+        async run(context) {
+            const { page } = context;
+            await prepare(context);
+            await context.open('/dist/map/peak-map.html');
+            await page.getByRole('button', { name: 'Load map' }).click();
+            const dot = page.locator('.map-peak-dot[data-peak-id="2296"]');
+            await dot.waitFor();
+            await page.locator('button[data-peak-id="2296"]').waitFor();
+            // Tap beside Rainier on the side farthest from any other dot.
+            const { x, y, angle, clearance } = await dot.evaluate(node => {
+                const center = (element: Element) => {
+                    const rect = element.getBoundingClientRect();
+                    return { x: rect.left + rect.width / 2, y: rect.top + rect.height / 2 };
+                };
+                const self = center(node);
+                const others = [...document.querySelectorAll('.map-peak-dot')].filter(other => other !== node).map(center);
+                let best = { angle: 0, clearance: 0 };
+                for (let step = 0; step < 16; step++) {
+                    const turn = step * Math.PI / 8;
+                    const spot = { x: self.x + 18 * Math.cos(turn), y: self.y + 18 * Math.sin(turn) };
+                    const free = Math.min(...others.map(other => Math.hypot(other.x - spot.x, other.y - spot.y)));
+                    if (free > best.clearance) best = { angle: turn, clearance: free };
+                }
+                return { ...self, ...best };
+            });
+            assert.ok(clearance > 22, 'the fixture needs a free side beside Rainier');
+            const tap = { x: Math.round(x + 18 * Math.cos(angle)), y: Math.round(y + 18 * Math.sin(angle)) };
+            const heading = page.getByRole('heading', { name: 'Mount Rainier', exact: true });
+            await page.mouse.click(tap.x, tap.y);
+            await page.getByRole('heading', { name: 'Peaks in view', exact: true }).waitFor();
+            assert.equal(await heading.count(), 0, 'a mouse click 18 px away is outside the 24 px target');
+            if (context.engine !== 'chrome') return;
+            const cdp = await page.context().newCDPSession(page);
+            try {
+                await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [tap] });
+                await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+            } finally { await cdp.detach(); }
+            await heading.waitFor();
+        },
+    }, {
         name: 'failed basemap keeps last visible imagery and a stable retry action',
         viewport: { width: 390, height: 790 },
         stub: { settings: { theme: 'dark' } },

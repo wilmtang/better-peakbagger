@@ -40,7 +40,12 @@ interface RendererOptions {
 }
 
 const EMPTY_STYLE: StyleSpecification = { version: 8, sources: {}, layers: [] };
-const HIT_RADIUS = 12;
+// Half of the 24 px mouse and 44 px touch targets the Peakbagger page map uses.
+const hitRadius = (event: MouseEvent) => {
+    const pointer = 'pointerType' in event && typeof event.pointerType === 'string' && event.pointerType
+        ? event.pointerType : matchMedia('(pointer: coarse)').matches ? 'touch' : 'mouse';
+    return pointer === 'mouse' ? 12 : 22;
+};
 
 function drawPoint(kind: 'inspection' | 'summit' | 'place') {
     const element = document.createElement('div');
@@ -163,10 +168,10 @@ export function createPeakMapRenderer(options: RendererOptions) {
         if (inspecting) { event.preventDefault(); options.onContext(point, canvas); return; }
         if (search.click(event)) { event.preventDefault(); return; }
         if (!canPick || map.getZoom() < PEAK_MAP_ZOOM) return;
-        const hits: number[] = [];
+        const hits: number[] = [], radius = hitRadius(event.originalEvent);
         for (const [id, marker] of peakMarkers) {
             const rect = marker.getElement().getBoundingClientRect();
-            if (Math.hypot(point.x - rect.left - rect.width / 2, point.y - rect.top - rect.height / 2) <= HIT_RADIUS) hits.push(id);
+            if (Math.hypot(point.x - rect.left - rect.width / 2, point.y - rect.top - rect.height / 2) <= radius) hits.push(id);
         }
         if (hits.length) { event.preventDefault(); options.onPick(hits, point); }
     };
