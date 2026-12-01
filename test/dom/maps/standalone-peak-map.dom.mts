@@ -179,8 +179,10 @@ const liveSupplement = (narrow: boolean, enlarged = false): DomCase => ({
                 return window.bpbMarkerFixture(message, !!bundled?.getClientRects().length);
             }) as typeof api.sendMessage;
         }, { request: LIVE_PEAKS_REQUEST, cancel: LIVE_PEAKS_CANCEL });
-        const waitForRead = (index: number) => waitForCondition(() => requests[index], {
-            description: 'held viewport request #' + (index + 1),
+        // The post-cooldown recheck rides two page timers, which hidden
+        // Firefox can delay well past their nominal 3.35 s under load.
+        const waitForRead = (index: number, timeoutMs?: number) => waitForCondition(() => requests[index], {
+            description: 'held viewport request #' + (index + 1), timeoutMs,
         });
         assert.equal(requests.length, 0, 'the unopened map makes no live request');
         const added = page.locator('.map-peak-dot[data-peak-id="-900000001"]');
@@ -256,7 +258,7 @@ const liveSupplement = (narrow: boolean, enlarged = false): DomCase => ({
             // Generous enough to outlast the binding round trip under load.
             limited.respond({ kind: 'limited', retryAt: Date.now() + 3000 });
             await page.getByText('Peakbagger is busy.', { exact: true }).filter({ visible: true }).waitFor();
-            const afterCooldown = await waitForRead(4);
+            const afterCooldown = await waitForRead(4, 30_000);
             assert.equal(afterCooldown.message.retry, false);
             afterCooldown.respond({ kind: 'unavailable' });
             await page.getByText('Live peaks unavailable.', { exact: true }).filter({ visible: true }).waitFor();
