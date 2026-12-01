@@ -164,22 +164,23 @@ test('canonical summit names answer before aliases, and a failed alias read retr
         loadSummits: async () => canonical,
         loadAliases: () => { const read = deferred<typeof aliased | null>(); reads.push(read); return read.promise; } });
     const unsubscribe = search.subscribe(view => { model = view; });
+    const names = () => model?.hits.map(hit => hit.name) ?? [];
     const wait = (description: string, check: () => boolean) => waitForCondition(check, { description, timeoutMs: 3000, intervalMs: 10 });
     try {
         search.open();
         await wait('canonical index', () => model?.localState === 'ready');
         search.query('Rainier');
-        assert.deepEqual(model?.hits.map(hit => hit.name), ['Mount Rainier']);
+        assert.deepEqual(names(), ['Mount Rainier']);
         search.query('Tahoma');
-        assert.deepEqual(model?.hits, []);
+        assert.deepEqual(names(), []);
         await wait('first alias read', () => reads.length === 1);
         reads[0].resolve(null);
         // Reopening starts a new read only once the failed one has settled.
         await wait('retried alias read', () => { search.close(); search.open(); return reads.length === 2; });
         search.query('Rainier');
-        assert.deepEqual(model?.hits.map(hit => hit.name), ['Mount Rainier'], 'a failed alias read keeps the canonical index');
+        assert.deepEqual(names(), ['Mount Rainier'], 'a failed alias read keeps the canonical index');
         search.query('Tahoma');
-        assert.deepEqual(model?.hits, []);
+        assert.deepEqual(names(), []);
         reads[1].resolve(aliased);
         await wait('alias match', () => model?.hits[0]?.name === 'Mount Rainier');
         search.close(); search.open();
