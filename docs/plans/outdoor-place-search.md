@@ -270,6 +270,87 @@ being deployed or unavailable. Keep public community endpoints outside
 the autocomplete path. The public Nominatim service excludes client-side
 autocomplete in its usage policy. [OpenStreetMap Foundation usage policy](https://operations.osmfoundation.org/policies/nominatim/)
 
+### Serverless delivery (measured 2026-11-30)
+
+The same index can be delivered without a query service. A static build of
+files is enough, served from any HTTPS host that sends
+`Access-Control-Allow-Origin: *` and long-lived cache headers.
+
+**Measurement method.**
+
+- Source: the 2026-11-30 GeoNames extracts. `allCountries.zip` is 423 MB and
+  `alternateNamesV2.zip` is 205 MB.
+- Records: the feature classes above with hills excluded, which gives
+  2,213,713 places.
+- Aliases: 975,738 distinct alias names. Link, postal and code pseudo-languages
+  are excluded, as is any alias that normalizes to its place's own name.
+- Encoding: each tier is sorted by normalized name and compressed with Brotli
+  (quality 11). Display names are front-coded. Coordinates are 24-bit fixed
+  point. The type is one byte. The locality is an index into a shared table of
+  27,743 country/admin1/admin2 entries, which is 163 KB.
+- Not measured: **near** labels, typo candidates, and transfer latency from a
+  real host.
+
+| Tier | Records | Packed, without aliases | Packed, with aliases | JSON lines + Brotli |
+| --- | --- | --- | --- | --- |
+| Summits and passes | 531,805 | 7.7 MB | 9.9 MB | 9.3 MB |
+| Glaciers and waterfalls | 16,332 | 0.23 MB | 0.28 MB | 0.28 MB |
+| Lakes and reservoirs | 411,768 | 4.8 MB | 5.6 MB | 6.1 MB |
+| Streams | 1,253,808 | 14.8 MB | 17.9 MB | 18.4 MB |
+| All | 2,213,713 | 27.5 MB | 33.8 MB | 34.1 MB |
+
+What the measurements show:
+
+- **About 12–15 bytes per place is the realistic floor.** Coordinates
+  dominate. Summits, passes, glaciers and waterfalls, with names and
+  coordinates only, take 1.7 MB of names and 2.8 MB of coordinates at about
+  11 m precision.
+- **The custom binary layout barely beats Brotli-compressed JSON.**
+- **Sorting by a Hilbert curve does not help.** Delta-coded coordinates drop to
+  1.5 MB, but names grow to 2.3 MB and the name-order index adds 1.2 MB.
+- **Deflate is about 12% larger than Brotli.** That applies to anything
+  bundled in the extension ZIP.
+- **Context:** the whole extension package is 12.7 MB zipped today. Bundling
+  the summit tier would add 60–80%, and all tiers would roughly triple it.
+
+**Static shards.** Each name and alias is listed under the first three
+characters of each of its words.
+
+- Very common words are skipped, so they never get shards of their own. That
+  covers 35 words used more than 15,000 times, such as **lake**, **creek**,
+  **rio** and **ozero**. A name made only of such words still falls back to its
+  first word.
+- The result is 65,364 files totalling 68 MB. Each place appears in about 1.5
+  files.
+- Compressed file sizes: median 46 bytes, p95 2.5 KB, p99 22 KB, largest
+  447 KB.
+- The few prefixes over a size cap, such as 64 KB, split again on their
+  fourth character.
+- A query fetches the shard of its most distinctive typed word, so it costs
+  one small request. Responses are cached under immutable, dataset-versioned
+  URLs.
+- Typo tolerance needs a separate trigram shard set, not yet measured.
+
+**Proposed delivery.** This replaces the query service; the owner must decide.
+
+- **Bundled.** Keep today's Wikidata summit search. At most, add glaciers and
+  waterfalls (0.3 MB).
+- **Online.** After **Search online**, fetch prefix shards from the static
+  host. The consent copy, typed-name limits, cooldowns and retirement rules
+  above still apply.
+  - The host sees the client address, the extension origin and the shard
+    prefix: two or three characters of one word, not the query.
+  - Area search filters the fetched shard locally, so bounds never leave the
+    device.
+  - The API key, edge log handling and per-query service cost go away.
+  - The publishing pipeline must still be atomic, with rollback.
+- **Offline.** An optional user-started download of the full packed tiers
+  (about 34 MB worldwide, less per region), kept in extension storage, so
+  search works with no network.
+- **Builder.** The map-server builder writes shards and packed tiers instead of
+  the SQLite snapshot. Ranking stays in the client model shared with bundled
+  summits (`src/maps/standalone/place-search-model.ts`).
+
 ## Component handoff
 
 The reusable Svelte `PlaceSearch` combobox owns the input, result list,
@@ -339,4 +420,4 @@ and Firefox at 1280×800.
 | --- | --- |
 | Fixed and verified | Closed-tab marker recovery, compass cancellation and Wikidata provenance. The bundled search covers catalog aliases, postal qualifiers, coordinates and wrapped bounds. Focused client and service tests cover consent, response order, bounded reads, duplicate names, cutoff order, typed results and snapshot rollback. Hidden hardware browser fixtures cover cold search, persistent selection, retry layout and consent at 1280×800 and 390×790, including 200% text on the narrow layout. |
 | Intentionally not changed | Public hostname and existing API-key gate, native Peakbagger-page search, trailhead and park expansion, and verified feature geometry. |
-| Changed but not fully proven | The implementation and fixture data do not establish worldwide coverage, full-index size, production ranking or latency, live deployment cost, public edge privacy, store disclosures, native IME or screen-reader behavior. |
+| Changed but not fully proven | The implementation and fixture data do not establish worldwide coverage, production ranking or latency, live deployment cost, public edge privacy, store disclosures, native IME or screen-reader behavior. Full-index size is measured (2026-11-30, above); shard transfer latency from a real host is not. |
