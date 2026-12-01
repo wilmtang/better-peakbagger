@@ -138,6 +138,10 @@ test('offline guidance yields to local matches and never suggests an unreachable
         assert.equal(model?.guidance, null, 'a matched number-heavy name shows no coordinate guidance');
         search.query('Peak 99999');
         assert.equal(model?.guidance, 'Enter latitude and longitude');
+        // Numeric text keeps its coordinate guidance even beside a match.
+        search.query('17400');
+        assert.deepEqual(model?.hits.map(hit => hit.name), ['Peak 17400']);
+        assert.equal(model?.guidance, 'Enter latitude and longitude');
         for (const value of ['lake', 'Mountain passes', 'glacier: Emmons']) {
             search.query(value);
             assert.equal(model?.guidance, 'Only summits and coordinates are searchable here.', value);

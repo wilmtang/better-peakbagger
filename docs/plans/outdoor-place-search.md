@@ -26,7 +26,9 @@ moves the camera and names the selection.
   only digits, signs, marks, N/S/E/W, brackets and separators. A
   coordinate attempt shows the parser’s guidance and still matches local
   summit names, so **7110** or **13,762** can find a summit, but it never
-  goes online. Everything else is a name, including **K2** and **Peak
+  goes online. When text with a word, such as **Peak 17400**, has local
+  matches, the generic **Enter latitude and longitude** prompt yields to
+  them; numeric text and specific parser messages keep their guidance. Everything else is a name, including **K2** and **Peak
   7110**. The generic **Enter latitude and longitude** reading never
   appears for a name.
 - **Search more outdoor places.** Offer **Search online** in the results
@@ -127,7 +129,7 @@ Keep the field and scope action anchored when pending, empty, or
 unavailable. Use one status announcement such as **Searching for more
 places…**, **No matches in this area**, or **Online search unavailable**.
 Only a completed query with zero applicable results reports no matches.
-With online search off, a name that matches no bundled summit shows
+When online search is not offered, a name that matches no bundled summit shows
 **No matching summits. Coordinates also work.**
 A remote error or retry preserves local suggestions and any current map
 selection. Once keyboard navigation begins, remote results append
