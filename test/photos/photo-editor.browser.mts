@@ -14,6 +14,7 @@ import { readFile } from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { IDBFactory, IDBKeyRange } from 'fake-indexeddb';
+import { deferred as createDeferred } from '../helpers/deferred.mts';
 import { evalBundle, fireTrustedEvent, makeChromeStub, waitFor } from '../helpers/fixture-page.mts';
 import { FixtureDom, browserWindow } from '../helpers/fixture-dom.mts';
 import { OPTIONS_ORIGIN } from '../helpers/options-page.mts';
@@ -4543,8 +4544,9 @@ const enterSelection = async (page: EditorPage) => {
 
 test('library selection removes photos older than a chosen age, with one Undo', async t => {
     const indexedDB = new IDBFactory(); await seedAgedLibrary(indexedDB);
+    let estimate = Promise.resolve<StorageEstimate>({});
     const page = await loadEditor({ indexedDB, pickPhoto: false, startMode: 'library',
-        fixedNow: '2026-11-25T12:00:00.000Z' });
+        fixedNow: '2026-11-25T12:00:00.000Z', storageEstimate: () => estimate });
     t.after(() => page.dom.window.close());
     await waitFor(page.dom, () => page.doc.querySelectorAll('.photo-card').length === 2);
     const toggle = page.doc.getElementById('library-select');
@@ -4572,9 +4574,24 @@ test('library selection removes photos older than a chosen age, with one Undo', 
     assert.match(page.doc.getElementById('toast-message').textContent,
         /Moved 1 photo to Recently Deleted\..*Remote images were not deleted/);
 
-    const undo = page.doc.getElementById('toast-action'); undo.focus(); undo.click();
-    await waitFor(page.dom, () => !!photoCard(page, 'old'));
-    await waitFor(page.dom, () => page.doc.activeElement !== undo);
+    await waitFor(page.dom, () => !apply.hasAttribute('aria-busy'));
+    const pendingEstimate = createDeferred<StorageEstimate>();
+    estimate = pendingEstimate.promise;
+    const undo = page.doc.getElementById('toast-action');
+    undo.focus();
+    const undoBounds = undo.getBoundingClientRect().toJSON();
+    await fireTrustedEvent(undo, { type: 'press', key: 'Enter' });
+    assert.equal(undo.getAttribute('aria-busy'), 'true');
+    try {
+        await waitFor(page.dom, () => !!photoCard(page, 'old'));
+        assert.equal(undo.closest('[hidden]'), null, 'Undo must stay visible until it can hand off focus');
+        assert.equal(page.doc.activeElement, undo, 'Undo holds focus through a slow library redraw');
+        assert.deepEqual(undo.getBoundingClientRect().toJSON(), undoBounds, 'Undo stays in place while busy');
+    } finally {
+        pendingEstimate.resolve({});
+    }
+    await waitFor(page.dom, () => !undo.hasAttribute('aria-busy'));
+    assert.equal(page.doc.getElementById('toast').hidden, true);
     assert.equal(page.doc.activeElement, photoCard(page, 'old').querySelector('[data-action="remove"]'),
         'Undo leaves with its toast, so focus lands on the restored photo');
     assert.deepEqual(page.errors, []);

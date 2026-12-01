@@ -3102,6 +3102,9 @@ const makeButton = (label: string, handler: ClickHandler, className = 'quiet-but
 const runLibraryAction = async (control: HTMLButtonElement, operation: LibraryOperation, failureMessage: string, { retry = false } = {}) => {
     if (control?.disabled || control?.getAttribute('aria-busy') === 'true') return;
     const hadFocus = document.activeElement === control;
+    const actionToast = control === ui.toastAction ? toastGeneration : null;
+    if (actionToast !== null) clearTimeout(toastTimer!);
+    const ownsControl = () => actionToast === null || ownsToast(actionToast);
     if (control) {
         // Keep the action focusable while its storage transaction is pending.
         // Native disabling drops browser focus before a library redraw can own it.
@@ -3111,6 +3114,7 @@ const runLibraryAction = async (control: HTMLButtonElement, operation: LibraryOp
     try {
         await operation(control);
     } catch {
+        if (!ownsControl()) return;
         toast(failureMessage, {
             duration: retry ? 0 : 9000,
             ...(retry ? {
@@ -3122,7 +3126,7 @@ const runLibraryAction = async (control: HTMLButtonElement, operation: LibraryOp
         if (control) {
             control.removeAttribute('aria-disabled');
             control.removeAttribute('aria-busy');
-            if (hadFocus && control.isConnected && document.activeElement === document.body) {
+            if (hadFocus && ownsControl() && control.isConnected && document.activeElement === document.body) {
                 control.focus({ preventScroll: true });
             }
         }
@@ -3746,6 +3750,7 @@ const removeSelected = async () => {
         // does: backup merges by that time, so an older one would let the
         // backed-up deletion win the next sync and undo the Undo.
         onAction: event => void runLibraryAction(event.currentTarget, async (control: HTMLButtonElement) => {
+            const undoGeneration = toastGeneration;
             while (pendingRestore.length) {
                 try {
                     await store.restorePhoto(Library.restoreDeleted(pendingRestore[0]));
@@ -3756,14 +3761,17 @@ const removeSelected = async () => {
                 pendingRestore.shift();
             }
             notifyBackupChanged();
+            // Keep Undo available through the redraw. Once the target exists,
+            // dismiss this toast and hand off focus in the same turn.
+            await renderLibrary();
+            if (!ownsToast(undoGeneration)) return;
             const ownedFocus = document.activeElement === control;
             if (undoConflicts) {
                 toast(`${photoCount(undoConflicts)} changed in another tab and stayed in Recently Deleted.`,
                     { duration: 9000 });
             } else {
-                dismissToast();
+                dismissToast(undoGeneration);
             }
-            await renderLibrary();
             // The Undo button just left with its toast; land on a restored
             // photo, or on Select when the restored photos are on other pages.
             if (ownedFocus && ([document.body, control] as (Element | null)[]).includes(document.activeElement)) {
