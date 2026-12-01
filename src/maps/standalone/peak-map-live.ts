@@ -13,6 +13,10 @@ import type { PeakMapState } from './peak-map-state.ts';
 type PeakList = { peaks: MapPeak[]; total: number };
 type LiveState = Pick<PeakMapState, 'liveVisible' | 'livePending' | 'liveLimited' | 'liveState' | 'status'>;
 
+// Carried live-only dots expire, so an old reply cannot resurface long after
+// it was fetched.
+export const LIVE_CARRY_MS = 10 * 60_000;
+
 export const viewKey = ({ bounds }: LivePeakViewport) => Object.values(bounds).map(value => value.toFixed(6)).join('/');
 
 interface Options {
@@ -95,7 +99,11 @@ export function createLivePeaks({ state, send, catalog, view, canRequest, onPeak
                 }
             }
             if (reply?.kind === 'verify') {
+                // Peakbagger wants a fresh check: stop carrying earlier dots.
                 preferTab = true; state.liveState = 'verify';
+                const local = last && catalog()?.inView(current.bounds);
+                last = null;
+                if (local) onPeaks(local);
             } else if (reply?.kind === 'limited') {
                 state.liveState = 'limited'; cooldown.set(reply.retryAt);
             } else state.liveState = 'unavailable';
@@ -116,15 +124,16 @@ export function createLivePeaks({ state, send, catalog, view, canRequest, onPeak
             if (state.liveState !== 'verify' && !cooldown.active()) state.liveState = 'idle';
         },
         // Live peaks for a view: the reply for it, or the last reply's
-        // live-only summits still inside it.
+        // live-only summits still inside it until that reply expires.
         peaksFor(current: LivePeakViewport, next: PeakList): PeakList {
             const peaks = catalog();
             if (!last || !peaks) return next;
             if (last.key === viewKey(current)) return last.value;
+            if (now() - last.at > LIVE_CARRY_MS) { last = null; return next; }
             return carryLivePeaks(next, last.value.peaks, peaks.has, current.bounds);
         },
         isCurrent: (current: LivePeakViewport) => last?.key === viewKey(current),
-        // Losing graphics ends the carried supplement.
+        // Zooming out or losing graphics ends the carried supplement.
         forget() { cancel(); last = null; attempted = ''; },
         suspend() { cancel(); cooldown.suspend(); },
         resume() { cooldown.resume(); },

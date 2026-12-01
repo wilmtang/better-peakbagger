@@ -71,7 +71,7 @@ const live = createLivePeaks({
 });
 
 function clearPeaks(status: PeakMapState['status']) {
-    live.cancel(); state.liveVisible = false;
+    live.forget(); state.liveVisible = false;
     state.nearbyPeak = null;
     state.peaks = EMPTY_PEAKS; state.total = 0; state.status = status; renderedBounds = '';
     renderer?.setPeaks(state.peaks, state.selected?.id ?? null, false);
