@@ -149,7 +149,9 @@ export function createPeakMapRenderer(options: RendererOptions) {
         search.install(map);
         map.addControl(new maplibre.ScaleControl({ maxWidth: 120, unit: 'metric' }), 'bottom-left');
         ready = true; paintPeaks();
-        if (active) { options.onReady(); basemaps.start(); options.onCamera(camera()); }
+        // The observer ignores resizes during startup, such as the side panel
+        // that Load map reveals; measure the settled host once before use.
+        if (active) { map.resize({ layout: true }); options.onReady(); basemaps.start(); options.onCamera(camera()); }
     });
     const toInspection = (x: number, y: number) => {
         const { lat, lng } = map.unproject([x, y]);

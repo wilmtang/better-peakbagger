@@ -1042,6 +1042,22 @@ export const standaloneGpuSuite = defineDomSuite({
             await canvas.click({ button: 'right', position: { x: 420, y: 150 } });
             await page.getByRole('dialog', { name: 'Map location' }).waitFor();
         },
+    }, {
+        // Load map reveals the side panel while MapLibre starts; the canvas
+        // must not keep the full window width behind it.
+        name: 'the map canvas matches its viewport once the side panel appears',
+        viewport: { width: 1280, height: 800 },
+        async run(context) {
+            const { page } = context;
+            await prepare(context);
+            await context.open('/dist/map/peak-map.html');
+            await page.getByRole('button', { name: 'Load map' }).click();
+            await page.getByRole('link', { name: '© Esri' }).waitFor();
+            await waitForCondition(() => page.evaluate(() => ({
+                map: Math.round(document.querySelector('.map-viewport')!.getBoundingClientRect().width),
+                canvas: Math.round(document.querySelector('canvas.maplibregl-canvas')!.getBoundingClientRect().width),
+            })), { description: 'canvas and viewport widths', timeoutMs: 5000, isReady: live => live.map === 1280 - 380 && live.canvas === live.map });
+        },
     }],
 });
 
