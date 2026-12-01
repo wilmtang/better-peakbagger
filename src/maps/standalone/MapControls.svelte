@@ -4,6 +4,7 @@
     import type { Snippet } from 'svelte';
     import { PEAK_BASEMAPS } from './peak-map-basemaps.ts';
     import { MAPTOOLKIT_BASEMAP } from '../vector-basemap.ts';
+    import { basemapById } from '../catalog/basemaps.ts';
     import { OVERLAY_MIN_ZOOM } from '../map-overlay-providers.ts';
     import { SENTINEL_MIN_ZOOM } from '../sentinel-core.ts';
     import { WILDFIRE_MIN_ZOOM } from '../wildfire-core.ts';
@@ -17,6 +18,8 @@
     const ready = $derived(state.webgl === 'ready');
     const base = $derived(state.basemap?.active?.id);
     const toolkit = $derived(base === MAPTOOLKIT_BASEMAP.code);
+    // The active basemap's credits come from the shared catalog.
+    const active = $derived(basemapById(base));
     const terrainName = $derived(state.terrain === 'terrain' ? 'Switch to 2D' : state.terrain === 'loading' ? 'Cancel loading 3D terrain' : state.terrain === 'unavailable' ? 'Retry 3D terrain' : 'Show 3D terrain');
     const credits = (node: HTMLElement) => {
         const container = node.closest<HTMLElement>('.map-viewport')!;
@@ -64,8 +67,11 @@
     {#if toolkit}
         <a href="https://www.maptoolkit.com/copyright/" target="_blank" rel="noopener noreferrer"><img src="../images/maptoolkit-attribution.png" alt="© Maptoolkit" width="56" height="18"></a>
         <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener noreferrer">© OpenStreetMap</a>
-    {:else if base}
-        <a href="https://www.esri.com/" target="_blank" rel="noopener noreferrer">© Esri</a>
+    {:else if active}
+        {#each active.credits as credit (credit.text)}
+            {#if credit.href}<a href={credit.href} target="_blank" rel="noopener noreferrer">{credit.copyright ? '© ' : ''}{credit.text}</a>
+            {:else}<span>{credit.copyright ? '© ' : ''}{credit.text}</span>{/if}
+        {/each}
     {/if}
     {#if toolkit || state.terrain === 'terrain'}<a href="https://mapterhorn.com/attribution/" target="_blank" rel="noopener noreferrer">© Mapterhorn</a>{/if}
     {#if shows('snow', OVERLAY_MIN_ZOOM)}<a href="https://www.nohrsc.noaa.gov/nsa/" target="_blank" rel="noopener noreferrer">NOAA NOHRSC</a>{/if}

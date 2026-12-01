@@ -633,9 +633,13 @@ online search is turned off or the page is left. Only an online
 rate-limit deadline can be shared with other map tabs for the browser session.
 
 **Load map** starts the named starting basemap, usually Esri Topographic.
-Other choices are Esri Satellite, Esri Light Gray and the experimental
-Maptoolkit Hiking map. The selected provider receives tile coordinates for
-the visible area. The experimental basemap also uses Mapterhorn for relief.
+Other choices are Esri Satellite, Esri Light Gray, OpenTopoMap, Satellite (EOX,
+cloud-free) and the experimental Maptoolkit Hiking map. The selected provider
+receives tile coordinates for the visible area, with no cookies or referrer.
+Because the request comes from the extension page, the provider also sees its
+`Origin`: a fixed `chrome-extension://` ID in Chrome, or a per-install
+`moz-extension://` ID in Firefox. The experimental basemap also uses Mapterhorn
+for relief.
 3D requires the existing **3D maps** setting and an explicit switch to 3D.
 After activation, Mapterhorn receives DEM tile requests for the visible area.
 The existing device cache limit applies. Both views require WebGL 2. If it is
@@ -789,6 +793,8 @@ After confirmation:
 - In 3D, Maptoolkit receives requests only when Maptoolkit Hiking is selected.
 - A compatible selected Peakbagger map layer may request raster tiles from its
   existing provider for the 3D camera's view.
+- EOX receives tile requests for the 3D camera's view only when
+  **Satellite (EOX, cloud-free)** is chosen in the 3D picker.
 
 Tile requests reveal the viewed area and the user's IP address to the provider.
 Page messages alone cannot start them: extension code must observe a real
@@ -937,6 +943,8 @@ backup or sync may later transfer the imported change.
 | USDA NRCS | Public SNOTEL station catalog, then selected public station IDs, relative date ranges, snow fields, period convention and quality-filter options when the enabled snow card approaches the viewport, changes stations, refreshes or returns with expired data. Local proximity matching sends no summit coordinates; no credentials or referrer. |
 | Mapterhorn | DEM tiles after 3D activation, including an interaction-triggered pre-request when 3D is enabled; elevation shading when Maptoolkit Hiking is selected in 2D; or a bounded elevation lookup after an explicit map right-click, independently of 3D/weather settings. No credentials or referrer. |
 | Selected map provider | Selected compatible raster-provider tiles in 3D. |
+| OpenTopoMap | Viewed-area tiles only while OpenTopoMap is selected on the standalone map or in 3D. No cookies or referrer from the standalone map. |
+| EOX (Sentinel-2 cloudless) | Viewed-area tiles only while Satellite (EOX, cloud-free) is selected on the standalone map or in 3D. No cookies or referrer from the standalone map. The imagery is licensed CC BY-NC-SA 4.0: non-commercial use only. |
 | Maptoolkit | Style, vector/raster tile, glyph and sprite requests only when Maptoolkit Hiking is selected in 2D or 3D. No cookies, referrers, source GPX or Peakbagger identity. |
 | NOAA NOHRSC | Viewed-area snow tiles when enabled, public analysis time and legend; an explicitly right-clicked point for visible snow-depth readings. No credentials or referrers. |
 | USGS 3DEP / PAD-US | Viewed-area tile bounds when enabled; an explicitly right-clicked point for visible slope/land readings. No credentials or referrers. |

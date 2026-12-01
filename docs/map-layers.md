@@ -4,7 +4,8 @@
 
 **Open peak map** beside Photo Topos opens the extension's map tab. The map
 requires WebGL 2 in 2D and 3D. **Load map** starts the selected basemap.
-Choose Esri Topographic, Satellite, Light Gray or Maptoolkit Hiking at the
+Choose Esri Topographic, Satellite, Light Gray, OpenTopoMap, Satellite (EOX,
+cloud-free) or Maptoolkit Hiking at the
 upper right. Zoom to 11 to see bundled peaks and any additional live
 summits from Peakbagger. [Summit sources and catalog updates](standalone-peak-markers.md)
 

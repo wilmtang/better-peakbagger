@@ -57,11 +57,23 @@ export const BASEMAPS: readonly CatalogBasemap[] = Object.freeze([
     raster({ id: 'L_XX', name: 'Esri Light Gray', provider: 'Esri', credits: esri, surfaces: ['standalone', 'drape'], remember: 'native',
         tiles: 'https://services.arcgisonline.com/ArcGIS/rest/services/Canvas/World_Light_Gray_Base/MapServer/tile/{z}/{y}/{x}', minzoom: 0, maxzoom: same(16), lod: 'standard' }),
     // Volunteer-run under a tile usage policy: thrifty drape LOD.
-    // Volunteer-run under a tile usage policy: thrifty drape LOD.
+    // The 3D drape stays at 15, the ceiling docs/3d-map.md measured; the 2D
+    // standalone map asks for the service's full depth.
     raster({ id: 'L_OT', name: 'OpenTopoMap', provider: 'OpenTopoMap',
-        credits: [{ text: 'OpenTopoMap', href: 'https://opentopomap.org', copyright: true }, { text: '(CC-BY-SA)' }],
-        surfaces: ['drape'], remember: 'native',
-        tiles: 'https://a.tile.opentopomap.org/{z}/{x}/{y}.png', minzoom: 0, maxzoom: same(15), lod: 'thrifty' }),
+        credits: [{ text: 'OpenStreetMap contributors', href: 'https://www.openstreetmap.org/copyright', copyright: true }, { text: 'SRTM' },
+            { text: 'OpenTopoMap', href: 'https://opentopomap.org', copyright: true }, { text: '(CC-BY-SA)', href: 'https://creativecommons.org/licenses/by-sa/3.0/' }],
+        license: { label: 'CC-BY-SA 3.0', href: 'https://creativecommons.org/licenses/by-sa/3.0/' },
+        surfaces: ['standalone', 'drape'], remember: 'native',
+        tiles: 'https://a.tile.opentopomap.org/{z}/{x}/{y}.png', minzoom: 0, maxzoom: { standalone: 17, drape: 15 }, lod: 'thrifty' }),
+    // Sentinel-2 cloudless: a keyless, global, openly licensed mosaic of about
+    // 10 m. The service upsamples above z14, so MapLibre overzooms instead.
+    // Not a #selmap code, so never remembered and appended to 3D pickers.
+    raster({ id: 'BPB_S2C', name: 'Satellite (EOX, cloud-free)', provider: 'EOX',
+        credits: [{ text: 'Sentinel-2 cloudless', href: 'https://s2maps.eu' }, { text: 'by EOX IT Services GmbH' },
+            { text: '(Contains modified Copernicus Sentinel data 2024)' }, { text: 'CC BY-NC-SA 4.0', href: 'https://creativecommons.org/licenses/by-nc-sa/4.0/' }],
+        license: { label: 'CC BY-NC-SA 4.0', href: 'https://creativecommons.org/licenses/by-nc-sa/4.0/', nonCommercial: true },
+        surfaces: ['standalone', 'extension-drape'], remember: 'none',
+        tiles: 'https://tiles.maps.eox.at/wmts/1.0.0/s2cloudless-2024_3857/default/g/{z}/{y}/{x}.jpg', minzoom: 0, maxzoom: same(14), lod: 'thrifty' }),
     // Partner keys or unclear third-party terms: mirrored only where Peakbagger offers them.
     raster({ id: 'L_CT', name: 'CalTopo', provider: 'CalTopo', credits: [{ text: 'CalTopo', href: 'https://caltopo.com', copyright: true }],
         surfaces: ['drape'], remember: 'native', tiles: 'https://caltopo.s3.amazonaws.com/topo/{z}/{x}/{y}.png?v=1', minzoom: 6, maxzoom: same(16), lod: 'standard' }),

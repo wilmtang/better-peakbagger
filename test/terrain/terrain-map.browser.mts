@@ -1623,8 +1623,8 @@ test('the 3D drape picker offers every layer and swaps the draped raster live', 
     const picker = () => framePicker(window);
     const map = maps[0];
     assert.deepEqual(Array.from(picker().options, option => option.textContent),
-        ['CalTopo', 'MyTopo', 'OpenTopo', 'Maptoolkit Hiking (BPB experiment)', 'Terrain only'],
-        'the picker offers every layer plus the vector entry and terrain-only');
+        ['CalTopo', 'MyTopo', 'OpenTopo', 'Satellite (EOX, cloud-free)', 'Maptoolkit Hiking (BPB experiment)', 'Terrain only'],
+        'the picker offers every layer, the extension drape, the vector entry and terrain-only');
     assert.equal(picker().options[picker().selectedIndex].textContent, 'MyTopo',
         'the initially-selected native layer is preselected');
 
@@ -1837,8 +1837,8 @@ test('the extension-provided vector entry grafts the provider style under the ex
     map.glyphs = frameGlyphs;
     map.sprite = frameSprite;
     assert.deepEqual(Array.from(picker().options, option => option.textContent),
-        ['Maptoolkit Hiking (BPB experiment)', 'Terrain only'],
-        'the vector entry and terrain-only are offered even without page layers');
+        ['Satellite (EOX, cloud-free)', 'Maptoolkit Hiking (BPB experiment)', 'Terrain only'],
+        'extension entries and terrain-only are offered even without page layers');
     assert.equal(picker().value, 'terrain', 'terrain-only stays the default — vector is opt-in');
     assert.equal(fetches.length, 0, 'no provider traffic before the user selects the vector entry');
 
@@ -2978,6 +2978,15 @@ test('3D overlays retain a pinned pass and native base through suspend, refresh,
         assert.ok(map!.getSource('basemap'), 'imagery keeps the native drape');
         assert.equal(dom.window.document.querySelector<HTMLElement>('.bpb-sentinel'), null, 'overlay settings stay in the outer shared menu');
         assert.ok(framePicker(dom.window), 'basemap has its separate frame-owned picker');
+        // Extension drapes follow the page's own layers, so native indexes stay stable.
+        const offered = messages.filter(message => message.type === 'layerBasemaps').at(-1) as unknown as { choices: { id: string; label: string }[] };
+        assert.deepEqual(Array.from(offered.choices, choice => String(choice.label)),
+            ['Native topo', 'Satellite (EOX, cloud-free)', 'Maptoolkit Hiking (BPB experiment)', 'Terrain only']);
+        dispatch({ type: 'layerAction', action: 'basemap', selection: '1' });
+        assert.deepEqual(Array.from((map!.getSource('basemap') as { tiles: string[] }).tiles, String),
+            ['https://tiles.maps.eox.at/wmts/1.0.0/s2cloudless-2024_3857/default/g/{z}/{y}/{x}.jpg']);
+        dispatch({ type: 'layerAction', action: 'basemap', selection: '0' });
+        assert.deepEqual(Array.from((map!.getSource('basemap') as { tiles: string[] }).tiles, String), ['https://example.com/{z}/{x}/{y}.png']);
         const beforeInteraction = messages.length;
         dom.window.document.getElementById('bpb-terrain-map')!.dispatchEvent(new dom.window.Event('pointerdown', { bubbles: true }));
         dom.window.document.dispatchEvent(new dom.window.KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }));
