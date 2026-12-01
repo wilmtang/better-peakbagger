@@ -78,13 +78,18 @@ export function classifyPlaceQuery(input: string): ClassifiedQuery {
         || /(?:^|[\s(])(?:[\p{L}\p{N}-]+\.)+[\p{L}]{2,63}\/\S/iu.test(normalized)
         || /^(?:[\p{L}\p{N}-]+\.)+(?:[\p{L}]{2,63}|xn--[a-z0-9-]+)(?:[:/?#]\S*)?$/iu.test(normalized);
     const hasDigits = /\p{Nd}/u.test(normalized);
-    // A standalone word beside a long number names a place ("Peak 13762").
-    const namedNumber = /(?:^|[\s(])\p{L}{2,}(?=$|[\s,)])/u.test(normalized);
+    // A standalone word in the name beside one whole long number names a
+    // place ("Peak 13762"). Grid references, decimals and several long
+    // numbers stay coordinate attempts.
+    const nameText = normalized.split(/(?<!\p{Nd}),|,(?!\p{Nd})/u)[0];
+    const namedNumber = (normalized.match(/\p{Nd}{5,}/gu)?.length ?? 0) === 1
+        && !/[.,]\p{Nd}{5}|\p{Nd}{5,}[.,]\p{Nd}/u.test(normalized)
+        && /(?:^|[\s(])\p{L}{2,}(?=$|[\s,)])/u.test(nameText);
     const coordinateLike = /^[\p{Nd}NSEW\s°º˚′″'’"“”.,;:/+\-−()[\]{}]+$/iu.test(normalized) || hasDigits && (
         /\p{Nd}{5}/u.test(normalized) && !namedNumber
         || (normalized.match(/\p{Nd}+[.,]\p{Nd}+/gu)?.length ?? 0) >= 2
         || /(?:^|[\s(])[+\-−]?\p{Nd}{1,3}(?:[.,]\p{Nd}+)?[\s,;/]+[+\-−]\p{Nd}{1,3}(?:[.,]\p{Nd}+)?(?=$|[\s,)])/u.test(normalized)
-        || /\b(?:lat(?:itude)?|lon(?:gitude)?|lng|gps)\b/iu.test(normalized)
+        || /\b(?:lat(?:itude)?|lon(?:gitude)?|lng|gps|utm|mgrs|easting|northing|zone|grid)\b/iu.test(normalized)
         || /[°º˚′″]/u.test(normalized)
     );
     if (link || coordinateLike || (parsed.kind === 'error' && parsed.message !== PARSE_MESSAGES.pair)) {

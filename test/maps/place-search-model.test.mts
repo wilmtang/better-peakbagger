@@ -23,7 +23,8 @@ test('place names stay distinct from coordinates, number-only summits and unsupp
     for (const input of ['13,762', '7110', 'N 46.85', 'coordinates 45.12N 120.23W', 'Longitude 121',
         'https://www.peakbagger.com/peak.aspx?pid=2296', 'https:maps.example.com', 'maps.app.goo.gl', '//example.org',
         'Notes ftp://example.org/a', 'maps.app.goo.gl/saved note', 'pin 46.85 -121', 'my location 46 -121',
-        'geo:??', '-46°', '99.5, -181.5', '９９９９９abc', 'N']) {
+        'geo:??', '-46°', '99.5, -181.5', '９９９９９abc', 'N', 'UTM 10T 595000 5195000', 'Easting 595000 Northing 5195000',
+        'zone 10 595000E 5195000N', 'MGRS 10TET9500095000', '595000 5195000 WA', 'Rainier 46.85234', '13762, CO']) {
         assert.equal(classifyPlaceQuery(input).kind, 'local', input);
     }
     assert.deepEqual(classifyPlaceQuery('Peak 7110'), { kind: 'name', query: { name: 'Peak 7110' } });
