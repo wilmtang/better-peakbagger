@@ -18,6 +18,11 @@
   catalog, a MapLibre engine for the 3D frame, the standalone map and the vector
   frame, and OpenTopoMap plus EOX cloud-free satellite on the standalone map.
 
+- [Place search over static files on GitHub Pages](place-search-static-delivery.md)
+  — reviewed design (approve with changes, incorporated): signed, prefix-bucketed
+  GeoNames search with no server; phase 0 measurements and owner decisions
+  gate the file format.
+
 - [Repository follow-up ledger](follow-ups.md)
   — the single list of what completed audits left open: the development-only
   `picomatch` advisory, Garmin distribution review, instrumented F5 and single-pass
