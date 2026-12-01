@@ -652,7 +652,8 @@ calculates locally. Existing weather key and SNOTEL catalog policies apply.
 
 Map center, zoom, coordinate input, selection, disclosure and results live in
 the tab. Overlay opacity, land types and a remembered compatible Esri basemap
-use their existing settings.
+use their existing settings. A side-panel width you choose stays in this
+device's local settings record and is never synced or exported.
 The map does not request the device location.
 
 ## Optional map overlays and 3D terrain

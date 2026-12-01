@@ -1058,6 +1058,133 @@ export const standaloneGpuSuite = defineDomSuite({
                 canvas: Math.round(document.querySelector('canvas.maplibregl-canvas')!.getBoundingClientRect().width),
             })), { description: 'canvas and viewport widths', timeoutMs: 5000, isReady: live => live.map === 1280 - 380 && live.canvas === live.map });
         },
+    }, {
+        name: 'the peaks panel resizes by drag and keyboard, keeps the map usable and remembers its width',
+        viewport: { width: 1280, height: 800 },
+        stub: { settings: { peakMapPanelWidth: 500 } },
+        async run(context) {
+            const { page } = context;
+            await prepare(context);
+            await context.open('/dist/map/peak-map.html');
+            await page.getByRole('button', { name: 'Load map' }).click();
+            await page.getByRole('link', { name: '© Esri' }).waitFor();
+            const splitter = page.getByRole('separator', { name: 'Resize peaks and planning' });
+            const rail = page.locator('#map-peak-rail');
+            const canvas = page.locator('canvas.maplibregl-canvas');
+            const widths = () => page.evaluate(() => ({
+                rail: Math.round(document.querySelector('#map-peak-rail')!.getBoundingClientRect().width),
+                map: Math.round(document.querySelector('.map-viewport')!.getBoundingClientRect().width),
+                canvas: Math.round(document.querySelector('canvas.maplibregl-canvas')!.getBoundingClientRect().width),
+                now: Number(document.querySelector('[role=separator]')!.getAttribute('aria-valuenow')),
+            }));
+            // MapLibre follows the viewport, and the separator reports the panel it controls.
+            const settle = (panel: number, label: string) => waitForCondition(widths, {
+                description: label, timeoutMs: 5000, isReady: live => live.rail === panel && live.canvas === live.map && live.now === panel,
+            });
+            const saved = () => page.evaluate(() => ((globalThis as unknown as { __bpbDomTier: { messages: { type?: string; patch?: Record<string, unknown> }[] } })
+                .__bpbDomTier.messages.filter(message => message.type === 'SETTINGS_PATCH' && 'peakMapPanelWidth' in (message.patch ?? {}))
+                .map(message => message.patch!.peakMapPanelWidth)));
+            // Key presses may save intermediate widths; only the last write and what was never written matter.
+            const savedLast = (value: number | null) => waitForCondition(saved, {
+                description: 'last saved width ' + value, timeoutMs: 5000, isReady: values => values.length > 0 && values.at(-1) === value,
+            });
+            await settle(500, 'the stored width');
+            assert.equal(await splitter.getAttribute('aria-controls'), 'map-peak-rail');
+            assert.equal(await splitter.getAttribute('aria-valuemax'), String(1280 - 320));
+            assert.equal(await splitter.getAttribute('aria-valuemin'), '320');
+
+            const drag = async (from: number, to: number) => {
+                const box = (await splitter.boundingBox())!;
+                const x = box.x + box.width / 2, y = box.y + box.height / 2;
+                await page.mouse.move(x, y);
+                await page.mouse.down();
+                await page.mouse.move(x + (to - from) / 2, y, { steps: 3 });
+                await page.mouse.move(x + to - from, y, { steps: 3 });
+                return y;
+            };
+            await drag(0, -100);
+            await page.mouse.up();
+            await settle(600, 'after dragging 100 px left');
+            await savedLast(600);
+            assert.equal(await page.locator('.bpb-layout-menu:not([hidden])').count(), 0, 'a drag does not open the options menu');
+
+            // Escape during a drag puts the panel back and saves nothing.
+            await drag(0, 150);
+            await settle(450, 'mid-drag');
+            await page.keyboard.press('Escape');
+            await page.mouse.up();
+            await settle(600, 'after a cancelled drag');
+
+            await splitter.press('ArrowRight');
+            await settle(584, 'ArrowRight');
+            await splitter.press('Shift+ArrowLeft');
+            await settle(648, 'Shift+ArrowLeft');
+            await splitter.press('Home');
+            await settle(320, 'Home');
+            // Presses faster than layout each count.
+            await page.keyboard.press('ArrowLeft');
+            await page.keyboard.press('ArrowLeft');
+            await settle(352, 'two quick presses');
+            await splitter.press('End');
+            await settle(960, 'End');
+            // Browser shortcuts pass through: only the plain press below moves it.
+            await splitter.press('Alt+ArrowLeft');
+            await splitter.press('ArrowRight');
+            await settle(944, 'Alt+ArrowLeft ignored');
+            await splitter.press('End');
+            await settle(960, 'End again');
+            await savedLast(960);
+            assert.equal((await saved()).includes(450), false, 'a cancelled drag is never saved');
+
+            // A narrower window keeps at least 320 px of map without losing the choice.
+            await page.setViewportSize({ width: 1000, height: 800 });
+            await settle(680, 'a narrower window');
+            assert.equal((await widths()).map, 320);
+            await page.setViewportSize({ width: 1280, height: 800 });
+            await settle(960, 'the window restored');
+
+            // The map stays interactive beside a wide panel.
+            await canvas.click({ button: 'right', position: { x: 160, y: 300 } });
+            const location = page.getByRole('dialog', { name: 'Map location' });
+            await location.waitFor();
+            // Pressing the divider does not dismiss the open point readout.
+            await drag(0, 40);
+            await page.mouse.up();
+            await settle(920, 'drag beside an open readout');
+            assert.equal(await location.count(), 1);
+            await page.keyboard.press('Escape');
+            await location.waitFor({ state: 'detached' });
+
+            // Keyboard and touch users reset from the options menu.
+            await splitter.press('Enter');
+            const automatic = page.getByRole('button', { name: 'Automatic width' });
+            await automatic.press('Enter');
+            await settle(380, 'menu reset');
+            await savedLast(null);
+            await splitter.press('End');
+            await settle(960, 'End before double-click');
+            await splitter.dblclick();
+            await settle(380, 'double-click reset');
+            await savedLast(null);
+
+            // Crossing into the narrow layout mid-drag ends the drag and leaves the map clickable.
+            await drag(0, -80);
+            await page.setViewportSize({ width: 600, height: 800 });
+            await splitter.waitFor({ state: 'detached' });
+            await page.mouse.up();
+            assert.equal(await page.locator('.map-resizing').count(), 0);
+            await page.setViewportSize({ width: 1280, height: 800 });
+            await settle(380, 'the cancelled drag after the breakpoint');
+            await canvas.click({ button: 'right', position: { x: 160, y: 300 } });
+            await location.waitFor();
+            await page.keyboard.press('Escape');
+
+            await page.getByRole('button', { name: 'Hide peaks and planning' }).click();
+            await splitter.waitFor({ state: 'detached' });
+            await rail.waitFor({ state: 'hidden' });
+            await page.getByRole('button', { name: 'Show peaks and planning' }).click();
+            await splitter.waitFor();
+        },
     }],
 });
 

@@ -28,9 +28,34 @@ html, body, #peak-map { margin: 0; block-size: 100%; min-block-size: 0; }
 .map-rail-toggle { margin-inline-start: auto; }
 .map-workspace {
     position: relative; display: grid; min-height: 0; min-width: 0; overflow: hidden;
-    grid-template-columns: minmax(0, 1fr) clamp(320px, 31vw, 380px);
+    grid-template-columns: minmax(0, 1fr) var(--panel-width, clamp(320px, 31vw, 380px));
     grid-template-rows: minmax(0, 1fr);
 }
+/* Straddles the panel's border, reaching 6 px into the map: map controls sit 8 px inside its edge. */
+.map-splitter {
+    position: absolute; z-index: 6; grid-area: 1 / 2; inset-block: 0; inset-inline-start: -6px; inline-size: 12px;
+    display: grid; place-items: center; margin: 0; padding: 0; border: 0; border-radius: 0; background: transparent;
+    font: inherit; color: inherit; cursor: col-resize; touch-action: none;
+}
+#peak-map .map-splitter:focus-visible { outline-offset: -2px; }
+.map-splitter::before {
+    content: ''; position: absolute; inset-block: 0; inset-inline-start: 5px; inline-size: 2px;
+    background: var(--link); opacity: 0; transition: opacity .12s;
+}
+.map-splitter::after {
+    content: ''; inline-size: 6px; block-size: 36px; border-radius: 3px;
+    background: var(--card); border: 1px solid color-mix(in srgb, var(--sub) 55%, var(--border)); box-shadow: 0 1px 3px #0002;
+}
+.map-splitter:is(:hover, :focus-visible)::before, .map-resizing .map-splitter::before { opacity: 1; }
+.map-splitter:is(:hover, :focus-visible)::after, .map-resizing .map-splitter::after { border-color: var(--link); }
+.map-resizing { cursor: col-resize; user-select: none; }
+.map-resizing :is(.map-canvas, .peak-rail) { pointer-events: none; }
+/* A finger gets 24 px, the extra width on the panel side. */
+@media (pointer: coarse) { .map-splitter { inline-size: 24px; } .map-splitter::after { margin-inline-start: -12px; } }
+@media (prefers-reduced-motion: reduce) { .map-splitter::before { transition: none; } }
+/* The splitter's options menu sits above the map panels and follows the page theme. */
+html .bpb-layout-menu { z-index: 10008; background: var(--card); border-color: var(--border); font-size: .9rem; }
+html .bpb-layout-menu button { color: var(--text); min-height: 44px; }
 .map-workspace:is(.map-cold, .map-only) { grid-template-columns: minmax(0, 1fr); }
 .map-viewport {
     grid-area: 1 / 1; position: relative; min-width: 0; min-height: 0; overflow: hidden; container-type: size;

@@ -20,6 +20,8 @@
     import type { PlaceHit } from './place-search-model.ts';
     import type { PlaceSearchController } from './place-search.ts';
     import { provideFocusTargets, type FocusTargets } from './peak-map-focus.ts';
+    import { settingsSchema as Schema } from '../../settings/settings-schema.ts';
+    import { createSplitter } from '../../ui/splitter.ts';
 
     interface Props {
         readonly model: PeakMapState;
@@ -47,11 +49,12 @@
         readonly onSelectPeak: (id: number) => void;
         readonly onBack: () => void;
         readonly onToggleRail: () => void;
+        readonly onPanelWidth: (width: number | null) => Promise<unknown>;
         readonly onRevealSnow: () => void;
     }
     const { model, cards, search, focus: targets, onForecastHere, onPlaceForecast, onCloseForecast, onHost, controls, onLoad, onRetryMap, onRetryGraphics,
         onRetryPeaks, onRetryLive, onZoomToPeaks, onSearchHit, onSearchScope, onInspectPlace, onNearbySummit, onClear, onInspectMode,
-        onClosePoint, onSelectPeak, onBack, onToggleRail, onRevealSnow }: Props = $props();
+        onClosePoint, onSelectPeak, onBack, onToggleRail, onPanelWidth, onRevealSnow }: Props = $props();
 
     // The controller creates the registry once; components read it from context.
     provideFocusTargets(untrack(() => targets));
@@ -109,6 +112,59 @@
         : model.status === 'loading' ? 'Loading peak catalog…' : model.status === 'moving' ? 'Updating peaks in view…'
         : model.status === 'unavailable' ? 'Peak catalog unavailable.' : model.total ? count : graphicsUnavailable ? 'No mapped peaks near this location.' : 'No mapped peaks in this view.');
 
+    // The side panel's width. The stored choice follows this device; CSS keeps
+    // at least MAP_MIN px of map however the window changes afterwards.
+    const PANEL_MIN = Schema.BOUNDS.peakMapPanelWidth.min, MAP_MIN = 320;
+    // A choice shows at once and gives way to settings once its own write lands.
+    let draft = $state<number | null>();
+    let resizing = $state(false);
+    let saveTimer: number | undefined;
+    const storedWidth = $derived(model.settings?.peakMapPanelWidth ?? null);
+    const panelWidth = $derived(draft !== undefined ? draft : storedWidth);
+    const panelShown = $derived(!narrow && (model.authorized || !!model.place) && !model.mapOnly && !temporarilyCovered);
+    function savePanel() {
+        clearTimeout(saveTimer); saveTimer = undefined;
+        const sent = draft;
+        if (sent === undefined) return;
+        void onPanelWidth(sent).then(() => { if (draft === sent && saveTimer === undefined) draft = undefined; }, () => {});
+    }
+    function panelResize(handle: HTMLElement) {
+        const space = workspace!, panel = rail!;
+        const width = () => Math.round(panel.getBoundingClientRect().width);
+        let before: number | null | undefined;
+        const splitter = createSplitter({
+            handle,
+            value: width(),
+            bounds: () => ({ min: PANEL_MIN, max: Math.max(PANEL_MIN, Math.min(Schema.BOUNDS.peakMapPanelWidth.max, space.clientWidth - MAP_MIN)) }),
+            // The panel is on the right, so dragging right narrows it.
+            perPixel: () => -1,
+            apply(value) { draft = Math.round(value); },
+            begin() { before = draft; },
+            restore() { draft = before; },
+            commit(value, source) {
+                draft = value === null ? null : Math.round(value);
+                clearTimeout(saveTimer); saveTimer = undefined;
+                if (source === 'key') saveTimer = window.setTimeout(savePanel, 400); else savePanel();
+            },
+            reset() { draft = null; return untrack(() => width()); },
+            step: 16, bigStep: 64,
+            valueText: value => `${Math.round(value)} pixels wide`,
+            menu: { label: 'Panel width', reset: 'Automatic width', actions: [
+                { label: 'Wider map', delta: -64 }, { label: 'Wider peaks panel', delta: 64 },
+            ] },
+            resizingClass: 'map-resizing', resizingTarget: space,
+        });
+        // Follow layout: window resizes, the automatic width, another tab's choice.
+        const observer = new ResizeObserver(() => splitter.set(width()));
+        observer.observe(panel); observer.observe(space);
+        const watch = new MutationObserver(() => { resizing = space.classList.contains('map-resizing'); });
+        watch.observe(space, { attributes: true, attributeFilter: ['class'] });
+        return () => {
+            observer.disconnect(); watch.disconnect(); splitter.dispose(); resizing = false;
+            if (document.activeElement === handle || document.activeElement === document.body) targets.focus('panelToggle');
+        };
+    }
+
     onMount(() => {
         const query = matchMedia(NARROW_LAYOUT);
         const update = () => {
@@ -133,6 +189,7 @@
         document.addEventListener('bpb-map-panel-open', openOtherPanel);
         window.addEventListener('pagehide', hideSearch);
         return () => {
+            if (saveTimer !== undefined) savePanel();
             query.removeEventListener('change', update);
             document.removeEventListener('pointerdown', outsideSearch, true);
             document.removeEventListener('bpb-map-panel-open', openOtherPanel);
@@ -236,7 +293,8 @@
     </div>
     {#if ready}
         <button type="button" class="map-button icon-button map-rail-toggle" aria-controls="map-peak-rail" aria-expanded={!model.mapOnly}
-            aria-label={model.mapOnly ? 'Show peaks and planning' : 'Hide peaks and planning'} title={model.mapOnly ? 'Show peaks and planning' : 'Hide peaks and planning'} onclick={onToggleRail}>
+            aria-label={model.mapOnly ? 'Show peaks and planning' : 'Hide peaks and planning'} title={model.mapOnly ? 'Show peaks and planning' : 'Hide peaks and planning'} onclick={onToggleRail}
+            {@attach targets.register('panelToggle')}>
             <svg viewBox="0 0 24 24" width="21" height="21" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.6">
                 <rect x="3" y="5" width="18" height="14" rx="2"/><path d="M14 5v14M17 9h1M17 12h1"/>
             </svg>
@@ -251,7 +309,8 @@
 {/snippet}
 
 <main bind:this={workspace} class="map-workspace" class:map-cold={!model.authorized && !model.place}
-    class:map-only={model.mapOnly && !temporarilyCovered} class:map-search-open={searchOpen}>
+    class:map-only={model.mapOnly && !temporarilyCovered} class:map-search-open={searchOpen} class:map-resizing={resizing}
+    style:--panel-width={panelWidth === null ? null : `clamp(${PANEL_MIN}px, ${panelWidth}px, calc(100% - ${MAP_MIN}px))`}>
     <MapViewport state={model} actions={controls} {onHost} {onLoad} onRetry={onRetryMap} {onRetryGraphics}>
         {#snippet tools()}
             <button type="button" class="map-button icon-button map-search-trigger" data-bpb-search-trigger
@@ -338,6 +397,10 @@
                 <p class="catalog-source"><a href="https://www.wikidata.org/wiki/Property:P3109" target="_blank" rel="noopener noreferrer">Wikidata peaks linked to Peakbagger</a><br>Coverage varies · {model.catalogDate}</p>
             {/if}
         </aside>
+    {/if}
+    {#if panelShown}
+        <button type="button" class="map-splitter" aria-controls="map-peak-rail" aria-label="Resize peaks and planning"
+            title="Drag to resize · click for options" {@attach targets.register('panelResize')} {@attach panelResize}></button>
     {/if}
     {#if model.inspection || model.choices.length}
         <div class="point-panel" {@attach targets.register('pointPanel')} role="dialog" aria-label={model.inspection ? 'Map location' : 'Peaks at this point'}

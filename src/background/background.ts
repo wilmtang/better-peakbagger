@@ -3639,7 +3639,7 @@ type DraftMap = Record<string, DraftRecord>;
             return failure.retryAt;
         },
     });
-    const peakMapSettings = new Set(['enable3dMap', 'mapLastLayer', 'bpbMapOverlayOpacityV1']);
+    const peakMapSettings = new Set(['enable3dMap', 'mapLastLayer', 'bpbMapOverlayOpacityV1', 'peakMapPanelWidth']);
     const isCustomMapSender = (sender: Sender | null | undefined) => isPeakbaggerSender(sender) || isPeakMapSender(sender);
     const isCustomOptionsParent = (value: unknown) => {
         try { const actual = new URL(value as string), expected = new URL(ext.runtime.getURL('options/options.html'));

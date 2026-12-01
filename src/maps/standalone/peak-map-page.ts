@@ -590,6 +590,8 @@ const island = mountIsland(PeakMapPage, { target: mount, props: {
         renderer?.namedPlace(null); overlays?.subjectChanged(); renderer?.setPeaks(state.peaks, null, state.status === 'ready'); render();
     },
     onToggleRail() { state.mapOnly = !state.mapOnly; render(); },
+    // The reply carries the saved settings, so the page need not wait for the change event.
+    onPanelWidth: (width: number | null) => settings.set({ peakMapPanelWidth: width }).then(apply),
     onRevealSnow() { closePoint({ repaint: false }); state.weatherPoint = null; state.mapOnly = false; render(); },
 } });
 
@@ -610,7 +612,8 @@ const hide = () => {
 document.addEventListener('visibilitychange', hide);
 const dismissOutside = (event: Event) => {
     if (!state.inspection && !state.choices.length || matchMedia(NARROW_LAYOUT).matches) return;
-    if (focus.contains('searchTrigger', event.target) || focus.contains('searchPanel', event.target)) return;
+    if (focus.contains('searchTrigger', event.target) || focus.contains('searchPanel', event.target)
+        || focus.contains('panelResize', event.target)) return;
     if (focus.get('pointPanel') && !focus.contains('pointPanel', event.target)) closePoint();
 };
 document.addEventListener('pointerdown', dismissOutside, true);

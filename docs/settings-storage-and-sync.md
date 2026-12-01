@@ -118,12 +118,13 @@ that project's separate transfer.
 
 ## Device settings and other local preferences
 
-The versioned device record contains these ten schema-owned values:
+The versioned device record contains these eleven schema-owned values:
 
 | Group | Exact keys | Policy |
 | --- | --- | --- |
 | Ascent map dimensions (2) | `mapViewportWidth`, `mapViewportHeight` | Retain per-device sizing |
 | Terrain cache budget (1) | `terrainCacheLimitMb` | Retain per-device capacity; actual tiles stay local |
+| Standalone map panel width (1) | `peakMapPanelWidth` | Retain per-device layout; `null` follows the window; never transferred |
 | Ascent/report GitHub backup (3) | `enableGithubBackup`, `autoGithubBackup`, `removeGithubBackupOnDelete` | Default off; `autoGithubBackup` follows `enableGithubBackup`; disabling backup clears deletion mirroring |
 | Companion automatic backups (3) | `autoSettingsBackup`, `autoFavoritesBackup`, `autoPhotoLibraryBackup` | Independent, default off on new devices |
 | Instagram loading (1) | `loadInstagramAutomatically` | Default off; only this device may opt into provider contact without a per-post click |

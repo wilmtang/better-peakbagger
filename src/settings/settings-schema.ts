@@ -69,6 +69,7 @@ const BOUNDS = {
     viewportWidth: { min: 320, max: 4096 },
     viewportHeight: { min: 240, max: 720 },
     terrainCacheLimitMb: { min: 0, max: 2048 },
+    peakMapPanelWidth: { min: 320, max: 1600 },
     reportImageWidth: { min: 64, max: 1600 },
     garminCheckHours: { min: 0, max: 168 },
     garminRecentDays: { min: 1, max: 365 }
@@ -148,6 +149,8 @@ const DEFAULTS = {
     mapRouteCasingColor: ROUTE_STYLE.casingColor, mapRouteCasingWidth: ROUTE_STYLE.casingWidth,
     mapViewportWidth: VIEWPORT.width, mapViewportHeight: VIEWPORT.height,
     terrainCacheLimitMb: 512,
+    // The standalone peak map's side panel, in CSS px; null follows the window.
+    peakMapPanelWidth: null as number | null,
     rememberMapLayer: false, mapLastLayer: '',
     mapProviderOrder: MAP_PROVIDERS,
     mapProvidersEnabled: MAP_PROVIDERS,
@@ -169,10 +172,10 @@ const DEFAULTS = {
 };
 
 // These values describe this installation, never another device.
-const DEVICE_KEYS = Object.freeze(['mapViewportWidth', 'mapViewportHeight', 'terrainCacheLimitMb',
+const DEVICE_KEYS = Object.freeze(['mapViewportWidth', 'mapViewportHeight', 'terrainCacheLimitMb', 'peakMapPanelWidth',
     'enableGithubBackup', 'autoGithubBackup', 'removeGithubBackupOnDelete',
     'autoSettingsBackup', 'autoFavoritesBackup', 'autoPhotoLibraryBackup', 'loadInstagramAutomatically']);
-const TRANSFER_KEYS = Object.freeze(DEVICE_KEYS.filter(key => !['mapViewportWidth', 'mapViewportHeight', 'terrainCacheLimitMb'].includes(key)));
+const TRANSFER_KEYS = Object.freeze(DEVICE_KEYS.filter(key => !['mapViewportWidth', 'mapViewportHeight', 'terrainCacheLimitMb', 'peakMapPanelWidth'].includes(key)));
 const PERSONAL_KEYS = Object.freeze(Object.keys(DEFAULTS).filter(key => key.startsWith('bpb')));
 const PORTABLE_KEYS = Object.freeze(Object.keys(DEFAULTS).filter(key => !DEVICE_KEYS.includes(key)));
 
@@ -245,6 +248,9 @@ const viewportHeight = (value: unknown) =>
 
 const terrainCacheLimitMb = (value: unknown) => clampInteger(
     value, BOUNDS.terrainCacheLimitMb.min, BOUNDS.terrainCacheLimitMb.max, DEFAULTS.terrainCacheLimitMb
+);
+const peakMapPanelWidth = (value: unknown) => value == null ? null : clampInteger(
+    value, BOUNDS.peakMapPanelWidth.min, BOUNDS.peakMapPanelWidth.max, null
 );
 const reportImageWidth = (value: unknown) => value === null ? null : clampInteger(
     value, BOUNDS.reportImageWidth.min, BOUNDS.reportImageWidth.max, DEFAULTS.reportImageWidth
@@ -321,6 +327,7 @@ const clean = (raw: unknown): typeof DEFAULTS => {
     s.mapViewportWidth = viewportWidth(s.mapViewportWidth);
     s.mapViewportHeight = viewportHeight(s.mapViewportHeight);
     s.terrainCacheLimitMb = terrainCacheLimitMb(s.terrainCacheLimitMb);
+    s.peakMapPanelWidth = peakMapPanelWidth(s.peakMapPanelWidth);
     if (typeof s.rememberMapLayer !== 'boolean') s.rememberMapLayer = DEFAULTS.rememberMapLayer;
     if (!MAP_LAYERS.has(s.mapLastLayer as string)) s.mapLastLayer = DEFAULTS.mapLastLayer;
     const beta = betaDefinitionFromSettings(s);
@@ -383,6 +390,7 @@ const API = {
     viewportHeight,
     viewportSizeFromSettings,
     terrainCacheLimitMb,
+    peakMapPanelWidth,
     reportImageWidth
 };
 

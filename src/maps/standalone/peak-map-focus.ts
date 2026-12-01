@@ -9,7 +9,7 @@ import { getContext, setContext } from 'svelte';
 
 export type FocusTargetName =
     | 'viewport' | 'graphicsRetry' | 'basemap' | 'basemapRetry' | 'terrain' | 'compass'
-    | 'searchTrigger' | 'searchPanel' | 'inspectMode' | 'pointPanel' | 'locationWeather';
+    | 'searchTrigger' | 'searchPanel' | 'inspectMode' | 'pointPanel' | 'locationWeather' | 'panelResize' | 'panelToggle';
 
 export function createFocusTargets() {
     const targets = new Map<FocusTargetName, HTMLElement>();

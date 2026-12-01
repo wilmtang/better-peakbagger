@@ -333,3 +333,15 @@ test('the toolbar count choice is a portable boolean that defaults on', () => {
     assert.equal(Schema.clean({ showInboxToolbarCount: false }).showInboxToolbarCount, false);
     assert.equal(Schema.clean({ showInboxToolbarCount: 'no' }).showInboxToolbarCount, true);
 });
+
+test('the standalone map panel width is a bounded device-local choice that follows the window by default', () => {
+    assert.equal(Schema.DEFAULTS.peakMapPanelWidth, null);
+    assert.equal(Schema.clean({}).peakMapPanelWidth, null);
+    assert.equal(Schema.clean({ peakMapPanelWidth: 'wide' }).peakMapPanelWidth, null);
+    assert.equal(Schema.clean({ peakMapPanelWidth: 10 }).peakMapPanelWidth, Schema.BOUNDS.peakMapPanelWidth.min);
+    assert.equal(Schema.clean({ peakMapPanelWidth: 99999 }).peakMapPanelWidth, Schema.BOUNDS.peakMapPanelWidth.max);
+    assert.equal(Schema.clean({ peakMapPanelWidth: 455.6 }).peakMapPanelWidth, 455);
+    assert(Schema.DEVICE_KEYS.includes('peakMapPanelWidth'));
+    assert(!Schema.TRANSFER_KEYS.includes('peakMapPanelWidth'), 'another screen never inherits it');
+    assert(!Schema.PORTABLE_KEYS.includes('peakMapPanelWidth'));
+});

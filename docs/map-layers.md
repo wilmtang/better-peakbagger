@@ -13,6 +13,11 @@ north and tilt. Switch between 2D and 3D without changing the selected summit
 or overlay settings. Right-click a point in either mode, or choose **Inspect
 point** and tap. The point readout uses the active layers and their coverage.
 
+Drag the divider between the map and **Peaks and planning** to resize the
+panel, or focus it and use the arrow keys, Home and End. Click it for wider-map,
+wider-panel and **Automatic width** choices. The width is kept on this device,
+and the map always keeps at least 320 pixels.
+
 **Retry map** reopens the map after a graphics failure. **Go to coordinates**,
 nearby peaks and their planning cards also work while graphics are unavailable.
 The [standalone map privacy section](../PRIVACY.md#standalone-peak-map) describes
