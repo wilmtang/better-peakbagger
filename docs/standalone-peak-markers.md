@@ -56,9 +56,11 @@ The viewport and live results stay in memory. Changing the view keeps the
 previous reply’s live-only dots that remain in view until the new view’s
 reply replaces them, so a pan, resize or rail toggle does not blink them
 off. Carried dots expire ten minutes after their reply, when the view
-zooms below the dot threshold, and when Peakbagger asks for verification.
-An open summit detail remains available. A blocked, empty, or invalid
-reply leaves the bundled dots and any carried live dots in place.
+zooms below the dot threshold, and when Peakbagger asks for verification;
+a reply older than ten minutes is also fetched again for its own view, for
+example after returning to a cached page. An open summit detail remains
+available. A rate-limited, empty, or invalid reply leaves the bundled dots
+and any carried live dots in place.
 The renderer draws both sources through the same marker, list and selection
 paths. Live dots are not a point-inspection layer: the feed lists summits in
 a box and has no reading for a clicked point, so right-click keeps the

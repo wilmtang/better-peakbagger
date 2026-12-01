@@ -29,14 +29,15 @@ interface Options {
     onPeaks: (peaks: PeakList) => void;
     render: () => void;
     now?: () => number;
-    // Tests replace the DOMParser-backed reply merge.
+    // Tests replace the DOMParser-backed reply merge and shorten the carry.
     merge?: typeof mergeLivePeaks;
+    carryMs?: number;
 }
 
-export function createLivePeaks({ state, send, catalog, view, canRequest, onPeaks, render, now = Date.now, merge = mergeLivePeaks }: Options) {
+export function createLivePeaks({ state, send, catalog, view, canRequest, onPeaks, render, now = Date.now, merge = mergeLivePeaks, carryMs = LIVE_CARRY_MS }: Options) {
     let timer: number | undefined, request: string | null = null;
     let attempted = '', cooldownRecheck = '', preferTab = false;
-    let recheckTimer: number | undefined, recheckTries = 0;
+    let recheckTimer: number | undefined, recheckTries = 0, expiryTimer: number | undefined;
     let last: { key: string; value: PeakList; at: number } | null = null;
     const cooldown = createRetryCooldown(active => {
         state.liveLimited = active;
@@ -58,6 +59,26 @@ export function createLivePeaks({ state, send, catalog, view, canRequest, onPeak
         attempted = '';
         queue(current, false, 350, () => { cooldownRecheck = viewKey(current); });
         if (timer === undefined && request === null && recheckTries++ < 10) recheckTimer = window.setTimeout(recheck, 500);
+    }
+
+    function forgetReply() {
+        clearTimeout(expiryTimer); expiryTimer = undefined;
+        last = null; attempted = '';
+    }
+
+    // Carried dots on a view that never repaints still leave on time; the
+    // view keeps its bundled peaks and is not fetched again by this timer.
+    function expireCarried() {
+        if (!last || expiryTimer !== undefined) return;
+        expiryTimer = window.setTimeout(() => {
+            expiryTimer = undefined;
+            const current = view();
+            if (!last || current && last.key === viewKey(current)) return;
+            last = null;
+            const local = current && catalog()?.inView(current.bounds);
+            if (local && state.liveVisible) onPeaks(local);
+            render();
+        }, Math.max(0, last.at + carryMs - now() + 1));
     }
 
     function cancel() {
@@ -107,6 +128,7 @@ export function createLivePeaks({ state, send, catalog, view, canRequest, onPeak
                 const value = bundled && merge(bundled, peaks.has, current, reply.documents);
                 if (value) {
                     preferTab = reply.viaTab === true; cooldownRecheck = '';
+                    clearTimeout(expiryTimer); expiryTimer = undefined;
                     last = { key, value, at: now() }; state.liveState = 'ready';
                     onPeaks(value); render(); return;
                 }
@@ -115,7 +137,7 @@ export function createLivePeaks({ state, send, catalog, view, canRequest, onPeak
                 // Peakbagger wants a fresh check: stop carrying earlier dots.
                 preferTab = true; state.liveState = 'verify';
                 const local = last && catalog()?.inView(current.bounds);
-                last = null;
+                clearTimeout(expiryTimer); expiryTimer = undefined; last = null;
                 if (local) onPeaks(local);
             } else if (reply?.kind === 'limited') {
                 state.liveState = 'limited'; cooldown.set(reply.retryAt);
@@ -141,15 +163,18 @@ export function createLivePeaks({ state, send, catalog, view, canRequest, onPeak
         peaksFor(current: LivePeakViewport, next: PeakList): PeakList {
             const peaks = catalog();
             if (!last || !peaks) return next;
+            // An expired reply is dropped even for its own view, so returning
+            // to a cached page fetches again instead of showing old dots.
+            if (now() - last.at > carryMs) { forgetReply(); return next; }
             if (last.key === viewKey(current)) return last.value;
-            if (now() - last.at > LIVE_CARRY_MS) { last = null; return next; }
+            expireCarried();
             return carryLivePeaks(next, last.value.peaks, peaks.has, current.bounds);
         },
         isCurrent: (current: LivePeakViewport) => last?.key === viewKey(current),
         // Zooming out or losing graphics ends the carried supplement.
-        forget() { cancel(); last = null; attempted = ''; },
+        forget() { cancel(); forgetReply(); },
         suspend() { cancel(); cooldown.suspend(); },
         resume() { cooldown.resume(); },
-        dispose() { cancel(); cooldown.dispose(); },
+        dispose() { cancel(); clearTimeout(expiryTimer); cooldown.dispose(); },
     };
 }

@@ -74,3 +74,43 @@ test('a cooldown recheck waits out a briefly busy map instead of being lost', as
         await waitForCondition(() => state.liveState === 'unavailable', { description: 'recheck reply', timeoutMs: 3000, intervalMs: 5 });
     } finally { live.dispose(); }
 });
+
+test('an expired reply is refetched for its own view and carried dots leave without a repaint', async () => {
+    const state: Pick<PeakMapState, 'liveVisible' | 'livePending' | 'liveLimited' | 'liveState' | 'status'> = {
+        liveVisible: true, livePending: false, liveLimited: false, liveState: 'idle', status: 'ready',
+    };
+    let clock = 5_000_000, view = at(-121.85), sent = 0;
+    const painted: number[][] = [];
+    const live = createLivePeaks({
+        state, view: () => view, catalog: () => catalog, canRequest: () => true, render() {}, now: () => clock, carryMs: 200,
+        send: async message => {
+            if ((message as { type: string }).type.endsWith('CANCEL')) return { kind: 'cancelled' };
+            sent++;
+            return sent === 1 ? { kind: 'ready', documents: ['fixture'], viaTab: false } : { kind: 'unavailable' };
+        },
+        onPeaks(value) { painted.push(value.peaks.map(peak => peak.id)); },
+        merge: bundled => ({ peaks: [...bundled.peaks, livePeak], total: bundled.total + 1 }),
+    });
+    try {
+        live.queue(view, false, 0);
+        await waitForCondition(() => state.liveState === 'ready', { description: 'first reply', timeoutMs: 3000, intervalMs: 5 });
+        const own = catalog.inView(view.bounds)!;
+        live.queue(view, false, 0);
+        assert.equal(sent, 1, 'a fresh reply is not fetched again for its view');
+        clock += 201;
+        assert.deepEqual(live.peaksFor(view, own).peaks.map(peak => peak.id), [2296], 'an expired reply is dropped for its own view');
+        live.queue(view, false, 0);
+        await waitForCondition(() => sent === 2, { description: 'refetch after expiry', timeoutMs: 3000, intervalMs: 5 });
+
+        // A carried view that never repaints still drops the old dots on time.
+        clock = 9_000_000; sent = 0; view = at(-121.85); live.viewChanged();
+        live.queue(view, false, 0);
+        await waitForCondition(() => state.liveState === 'ready', { description: 'second ready reply', timeoutMs: 3000, intervalMs: 5 });
+        view = at(-121.83); live.viewChanged();
+        assert.deepEqual(live.peaksFor(view, catalog.inView(view.bounds)!).peaks.map(peak => peak.id), [2296, -9]);
+        const before = painted.length;
+        clock += 201;
+        await waitForCondition(() => painted.length > before, { description: 'carried dots expire', timeoutMs: 3000, intervalMs: 5 });
+        assert.deepEqual(painted.at(-1), [2296]);
+    } finally { live.dispose(); }
+});
