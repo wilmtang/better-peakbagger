@@ -13,6 +13,11 @@
   — early store readiness, permanent capture evidence, exact package promotion,
   parallel browser checks and a protected post-upload Chrome checkpoint.
 
+- [Shared map engine and raster basemap catalog](shared-map-engine.md)
+  — design reviewed and revised; implementation not started. One basemap
+  catalog, a MapLibre engine for the 3D frame, the standalone map and the vector
+  frame, and OpenTopoMap plus EOX cloud-free satellite on the standalone map.
+
 - [Repository follow-up ledger](follow-ups.md)
   — the single list of what completed audits left open: the development-only
   `picomatch` advisory, Garmin distribution review, instrumented F5 and single-pass
