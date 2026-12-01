@@ -9,7 +9,7 @@ import { settingsSchema as Schema } from '../../src/settings/settings-schema.ts'
 import { readSnowDepthLegend } from '../../src/maps/snow-depth.ts';
 import { readFile } from 'node:fs/promises';
 import { SnowDepthLayer, PublicLandLayer, SlopeLayer, snowDepthPointReading,
-    POINT_INSPECTION_DECISIONS, inspectionContext, createInspectionLayers } from '../../src/maps/map-layer-inspection.ts';
+    POINT_INSPECTION_DECISIONS, ServiceBusyError, inspectionContext, createInspectionLayers } from '../../src/maps/map-layer-inspection.ts';
 import type { LayerInspectionContext, InspectionPoint, InspectableMapLayer, LayerReading } from '../../src/maps/map-layer-inspection.ts';
 import { createMapLayerControl } from '../../src/maps/map-layer-control.ts';
 import { createMapLocationMenu } from '../../src/maps/map-location-menu.ts';
@@ -140,7 +140,7 @@ test('deadline, cancellation, body bound and 429 cooldown cover the entire point
     let count = 0;
     const limited = new SnowDepthLayer(async () => { count++; return new Response('', {status: 429, headers: {'retry-after': '120'}}); });
     await assert.rejects(limited.rightClick(point, context(), signal()), /Service busy/);
-    await assert.rejects(limited.rightClick(point, context(), signal()), /Service busy/); assert.equal(count, 1);
+    await assert.rejects(limited.rightClick(point, context(), signal()), ServiceBusyError); assert.equal(count, 1);
     const oversized = new SnowDepthLayer(async () => json({data: 'x'.repeat(70_000)}));
     await assert.rejects(oversized.rightClick(point, context(), signal()), /large|limit/i);
 });

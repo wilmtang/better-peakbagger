@@ -8,6 +8,12 @@ import { SNOW_DEPTH_SERVICE, SNOW_DEPTH_BOUNDS } from './snow-depth.ts';
 import { landCoverage, AB_LAND_SERVICE } from './canadian-land.ts';
 import { US_LAND_SERVICE } from './map-overlay-providers.ts';
 
+// A point query refused by a known cooldown or rate limit. Readers check the
+// type, not the message text.
+export class ServiceBusyError extends Error {
+    constructor() { super('Service busy'); this.name = 'ServiceBusyError'; }
+}
+
 export interface InspectionPoint { latitude: number; longitude: number; x: number; y: number; }
 export interface LayerLegendEntry { label: string; color?: string; image?: string; value?: string; }
 export interface LayerStatus {
@@ -76,7 +82,7 @@ abstract class QueryLayer implements InspectableMapLayer {
     }
     abstract rightClick(point: InspectionPoint, context: LayerInspectionContext, signal: AbortSignal): Promise<LayerReading>;
     protected async json(url: URL, context: LayerInspectionContext, signal: AbortSignal, point: InspectionPoint): Promise<JsonRecord> {
-        if (Math.max(this.retryAt, context.statuses[this.id]?.retryAt || 0) > Date.now()) throw new Error('Service busy');
+        if (Math.max(this.retryAt, context.statuses[this.id]?.retryAt || 0) > Date.now()) throw new ServiceBusyError();
         if (!this.applicable(context, point)) throw new Error('Layer is not applicable');
         const deadline = requestDeadline.createRequestDeadline(this.timeoutMs);
         let rejectCancel: (reason: Error) => void = () => {};
@@ -94,7 +100,7 @@ abstract class QueryLayer implements InspectableMapLayer {
             signal.throwIfAborted();
             if (response.status === 429) {
                 this.retryAt = rateLimitError(this.label, response).retryAt || Date.now() + 300000;
-                throw new Error('Service busy');
+                throw new ServiceBusyError();
             }
             if (!response.ok || !/json|text\/plain/i.test(response.headers.get('content-type') || '')) throw new Error('Point data unavailable');
             const result: unknown = JSON.parse(await run(readBoundedResponseText(response,

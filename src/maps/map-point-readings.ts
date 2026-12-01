@@ -1,7 +1,7 @@
 // Copyright (C) 2026 wilmtang <wilm.tang@outlook.com>
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-import type { InspectableMapLayer, InspectionPoint, LayerInspectionContext, LayerReading } from './map-layer-inspection.ts';
+import { ServiceBusyError, type InspectableMapLayer, type InspectionPoint, type LayerInspectionContext, type LayerReading } from './map-layer-inspection.ts';
 
 export type ElevationReading =
     | { kind: 'loading' | 'unavailable' | 'limited' }
@@ -35,7 +35,7 @@ export function prepareMapPointReadings(point: InspectionPoint, context: LayerIn
                 void Promise.resolve().then(() => layer.rightClick(point, context!, signal)).then(
                     reading => deliverLayer(layer, reading),
                     (error: unknown) => deliverLayer(layer, {
-                        value: error instanceof Error && error.message === 'Service busy' ? 'Service busy' : 'Unavailable',
+                        value: error instanceof ServiceBusyError ? 'Service busy' : 'Unavailable',
                         detail: 'Point information could not be loaded. Close and inspect the point again to retry.',
                     }),
                 );
