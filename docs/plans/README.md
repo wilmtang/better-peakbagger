@@ -1,8 +1,8 @@
 # Active plans
 
 - [Codebase size and redundancy reduction](codebase-reduction-2026-11-13.md)
-  — all phases implemented; phase 5's prose cuts await owner review, and ten
-  verifiers that already failed before phase 2 need separate work; see its ledger.
+  — all phases implemented; phase 5's prose cuts await owner review. The
+  [follow-up ledger](follow-ups.md#engineering-follow-ups) tracks outstanding verifier failures.
 
 - [November 11 bugs, performance, engineering and UX audit](codebase-audit-2026-11-11.md)
   — 18 findings, remediated and reviewed except where its ledger says otherwise
@@ -20,11 +20,8 @@
   EOX satellite (reviewed; not started). Owner decisions are recorded at its top.
 
 - [Repository follow-up ledger](follow-ups.md)
-  — the single list of what completed audits left open: the development-only
-  `picomatch` advisory, Garmin distribution review, instrumented F5 and single-pass
-  CI watch items, hosted `release.yml` and Dependabot auto-merge validation, and
-  manual release checks.
-
+  — outstanding browser verifier failures, the Garmin distribution review, and
+  checks that need live providers, native browser controls or physical input.
 
 - [Modern stack adoption with legacy compatibility](modern-stack-adoption.md)
   — TypeScript conversion and jsdom retirement are complete locally. Vite
@@ -70,8 +67,7 @@ Historical weather records are consolidated in the
 - [Standalone map audit, 2026-11-30](https://github.com/wilmtang/better-peakbagger/blob/30b0c99115a3e8fe8ea9c7a32f6266f0a753f7f8/docs/plans/standalone-map-audit-2026-11-30.md)
   — UX, UI and engineering fixes after outdoor place search: live-dot carry
   and expiry, search ranking and classification, focus handoff, touch targets,
-  tab-switch readouts and the extracted live supplement. Open: steep-tilt and
-  Firefox recheck-timing proof gaps.
+  tab-switch readouts and the extracted live supplement.
 - [Standalone peak map and parity audit](https://github.com/wilmtang/better-peakbagger/blob/335bf720af24fc9c39574c2551f4d0e3d5edcf08/docs/plans/standalone-peak-map.md)
   — one WebGL 2 renderer, Svelte controls and planning cards. Includes the
   design mocks, rendered evidence and the parity closure ledger.

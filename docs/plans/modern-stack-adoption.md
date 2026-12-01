@@ -66,7 +66,7 @@ hosted and store verification remains in the release checklist.
 | Milestone | Status | Where it stands |
 | --- | --- | --- |
 | M0 | Done | Strict browser and Node checking, TS lint scopes, adoption policy in hooks/CI/release, and shared discovery for all seven source guards. |
-| M1 | Done | `c1ba9599` (JSON privacy scan), `6e4a3041` (`.mts` script inventory), `01616f47` (`minimatch` removal), `a9de7d7b` (`npm run audit:ci` dev classification). Upstream removed `deepmerge`, leaving zero production advisories; only the unpatched dev-only `picomatch` chain remains in the [follow-up ledger](follow-ups.md). |
+| M1 | Done | `c1ba9599` (JSON privacy scan), `6e4a3041` (`.mts` script inventory), `01616f47` (`minimatch` removal), `a9de7d7b` (`npm run audit:ci` dev classification). Upstream removed `deepmerge`. The December 1 npm audit no longer reported a `picomatch` advisory. |
 | M2 | Done | `src/ui/latest-read.ts` (`730c7039`) and `src/ui/page-lifecycle.ts` (`7d916b3d`) are converted with focused and real-browser verification. |
 | M3 | Done | `scripts/build-config.mts` (`bc5fa3b3`) and `scripts/build.mts` (`8d4590ef`) are converted; `watchAll` (`17606ac8`) watches all `AUTHORED_SOURCE_ROOTS` and copied asset roots/files with deduplicated recursive watches and disposable-fixture regression coverage. |
 | M4 | Done | [unit-settings-contract.ts](../../options/unit-settings-contract.ts) defines the Units projection, allowlisted patch and `save`/`populate` interface; [settings-patch-route.ts](../../options/settings-patch-route.ts) declares the `SETTINGS_PATCH` request and reply shapes around the unchanged `settings.js`, pinned by tests; no production caller uses that adapter until `options/options.ts` converts (M7). `options/unit-settings.ts` is converted. Pinned by [unit-settings-route.test.mts](../../test/options/unit-settings-route.test.mts). |
@@ -155,9 +155,8 @@ nine moderate `minimatch` advisories removed, `a9de7d7b` dev-only audit
 classification). After the November 6 Node `24.22.2` baseline at `69c7a321`
 (`npm test` `3,874/3,874`), upstream removed vulnerable `deepmerge` from the
 `addons-linter` / `web-ext` chain, and full `npm test` reached `4,208/4,208` on
-Node `v26.13.1` (`f599ca20`); `npm audit --omit=dev` reports zero production
-advisories, leaving only the unpatched development-only `picomatch` advisory
-chain open in the [follow-up ledger](follow-ups.md).
+Node `v26.13.1` (`f599ca20`). At that point `npm audit --omit=dev` reported
+zero production advisories, and the development audit still listed `picomatch`.
 
 1. Register the existing snow-depth legend JSON fixture in the
    [privacy manifest](../../test/helpers/fixture-privacy-manifest.mts), with
