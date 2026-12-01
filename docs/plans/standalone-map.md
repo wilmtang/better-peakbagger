@@ -647,7 +647,7 @@ The shared spec fixes all of these:
   - position keys for unspaced words.
 
   The vectors record the spec's SHA-256, so a stale copy of either file fails
-  both test suites. The builder's tool `serving/tools/normalization_vectors.py`
+  both test suites. The builder's tool `serving/normalization_vectors.py`
   regenerates them. It refuses to write a file whose hand-written expectations
   disagree. The corpus expectations come from the implementation, so they guard
   against drift, not correctness. The extension tests also pin the search
