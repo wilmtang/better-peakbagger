@@ -262,7 +262,7 @@ export function createPeakMapRenderer(options: RendererOptions) {
             search.set({ coordinates: point ? [point.lon, point.lat] : null, summit: summit ? [summit.lon, summit.lat] : null, focus: !!source, padding: source ? searchPadding() : null });
         },
         zoom(delta: number) { map.jumpTo({ zoom: map.getZoom() + delta }); },
-        zoomToPeaks() { map.jumpTo({ zoom: PEAK_MAP_ZOOM }); },
+        zoomToPeaks() { map.jumpTo({ zoom: Math.max(map.getZoom(), PEAK_MAP_ZOOM) }); },
         north() { map.easeTo({ bearing: 0, pitch: 0, duration: matchMedia('(prefers-reduced-motion: reduce)').matches ? 0 : 600 }); },
         suspend() {
             active = false; startup.clear(); search.cancel(); map.stop(); basemaps.suspend(); terrain.reset();

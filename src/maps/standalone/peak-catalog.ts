@@ -58,17 +58,36 @@ export function readCatalogRow(value: unknown): CatalogRow | null {
     return [id, item, name, latitude, longitude, meters, prominence, unitedStates];
 }
 
+const MAX_QUERY_SPAN = 6;
+
 export function peakViewportBoxes(bounds: PeakBounds): PeakBounds[] {
     const { west, east, south, north } = bounds;
     const width = east < west && east >= -180 && west <= 180 ? east + 360 - west : east - west;
     if (![west, east, south, north].every(Number.isFinite)
-        || width <= 0 || width > 6 || north <= south || north - south > 6
+        || width <= 0 || width > MAX_QUERY_SPAN || north <= south || north - south > MAX_QUERY_SPAN
         || south < -MAP_MAX_LATITUDE - 1e-6 || north > MAP_MAX_LATITUDE + 1e-6) return [];
     const start = normalizeLongitude(west);
     const end = start + width;
     return end < 180
         ? [{ west: start, east: end, south, north }]
         : [{ west: start, east: 180, south, north }, { west: -180, east: end - 360, south, north }];
+}
+
+// A steep 3D tilt can show a far horizon wider than the 6° peak query. Keep
+// summit lookups to the part of the view within 3° of the camera center, so a
+// tilted view at summit scale still lists its nearby peaks.
+export function peakQueryBounds(bounds: PeakBounds, center: { lat: number; lon: number }): PeakBounds {
+    if (peakViewportBoxes(bounds).length) return bounds;
+    const west = bounds.west;
+    let east = bounds.east, lon = center.lon;
+    while (east < west) east += 360;
+    while (lon < west) lon += 360;
+    while (lon - 360 >= west) lon -= 360;
+    const limit = MAX_QUERY_SPAN / 2 - 1e-9;
+    return {
+        west: normalizeLongitude(Math.max(west, lon - limit)), east: normalizeLongitude(Math.min(east, lon + limit)),
+        south: Math.max(bounds.south, center.lat - limit), north: Math.min(bounds.north, center.lat + limit),
+    };
 }
 
 export function readPeakCatalog(value: unknown) {

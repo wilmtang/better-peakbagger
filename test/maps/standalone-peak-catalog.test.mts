@@ -5,7 +5,7 @@ import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import test from 'node:test';
 import { buildPeakCatalog } from '../../scripts/refresh-peak-catalog.mts';
-import { MAX_VIEW_PEAKS, readPeakCatalog } from '../../src/maps/standalone/peak-catalog.ts';
+import { MAX_VIEW_PEAKS, peakQueryBounds, peakViewportBoxes, readPeakCatalog } from '../../src/maps/standalone/peak-catalog.ts';
 
 const fixture = (peaks: unknown[]) => ({ version: 1, date: '2026-11-29', peaks });
 const row = (id: number, lon: number, prominence: number | null = null) => [id, `Q${Math.abs(id)}`, 'Peak', 51, lon, null, prominence, false];
@@ -62,4 +62,17 @@ test('checked-in catalog maps known IDs and contains worldwide peaks', async () 
         const rows = catalog.inView({ west: longitude - .02, east: longitude + .02, south: latitude - .02, north: latitude + .02 });
         assert.equal(rows?.peaks.find(peak => peak.id === id)?.item, item);
     }
+});
+
+test('a steep tilt keeps peak queries within 3 degrees of the camera, across the date line', () => {
+    const level = { west: -121.9, east: -121.6, south: 46.7, north: 47 };
+    assert.equal(peakQueryBounds(level, { lat: 46.85, lon: -121.76 }), level);
+    const tilted = peakQueryBounds({ west: -126, east: -117, south: 46.7, north: 55 }, { lat: 47, lon: -121.76 });
+    assert.deepEqual(peakViewportBoxes(tilted).length, 1);
+    assert.ok(Math.abs(tilted.west - -124.76) < 1e-6 && Math.abs(tilted.east - -118.76) < 1e-6, JSON.stringify(tilted));
+    assert.equal(tilted.south, 46.7);
+    assert.ok(Math.abs(tilted.north - 50) < 1e-6);
+    const dateline = peakQueryBounds({ west: 170, east: -170, south: 50, north: 52 }, { lat: 51, lon: 179 });
+    assert.equal(peakViewportBoxes(dateline).length, 2, JSON.stringify(dateline));
+    assert.ok(Math.abs(dateline.west - 176) < 1e-6 && Math.abs(dateline.east - -178) < 1e-6, JSON.stringify(dateline));
 });

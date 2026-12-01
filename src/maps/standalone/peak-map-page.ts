@@ -14,7 +14,7 @@ import { mapOverlayCoverage } from '../map-overlay-providers.ts';
 import { installCustomOverlayBridge } from '../custom-overlay-bridge.ts';
 import { createElevationClient } from '../map-elevation.ts';
 import { prepareMapPointReadings } from '../map-point-readings.ts';
-import { readPeakCatalog, PEAK_MAP_ZOOM, type MapPeak } from './peak-catalog.ts';
+import { peakQueryBounds, readPeakCatalog, PEAK_MAP_ZOOM, type MapPeak } from './peak-catalog.ts';
 import type { LivePeakViewport } from './peak-map-markers.ts';
 import { createLivePeaks, viewKey } from './peak-map-live.ts';
 import { createPeakMapRenderer, isMapGPUError, type NamedMapSelection, type PeakMapCamera, type MapPoint } from './peak-map-renderer.ts';
@@ -352,7 +352,7 @@ function startMap() {
             onZoomBelowPeaks() {
                 if (state.status !== 'regional') { clearPeaks('regional'); render(); }
             },
-            onCamera: setCamera,
+            onCamera: camera => setCamera({ zoom: camera.zoom, bounds: peakQueryBounds(camera.bounds, camera.center) }),
             onStatus(status) {
                 if (state.webgl !== 'ready') return;
                 const restore = status.kind === 'ready' && document.activeElement?.classList.contains('map-basemap-retry');
