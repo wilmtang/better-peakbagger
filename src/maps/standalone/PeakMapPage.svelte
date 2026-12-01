@@ -141,7 +141,12 @@
     function holdListFocus(node: HTMLElement) {
         let focused = false;
         const focus = () => { focused = true; };
-        const blur = (event: FocusEvent) => { if (event.relatedTarget) focused = false; };
+        // Removal blurs without a related target, but so does a click on a
+        // non-focusable area; only the latter leaves the button connected.
+        const blur = (event: FocusEvent) => {
+            if (event.relatedTarget) focused = false;
+            else queueMicrotask(() => { if (node.isConnected) focused = false; });
+        };
         node.addEventListener('focus', focus);
         node.addEventListener('blur', blur);
         return () => {
