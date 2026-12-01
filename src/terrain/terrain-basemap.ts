@@ -9,6 +9,7 @@
 
 import { SENTINEL_CODE, SENTINEL_NAME, sentinelTarget } from '../maps/sentinel-core.ts';
 import { vectorBasemap } from '../maps/vector-basemap.ts';
+import { BASEMAPS, creditsHtml, type RasterBasemap } from '../maps/catalog/basemaps.ts';
 
 
 // Peakbagger builds each 2D basemap on demand inside its MasterMap
@@ -43,24 +44,12 @@ export type ActiveBasemap = (BasemapDrape & { kind?: undefined; provider?: undef
     | { kind: 'vector' | 'sentinel'; name: string; provider?: string; capture?: unknown; tiles?: undefined; minzoom?: undefined; maxzoom?: undefined };
 interface BasemapMap { _layers?: Record<string, LeafletTileLayer | null | undefined>; hasLayer?(layer: LeafletTileLayer): boolean; }
 
-const TERRAIN_DRAPE_LAYERS: Record<string, DrapeSpec> = {
-    L_CT: { tiles: 'https://caltopo.s3.amazonaws.com/topo/{z}/{x}/{y}.png?v=1', minzoom: 6, maxzoom: 16, attribution: '&copy; <a href="https://caltopo.com" target="_blank" rel="noopener noreferrer">CalTopo</a>' },
-    L_FS: { tiles: 'https://ctusfs.s3.amazonaws.com/fstopo/{z}/{x}/{y}.png', minzoom: 6, maxzoom: 16, attribution: '&copy; <a href="https://caltopo.com" target="_blank" rel="noopener noreferrer">CalTopo</a> / USFS' },
-    L_MT: { tiles: 'https://tileserver.trimbleoutdoors.com/SecureTile/TileHandler.ashx?mapType=Topo&partnerID=12153&hash=b19f07d8-6f01-4981-9146-40875a18d2fa&x={x}&y={y}&z={z}', minzoom: 9, maxzoom: 16, attribution: '&copy; <a href="https://mytopo.com" target="_blank" rel="noopener noreferrer">MyTopo</a>' },
-    // thriftyLod: OpenTopoMap is volunteer-run under a tile usage policy, so
-    // it takes the cheaper of the two drape LOD settings rather than the one
-    // every other layer gets. Courtesy to the host outranks our sharpness —
-    // but MapLibre's untuned heuristic turned out to cost more sharpness than
-    // that trade was worth (an 8x texel step across a 4-degree tilt, measured
-    // in terrain:lod), so a thrifty layer now gets a gentler tuning instead of
-    // none. See the two constant pairs in terrain-frame.js for the numbers.
-    L_OT: { tiles: 'https://a.tile.opentopomap.org/{z}/{x}/{y}.png', minzoom: 0, maxzoom: 15, thriftyLod: true, attribution: '&copy; <a href="https://opentopomap.org" target="_blank" rel="noopener noreferrer">OpenTopoMap</a> (CC-BY-SA)' },
-    L_OS: { tiles: 'https://tile.openstreetmap.org/{z}/{x}/{y}.png', minzoom: 0, maxzoom: 18, attribution: '&copy; <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener noreferrer">OpenStreetMap</a> contributors' },
-    L_AG: { tiles: 'https://services.arcgisonline.com/ArcGIS/rest/services/World_Topo_Map/MapServer/tile/{z}/{y}/{x}', minzoom: 0, maxzoom: 19, attribution: '&copy; <a href="https://www.esri.com" target="_blank" rel="noopener noreferrer">Esri</a>' },
-    L_AI: { tiles: 'https://services.arcgisonline.com/arcgis/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}', minzoom: 0, maxzoom: 19, attribution: '&copy; <a href="https://www.esri.com" target="_blank" rel="noopener noreferrer">Esri</a>' },
-    L_XX: { tiles: 'https://services.arcgisonline.com/ArcGIS/rest/services/Canvas/World_Light_Gray_Base/MapServer/tile/{z}/{y}/{x}', minzoom: 0, maxzoom: 16, attribution: '&copy; <a href="https://www.esri.com" target="_blank" rel="noopener noreferrer">Esri</a>' },
-    L_AU: { tiles: 'https://services.arcgisonline.com/ArcGIS/rest/services/USA_Topo_Maps/MapServer/tile/{z}/{y}/{x}.png', minzoom: 0, maxzoom: 15, attribution: '&copy; <a href="https://www.esri.com" target="_blank" rel="noopener noreferrer">Esri</a>' }
-};
+// Derived from the shared basemap catalog: every raster a 3D picker may drape.
+const TERRAIN_DRAPE_LAYERS: Readonly<Record<string, DrapeSpec>> = Object.freeze(Object.fromEntries(BASEMAPS
+    .filter((entry): entry is RasterBasemap => entry.kind === 'raster'
+        && (entry.surfaces.includes('drape') || entry.surfaces.includes('extension-drape')))
+    .map(entry => [entry.id, { tiles: entry.tiles, minzoom: entry.minzoom, maxzoom: entry.maxzoom.drape,
+        attribution: creditsHtml(entry.credits), thriftyLod: entry.lod === 'thrifty' }])));
 
 const drapeFromCode = (code: unknown, name?: unknown): BasemapDrape | null => {
     const spec = TERRAIN_DRAPE_LAYERS[code as string];

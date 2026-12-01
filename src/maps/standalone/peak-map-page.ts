@@ -297,7 +297,7 @@ function stopGraphics(kind: 'lost' | 'error') {
 
 function persistBasemap(choice: PeakBasemap) {
     overlays?.basemapChanged();
-    if (state.settings?.rememberMapLayer && choice.provider === 'Esri' && choice.id !== state.settings.mapLastLayer) {
+    if (state.settings?.rememberMapLayer && choice.remember === 'native' && choice.id !== state.settings.mapLastLayer) {
         void settings.set({ mapLastLayer: choice.id }).catch(() => {});
     }
 }

@@ -1043,6 +1043,28 @@ export const standaloneGpuSuite = defineDomSuite({
             await page.getByRole('dialog', { name: 'Map location' }).waitFor();
         },
     }, {
+        name: 'a rate-limited raster provider cools its basemap down instead of offering an immediate retry',
+        viewport: { width: 1280, height: 800 },
+        async run(context) {
+            const { page } = context;
+            await prepare(context);
+            let limited = 0;
+            await page.route('https://services.arcgisonline.com/**/World_Imagery/**', route => {
+                limited++;
+                return route.fulfill({ status: 429, body: '', headers: { 'access-control-allow-origin': '*',
+                    'access-control-expose-headers': 'Retry-After', 'retry-after': '120' } });
+            });
+            await context.open('/dist/map/peak-map.html');
+            await page.getByRole('button', { name: 'Load map' }).click();
+            await page.getByRole('link', { name: '© Esri' }).waitFor();
+            await page.getByRole('combobox', { name: 'Base map' }).selectOption('L_AI');
+            await page.getByText('Map service is busy.', { exact: true }).waitFor({ timeout: 18000 });
+            assert.ok(limited > 0);
+            assert.equal(await page.getByRole('button', { name: 'Retry map' }).getAttribute('aria-disabled'), 'true',
+                'Retry waits for the provider cooldown');
+            assert.equal(await page.locator('#bpb-map-viewport[data-basemap=L_AG]').count(), 1, 'the previous basemap stays');
+        },
+    }, {
         // Load map reveals the side panel while MapLibre starts; the canvas
         // must not keep the full window width behind it.
         name: 'the map canvas matches its viewport once the side panel appears',

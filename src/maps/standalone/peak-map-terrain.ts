@@ -4,6 +4,8 @@
 import type * as MapLibre from 'maplibre-gl';
 import { terrainCache } from '../../terrain/terrain-cache.ts';
 import { createVisibleDeadline } from '../../ui/visible-deadline.ts';
+import { holdProtocol } from '../engine/protocols.ts';
+import { applyLod } from '../engine/tile-lod.ts';
 
 export type TerrainMode = 'flat' | 'loading' | 'terrain' | 'unavailable';
 const SOURCE = 'bpb-peak-terrain';
@@ -36,10 +38,13 @@ export function createPeakTerrain(map: MapLibre.Map, maplibre: typeof MapLibre, 
         deadline = createVisibleDeadline(map.getContainer().ownerDocument, 15000, unavailable);
         try {
             map.addSource(SOURCE, { type: 'raster-dem', tiles: ['bpb-dem://{z}/{x}/{y}.webp'], encoding: 'terrarium', tileSize: 512, maxzoom: 18 });
+            // The frame's measured elevation tuning: without it a small tilt
+            // drops whole levels at once and the drape blinks.
+            applyLod(map, SOURCE, 'dem');
             map.setTerrain({ source: SOURCE, exaggeration: 1 });
         } catch { unavailable(); }
     };
-    maplibre.addProtocol(terrainCache.PROTOCOL, async (request, owner) => {
+    const releaseDem = holdProtocol(maplibre, terrainCache.PROTOCOL, async (request, owner) => {
         const reader = cache, ownerGeneration = generation;
         if (!reader || mode === 'flat' || mode === 'unavailable') throw new DOMException('Terrain inactive.', 'AbortError');
         try {
@@ -66,6 +71,6 @@ export function createPeakTerrain(map: MapLibre.Map, maplibre: typeof MapLibre, 
     return {
         toggle(limitMb: number) { if (mode === 'loading' || mode === 'terrain') flatten(); else begin(limitMb); },
         reset() { if (mode !== 'flat') flatten(); },
-        dispose() { map.off('sourcedata', watch); void cache?.close(); cache = null; deadline?.clear(); maplibre.removeProtocol(terrainCache.PROTOCOL); },
+        dispose() { map.off('sourcedata', watch); void cache?.close(); cache = null; deadline?.clear(); releaseDem(); },
     };
 }
