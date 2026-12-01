@@ -22,13 +22,12 @@ moves the camera and names the selection.
 - **Keep coordinate attempts on-device.** Classify with the existing
   parser. A point, or any parser message other than **Enter latitude and
   longitude**, marks a coordinate or link attempt. So does text with two
-  or more decimal numbers or a number of five or more digits, or text of
+  or more decimal numbers or a number of five or more digits without a
+  standalone word (so **Peak 13762** stays a name), or text of
   only digits, signs, marks, N/S/E/W, brackets and separators. A
   coordinate attempt shows the parser’s guidance and still matches local
   summit names, so **7110** or **13,762** can find a summit, but it never
-  goes online. When text with a word, such as **Peak 17400**, has local
-  matches, the generic **Enter latitude and longitude** prompt yields to
-  them; numeric text and specific parser messages keep their guidance. Everything else is a name, including **K2** and **Peak
+  goes online. Everything else is a name, including **K2** and **Peak
   7110**. The generic **Enter latitude and longitude** reading never
   appears for a name.
 - **Search more outdoor places.** Offer **Search online** in the results

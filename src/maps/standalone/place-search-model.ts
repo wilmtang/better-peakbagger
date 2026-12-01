@@ -78,8 +78,10 @@ export function classifyPlaceQuery(input: string): ClassifiedQuery {
         || /(?:^|[\s(])(?:[\p{L}\p{N}-]+\.)+[\p{L}]{2,63}\/\S/iu.test(normalized)
         || /^(?:[\p{L}\p{N}-]+\.)+(?:[\p{L}]{2,63}|xn--[a-z0-9-]+)(?:[:/?#]\S*)?$/iu.test(normalized);
     const hasDigits = /\p{Nd}/u.test(normalized);
+    // A standalone word beside a long number names a place ("Peak 13762").
+    const namedNumber = /(?:^|[\s(])\p{L}{2,}(?=$|[\s,)])/u.test(normalized);
     const coordinateLike = /^[\p{Nd}NSEW\s°º˚′″'’"“”.,;:/+\-−()[\]{}]+$/iu.test(normalized) || hasDigits && (
-        /\p{Nd}{5}/u.test(normalized)
+        /\p{Nd}{5}/u.test(normalized) && !namedNumber
         || (normalized.match(/\p{Nd}+[.,]\p{Nd}+/gu)?.length ?? 0) >= 2
         || /(?:^|[\s(])[+\-−]?\p{Nd}{1,3}(?:[.,]\p{Nd}+)?[\s,;/]+[+\-−]\p{Nd}{1,3}(?:[.,]\p{Nd}+)?(?=$|[\s,)])/u.test(normalized)
         || /\b(?:lat(?:itude)?|lon(?:gitude)?|lng|gps)\b/iu.test(normalized)

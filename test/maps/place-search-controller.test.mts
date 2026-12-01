@@ -137,6 +137,8 @@ test('offline guidance yields to local matches and never suggests an unreachable
         assert.deepEqual(model?.hits.map(hit => hit.name), ['Peak 17400']);
         assert.equal(model?.guidance, null, 'a matched number-heavy name shows no coordinate guidance');
         search.query('Peak 99999');
+        assert.equal(model?.guidance, null, 'a word and a long number name a place');
+        search.query('99999');
         assert.equal(model?.guidance, 'Enter latitude and longitude');
         // Numeric text keeps its coordinate guidance even beside a match.
         search.query('17400');

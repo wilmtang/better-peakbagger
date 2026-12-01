@@ -2,7 +2,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 import { createRetryCooldown } from '../../ui/retry-cooldown.ts';
-import { PARSE_MESSAGES } from '../coordinate-parse.ts';
 import type { PeakBounds } from './peak-catalog.ts';
 import {
     PLACE_QUERY_LIMIT, PLACE_SEARCH_LIMIT, classifyPlaceQuery, normalizePlaceLocality, normalizePlaceName, placeText, rankPlaces, searchBounds,
@@ -65,13 +64,7 @@ export function createPlaceSearch({ endpoint, loadSummits, bias, quota, fetcher 
     const publish = () => { for (const listener of listeners) listener(snapshot()); };
 
     function queryGuidance() {
-        // A number-heavy summit name ("Peak 17400") also reads as a
-        // coordinate attempt. When it has a word and local matches, they
-        // answer it without the generic pair prompt. Numeric text ("-121",
-        // "13,762") and specific parser messages keep their guidance.
-        if (input.kind === 'local') {
-            return local.length && input.guidance === PARSE_MESSAGES.pair && /\p{L}{2,}/u.test(input.name) ? null : input.guidance;
-        }
+        if (input.kind === 'local') return input.guidance;
         if (input.kind !== 'name') return null;
         if (text.trim().length > PLACE_QUERY_LIMIT) return 'Use a shorter place name.';
         if ((!endpoint || phase === 'retired') && input.query.type && input.query.type !== 'mountain') return 'Only summits and coordinates are searchable here.';

@@ -27,6 +27,8 @@ test('place names stay distinct from coordinates, number-only summits and unsupp
         assert.equal(classifyPlaceQuery(input).kind, 'local', input);
     }
     assert.deepEqual(classifyPlaceQuery('Peak 7110'), { kind: 'name', query: { name: 'Peak 7110' } });
+    assert.deepEqual(classifyPlaceQuery('Peak 13762'), { kind: 'name', query: { name: 'Peak 13762' } });
+    assert.deepEqual(classifyPlaceQuery('Peak 17400'), { kind: 'name', query: { name: 'Peak 17400' } });
     assert.deepEqual(classifyPlaceQuery('K2'), { kind: 'name', query: { name: 'K2' } });
     assert.deepEqual(classifyPlaceQuery('Peak 13,762'), { kind: 'name', query: { name: 'Peak 13,762' } });
     assert.deepEqual(classifyPlaceQuery('Peak 13,762, CO'), { kind: 'name', query: { name: 'Peak 13,762', locality: 'CO' } });
