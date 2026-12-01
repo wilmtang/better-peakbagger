@@ -61,9 +61,9 @@ test('a route inside both bounds is passed through untouched', () => {
 test('both sides of the bridge read the bounds instead of restating them', async () => {
     const [producer, verifier] = await Promise.all([
         readFile(new URL('../../src/gpx/gpx-metrics.ts', import.meta.url), 'utf8'),
-        readFile(new URL('../../src/terrain/terrain-frame-runtime.ts', import.meta.url), 'utf8'),
+        readFile(new URL('../../src/terrain/frame-protocol.ts', import.meta.url), 'utf8'),
     ]);
-    for (const [name, source] of [['gpx-metrics.ts', producer], ['terrain-frame-runtime.ts', verifier]] as const) {
+    for (const [name, source] of [['gpx-metrics.ts', producer], ['frame-protocol.ts', verifier]] as const) {
         assert.match(source, /from '[^']*map-route-limits\.ts'/,
             `${name} must import the shared route bounds`);
         // Any binding whose name claims a route bound must be defined from the
