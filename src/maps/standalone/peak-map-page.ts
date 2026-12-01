@@ -15,7 +15,8 @@ import { installCustomOverlayBridge } from '../custom-overlay-bridge.ts';
 import { createElevationClient } from '../map-elevation.ts';
 import { prepareMapPointReadings } from '../map-point-readings.ts';
 import { readPeakCatalog, PEAK_MAP_ZOOM, type MapPeak } from './peak-catalog.ts';
-import { LIVE_PEAKS_CANCEL, LIVE_PEAKS_REQUEST, carryLivePeaks, mergeLivePeaks, type LivePeakReply, type LivePeakViewport } from './peak-map-markers.ts';
+import type { LivePeakViewport } from './peak-map-markers.ts';
+import { createLivePeaks, viewKey } from './peak-map-live.ts';
 import { createPeakMapRenderer, isMapGPUError, type NamedMapSelection, type PeakMapCamera, type MapPoint } from './peak-map-renderer.ts';
 import { initialPeakBasemap, type PeakBasemap } from './peak-map-basemaps.ts';
 import { type MapControlActions, type PeakMapState } from './peak-map-state.ts';
@@ -58,35 +59,19 @@ let searchRead: AbortController | null = null, aliasesInvalid = false;
 let userCamera = false, centerSelectionOnReady = false;
 let settleTimer: number | undefined, inspectionId = 0;
 let renderedBounds = '';
-let cameraMoving = false, preferPeakbaggerTab = false, attemptedLiveView = '';
-let liveTimer: number | undefined, liveRequest: string | null = null, cooldownRecheck = '';
-let livePeaks: { key: string; value: { peaks: MapPeak[]; total: number } } | null = null;
+let cameraMoving = false;
 const model = () => ({ ...state });
 const render = () => island.update({ model: model() });
-const liveCooldown = createRetryCooldown(active => {
-    state.liveLimited = active;
-    // Once Peakbagger's cooldown ends, drop the busy message and check the
-    // current view once more. A repeated limit for the same view waits for a
-    // pan or Refresh, so an idle tab cannot poll on every Retry-After.
-    if (!active && state.liveState === 'limited') {
-        state.liveState = 'idle';
-        if (view && cooldownRecheck !== boundsKey(view)) {
-            cooldownRecheck = boundsKey(view); attemptedLiveView = ''; queueLivePeaks(view);
-        }
-    }
-    render();
+const live = createLivePeaks({
+    state, catalog: () => catalog, view: () => view, render,
+    send: message => runtime.sendMessage(message),
+    canRequest: () => !!renderer && !renderer.map.isMoving() && state.webgl === 'ready'
+        && lifecycle.state === 'active' && !document.hidden && !cameraMoving,
+    onPeaks(value) { showPeaks(value); updateNearbySummit(); },
 });
-const boundsKey = ({ bounds }: LivePeakViewport) => Object.values(bounds).map(value => value.toFixed(6)).join('/');
-
-function cancelLive() {
-    if (liveTimer !== undefined || liveRequest) attemptedLiveView = '';
-    clearTimeout(liveTimer); liveTimer = undefined;
-    if (liveRequest) void runtime.sendMessage({ type: LIVE_PEAKS_CANCEL, id: liveRequest }).catch(() => {});
-    liveRequest = null; state.livePending = false;
-}
 
 function clearPeaks(status: PeakMapState['status']) {
-    cancelLive(); state.liveVisible = false;
+    live.cancel(); state.liveVisible = false;
     state.nearbyPeak = null;
     state.peaks = EMPTY_PEAKS; state.total = 0; state.status = status; renderedBounds = '';
     renderer?.setPeaks(state.peaks, state.selected?.id ?? null, false);
@@ -106,54 +91,6 @@ function updateNearbySummit() {
     state.nearbyPeak = candidates.length === 1 ? candidates[0] : null;
 }
 
-function queueLivePeaks(current: LivePeakViewport, retry = false, delay = 350) {
-    const key = boundsKey(current);
-    const eligible = () => renderer && !renderer.map.isMoving() && state.webgl === 'ready' && state.liveVisible && state.status === 'ready'
-        && lifecycle.state === 'active' && !document.hidden && !cameraMoving
-        && view && view.zoom >= PEAK_MAP_ZOOM && boundsKey(view) === key;
-    if (!eligible() || liveRequest || liveTimer !== undefined || liveCooldown.active()
-        || !retry && (attemptedLiveView === key || state.liveState === 'verify')) return;
-    state.livePending = true;
-    // Bundled markers and the local list are already committed. Allow a
-    // paint before the supplement starts, even if Peakbagger replies quickly.
-    liveTimer = window.setTimeout(async () => {
-        liveTimer = undefined;
-        if (!eligible() || !catalog) { state.livePending = false; render(); return; }
-        const owner = crypto.randomUUID();
-        liveRequest = owner; attemptedLiveView = key;
-        let reply: LivePeakReply | undefined;
-        try {
-            reply = await runtime.sendMessage({
-                type: LIVE_PEAKS_REQUEST, id: owner, view: current, preferTab: preferPeakbaggerTab, retry,
-            }) as LivePeakReply | undefined;
-        } catch { /* A stopped or disconnected worker leaves bundled peaks in view. */ }
-        if (liveRequest !== owner) return;
-        liveRequest = null; state.livePending = false;
-        if (!eligible()) { attemptedLiveView = ''; render(); return; }
-        if (reply?.kind === 'busy' && Number.isFinite(reply.retryAt) && reply.retryAt <= Date.now() + 5000) {
-            attemptedLiveView = '';
-            queueLivePeaks(current, retry, Math.max(100, reply.retryAt - Date.now() + 25));
-            return;
-        }
-        if (reply?.kind === 'ready') {
-            const bundled = catalog.inView(current.bounds);
-            const value = bundled && mergeLivePeaks(bundled, catalog.has, current, reply.documents);
-            if (value) {
-                preferPeakbaggerTab = reply.viaTab === true;
-                livePeaks = { key, value }; state.liveState = 'ready';
-                showPeaks(value); updateNearbySummit(); render(); return;
-            }
-        }
-        if (reply?.kind === 'verify') {
-            preferPeakbaggerTab = true; state.liveState = 'verify';
-        } else if (reply?.kind === 'limited') {
-            state.liveState = 'limited'; liveCooldown.set(reply.retryAt);
-        } else state.liveState = 'unavailable';
-        render();
-    }, delay);
-    render();
-}
-
 function paintPeaks() {
     if (lifecycle.state !== 'active' || !view) return;
     if (view.zoom < PEAK_MAP_ZOOM) return;
@@ -161,21 +98,18 @@ function paintPeaks() {
     const next = catalog.inView(view.bounds);
     state.status = next ? 'ready' : 'regional';
     state.liveVisible = !!next && state.webgl === 'ready';
-    const current = livePeaks?.key === boundsKey(view);
-    showPeaks(!state.liveVisible || !next || !livePeaks ? next
-        : current ? livePeaks.value : carryLivePeaks(next, livePeaks.value.peaks, catalog.has, view.bounds));
-    if (state.liveVisible && current) updateNearbySummit();
+    showPeaks(state.liveVisible && next ? live.peaksFor(view, next) : next);
+    if (state.liveVisible && live.isCurrent(view)) updateNearbySummit();
     render();
-    queueLivePeaks(view);
+    live.queue(view);
 }
 
 function setCamera(next: NonNullable<typeof view>) {
     if (lifecycle.state !== 'active') return;
-    const key = boundsKey(next);
-    if (!view || boundsKey(view) !== key) {
-        cancelLive(); attemptedLiveView = '';
+    const key = viewKey(next);
+    if (!view || viewKey(view) !== key) {
+        live.viewChanged();
         state.nearbyPeak = null;
-        if (state.liveState !== 'verify' && !liveCooldown.active()) state.liveState = 'idle';
     }
     cameraMoving = false;
     view = next;
@@ -326,7 +260,7 @@ function focusGraphicsRecovery() {
 
 function stopGraphics(kind: 'lost' | 'error') {
     if (!renderer || lifecycle.state !== 'active') return;
-    cancelLive(); livePeaks = null; attemptedLiveView = '';
+    live.forget();
     const lostRenderer = renderer, lostOverlays = overlays;
     recoveryCamera = lostRenderer.camera();
     recoveryBase = state.basemap?.active ?? state.basemap?.selected ?? null;
@@ -394,7 +328,7 @@ function startMap() {
             onMoving(zoom, layout) {
                 if (layout) return;
                 userCamera = true;
-                cameraMoving = true; cancelLive();
+                cameraMoving = true; live.cancel();
                 state.nearbyPeak = null;
                 clearTimeout(settleTimer); renderedBounds = ''; closePoint();
                 if (zoom < PEAK_MAP_ZOOM) clearPeaks('regional');
@@ -502,7 +436,7 @@ function openNamedPlace(place: NamedPlace, peak: MapPeak | null) {
     }
     renderer?.setPeaks(state.peaks, peak?.id ?? null, state.status === 'ready');
     renderer?.namedPlace(named, true);
-    if (view && livePeaks?.key === boundsKey(view) && state.status === 'ready') updateNearbySummit();
+    if (view && live.isCurrent(view) && state.status === 'ready') updateNearbySummit();
     overlays?.subjectChanged(); render();
 }
 
@@ -595,7 +529,7 @@ const island = mountIsland(PeakMapPage, { target: mount, props: {
         state.graphicsRetrying = true; startMap();
     },
     onRetryPeaks: loadCatalog,
-    onRetryLive(event: MouseEvent) { if (event.isTrusted && view) { cooldownRecheck = ''; queueLivePeaks(view, true); } },
+    onRetryLive(event: MouseEvent) { if (event.isTrusted && view) live.retry(view); },
     onZoomToPeaks() {
         if (renderer) renderer.zoomToPeaks();
         else fallbackCamera();
@@ -642,8 +576,8 @@ const unsubscribe = settings.subscribe(apply);
 void settings.requireCurrent().then(next => { if (!state.settings && lifecycle.state !== 'disposed') apply(next); }).catch(() => {});
 const unsubscribeInspection = subscribeLayerInspection(document, () => closePoint());
 const hide = () => {
-    if (document.hidden) { closePoint(); cancelLive(); render(); }
-    else if (view) queueLivePeaks(view);
+    if (document.hidden) { closePoint(); live.cancel(); render(); }
+    else if (view) live.queue(view);
 };
 document.addEventListener('visibilitychange', hide);
 const dismissOutside = (event: Event) => {
@@ -656,10 +590,10 @@ document.addEventListener('pointerdown', dismissOutside, true);
 document.addEventListener('focusin', dismissOutside);
 
 function suspend() {
-    closePoint(); clearTimeout(settleTimer); cancelLive();
+    closePoint(); clearTimeout(settleTimer); live.suspend();
     search.suspend(); search.disable(); searchRead?.abort(); searchRead = null;
     dataRead?.abort(); dataRead = null; dataPromise = null;
-    weatherCooldown.suspend(); liveCooldown.suspend(); overlays?.suspend();
+    weatherCooldown.suspend(); overlays?.suspend();
     rebuildTerrain = state.terrain === 'terrain' || state.terrain === 'loading';
     renderer?.suspend();
 }
@@ -668,12 +602,12 @@ const lifecycle = createPageLifecycle({
     onResume() {
         search.resume();
         if (!state.authorized) return;
-        weatherCooldown.resume(); liveCooldown.resume(); renderedBounds = ''; renderer?.resume(); loadCatalog();
+        weatherCooldown.resume(); live.resume(); renderedBounds = ''; renderer?.resume(); loadCatalog();
         if (!renderer) fallbackCamera();
     },
     onDispose() {
         suspend(); unsubscribe(); unsubscribeInspection(); document.removeEventListener('visibilitychange', hide);
         document.removeEventListener('pointerdown', dismissOutside, true); document.removeEventListener('focusin', dismissOutside);
-        search.dispose(); weatherCooldown.dispose(); liveCooldown.dispose(); elevation.clear(); overlays?.dispose(); customBridge?.dispose(); renderer?.dispose(); island.dispose(); cards.dispose();
+        search.dispose(); weatherCooldown.dispose(); live.dispose(); elevation.clear(); overlays?.dispose(); customBridge?.dispose(); renderer?.dispose(); island.dispose(); cards.dispose();
     },
 });
