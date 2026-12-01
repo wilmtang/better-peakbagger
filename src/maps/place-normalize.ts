@@ -7,24 +7,54 @@
 
 import spec from './place-normalization.json' with { type: 'json' };
 
-const ranges = (pairs: readonly (readonly string[])[]) => pairs.map(([from, to]) => [parseInt(from!, 16), parseInt(to!, 16)] as const);
+type Range = readonly [number, number];
+const ranges = (pairs: readonly (readonly string[])[]): Range[] => pairs.map(([from, to]) => [parseInt(from!, 16), parseInt(to!, 16)]);
+const inRanges = (code: number, list: readonly Range[]) => list.some(([from, to]) => code >= from && code <= to);
 const LATIN_BASES = ranges(spec.latinBases);
 const DROP_MARKS = ranges(spec.dropMarks);
-const inRanges = (code: number, list: readonly (readonly [number, number])[]) => list.some(([from, to]) => code >= from && code <= to);
+const UNSPACED = ranges(spec.unspacedRanges);
+const THOUSANDS = new Set(Array.from(spec.thousandsSeparators));
+const DELETE = new Set(Array.from(spec.deleteChars));
+const SPLIT = new Set(Array.from(spec.splitChars));
+const PRE_FOLD: Readonly<Record<string, string>> = spec.preFold;
 const FOLD_LETTERS: Readonly<Record<string, string>> = spec.foldLetters;
 const FOLD_ARABIC: Readonly<Record<string, string>> = spec.foldArabic;
-const APOSTROPHES = new Set(Array.from(spec.apostrophes));
 const ABBREVIATIONS: Readonly<Record<string, string>> = spec.abbreviations;
-const MARK = /\p{M}/u;
+export const QUERY_SYNONYMS: Readonly<Record<string, string>> = spec.querySynonyms;
+const DIGIT_ZEROS = spec.digitZeros.map(zero => parseInt(zero, 16));
+const MARK = /\p{M}/u, DIGIT = /\p{Nd}/u, FORMAT = /\p{Cf}/u;
 const SEPARATOR = new RegExp(`[${spec.separatorCategories.map(category => `\\p{${category}}`).join('')}]`, 'u');
 export const PLACE_KEY_LENGTH = spec.keyLength;
 
-// The normalized words of a place name or query.
-export function placeWords(value: string): string[] {
+// name: data-side names, every abbreviation expanded. query: what a person
+// typed; the last word stays literal while it may still be growing ("Cr" is
+// not yet "creek"). locality: qualifiers such as ", MT" are never expanded.
+export type NormalizeMode = 'name' | 'query' | 'locality';
+
+const asciiDigit = (char: string) => {
+    const code = char.codePointAt(0)!;
+    for (const zero of DIGIT_ZEROS) if (code >= zero && code <= zero + 9) return String(code - zero);
+    return char;
+};
+
+function rawPass(value: string) {
+    const chars = Array.from(value);
+    let out = '';
+    for (let i = 0; i < chars.length; i++) {
+        const char = chars[i]!;
+        if (THOUSANDS.has(char) && i > 0 && i + 1 < chars.length && DIGIT.test(chars[i - 1]!) && DIGIT.test(chars[i + 1]!)) continue;
+        if (DELETE.has(char)) continue;
+        out += PRE_FOLD[char] ?? char;
+    }
+    return out;
+}
+
+function words(value: string): string[] {
+    // ASCII needs none of the Unicode steps; this keeps summit indexing fast.
+    if (/^[\x00-\x7f]*$/.test(value)) return value.toLowerCase().split(/[^a-z0-9]+/).filter(Boolean);
     const kept: string[] = [];
     let latinBase = false;
-    const bare = Array.from(value, char => APOSTROPHES.has(char) ? '' : char).join('');
-    for (const char of bare.normalize('NFKD')) {
+    for (const char of value.normalize('NFKD')) {
         const code = char.codePointAt(0)!;
         if (MARK.test(char)) {
             if (latinBase || inRanges(code, DROP_MARKS)) continue;
@@ -38,21 +68,32 @@ export function placeWords(value: string): string[] {
         const folded = FOLD_LETTERS[char] ?? char;
         text += FOLD_ARABIC[folded] ?? folded;
     }
-    const words: string[] = [];
+    const result: string[] = [];
     let word = '';
     for (const char of text.normalize('NFC')) {
-        if (APOSTROPHES.has(char)) continue;
-        if (SEPARATOR.test(char)) { if (word) words.push(word); word = ''; }
-        else word += char;
+        if (DELETE.has(char) || FORMAT.test(char) && !SPLIT.has(char)) continue;
+        if (SPLIT.has(char) || SEPARATOR.test(char)) { if (word) result.push(word); word = ''; }
+        else word += asciiDigit(char);
     }
-    if (word) words.push(word);
-    return words.map(entry => ABBREVIATIONS[entry] ?? entry);
+    if (word) result.push(word);
+    return result;
 }
 
-export const normalizePlace = (value: string) => placeWords(value).join(' ');
+// The normalized words of a place name, query or locality.
+export function placeWords(value: string, mode: NormalizeMode = 'name'): string[] {
+    const list = words(rawPass(value));
+    if (mode === 'locality') return list;
+    const typing = mode === 'query' && !/[\p{Z}\p{P}\p{S}]$/u.test(value);
+    return list.map((entry, index) => typing && index === list.length - 1 ? entry : ABBREVIATIONS[entry] ?? entry);
+}
+
+export const normalizePlace = (value: string, mode: NormalizeMode = 'name') => placeWords(value, mode).join(' ');
 
 // A word's index key: its first code points, never half a surrogate pair.
 export const placeKey = (word: string) => Array.from(word).slice(0, PLACE_KEY_LENGTH).join('');
+
+// Whether a word is written without spaces, so it also gets position keys.
+export const isUnspaced = (word: string) => Array.from(word).some(char => inRanges(char.codePointAt(0)!, UNSPACED));
 
 const encoder = new TextEncoder();
 // Keys and directory entries sort by UTF-8 bytes in every implementation.

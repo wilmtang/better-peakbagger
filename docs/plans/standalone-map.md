@@ -5,7 +5,8 @@ The standalone peak map's open work, in one place:
 - **Part 1:** outdoor place search, covering the user experience, the data and
   ranking;
 - **Part 2:** serving the place data as static files on GitHub Pages;
-- **Part 3:** the shared map engine and raster basemaps.
+- **Part 3:** the shared map engine and raster basemaps;
+- **Part 4:** where the map starts, from the user's time zone or location.
 
 Completed audits are indexed by permalink in [the plans index](README.md). The
 [repository follow-up ledger](follow-ups.md) holds proof gaps from completed
@@ -47,6 +48,17 @@ work; feature follow-ups stay in this plan.
   - [Engine verification](#engine-verification)
   - [Engine risks](#engine-risks)
   - [Engine closure ledger](#engine-closure-ledger)
+- [Part 4: Starting location](#part-4-starting-location)
+  - [Starting location goal](#starting-location-goal)
+  - [Starting location facts (checked 2026-12-01)](#starting-location-facts-checked-2026-12-01)
+  - [Start precedence](#start-precedence)
+  - [Without location: time-zone start](#without-location-time-zone-start)
+  - [With location: your area](#with-location-your-area)
+  - [Modules](#modules)
+  - [Privacy and disclosures](#privacy-and-disclosures)
+  - [Starting location phases](#starting-location-phases)
+  - [Starting location verification](#starting-location-verification)
+  - [Starting location owner decisions](#starting-location-owner-decisions)
 
 ## Decisions
 
@@ -572,41 +584,75 @@ differ:
 
 The shared spec fixes all of these:
 
-- **One data file.** `src/maps/place-normalization.json` holds every rule
-  below: the base ranges, the marks to drop, the fold tables, the apostrophes,
-  the separator categories, the abbreviations and the key length. The
-  extension (`src/maps/place-normalize.ts`) and the builder
-  (`place_normalize.py`, with a copy of that file and a test that it still
-  matches) both read it.
+- **One data file.** `src/maps/place-normalization.json` (version 2) holds
+  every rule below. The extension (`src/maps/place-normalize.ts`) and the
+  builder (`place_normalize.py`, beside a copy of the file) both read it.
 - **Steps, in this order:**
-  1. Delete apostrophes (' ‘ ’ ʻ ʼ ` ´). This happens before NFKD, because
-     NFKD turns ´ into a space plus an accent.
+  1. **Raw text:**
+     - delete thousands separators (`,` `.` `٬`, the no-break spaces) between
+       two digits;
+     - delete the apostrophe-like letters and marks: ' ‘ ’ ʻ ʼ ` ´, the
+       transliteration ʿ ʾ ʹ ʺ, the Hebrew geresh, and the Arabic tatweel;
+     - fold Persian ۀ to ه.
   2. NFKD.
-  3. Remove combining marks whose base is Latin, Greek or Cyrillic, and all
-     Arabic and Hebrew vowel marks, including hamza marks. Other marks stay
-     with their letter.
-  4. Lowercase, then fold the Latin letters that do not decompose: ß→ss, ø→o,
-     ł→l, æ→ae, œ→oe, ð→d, þ→th, ı→i, đ→d, ħ→h, ŧ→t.
-  5. Fold Arabic-script letters: ي/ى→ی, ك→ک, ة→ه, ٱ→ا.
-  6. NFC, so Hangul syllables and kana with voicing marks recompose.
-  7. Delete apostrophes again, for compatibility forms.
-- **Words:** split on Unicode categories Z, P, S, Cc and Cf, never on marks.
-  Format characters such as zero-width joiners, the Persian zero-width
-  non-joiner and the soft hyphen split words, as the earlier normalizers did.
-- **Abbreviations:** exactly `mt`→`mount`, `mtn`→`mountain`, `mte`→`monte`,
-  `pk`→`peak`, `st`→`saint`, `ft`→`fort`, `lk`→`lake`, `cr`→`creek`, as whole
-  words only.
-- **Unspaced scripts:** position keys start only at characters that are not
-  combining marks, after NFC.
+  3. Remove combining marks whose base is Latin, Greek or Cyrillic (including
+     the extended ranges), and all Arabic and Hebrew vowel and hamza marks.
+     Other marks stay with their letter.
+  4. Lowercase, then apply the fold tables:
+     - **Latin:** ß→ss, ø→o, ł→l, æ→ae, œ→oe, ð→d, þ→th, ı→i, đ→d, ħ→h, ŧ→t;
+     - **Greek:** ς→σ, so uppercase prefixes match;
+     - **Arabic:** ي/ى→ی, ك→ک, ة→ه, ٱ→ا, ہ→ه.
+  5. NFC, so Hangul syllables and kana voicing recompose.
+  6. **Per code point:**
+     - delete the step 1 letters again;
+     - delete format characters (zero-width joiner, BOM, soft hyphen), except
+       the Persian zero-width non-joiner, which splits;
+     - split on Unicode categories Z, P, S and Cc;
+     - fold decimal digits in every script to ASCII.
+  7. **Abbreviations, by mode:**
+     - `name` (data side) expands `mt`→`mount`, `mtn`→`mountain`,
+       `mte`→`monte`, `st`→`saint` and `ste`→`sainte`;
+     - `query` expands every word except the last one while it is still being
+       typed, so "Cr" is not yet "creek";
+     - `locality` expands nothing, so ", MT" stays Montana.
+
+  `pk`, `lk`, `cr` and `ft` are query synonyms only. A client may try them
+  beside the literal word, but normalization never replaces it; in GeoNames
+  they are mostly romanizations and feet.
+- **Deliberate choices:**
+  - Cyrillic diacritics fold (й→и, ё→е, ї→і, ў→у), which favors recall when
+    people type on another layout.
+  - Hebrew final forms and the Devanagari nukta are kept.
+- **Unspaced scripts:** `unspacedRanges` in the spec (Thai, Lao, Myanmar,
+  Khmer, kana, Han) get position keys. These keys start only at characters
+  that are not combining marks.
+- **Index identity:** a builder snapshot records the spec's SHA-256. The query
+  service refuses an index built under other rules, so it is rebuilt rather
+  than silently missing queries. The signed manifest will carry the same hash
+  (phase 3).
+- **Client typing rules, for phase 3:**
+  - drop a trailing incomplete Hangul syllable or jamo before a lookup;
+  - consider a script-aware online threshold, because three Han or Hangul code
+    points carry two to three times the information of three Latin letters.
+- **Builder runtime:** Python 3.14 or later (Unicode 16). Unicode version skew
+  between Python and browsers affects only code points newer than any GeoNames
+  name today. A per-code-point digest check remains a follow-up.
 - **Keys:** the first three **code points** of a word, or the whole word if it
   is shorter. Keys sort by **UTF-8 bytes** everywhere.
 - **Golden vectors:** `test/fixtures/place-search/normalization-vectors.json`
-  holds 269 cases: 44 hand-written rule cases with expected words, plus 225
-  real GeoNames names sampled across 15 scripts. A copy lives in the
-  builder's fixtures. `test/maps/place-normalize.test.mts` and the builder's
-  `test_place_normalize.py` run every vector, check the keys, and check UTF-8
-  key order. The vector generator refuses to write a file whose hand-written
-  expectations disagree with the builder.
+  holds 315 cases, checked into both repositories:
+  - 75 hand-written cases, covering each rule, mode and script choice;
+  - 240 corpus names from GeoNames outdoor features and their alternate names,
+    stratified by script and country;
+  - position keys for unspaced words.
+
+  The vectors record the spec's SHA-256, so a stale copy of either file fails
+  both test suites. The builder's tool `serving/tools/normalization_vectors.py`
+  regenerates them. It refuses to write a file whose hand-written expectations
+  disagree. The corpus expectations come from the implementation, so they guard
+  against drift, not correctness. The extension tests also pin the search
+  model's use of the shared rules and the ", MT" and half-typed "Cr"/"St"
+  regressions.
 
 ### Search keys and buckets
 
@@ -1600,3 +1646,291 @@ fixes that follow them.
   - the real-extension `Origin`, `Referer` and `Cookie` header case;
   - a live CORS spot check of EOX and OpenTopoMap;
   - narrow-layout visuals for the longer credits and the wider 3D picker.
+
+## Part 4: Starting location
+
+Status: designed and reviewed 2026-12-01 (approve with changes, all
+incorporated below); not implemented. Phase 0 must measure Chrome's behavior
+before anyone commits to the location path.
+
+### Starting location goal
+
+Today every first open starts at Mount Rainier (`INITIAL_POINT` in
+`peak-map-page.ts`, the static heading in `MapViewport.svelte`). A user in the
+Alps or Japan has to search before the map is useful. The map should start
+near the user:
+
+- **with location permission:** at the user's approximate area after one
+  click, with no browser prompt once permission is granted;
+- **without it:** at a well-known summit in the user's region, inferred on the
+  device with no request and no prompt;
+- **never:** by reading location automatically, prompting on page load,
+  sending the IP address to a lookup service, or adding a required manifest
+  permission.
+
+### Starting location facts (checked 2026-12-01)
+
+| Question | Answer | Source |
+| --- | --- | --- |
+| Can Chrome's `geolocation` permission be optional? | No. It is in Chrome's list of permissions that cannot be optional. | [Chrome permissions API](https://developer.chrome.com/docs/extensions/reference/api/permissions) |
+| Chrome extension page without the manifest permission | Popups and side panels fail at once, as if the user had refused. The docs do not cover a page in a tab. | [Chrome geolocation guide](https://developer.chrome.com/docs/extensions/how-to/web-platform/geolocation) |
+| Cost of a required `geolocation` permission | An install warning to detect the user's physical location. Adding a warning in an update disables the extension until the user re-approves. | Chrome permission warnings |
+| Firefox extension page in a tab | Prompts like a web page: the intent stated in bug 1203233, fixed in Firefox 54. `geolocation` may also be an optional permission. | [Bug 1203233](https://bugzilla.mozilla.org/show_bug.cgi?id=1203233), [optional_permissions](https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/manifest.json/optional_permissions) |
+| On-device region signal | `Intl.DateTimeFormat().resolvedOptions().timeZone` returns an IANA zone with no prompt. Firefox's fingerprinting resistance reports `UTC`. Browsers also return legacy link names such as `Asia/Calcutta`. | ECMA-402, tzdb `backward` |
+| Country zones that are links | Since tzdb 2022b, many country zones are links: `Europe/Oslo` and `Europe/Stockholm` link to `Europe/Berlin`, `Europe/Ljubljana` to `Europe/Belgrade`, and `Atlantic/Reykjavik` to `Africa/Abidjan`. `zone.tab` still lists each with its own city. | tzdb `backward`, `zone.tab` |
+
+### Start precedence
+
+The start is resolved before **Load map**, highest first:
+
+1. **Graphics recovery:** the camera saved from a lost renderer (existing).
+2. **A choice on this page:** a search result or coordinate opened before
+   **Load map** (existing `customStart`).
+3. **Your location:** a fix that arrived before **Load map**.
+4. **Time zone:** the zone's start summit.
+5. **Global default:** Mount Rainier.
+
+**Load map** freezes the start. **Load map** is the consent point for tile and
+Peakbagger requests. A fix still pending when the user presses it is abandoned,
+and the map never moves on its own after it appears. That avoids races with
+inspection, choices, weather points, the starting and error renderer states,
+and the `userCamera` flag. Nothing about the start is stored, and the map
+center still lives only in the tab.
+
+### Without location: time-zone start
+
+**Source data.** Pinned copies of tzdb `zone.tab` and `backward` are checked
+in beside the generator, with their tzdb version recorded. Both are public
+domain and small. Regeneration stays offline and deterministic. The catalog
+refresh still makes only its Wikidata request.
+
+**Generation.** `scripts/refresh-peak-catalog.mts` also writes a new
+src/maps/standalone/peak-start-zones.json, so a start summit always exists
+in the bundled catalog.
+
+- Keys are `zone.tab` names with `zone.tab` coordinates, so Ljubljana,
+  Sarajevo, Skopje and Reykjavik use their own cities rather than their link
+  targets. `backward` resolves only names `zone.tab` lacks, such as
+  `Asia/Calcutta`.
+- The pick is the bundled summit with the highest prominence (ties:
+  elevation), within 200 km of the zone's city, with at least 1,000 m of
+  prominence. A zone with no such summit gets no entry and falls through to
+  the global default.
+  - The review measured the first draft's rule (150 km, 300 m): 106 of 312
+    `zone1970` zones got a pick, and many picks sat right at the cutoff.
+  - Phase 1 records coverage and how stable the picks are under the final rule
+    before it lands.
+- Each entry carries `[catalogId, name, lat, lon]`, so the start card names the
+  summit without loading the catalog.
+- The table bundles into the page script, so the start is known before the
+  first render and the heading never changes from Mount Rainier to something
+  else.
+- The generator prints a review table: zone, city, summit, distance and
+  prominence. The committed JSON makes every pick change visible in review.
+- A short curated override list in the generator can replace a poor pick, or
+  keep Mount Rainier for a zone. Each override needs a comment giving the
+  reason.
+
+**Runtime.** `UTC`, `Etc/*`, an unknown zone, a missing entry or a throwing
+`Intl` resolve to the global default. Nothing is requested, stored or sent.
+After **Load map**, the first view's bounds reach Peakbagger and the tile
+provider, as any start does today.
+
+**Copy.** The start card reads exactly as it does for Mount Rainier: the summit
+name and the existing provider text. It does not mention the time zone. A wide
+zone such as America/Los_Angeles, which covers Washington to California, is a
+coarse guess. Naming a summit instead of "near you" keeps that guess honest.
+
+**Alternative considered.** `tz-lookup` is already a dependency. Picking the
+highest summit *inside* each zone's raster area gave more coverage in the
+review's measurement (213 zones), and it keeps Mount Rainier for Los Angeles.
+It was set aside because of its coarse borders (Kebnekaise lands in
+`Europe/Oslo`) and its picks in remote or disputed areas (Kolkata → Namcha
+Barwa). Mount Fuji is missing from the bundled catalog, so Tokyo gets Mount
+Kita. That is a catalog follow-up, not a start-table rule.
+
+### With location: your area
+
+**Asking.** The page never reads location on its own, even when permission is
+already `granted`. On some platforms, every read sends nearby Wi-Fi data to
+the browser's location service, and a grant given for another purpose must
+not trigger a read on every open.
+
+| State | Start card |
+| --- | --- |
+| `navigator.geolocation` present | A secondary **Use my location** button below **Load map**, rendered from the first frame. With permission granted it returns a fix with no prompt. Otherwise the browser prompts, after the user's gesture. |
+| `navigator.permissions.query` reports `denied`, now or through its `change` event | The button is replaced by the reserved status line **Location is blocked for this page**. |
+| No `navigator.geolocation` | No button. The status row stays reserved and empty. |
+
+**Use my location** only changes the start. **Load map** stays the one primary
+action.
+
+**Request.** One `getCurrentPosition` call with `enableHighAccuracy: false`,
+`maximumAge` of 30 minutes and a 10 s timeout. There is no `watchPosition`.
+A load token and a lifecycle check drop a fix that arrives in any of these
+cases:
+
+- after **Load map**;
+- after another start choice;
+- while the page is suspended in the back/forward cache;
+- after disposal.
+
+`onDispose` removes the `PermissionStatus` listener.
+
+**Coarsening.** The fix is snapped at once to the center of a cell about 11 km
+on each side:
+
+- latitude in 0.1° steps;
+- longitude in steps of `0.1° / cos(cell latitude)`, capped at 1°, so the cell
+  does not shrink at high latitudes.
+
+`accuracy`, altitude, heading, speed and timestamp are discarded. The snapped
+point is the only value the page keeps. It has no marker and is never shown
+as coordinates, because the start is an area, not a "you are here" dot.
+
+After **Load map**, the first view's bounds go to Peakbagger with the user's
+session. Those bounds should place the user in a cell, not at their house. At
+zoom 11 on a 1280-pixel-wide panel the view spans about 30 km, so the user
+stays inside the first view. The narrow layout's view is smaller; that
+trade-off is accepted.
+
+**Zoom.** The start opens at the dot threshold (`PEAK_MAP_ZOOM`, 11), like
+every other start. A flat home area may show few bundled dots. The live
+Peakbagger supplement and **Peaks in view** carry that case.
+
+**Layout and focus.** Today `.map-start` centers the card vertically
+(`peak-map.css`, `place-items: center`), so any change in its height moves
+**Load map**.
+
+- The card becomes top-anchored, and everything that can change sits below
+  **Load map**:
+  - the **Use my location** row;
+  - one reserved status line.
+- The heading changes only when a fix has actually arrived, and then only
+  once, to **Near your location**. A timeout or error never changes it.
+- **Use my location** keeps its size while pending: `aria-disabled`, the
+  existing inline busy treatment, and guards on pointer and keyboard
+  activation.
+- **On success:** the button row becomes the non-interactive status
+  **Starting near your location**, and focus moves to **Load map**.
+- **On failure:** the status line reads **Couldn’t get your location**, and the
+  button stays for a retry.
+- Errors never block **Load map**.
+
+**Search.** Place-search bias is a local ranking input only
+(`place-search.ts`). It stays null until the user moves the camera, so a
+location start does not change search results.
+
+### Modules
+
+- new src/maps/standalone/peak-map-start.ts (pure, unit-tested):
+  - `zoneStart(timeZone, table)`;
+  - `coarsenFix(lat, lon)`;
+  - `resolveStart(...)`, which implements the precedence and returns
+    `{ point, source: 'recovery' | 'custom' | 'location' | 'zone' | 'default',
+    name }`.
+- new src/maps/standalone/peak-map-location.ts is the only code that touches
+  `navigator.permissions` and `navigator.geolocation`.
+  - It returns typed states: `unsupported`, `idle`, `denied`, `locating`,
+    `located` and `failed`.
+  - It owns the timeout, the load token and the lifecycle drops, and it
+    coarsens before returning.
+- `PeakMapState`: `customStart` becomes `startSource` (the union above), and
+  `location` holds the card state. `MapViewport.svelte` derives the heading
+  from `startSource` instead of the hard-coded name.
+- `INITIAL_POINT` moves to `peak-map-start.ts` as the global default.
+
+### Privacy and disclosures
+
+- **`PRIVACY.md` → Standalone peak map.** Replace "The map does not request
+  the device location" with text saying:
+  - the time-zone start is computed on the device;
+  - the device location is read only when the user clicks **Use my
+    location**, and only to choose the start;
+  - the fix is snapped to a cell about 11 km across and is never stored;
+  - after **Load map**, the cell reaches Peakbagger and the tile provider only
+    as the first view's bounds;
+  - the browser's own location service determines the fix.
+- **Firefox `locationInfo` list:** add the coarsened start area that reaches
+  Peakbagger and tile providers as view bounds.
+- **Chrome Web Store:** before release, recheck the privacy-practices location
+  answer against that text.
+- **Manifest:** no change. If Phase 0 finds that Firefox needs
+  `optional_permissions: ["geolocation"]`, that is a separate, owner-approved
+  manifest change, and its `permissions.request` must come from the **Use my
+  location** click.
+
+### Starting location phases
+
+0. **Measure (blocks Phase 2).** Use a hidden-profile Chrome for Testing and
+   Firefox with the real unpacked build. Measure:
+   - whether the `peak-map.html` tab without the manifest permission prompts,
+     fails or succeeds;
+   - what `permissions.query` reports in each state;
+   - whether a grant persists across tabs and restarts for the extension
+     origin, and where the user revokes it;
+   - whether Chrome's `Browser.grantPermissions` with
+     `Emulation.setGeolocationOverride` can drive a `chrome-extension://`
+     origin, and whether Firefox's `geo.prompt.testing` and `geo.provider.*`
+     launch prefs can drive a `moz-extension://` origin.
+
+   Firefox's launch prefs fit the existing Selenium and BiDi verifiers
+   (`verify-firefox-extension.mts`, `verify-ascent-weather.mts`). Record the
+   results here.
+1. **Time-zone start.** This phase covers:
+   - the vendored tzdb files;
+   - the generator and table;
+   - `peak-map-start.ts` and `startSource`;
+   - the top-anchored card;
+   - the card heading.
+
+   It ships on its own. Its only privacy-text change is the on-device note.
+2. **Location start.** This phase covers `peak-map-location.ts`, the card
+   states and `PRIVACY.md`. It ships only if Phase 0 shows that both browsers
+   can prompt from the tab page.
+3. **Follow-ups:**
+   - a **Locate** control in `MapControls.svelte` for use after load, which
+     moves the camera only on request and keeps the same coarsening unless the
+     owner chooses precise location;
+   - a remembered last view (see the owner decisions below);
+   - adding Mount Fuji to the catalog.
+
+### Starting location verification
+
+- **Unit tests:**
+  - zone resolution: the `zone.tab` names Oslo, Ljubljana and Reykjavik, the
+    `backward`-only name `Asia/Calcutta`, `UTC`, unknown zones and absent
+    entries;
+  - coarsening: cell edges, high latitudes, the clamp to
+    `MAP_MAX_LATITUDE`, and the antimeridian;
+  - every precedence pairing, including a fix dropped after **Load map**,
+    after another start choice, while suspended and after disposal.
+- **Generator:**
+  - the table is deterministic;
+  - every entry's ID is in the bundled catalog;
+  - the tzdb version is recorded;
+  - the size budget is under 16 KB.
+- **Browser fixtures.** Run hidden, on the hardware renderer, in Chrome and
+  Firefox, at 1280×800 and 390×790, with 200% text on the narrow layout.
+  - Launch with the `TZ` environment variable, so the zone applies before
+    page script runs. The first frame shows the zone summit.
+  - Cover the location paths: click with permission granted, click → allow,
+    deny, revoke while the page is open, and timeout. Check the focus move to
+    **Load map** in both browsers.
+  - Timing cases, such as a fix arriving after **Load map**, use a stub of
+    `peak-map-location.ts`. That stub is recorded as the production behavior
+    left unexercised.
+  - Compare **Load map**'s rectangle before, during and after each
+    transition. No page request leaves before **Load map**.
+- **Not provable hidden:** the browser's own permission prompt and its
+  placement, and the browser's request to its location service. Check the
+  prompt visibly, under the non-interruption rule.
+
+### Starting location owner decisions
+
+| Topic | Recommendation |
+| --- | --- |
+| Chrome without a tab-page prompt | Ship the time-zone start alone, in both browsers. Do not add the required `geolocation` permission: its install warning and the update that disables the extension cost more than the start is worth. A Firefox-only location path adds code, privacy text and tests for a minority of users. |
+| Coarsening | A cell about 11 km across. Precise location adds nothing for a start view and lets Peakbagger infer more. |
+| Remember the last view | Not now. It would persist a map location that the privacy text says stays in the tab. Revisit it as an opt-in, device-local setting if users ask. |
+| Pick rule | 200 km and 1,000 m of prominence, plus reviewed overrides. Phase 1 reports coverage before the rule is fixed. |

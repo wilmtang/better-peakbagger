@@ -4,7 +4,7 @@
 import { createRetryCooldown } from '../../ui/retry-cooldown.ts';
 import type { PeakBounds } from './peak-catalog.ts';
 import {
-    PLACE_QUERY_LIMIT, PLACE_SEARCH_LIMIT, classifyPlaceQuery, normalizePlaceLocality, normalizePlaceName, placeText, rankPlaces, searchBounds,
+    PLACE_QUERY_LIMIT, PLACE_SEARCH_LIMIT, classifyPlaceQuery, normalizePlaceLocality, normalizePlaceQuery, placeText, rankPlaces, searchBounds,
     type NamedPlace, type PlaceHit, type PlacePoint, type createSummitSearch, type readPlaceReply,
 } from './place-search-model.ts';
 import { requestPlaces, type createPlaceSearchQuota, type PlaceRequest } from './place-search-online.ts';
@@ -53,7 +53,7 @@ export function createPlaceSearch({ endpoint, loadSummits, loadAliases, bias, qu
     function payload(): PlaceRequest | null {
         if (input.kind !== 'name' || text.trim().length > PLACE_QUERY_LIMIT) return null;
         const { name, type, locality } = input.query;
-        if ((!normalizePlaceName(name) && (name || !type || !area && !locality))
+        if ((!normalizePlaceQuery(name) && (name || !type || !area && !locality))
             || name && !placeText(name, PLACE_QUERY_LIMIT) || locality && !placeText(locality, PLACE_QUERY_LIMIT)) return null;
         return { version: 1, ...input.query, ...(area ? { bounds: area } : {}) };
     }
@@ -146,7 +146,7 @@ export function createPlaceSearch({ endpoint, loadSummits, loadAliases, bias, qu
     const unsubscribe = quota.subscribe(retryAt => { cooldown.set(retryAt); });
 
     function cacheKey(query: PlaceRequest, version: string) {
-        return JSON.stringify([version, normalizePlaceName(query.name), query.type ?? '',
+        return JSON.stringify([version, normalizePlaceQuery(query.name), query.type ?? '',
             query.locality?.split(',').map(normalizePlaceLocality) ?? [], query.bounds ?? null]);
     }
 
@@ -191,7 +191,7 @@ export function createPlaceSearch({ endpoint, loadSummits, loadAliases, bias, qu
         const query = payload();
         if (!active || paused || !endpoint || !consent || !query || pending || timer !== null) return;
         if (blocked) { phase = 'limited'; publish(); return; }
-        if (!immediate && query.name && [...normalizePlaceName(query.name)].length < 3) return;
+        if (!immediate && query.name && [...normalizePlaceQuery(query.name)].length < 3) return;
         phase = 'pending';
         publish();
         if (immediate) void searchRemote(query, refresh);
@@ -243,7 +243,7 @@ export function createPlaceSearch({ endpoint, loadSummits, loadAliases, bias, qu
         },
         submitShort() {
             const query = payload();
-            if (phase === 'idle' && query?.name && [...normalizePlaceName(query.name)].length < 3) schedule({ immediate: true });
+            if (phase === 'idle' && query?.name && [...normalizePlaceQuery(query.name)].length < 3) schedule({ immediate: true });
         },
         retry() { if (snapshot().canRetry) schedule({ immediate: true, refresh: true }); },
         suspend() { paused = true; cancel(); cooldown.suspend(); publish(); },

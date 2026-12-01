@@ -61,8 +61,10 @@ export const placeText = (value: unknown, max: number): value is string =>
 
 // Names and localities follow the normalization shared with the place-data
 // builder (src/maps/place-normalization.json), so keys and matches agree.
-export const normalizePlaceLocality = (value: string) => normalizePlace(value);
-export const normalizePlaceName = (value: string) => normalizePlace(value);
+export const normalizePlaceLocality = (value: string) => normalizePlace(value, 'locality');
+export const normalizePlaceName = (value: string) => normalizePlace(value, 'name');
+// What a person typed: the last word stays literal until it is finished.
+export const normalizePlaceQuery = (value: string) => normalizePlace(value, 'query');
 
 export function classifyPlaceQuery(input: string): ClassifiedQuery {
     const text = input.trim();
@@ -103,11 +105,11 @@ export function classifyPlaceQuery(input: string): ClassifiedQuery {
     let type: PlaceKind | undefined;
     const colon = name.indexOf(':');
     if (colon > 0) {
-        const qualifier = normalizePlaceName(name.slice(0, colon));
+        const qualifier = normalizePlaceLocality(name.slice(0, colon));
         type = Object.hasOwn(categoryWords, qualifier) ? categoryWords[qualifier] : undefined;
         if (type) name = name.slice(colon + 1).trim();
     }
-    const category = normalizePlaceName(name);
+    const category = normalizePlaceLocality(name);
     if (!type && Object.hasOwn(categoryWords, category)) { type = categoryWords[category]; name = ''; }
     return { kind: 'name', query: { name, ...(type ? { type } : {}), ...(locality ? { locality } : {}) } };
 }
@@ -229,7 +231,7 @@ export function createSummitSearch(peaks: Iterable<CatalogPeak>, metadata: Reado
     });
     return (query: NameQuery, bounds: PeakBounds | null, bias: PlacePoint | null): NamedPlace[] => {
         if (query.type && query.type !== 'mountain') return [];
-        const name = normalizePlaceName(query.name);
+        const name = normalizePlaceQuery(query.name);
         const area = normalizePlaceLocality(query.locality ?? '');
         if (!name && (!query.type || !area && !bounds)) return [];
         const words = name.split(' ');
