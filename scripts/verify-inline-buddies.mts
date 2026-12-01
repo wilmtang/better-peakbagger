@@ -193,15 +193,20 @@ try {
     const interception = await holdPost(gate);
     resources.defer('held Buddy POST', () => release());
     await page.click('#bpb-climber-card-buddy');
-    await wait(other, () => (document.getElementById('bpb-climber-card-buddy') as Field).textContent === 'Check buddy status'
-        && (document.getElementById('bpb-climber-card-ignore') as Field).disabled, 'cross-tab Ignore protection');
     await waitForCondition(interception.dispatched, { description: 'held Buddy POST dispatch' });
-    await other.click('#bpb-climber-card-buddy');
-    await wait(other, () => document.querySelector('.bpb-climber-card-feedback')!.textContent.includes('another tab'), 'cross-tab Buddy protection');
+    await wait(other, () => {
+        const buddy = document.getElementById('bpb-climber-card-buddy') as Field;
+        return buddy.textContent === 'Saving…' && buddy.disabled
+            && (document.getElementById('bpb-climber-card-ignore') as Field).disabled;
+    }, 'both second-tab actions blocked during the pending Buddy change');
     release();
     await wait(page, () => (document.getElementById('bpb-climber-card-buddy') as Field).textContent === 'Remove climbing buddy'
         && (document.getElementById('bpb-climber-card-favorite') as Field).textContent === 'Remove favorite climber'
         && (document.getElementById('bpb-climber-card-buddy') as Field).disabled === false, 'confirmed Buddy and favorite reconciliation');
+    await wait(other, () => {
+        const buddy = document.getElementById('bpb-climber-card-buddy') as Field;
+        return buddy.textContent === 'Remove climbing buddy' && !buddy.disabled;
+    }, 'confirmed Buddy membership in the second tab');
     await interception.remove();
     assert.equal(fixture.requests.buddyMutations, 3);
 
