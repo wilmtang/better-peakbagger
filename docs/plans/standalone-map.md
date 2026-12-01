@@ -909,8 +909,10 @@ on CORS; packs use only an optional permission.
 
 ### Static delivery phases
 
-0. **Measure before freezing the format.** The local half is done; see
-   [Phase 0 results](#phase-0-results-2026-11-30).
+0. **Measure before freezing the format.** The local build and the GitHub
+   Pages measurements are done; see
+   [Phase 0 results](#phase-0-results-2026-11-30). Open items are listed
+   there.
    - Build real buckets with every column: gzip, display names, near labels,
      Peakbagger IDs, per-bucket localities, and unspaced-script keys.
    - Record:
@@ -1013,20 +1015,49 @@ used, and the design changes that followed:
 - **Normalization:** recompose with NFC and fold Arabic, Hebrew and
   non-decomposing Latin letters.
 
-**Still open in phase 0.** These need the throwaway Pages site under the
-`better-peakbagger` organization:
+**GitHub Pages measurements (2026-12-01).** These ran against a temporary
+public site, `better-peakbagger/places-phase0`, serving the real directory,
+46 of the largest real buckets (about 32 KB each), a placeholder manifest and
+GeoNames attribution.
 
-- latency from several regions in Chrome and Firefox, cold and steady state;
-- 429 behavior and CORS on GitHub Pages;
-- whether `.bin.gz` is served without `Content-Encoding`;
-- the real Origin header;
+- **Headers.**
+  - `.bin.gz` files arrive as `application/gzip` with no `Content-Encoding`,
+    so the bytes keep the gzip magic and `DecompressionStream('gzip')` decodes
+    them.
+  - Every response, including a 404, sends `Access-Control-Allow-Origin: *`.
+  - Successful responses carry `Cache-Control: max-age=600`; the 404 carries
+    no `Cache-Control`.
+  - GitHub's Fastly edge served from Seattle (BFI).
+
+The timings come from hidden browsers on one Mac in the Seattle area: 12 fresh
+browser launches per engine, each with a cold cache and a new connection.
+
+| Measure | Chrome | Firefox |
+| --- | --- | --- |
+| Cold chain: manifest, then directory, then one 32 KB bucket | p50 107 ms, p95 133 ms | p50 204 ms, p95 258 ms |
+| Of which the first request (DNS, TLS, manifest) | p50 66 ms | p50 70 ms |
+| Warm lookup: one more 32 KB bucket, fetched and decoded | p50 21 ms, p95 117 ms | p50 19 ms, p95 117 ms |
+| Decoding a 32 KB bucket with `DecompressionStream` | 0.8 ms | 0.25 ms |
+
+Both engines meet the 600 ms online target from here, with a large margin.
+The cold chain excludes signature verification and bucket parsing. Warm p95
+values include edge cache misses on first requests.
+
+**Still open in phase 0:**
+
+- latency from other regions and slower links (only one location was
+  measured);
+- 429 behavior, deliberately not probed so that GitHub is not loaded on
+  purpose. The client already treats any failure as a backoff trigger;
+- the `Origin` header sent from the real extension pages. Probes from
+  `about:blank` show nothing about it, so it must be captured in phase 3's
+  real-extension case;
 - Firefox private-window storage;
-- JavaScript decode time and requests per query.
-
-Two more items stay open:
-
+- bucket parse time and requests per typing session;
 - the Peakbagger ID crosswalk column;
 - a real Merkle tree; only its depth is computed.
+
+The temporary repository is deleted once these results are recorded.
 
 ### Static delivery verification
 
