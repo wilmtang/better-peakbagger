@@ -179,4 +179,19 @@ const active = (mapWin: LeafletMapWindow | null | undefined, map: BasemapMap | n
     return null;
 };
 
-export const terrainBasemap = { TERRAIN_DRAPE_LAYERS, drapeFromCode, fromLayer, enumerate, active };
+// The native #selmap inside a MasterMap window, if that window is readable.
+const selectIn = (win: LeafletMapWindow | null | undefined): BasemapSelect | null => {
+    try {
+        const select = (win as { document?: Document } | null | undefined)?.document?.getElementById('selmap');
+        return select && select.tagName === 'SELECT' ? select as unknown as BasemapSelect : null;
+    } catch { return null; } // A replaced or cross-origin frame cannot provide a drape.
+};
+
+// One read of a native map's drape state for every Peakbagger-page surface:
+// the active layer (needs the live Leaflet map) and the drape-able menu.
+const fromWindow = (win: LeafletMapWindow | null | undefined, map: BasemapMap | null | undefined) => {
+    const select = selectIn(win);
+    return { basemap: win && map ? active(win, map, select) : null, basemaps: enumerate(select) };
+};
+
+export const terrainBasemap = { TERRAIN_DRAPE_LAYERS, drapeFromCode, fromLayer, enumerate, active, fromWindow };
