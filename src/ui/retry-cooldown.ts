@@ -30,8 +30,12 @@ export function createRetryCooldown(
         if (timer !== null) cancel(timer);
         timer = null;
         if (suspended) return;
-        update(active());
-        if (active()) timer = schedule(refresh, until - now());
+        // Read the clock once. A timer may fire just before its target (hidden
+        // Firefox does), and the blocked update can outlast the cooldown; a
+        // blocked update must always be followed by the refresh that ends it.
+        const blocked = active();
+        update(blocked);
+        if (blocked) timer = schedule(refresh, Math.max(0, until - now()));
     };
     return {
         active,
