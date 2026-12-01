@@ -1562,8 +1562,8 @@ fixes that follow them.
 - **The frame's basemap swap.** It still uses its own remove-then-add swap, not
   the shared staged `basemap-controller.ts`; that needs the step 0
   characterization tests and the opacity-0 probe first.
-- **Frame split.** `frame-picker`, `frame-routes` and `frame-peaks` are not
-  extracted.
+- **Frame split.** `frame-protocol.ts` and `frame-picker.ts` are extracted;
+  `frame-routes` and `frame-peaks` are not.
 - **The page→frame boundary:**
   - catalog IDs do not cross it;
   - the relay validator is not derived from the catalog;

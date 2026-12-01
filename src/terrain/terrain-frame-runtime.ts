@@ -28,6 +28,7 @@ import { readSnotelMapStations, readSnotelMapOcclusions, type SnotelMapStation }
 import { createTerrainSnotelMarkers } from '../snow/snotel-map-marker.ts';
 import { createSnotelMapReveal } from '../snow/snotel-map-view.ts';
 import { createTerrainSearchPin, readSearchPin } from './terrain-search-pin.ts';
+import { basemapChoices, createFramePicker } from './frame-picker.ts';
 import { createFrameProtocol, MAX_MERCATOR_LAT, type PeakFeature, type TerrainDrape } from './frame-protocol.ts';
 
 export const TERRAIN_FRAME_LOAD_TIMEOUT_MS = 15000;
@@ -242,7 +243,7 @@ export const startTerrainFrame = (maplibre: typeof MapLibre, { authorize = autho
     // apply it as soon as the base style is ready instead of marking a swap that
     // never happened.
     let pendingBasemapSelection: number | string | null = null;
-    let pickerElement: HTMLSelectElement | null = null;
+    const picker = createFramePicker(document);
     let noticeElement: HTMLElement | null = null;
     let terrainCache: ReturnType<typeof TerrainCache.create> | null = null;
     let terrainProtocolRegistered = false;
@@ -504,8 +505,7 @@ export const startTerrainFrame = (maplibre: typeof MapLibre, { authorize = autho
         basemapChecked = false;
         userPickedBasemap = false;
         pendingBasemapSelection = null;
-        pickerElement = null;
-        reservedLabels = null;
+        picker.detach();
         noticeElement = null;
         loaded = false;
         suspended = false;
@@ -684,37 +684,13 @@ export const startTerrainFrame = (maplibre: typeof MapLibre, { authorize = autho
 
     // The same reservation the native picker uses (src/maps/vector-map.ts): the
     // longest label plus its arrow, so a choice never resizes the control.
-    let reservedLabels: string | null = null;
-    const reservePickerWidth = () => {
-        const picker = pickerElement, metrics = document.createElement('canvas').getContext('2d');
-        const labels = [...picker?.options || []].map(option => option.textContent || '').join('\n');
-        if (!picker?.isConnected || !metrics || labels === reservedLabels) return;
-        reservedLabels = labels;
-        const style = getComputedStyle(picker);
-        metrics.font = `${style.fontStyle} ${style.fontWeight} ${style.fontSize} ${style.fontFamily}`;
-        // Text scales with the font and the arrow does not, so enlarged text stays reserved.
-        const text = Math.max(...[...picker.options].map(option => metrics.measureText(option.textContent || '').width));
-        picker.style.width = `calc(${(text / parseFloat(style.fontSize)).toFixed(3)}em + 40px)`;
-    };
-
     const renderPicker = () => {
         clearTimeout(vectorCooldownTimer!);
         const next = Math.min(...[...vectorCooldowns.values()].map(value => retryDeadline(value)).filter((value): value is number => !!value));
         if (Number.isFinite(next)) vectorCooldownTimer = setTimeout(() => { if (map && loaded) renderPicker(); }, Math.max(1, next - Date.now() + 1));
-        const choices: { id: string; label: string; disabled?: boolean }[] = [
-            ...availableBasemaps.map((basemap, index) => ({ id: String(index), label: basemap.name || `Map ${index + 1}`, disabled: false })),
-            ...VECTOR_BASEMAPS.map(basemap => ({ id: basemap.id, label: basemap.name, disabled: !!readRetryAt(vectorCooldowns.get(basemap.id)) })), { id: 'terrain', label: 'Terrain only' },
-        ];
+        const choices = basemapChoices(availableBasemaps, VECTOR_BASEMAPS, id => !!readRetryAt(vectorCooldowns.get(id)));
         const selection = vectorActive || vectorLoading ? vectorChoice!.id : activeBasemapIndex >= 0 ? String(activeBasemapIndex) : 'terrain';
-        if (pickerElement) {
-            pickerElement.replaceChildren(...choices.map(choice => {
-                const option = document.createElement('option');
-                option.value = choice.id; option.textContent = choice.label; option.disabled = choice.disabled === true;
-                return option;
-            }));
-            pickerElement.value = selection;
-            reservePickerWidth();
-        }
+        picker.paint(choices, selection);
         post('layerBasemaps', { choices, selection });
     };
 
@@ -1810,17 +1786,17 @@ export const startTerrainFrame = (maplibre: typeof MapLibre, { authorize = autho
         // so the control does not change when the map changes mode.
         const pickerBox = document.createElement('div');
         pickerBox.className = 'bpb-terrain-picker-box';
-        const picker = document.createElement('select');
-        picker.className = 'bpb-terrain-picker';
-        picker.setAttribute('aria-label', 'Base map');
-        picker.addEventListener('change', () => selectBasemap(picker.value));
-        pickerElement = picker;
+        const pickerSelect = document.createElement('select');
+        pickerSelect.className = 'bpb-terrain-picker';
+        pickerSelect.setAttribute('aria-label', 'Base map');
+        pickerSelect.addEventListener('change', () => selectBasemap(pickerSelect.value));
+        picker.attach(pickerSelect);
         const notice = document.createElement('p');
         notice.className = 'bpb-terrain-notice';
         notice.setAttribute('role', 'status');
         notice.hidden = true;
         noticeElement = notice;
-        pickerBox.append(picker);
+        pickerBox.append(pickerSelect);
         controls.append(pickerBox, notice);
         renderPicker();
 
@@ -1839,7 +1815,7 @@ export const startTerrainFrame = (maplibre: typeof MapLibre, { authorize = autho
         status.textContent = 'Loading terrain…';
         mapElement.append(canvas, controls, hint, status);
         document.body.append(mapElement);
-        reservePickerWidth();
+        picker.reserve();
 
         try {
             terrainCache = TerrainCache.create({ limitMb: cacheLimitMb } as Parameters<typeof TerrainCache.create>[0]);
