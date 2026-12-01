@@ -72,7 +72,7 @@ The owner made these on 2026-11-30.
 | Privacy boundary | Accepted: GitHub sees IP addresses, the extension origin (per install in Firefox) and the start of typed words |
 | Mirror | No Cloudflare mirror at launch. Revisit only if traffic or abuse appears |
 | Reduced capability | Name-free area search and online typo tolerance are [follow-ups](#static-delivery-follow-ups), not launch requirements |
-| New basemaps | OpenTopoMap and EOX cloud-free satellite on the standalone map ([Part 3](#part-3-shared-map-engine-and-raster-basemaps)). The EOX licence's non-commercial term still needs the owner's acceptance before release |
+| New basemaps | OpenTopoMap on the standalone map ([Part 3](#part-3-shared-map-engine-and-raster-basemaps)). An EOX cloud-free satellite layer was added and then withdrawn on 2026-12-01; the owner is removing it in a separate change. Esri Satellite stays the satellite basemap |
 
 ## Part 1: Outdoor place search
 
@@ -1168,7 +1168,6 @@ Recorded in [Decisions](#decisions).
 ## Part 3: Shared map engine and raster basemaps
 
 Status: design reviewed 2026-11-30 (approve with changes, all incorporated); partly implemented and code-reviewed 2026-12-01. See the [Engine closure ledger](#engine-closure-ledger) for what is done, what deviates and what remains.
-The EOX licence's non-commercial term awaits the owner's acceptance.
 
 ### Engine goal
 
@@ -1180,12 +1179,10 @@ MapLibre implementation of each map behavior:
 - the Full Screen BigMap;
 - the standalone peak map.
 
-The first new consumers of that sharing are two raster basemaps on the
-standalone map:
-
-- **OpenTopoMap**, the `L_OT` layer that Peakbagger's native picker already
-  lists;
-- a free global satellite layer.
+The first new consumer of that sharing is **OpenTopoMap**, the `L_OT` layer
+that Peakbagger's native picker already lists, on the standalone map. A free
+global satellite layer (EOX Sentinel-2 cloudless) was planned and briefly
+added, then withdrawn by the owner on 2026-12-01.
 
 Effort is not a constraint. Maintainability, clear module boundaries and one
 owner per concept are.
@@ -1235,7 +1232,7 @@ into every world, the same way `src/settings/settings-schema.ts` is.
 **IDs.** Each entry has one canonical `id`:
 
 - the Peakbagger `#selmap` code where one exists (`L_OT`, `L_AG`);
-- otherwise a `BPB_*` code (`BPB_S2C`, `BPB_MAPTOOLKIT`).
+- otherwise a `BPB_*` code (`BPB_MAPTOOLKIT`).
 
 An alias map resolves legacy IDs, such as the vector map's `maptoolkit`, so
 cooldowns, relay validation and settings all key on one ID. `terrain` (the
@@ -1263,6 +1260,7 @@ empty choice) and `live` (the page's uncatalogued active layer) are reserved.
   - `standalone`: listed in the standalone picker;
   - `drape`: offered in the 3D picker when `#selmap` lists it;
   - `extension-drape`: always offered in 3D, appended by the frame itself.
+    No entry uses it now that EOX is withdrawn.
 - `inspection: 'not-applicable'` with its reason. Imagery and topo basemaps
   carry no point readings, which records the `AGENTS.md` decision.
 
@@ -1419,43 +1417,24 @@ Rendering stays per engine.
 
 - A new src/maps/native-basemaps.ts helper replaces the three copies of the
   `#selmap` lookup.
-- Adding the satellite layer to the 2D Leaflet picker is a follow-up. It
-  needs a raster variant of the vector picker interception.
 
 ### New raster basemaps
 
 | ID | Name | Zoom | LOD | Credits and license | Surfaces | Remember |
 | --- | --- | --- | --- | --- | --- | --- |
 | `L_OT` | OpenTopoMap | standalone 0–17; drape 0–15 (unchanged) | thrifty | "Map data © OpenStreetMap contributors, SRTM · Map style © OpenTopoMap (CC-BY-SA)" | standalone, drape | native |
-| `BPB_S2C` | Satellite (EOX, cloud-free) | 0–14 on both surfaces | thrifty | "Sentinel-2 cloudless – https://s2maps.eu by EOX IT Services GmbH (Contains modified Copernicus Sentinel data 2024)", with a link to the CC BY-NC-SA 4.0 licence | standalone, extension-drape | none |
 
 Tile templates:
 
 - **OpenTopoMap:** `https://a.tile.opentopomap.org/{z}/{x}/{y}.png`. CORS is
   `*`, verified. Tiles were checked through z17 on 2026-11-30.
-- **EOX:** `https://tiles.maps.eox.at/wmts/1.0.0/s2cloudless-2024_3857/default/g/{z}/{y}/{x}.jpg`.
-  CORS reflects the request origin, verified. The data is about 10 m and the
-  service upsamples above z14, so MapLibre overzooms instead.
 
-**Choice and naming.** EOX is the only keyless, global, openly licensed
-mosaic with CORS.
-
-- Esri World Imagery is already offered. It is sharper (up to z19), but under
-  Esri's terms.
-- USGS Imagery Only is public domain but covers the US only.
-- NASA GIBS is coarse.
-
-The owner should know two things:
-
-- The standalone map already has Esri Satellite and the dated Sentinel-2
-  overlay. "Satellite (EOX, cloud-free)" avoids confusion with "Sentinel-2
-  (experimental)".
-- At typical peak zooms (14–16), EOX is visibly upsampled.
-
-**License terms.** EOX's NC licence restricts *users'* use: non-commercial
-use only. The docs must say that, and the owner must accept it. The EOX tile
-*service* terms must be checked separately from the data licence before
-release.
+**Withdrawn: EOX satellite.** Satellite (EOX, cloud-free) was the free
+satellite choice: keyless, global, CC BY-NC-SA 4.0, about 10 m. It landed in
+`2fe7b0e3`, and the owner withdrew it on 2026-12-01. Its non-commercial licence
+and the EOX tile-service terms were never cleared for release. The removal
+happens in a separate change. Esri Satellite, the sharper existing choice,
+stays.
 
 **Privacy and permissions.**
 
@@ -1465,8 +1444,8 @@ release.
     per-install `moz-extension://<uuid>` in Firefox. That must be disclosed,
     as it already is for online search.
 - What must be updated:
-  - `PRIVACY.md`: the standalone section, the 3D section (EOX is also a 3D
-    drape on Peakbagger pages) and the third-party services table;
+  - `PRIVACY.md`: the standalone section, the 3D section and the third-party
+    services table;
   - `docs/map-layers.md`;
   - `docs/3d-map.md`. Its LOD paragraph currently says OpenTopoMap and live
     layers use stock LOD, which contradicts the code; fix it in the same
@@ -1504,7 +1483,7 @@ Each step is a focused commit with tests, and each keeps its verifiers green.
 6. **Controller adoption.** The standalone map moves to the engine controller,
    then the frame does.
 7. **Peak dots, the overlay session and native discovery.**
-8. **New layers.** OpenTopoMap and EOX, with docs, privacy and attribution.
+8. **New layers.** OpenTopoMap, with docs, privacy and attribution.
 9. **Vector frame on `create-map`**, if it was not done in step 4.
 
 ### Engine verification
@@ -1531,7 +1510,6 @@ Each step is a focused commit with tests, and each keeps its verifiers green.
 **New cases:**
 
 - each new layer selected, painted, credited and, for `L_OT`, remembered;
-- `BPB_S2C` not remembered;
 - a superseded mid-stage selection;
 - 3D vector↔raster staging with layer-order assertions;
 - choosing Terrain only;
@@ -1543,7 +1521,7 @@ so it cannot see real request headers. Two additions:
 
 - a real-extension case in Chrome and Firefox that asserts the request
   headers (`Origin`, no `Referer` or `Cookie`);
-- one rate-limited live CORS spot check of EOX and OpenTopoMap.
+- one rate-limited live CORS spot check of OpenTopoMap.
 
 ### Engine risks
 
@@ -1551,8 +1529,6 @@ so it cannot see real request headers. Two additions:
   behavior changes land only on extracted, tested modules.
 - **Staging at opacity 0** depends on MapLibre fetching invisible tiles. The
   step 0 probe decides between that and the stack-below fallback.
-- **The EOX NC licence** limits users to non-commercial use. This is an owner
-  decision.
 
 ### Engine closure ledger
 
@@ -1587,11 +1563,13 @@ fixes that follow them.
   - its payload validators moved unchanged to `src/terrain/frame-protocol.ts`.
 - **Native pages** read `#selmap` through one helper,
   `terrainBasemap.fromWindow`.
-- **New layers.** OpenTopoMap (2D z17, drape z15, thrifty) and Satellite (EOX,
-  cloud-free) (z14, thrifty), with credits.
-  - EOX is never remembered on any surface.
-  - EOX is appended to 3D pickers after the page's own layers.
-  - `PRIVACY.md`, `docs/map-layers.md` and `docs/3d-map.md` are updated.
+- **New layer.** OpenTopoMap (2D z17, drape z15, thrifty), with credits.
+  `PRIVACY.md`, `docs/map-layers.md` and `docs/3d-map.md` are updated.
+- **EOX withdrawn.** Satellite (EOX, cloud-free) landed in `2fe7b0e3` with
+  credits, a never-remembered rule and a 3D extension drape. The owner
+  withdrew it on 2026-12-01, and its removal from the catalog, tests and docs
+  happens in a separate change. Until that change lands, its tests and the
+  docs above still describe it.
 - **Checks run:** unit tests for the catalog, raster protocol and frame
   protocol, including exact zoom ceilings, the attribution snapshot, the
   600-character credit limit, a 429 without a readable `Retry-After`, and the
@@ -1616,8 +1594,9 @@ fixes that follow them.
   - live URLs are not canonicalized;
   - the frame still accepts the page's `thriftyLod` and attribution HTML.
 
-  One consequence: EOX's 3D picker index can shift on resume when an
-  uncatalogued live layer appears or disappears.
+  With EOX withdrawn, no extension drape is appended, so the index-shift risk
+  the review found has no current trigger. It returns if an extension drape is
+  added before catalog IDs cross the boundary.
 - **Missing modules and fields:**
   - `request-policy.ts` and `dem.ts`;
   - shared peak dots and the shared overlay session;
@@ -1632,9 +1611,6 @@ fixes that follow them.
 
 **Changed but not fully proven:**
 
-- **EOX release gate.** Release still needs the owner's acceptance of the CC
-  BY-NC-SA licence and a check of the EOX tile service's terms. EOX is on
-  `main` but not released.
 - **OpenTopoMap in the standalone 3D view** asks for up to z17 under pitch,
   while the measured drape ceiling is z15. No `terrain:lod` probe exists for
   the standalone map.
@@ -1644,7 +1620,7 @@ fixes that follow them.
   tile retention and v5 overscaling; memory was not measured there.
 - **Not exercised:**
   - the real-extension `Origin`, `Referer` and `Cookie` header case;
-  - a live CORS spot check of EOX and OpenTopoMap;
+  - a live CORS spot check of OpenTopoMap;
   - narrow-layout visuals for the longer credits and the wider 3D picker.
 
 ## Part 4: Starting location

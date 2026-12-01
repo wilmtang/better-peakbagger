@@ -17,7 +17,8 @@
   outdoor place search (bundled summits shipped; GeoNames loopback harness),
   static GitHub Pages delivery of place data (reviewed, accepted; phase 0
   measurements done; phase 1 normalization committed) and the shared map
-  engine (partly implemented: catalog, engine modules, OpenTopoMap and EOX;
+  engine (partly implemented: catalog, engine modules and OpenTopoMap; EOX
+  satellite withdrawn;
   the frame's controller adoption and split remain). Owner decisions are
   recorded at its top.
 
