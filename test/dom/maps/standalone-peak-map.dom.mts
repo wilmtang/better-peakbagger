@@ -298,6 +298,16 @@ const coldPlaceSearch: DomCase = {
         await field.press('Enter');
         assert.ok(await field.getAttribute('aria-activedescendant'));
         assert.equal(await page.getByRole('heading', { name: 'Mount Rainier' }).count(), 1, 'an ambiguous Enter must leave the starting view alone');
+        // Arrow keys move the active option without leaving the field.
+        const active = () => field.evaluate(node => document.getElementById(node.getAttribute('aria-activedescendant') ?? '')?.textContent ?? '');
+        const options = page.getByRole('option');
+        assert.equal(await active(), await options.nth(0).textContent());
+        await field.press('ArrowDown');
+        assert.equal(await active(), await options.nth(1).textContent());
+        assert.equal(await options.nth(1).getAttribute('aria-selected'), 'true');
+        await field.press('ArrowUp');
+        assert.equal(await active(), await options.nth(0).textContent());
+        assert.ok(await field.evaluate(node => node === document.activeElement));
         await field.press('Escape');
         assert.equal(await field.getAttribute('aria-expanded'), 'false');
         assert.ok(await field.evaluate(node => node === document.activeElement));
@@ -845,6 +855,36 @@ export const standaloneGpuSuite = defineDomSuite({
             await dialog.getByText('Slope angle').waitFor();
             const box = (await ring.boundingBox())!;
             assert.ok(box.x > 0 && box.x < 900, 'the place is back in view');
+        },
+    }, {
+        name: 'a back-forward cache round trip resumes the loaded map and its peaks',
+        viewport: { width: 1280, height: 800 },
+        async run(context) {
+            const { page } = context;
+            await prepare(context);
+            await context.open('/dist/map/peak-map.html');
+            await page.getByRole('button', { name: 'Load map' }).click();
+            const rainier = page.locator('button[data-peak-id="2296"]');
+            await rainier.waitFor();
+            const canvas = page.locator('canvas.maplibregl-canvas');
+            await canvas.click({ button: 'right', position: { x: 300, y: 300 } });
+            const dialog = page.getByRole('dialog', { name: 'Map location' });
+            await dialog.waitFor();
+            const transition = (type: string) => page.evaluate(name => {
+                const event = new Event(name) as Event & { persisted: boolean };
+                Object.defineProperty(event, 'persisted', { value: true });
+                window.dispatchEvent(event);
+            }, type);
+            // A cached page closes the readout; the island shows that on return.
+            await transition('pagehide');
+            await transition('pageshow');
+            await dialog.waitFor({ state: 'detached' });
+            await rainier.waitFor();
+            assert.equal(await canvas.count(), 1, 'the original map resumes rather than rebuilding');
+            await page.getByRole('button', { name: 'Zoom in' }).click();
+            await page.getByText(/mapped peaks?$/).first().waitFor();
+            await canvas.click({ button: 'right', position: { x: 320, y: 320 } });
+            await dialog.waitFor();
         },
     }, {
         name: 'peak dots take 24 px mouse and 44 px touch targets',
