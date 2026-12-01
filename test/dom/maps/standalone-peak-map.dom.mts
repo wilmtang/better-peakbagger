@@ -937,9 +937,23 @@ export const standaloneGpuSuite = defineDomSuite({
             assert.ok(clearance > 22, 'the fixture needs a free side beside Rainier');
             const tap = { x: Math.round(x + 18 * Math.cos(angle)), y: Math.round(y + 18 * Math.sin(angle)) };
             const heading = page.getByRole('heading', { name: 'Mount Rainier', exact: true });
+            await page.evaluate(() => {
+                const watch = window as Window & { bpbRainierOpened?: boolean };
+                watch.bpbRainierOpened = false;
+                new MutationObserver(() => {
+                    if ([...document.querySelectorAll('.summit-name')].some(node => node.textContent === 'Mount Rainier')) watch.bpbRainierOpened = true;
+                }).observe(document.body, { childList: true, subtree: true, characterData: true });
+            });
             await page.mouse.click(tap.x, tap.y);
-            await page.getByRole('heading', { name: 'Peaks in view', exact: true }).waitFor();
-            assert.equal(await heading.count(), 0, 'a mouse click 18 px away is outside the 24 px target');
+            // A later click on another dot proves the first one was handled.
+            const other = page.locator('.map-peak-dot:not([data-peak-id="2296"])').first();
+            const otherId = await other.getAttribute('data-peak-id');
+            const otherBox = (await other.boundingBox())!;
+            await page.mouse.click(otherBox.x + otherBox.width / 2, otherBox.y + otherBox.height / 2);
+            await page.locator('.summit-name').waitFor();
+            assert.notEqual(otherId, '2296');
+            assert.equal(await page.evaluate(() => (window as Window & { bpbRainierOpened?: boolean }).bpbRainierOpened), false,
+                'a mouse click 18 px away is outside the 24 px target');
             if (context.engine !== 'chrome') return;
             const cdp = await page.context().newCDPSession(page);
             try {

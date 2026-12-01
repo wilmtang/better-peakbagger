@@ -174,10 +174,12 @@ test('canonical summit names answer before aliases, and a failed alias read retr
         assert.deepEqual(model?.hits, []);
         await wait('first alias read', () => reads.length === 1);
         reads[0].resolve(null);
-        await new Promise(resolve => setTimeout(resolve, 0));
-        assert.deepEqual(model?.hits, [], 'a failed alias read keeps canonical search');
-        search.close(); search.open();
-        await wait('retried alias read', () => reads.length === 2);
+        // Reopening starts a new read only once the failed one has settled.
+        await wait('retried alias read', () => { search.close(); search.open(); return reads.length === 2; });
+        search.query('Rainier');
+        assert.deepEqual(model?.hits.map(hit => hit.name), ['Mount Rainier'], 'a failed alias read keeps the canonical index');
+        search.query('Tahoma');
+        assert.deepEqual(model?.hits, []);
         reads[1].resolve(aliased);
         await wait('alias match', () => model?.hits[0]?.name === 'Mount Rainier');
         search.close(); search.open();
