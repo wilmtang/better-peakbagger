@@ -16,7 +16,7 @@
     import WeatherCard from './WeatherCard.svelte';
     import type { PeakMapCards } from './peak-map-cards.ts';
     import { MAX_VIEW_PEAKS, type MapPeak } from './peak-catalog.ts';
-    import type { MapControlActions, PeakMapState } from './peak-map-state.ts';
+    import { NARROW_LAYOUT, type MapControlActions, type PeakMapState } from './peak-map-state.ts';
     import type { PlaceHit } from './place-search-model.ts';
     import type { PlaceSearchController } from './place-search.ts';
     import { provideFocusTargets, type FocusTargets } from './peak-map-focus.ts';
@@ -110,7 +110,7 @@
         : model.status === 'unavailable' ? 'Peak catalog unavailable.' : model.total ? count : graphicsUnavailable ? 'No mapped peaks near this location.' : 'No mapped peaks in this view.');
 
     onMount(() => {
-        const query = matchMedia('(width < 760px)');
+        const query = matchMedia(NARROW_LAYOUT);
         const update = () => {
             const focus = document.activeElement;
             narrow = query.matches;

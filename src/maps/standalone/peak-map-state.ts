@@ -56,6 +56,9 @@ export interface PeakMapState {
     pointAnchor?: { x: number; y: number };
 }
 
+// Below this width the rail becomes a docked sheet (peak-map.css uses the same query).
+export const NARROW_LAYOUT = '(width < 760px)';
+
 export const coordinateLabel = (latitude: number, longitude: number) =>
     `${latitude.toFixed(4)}°, ${longitude.toFixed(4)}°`;
 

@@ -260,6 +260,7 @@ html[data-bpb-theme='dark'] .map-viewport { --map-ground: #354b3e; }
 .place-type, .place-summit-action { color: var(--sub); }
 .place-summit-action { display: flex; align-items: center; min-block-size: 44px; }
 .place-detail-actions { margin-block-start: 4px; }
+/* NARROW_LAYOUT in peak-map-state.ts */
 @media (width < 760px) {
     .map-header { padding-inline: 10px; }
     .map-brand img { width: 31px; height: 31px; }

@@ -19,6 +19,9 @@ export const PEAK_BASEMAPS = [
 ] as const;
 
 export const initialPeakBasemap = (id: unknown) => PEAK_BASEMAPS.find(choice => choice.id === id) ?? PEAK_BASEMAPS[0];
+// The basemap a new map opens on: the remembered layer when that preference is on.
+export const startingPeakBasemap = (settings: { rememberMapLayer: boolean; mapLastLayer: string } | null) =>
+    initialPeakBasemap(settings?.rememberMapLayer ? settings.mapLastLayer : null);
 export type PeakBasemap = typeof PEAK_BASEMAPS[number];
 export type BasemapStatus = { kind: 'loading' | 'ready' | 'unavailable'; selected: PeakBasemap; active: PeakBasemap | null; retryAt?: number };
 

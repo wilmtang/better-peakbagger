@@ -3,7 +3,7 @@
 <script lang="ts">
     import { onMount, type Snippet } from 'svelte';
     import { coordinateLabel, type PeakMapState, type MapControlActions } from './peak-map-state.ts';
-    import { initialPeakBasemap } from './peak-map-basemaps.ts';
+    import { startingPeakBasemap } from './peak-map-basemaps.ts';
     import { normalizeLongitude } from './peak-catalog.ts';
     import MapControls from './MapControls.svelte';
     import { focusTargets } from './peak-map-focus.ts';
@@ -28,7 +28,7 @@
         const lat = peak?.latitude ?? place.point.lat, lon = normalizeLongitude(peak?.longitude ?? place.point.lon);
         return model.start.lat === lat && normalizeLongitude(model.start.lon) === lon ? peak?.name ?? place.name : null;
     });
-    const initialBase = $derived(initialPeakBasemap(model.settings?.rememberMapLayer ? model.settings.mapLastLayer : null));
+    const initialBase = $derived(startingPeakBasemap(model.settings));
     const loadingGraphics = $derived(model.webgl === 'starting');
     const graphicsError = $derived(model.webgl === 'unavailable' || model.webgl === 'lost' || model.webgl === 'error' || model.graphicsRetrying);
     let host: HTMLElement;

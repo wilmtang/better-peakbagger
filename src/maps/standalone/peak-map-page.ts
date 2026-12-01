@@ -18,8 +18,8 @@ import { peakQueryBounds, readPeakCatalog, PEAK_MAP_ZOOM, type MapPeak } from '.
 import type { LivePeakViewport } from './peak-map-markers.ts';
 import { createLivePeaks, viewKey } from './peak-map-live.ts';
 import { createPeakMapRenderer, isMapGPUError, type NamedMapSelection, type PeakMapCamera, type MapPoint } from './peak-map-renderer.ts';
-import { initialPeakBasemap, type PeakBasemap } from './peak-map-basemaps.ts';
-import { type MapControlActions, type PeakMapState } from './peak-map-state.ts';
+import { startingPeakBasemap, type PeakBasemap } from './peak-map-basemaps.ts';
+import { NARROW_LAYOUT, type MapControlActions, type PeakMapState } from './peak-map-state.ts';
 import { createPeakMapOverlays } from './peak-map-overlays.ts';
 import { createPeakMapCards } from './peak-map-cards.ts';
 import { SEARCH_METADATA_LIMIT, createSummitSearch, normalizePlaceName, placeDistance, readSearchMetadata, validSearchEndpoint,
@@ -305,7 +305,7 @@ function persistBasemap(choice: PeakBasemap) {
 function startMap() {
     if (!host || !customHost) return;
     state.webgl = 'starting'; focusCanvas = true;
-    const initialBasemap = recoveryBase ?? initialPeakBasemap(state.settings?.rememberMapLayer ? state.settings.mapLastLayer : '');
+    const initialBasemap = recoveryBase ?? startingPeakBasemap(state.settings);
     try {
         renderer = createPeakMapRenderer({
             host, start: recoveryCamera?.center ?? state.start, zoom: recoveryCamera?.zoom,
@@ -598,7 +598,7 @@ const hide = () => {
 };
 document.addEventListener('visibilitychange', hide);
 const dismissOutside = (event: Event) => {
-    if (!state.inspection && !state.choices.length || matchMedia('(width < 760px)').matches) return;
+    if (!state.inspection && !state.choices.length || matchMedia(NARROW_LAYOUT).matches) return;
     if (focus.contains('searchTrigger', event.target) || focus.contains('searchPanel', event.target)) return;
     if (focus.get('pointPanel') && !focus.contains('pointPanel', event.target)) closePoint();
 };
