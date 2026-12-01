@@ -771,12 +771,30 @@ export const standaloneGpuSuite = defineDomSuite({
             const zoomToPeaks = page.getByRole('button', { name: 'Zoom to peaks' });
             await zoomToPeaks.focus();
             await page.locator('.map-brand h1').click();
-            await page.mouse.move(400, 400);
-            // Three wheel steps pass the dot threshold; then let the camera settle.
-            for (let step = 0; step < 3; step++) await page.mouse.wheel(0, -300);
+            // A scripted click zooms without moving focus, like a wheel or pinch.
+            await page.evaluate(() => [...document.querySelectorAll('button')]
+                .find(button => button.getAttribute('aria-label') === 'Zoom in')!.click());
             await page.locator('button[data-peak-id="2296"]').waitFor();
             assert.equal(await page.evaluate(() => document.activeElement === document.body), true,
                 'focus stays where the pointer user left it');
+        },
+    }, {
+        name: 'focus moved while the map starts is not taken back by the canvas',
+        viewport: { width: 1280, height: 800 },
+        async run(context) {
+            const { page } = context;
+            await prepare(context);
+            await context.open('/dist/map/peak-map.html');
+            // Move focus right after Load map's own click handler, before the
+            // map can finish starting, as a fast keyboard user would.
+            await page.evaluate(() => document.addEventListener('click', event => {
+                if (!(event.target instanceof HTMLElement) || event.target.textContent !== 'Load map') return;
+                queueMicrotask(() => document.querySelector<HTMLElement>('button[aria-label="Search places or coordinates"]')!.focus());
+            }, { capture: true, once: true }));
+            await page.getByRole('button', { name: 'Load map' }).click();
+            await page.getByRole('link', { name: '© Esri' }).waitFor();
+            await page.locator('button[data-peak-id="2296"]').waitFor();
+            assert.equal(await page.evaluate(() => document.activeElement?.matches('button[aria-label="Search places or coordinates"]')), true);
         },
     }, {
         name: 'narrow zoom to peaks keeps focus on the peak list button',

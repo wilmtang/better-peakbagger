@@ -334,8 +334,11 @@ function startMap() {
                 render();
                 if (focusCanvas) {
                     focusCanvas = false;
+                    // Load map and Retry map leave once the map is ready, so focus
+                    // the canvas only when nothing else took focus meanwhile.
                     if (!focusPin) void tick().then(() => {
-                        if (!focus.shown('searchPanel')) renderer?.canvas.focus({ preventScroll: true });
+                        const active = document.activeElement;
+                        if (!focus.shown('searchPanel') && (!active || active === document.body)) renderer?.canvas.focus({ preventScroll: true });
                     });
                 }
             },
