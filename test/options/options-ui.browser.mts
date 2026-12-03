@@ -1483,19 +1483,31 @@ test('a trailing scroll event at a clamped fragment landing preserves its active
     await waitFor(dom, () => activeLinks(dom)[0]?.hash === '#github-photos-backup' && content.style.scrollBehavior === '');
     const landed = content.scrollTop;
     assert.ok(Math.abs(landed - (content.scrollHeight - content.clientHeight)) <= 1, 'the deep link lands clamped at the bottom of the pane');
+    // Settings can arrive after fragment alignment. Hiding the report-editor
+    // controls above the link moves the bottom without a reader scroll.
+    content.dispatchEvent(new dom.window.Event('scrollend'));
+    await dom.chrome.storage.sync.set({ bpbSettings: { ...dom.chrome._store.bpbSettings, enableReportEditor: false } });
+    await waitFor(dom, () => dom.window.document.getElementById('drafts').hidden);
+    const newBottom = content.scrollHeight - content.clientHeight;
+    assert.ok(newBottom < landed - 2, 'the settings update shortens the pane');
+    assert.ok(Math.abs(content.scrollTop - newBottom) <= 1, 'the reader remains at the clamped landing');
     content.dispatchEvent(new dom.window.Event('scroll'));
     content.dispatchEvent(new dom.window.Event('scrollend'));
     content.dispatchEvent(new dom.window.Event('scroll'));
     assert.equal(activeLinks(dom)[0].hash, '#github-photos-backup',
         'a duplicate final scroll notification must not replace an explicit deep link with About');
-    assert.equal(content.scrollTop, landed);
-    // A reader scrolls up: the spy resumes and follows the section under its marker.
+    assert.ok(Math.abs(content.scrollTop - newBottom) <= 1);
+    // Choosing the already-landed link may produce no scrollend. A reader
+    // scrolling immediately afterward must still be able to leave it.
+    activeLinks(dom)[0].click();
     await scrollPane(dom, content, -600);
     await waitFor(dom, () => activeLinks(dom)[0]?.hash !== '#github-photos-backup');
     const marker = content.getBoundingClientRect().top + 40;
     const sections = activeLinks(dom).map(link => dom.window.document.getElementById(link.hash.slice(1))!);
     assert.notEqual(activeLinks(dom)[0].hash, '#github-photos-backup', 'actual pane movement resumes the scroll spy');
     assert.ok(sections[0]!.getBoundingClientRect().top <= marker, 'the spy highlights a section that has reached its marker');
+    await scrollPane(dom, content, content.scrollHeight);
+    await waitFor(dom, () => activeLinks(dom)[0]?.hash === '#about');
 });
 
 test('Instagram loading stays opt-in independently of the report editor',async()=>{
