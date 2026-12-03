@@ -103,6 +103,16 @@ test('acquisition rejects untrusted, incomplete, stale, changed and rerun eviden
         finally { await f.clean(); }
     });
 });
+test('post-merge main CI qualifies for release evidence and PR CI stays ineligible', async () => {
+    const f = await fixture();
+    try {
+        f.state.ci.event = 'repository_dispatch';
+        await acquireEvidence({ mode: 'rehearsal', commit, version, ciRunId: 1, directory: path.join(f.root, 'dispatch') }, f.deps);
+        f.state.ci.event = 'pull_request';
+        await assert.rejects(acquireEvidence({ mode: 'rehearsal', commit, version, ciRunId: 1, directory: path.join(f.root, 'pr') }, f.deps));
+    } finally { await f.clean(); }
+});
+
 test('promotion rejects rewritten receipt or edited inner package even with a valid outer digest', async t => {
     for (const mode of ['receipt', 'package']) await t.test(mode, async () => {
         const f = await fixture();
