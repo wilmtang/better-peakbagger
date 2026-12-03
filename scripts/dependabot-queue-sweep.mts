@@ -12,6 +12,7 @@
 import { execFileSync } from 'node:child_process';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { npmBranchPrefix } from './dependabot-merge.mts';
 
 const HOUR = 3_600_000;
 const DAY = 24 * HOUR;
@@ -29,9 +30,11 @@ export type QueuedPullRequest = {
     createdAt: string;
     mergeStateStatus: string;
     mergeable: string;
-    autoMergeRequest: unknown;
+    isCrossRepository: boolean;
+    isDraft: boolean;
+    headRefName: string;
     author: { login: string };
-    comments: { body: string; createdAt: string }[];
+    comments: { body: string; createdAt: string; author?: { login: string } }[];
     statusCheckRollup: Check[];
 };
 type Sweep = { rebase: number | null; problems: string[] };
@@ -46,18 +49,27 @@ const requestedRebaseRecently = (pull: QueuedPullRequest, now: number) => pull.c
     comment.body.trim() === REBASE_COMMAND
     && now - Date.parse(comment.createdAt) < REBASE_RETRY_AFTER);
 
+// Dependabot refuses a rebase comment from github-actions[bot] on some repositories.
+const rebaseRefused = (pull: QueuedPullRequest) => pull.comments.some(comment =>
+    comment.author?.login === 'dependabot' && comment.body.includes('only users with push access can use that command'));
+
 export function planSweep(pulls: QueuedPullRequest[], now: number): Sweep {
     // Hand-managed updates, such as the GitHub Actions group, are not queued.
     const queued = pulls
-        .filter(pull => pull.author.login === 'app/dependabot' && pull.autoMergeRequest)
+        .filter(pull => pull.author.login === 'app/dependabot' && !pull.isDraft && pull.isCrossRepository === false
+            && pull.headRefName.startsWith(npmBranchPrefix))
         .sort((a, b) => a.number - b.number);
     const busy = queued.some(pull => pull.statusCheckRollup.some(isRunning)
         || requestedRebaseRecently(pull, now));
-    const behind = queued.find(pull => pull.mergeStateStatus === 'BEHIND');
+    const behind = queued.find(pull => pull.mergeStateStatus === 'BEHIND' && !rebaseRefused(pull));
 
     const problems = queued
-        .filter(pull => now - Date.parse(pull.createdAt) >= STUCK_AFTER)
+        .filter(pull => now - Date.parse(pull.createdAt) >= STUCK_AFTER
+            || (pull.mergeStateStatus === 'BEHIND' && rebaseRefused(pull)))
         .map(pull => {
+            if (pull.mergeStateStatus === 'BEHIND' && rebaseRefused(pull)) {
+                return `#${pull.number} ${pull.title} (a maintainer must comment @dependabot rebase)`;
+            }
             const failed = failedChecks(pull);
             const reason = failed.length ? `failing: ${failed.slice(0, 8).join(', ')}${failed.length > 8 ? `, and ${failed.length - 8} more` : ''}`
                 : pull.mergeable === 'CONFLICTING' ? 'merge conflict'
@@ -75,8 +87,8 @@ type Gh = (args: string[]) => string;
 const gh: Gh = args => execFileSync('gh', args, { encoding: 'utf8' });
 
 export function sweep(run: Gh = gh, now = Date.now()): Sweep {
-    const pulls = JSON.parse(run(['pr', 'list', '--state', 'open', '--base', 'main', '--limit', '50', '--json',
-        'number,title,url,createdAt,mergeStateStatus,mergeable,autoMergeRequest,author,comments,statusCheckRollup'])) as QueuedPullRequest[];
+    const pulls = JSON.parse(run(['pr', 'list', '--author', 'app/dependabot', '--state', 'open', '--base', 'main', '--limit', '50', '--json',
+        'number,title,url,createdAt,mergeStateStatus,mergeable,isCrossRepository,isDraft,headRefName,author,comments,statusCheckRollup'])) as QueuedPullRequest[];
     const plan = planSweep(pulls, now);
     if (plan.rebase !== null) run(['pr', 'comment', String(plan.rebase), '--body', REBASE_COMMAND]);
 

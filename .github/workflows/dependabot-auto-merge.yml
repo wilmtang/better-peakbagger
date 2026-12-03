@@ -1,125 +1,49 @@
 name: Dependabot auto-merge
 
-# Queues GitHub's native auto-merge for npm Dependabot pull requests. The merge
-# still waits for all four required checks in the `main` ruleset; this workflow
-# only sets the flag, and Dependabot holds no bypass. GitHub Actions updates do
-# not auto-merge because they can change the credential-bearing release path
-# without any required check exercising it.
-#
-# This privileged decision runs from the trusted default-branch workflow via
-# `pull_request_target`. It never checks out, downloads, or executes pull-request
-# content. The ordinary `pull_request` test workflow remains responsible for
-# building and running the proposed dependency update with a read-only token.
+# Successful PR tests wake the merger. The existing queue sweep also wakes it
+# on main pushes, its six-hour schedule and manual dispatch to recover missed runs.
 on:
-  pull_request_target:
-    branches:
-      - main
-    types:
-      - opened
-      - reopened
-      - synchronize
+  workflow_run:
+    workflows: [Test, Dependabot queue sweep]
+    types: [completed]
 
-permissions:
-  contents: read
-
-# A reset from an older run must not race a newer head's queue decision.
-concurrency:
-  group: dependabot-auto-merge-${{ github.event.pull_request.number }}
-  cancel-in-progress: false
-
-defaults:
-  run:
-    shell: bash
+permissions: {}
 
 jobs:
   auto-merge:
-    name: Auto-merge dependency updates
-    # Dependabot's own pull requests, from a branch on this repository.
+    name: Merge tested npm updates
     if: >-
       github.repository == 'wilmtang/better-peakbagger'
-      && github.event.pull_request.user.login == 'dependabot[bot]'
-      && github.event.pull_request.head.repo.full_name == github.repository
+      && github.event.workflow_run.head_repository.full_name == github.repository
+      && github.event.workflow_run.conclusion == 'success'
+      && ((github.event.workflow_run.path == '.github/workflows/test.yml'
+           && github.event.workflow_run.event == 'pull_request'
+           && startsWith(github.event.workflow_run.head_branch, 'dependabot/npm_and_yarn/'))
+          || (github.event.workflow_run.path == '.github/workflows/dependabot-queue-sweep.yml'
+              && github.event.workflow_run.head_branch == 'main'
+              && contains(fromJSON('["push","schedule","workflow_dispatch"]'), github.event.workflow_run.event)))
+    # Each wake scans every candidate, including those from coalesced events.
+    concurrency:
+      group: dependabot-verified-merge
+      cancel-in-progress: false
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions:
+      actions: read
       contents: write
       pull-requests: write
     steps:
-      # A write-capable maintainer push does not necessarily make GitHub clear
-      # an existing auto-merge request. Reset it before inspecting every new
-      # head so a failed provenance check always leaves the PR manual.
-      - name: Reset any previously queued merge
-        run: |
-          state="$(gh pr view "$PR_URL" --json state,headRefOid,autoMergeRequest)"
-          if ! jq -e --arg head "$HEAD_SHA" '
-            .state == "OPEN" and .headRefOid == $head
-          ' <<<"$state" >/dev/null; then
-            echo 'Refusing stale merge decision: the PR is closed or its head changed.' >&2
-            exit 1
-          fi
-          if jq -e '.autoMergeRequest != null' <<<"$state" >/dev/null; then
-            gh pr merge --disable-auto "$PR_URL"
-          fi
-          state="$(gh pr view "$PR_URL" --json state,headRefOid,autoMergeRequest)"
-          if ! jq -e --arg head "$HEAD_SHA" '
-            .state == "OPEN" and .headRefOid == $head and .autoMergeRequest == null
-          ' <<<"$state" >/dev/null; then
-            echo 'Refusing auto-merge: could not confirm a cleared queue at the event head.' >&2
-            exit 1
-          fi
+      - name: Check out the trusted default-branch revision
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - name: Set up Node.js
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 24
+          package-manager-cache: false
+      - name: Merge eligible heads and start main verification
+        run: node scripts/dependabot-merge.mts
         env:
-          PR_URL: ${{ github.event.pull_request.html_url }}
-          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-
-      # fetch-metadata validates only the first commit. Dependabot PRs are
-      # single-commit changes, so enforce that stronger invariant independently
-      # and verify that exact commit is the signed head from the event.
-      - name: Verify the complete Dependabot branch
-        run: |
-          commits="$(gh api \
-            -H 'Accept: application/vnd.github+json' \
-            -H 'X-GitHub-Api-Version: 2022-11-28' \
-            "repos/$GITHUB_REPOSITORY/pulls/$PR_NUMBER/commits?per_page=2")"
-          if ! jq -e --arg head "$HEAD_SHA" '
-            length == 1
-            and .[0].sha == $head
-            and .[0].author.login == "dependabot[bot]"
-            and .[0].commit.verification.verified == true
-          ' <<<"$commits" >/dev/null; then
-            echo 'Refusing auto-merge: expected one verified Dependabot commit at the current PR head.' >&2
-            exit 1
-          fi
-        env:
-          PR_NUMBER: ${{ github.event.pull_request.number }}
-          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-
-      # Retained for its parsed ecosystem metadata. Its own first-commit check
-      # is defense in depth after the complete-branch check above.
-      - name: Read Dependabot metadata
-        id: metadata
-        uses: dependabot/fetch-metadata@25dd0e34f4fe68f24cc83900b1fe3fe149efef98 # v3.1.0
-
-      - name: Queue the npm merge once required checks pass
-        # fetch-metadata uses Dependabot's internal npm ecosystem identifier,
-        # not the shorter package-ecosystem value from dependabot.yml.
-        if: steps.metadata.outputs.package-ecosystem == 'npm_and_yarn'
-        run: |
-          gh pr merge --auto --merge --match-head-commit "$HEAD_SHA" "$PR_URL"
-          state="$(gh pr view "$PR_URL" --json state,headRefOid,autoMergeRequest)"
-          if ! jq -e --arg head "$HEAD_SHA" '
-            .headRefOid == $head and (
-              .state == "MERGED" or (
-                .state == "OPEN" and .autoMergeRequest.mergeMethod == "MERGE"
-              )
-            )
-          ' <<<"$state" >/dev/null; then
-            echo 'Auto-merge was not confirmed at the verified head; inspect the PR and required checks.' >&2
-            exit 1
-          fi
-          echo 'Verified npm merge queued or completed. Required checks still gate the merge.' >> "$GITHUB_STEP_SUMMARY"
-        env:
-          PR_URL: ${{ github.event.pull_request.html_url }}
-          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
