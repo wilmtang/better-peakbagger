@@ -1623,8 +1623,8 @@ test('the 3D drape picker offers every layer and swaps the draped raster live', 
     const picker = () => framePicker(window);
     const map = maps[0];
     assert.deepEqual(Array.from(picker().options, option => option.textContent),
-        ['CalTopo', 'MyTopo', 'OpenTopo', 'Satellite (EOX, cloud-free)', 'Maptoolkit Hiking (BPB experiment)', 'Terrain only'],
-        'the picker offers every layer, the extension drape, the vector entry and terrain-only');
+        ['CalTopo', 'MyTopo', 'OpenTopo', 'Maptoolkit Hiking (BPB experiment)', 'Terrain only'],
+        'the picker offers every layer, the vector entry and terrain-only');
     assert.equal(picker().options[picker().selectedIndex].textContent, 'MyTopo',
         'the initially-selected native layer is preselected');
 
@@ -1837,8 +1837,8 @@ test('the extension-provided vector entry grafts the provider style under the ex
     map.glyphs = frameGlyphs;
     map.sprite = frameSprite;
     assert.deepEqual(Array.from(picker().options, option => option.textContent),
-        ['Satellite (EOX, cloud-free)', 'Maptoolkit Hiking (BPB experiment)', 'Terrain only'],
-        'extension entries and terrain-only are offered even without page layers');
+        ['Maptoolkit Hiking (BPB experiment)', 'Terrain only'],
+        'the vector entry and terrain-only are offered even without page layers');
     assert.equal(picker().value, 'terrain', 'terrain-only stays the default — vector is opt-in');
     assert.equal(fetches.length, 0, 'no provider traffic before the user selects the vector entry');
 
@@ -2963,7 +2963,9 @@ test('3D overlays retain a pinned pass and native base through suspend, refresh,
         getZoom() { return 13; } setPaintProperty() {} fitBounds() {} resize() {} remove() {}
     }
     const dispatch = bootTerrainFrame(dom.window, MapStub, { messages, fetch: (url, options) => new Promise(resolve => pending.push({ url, options, resolve })) });
-    const payload = { routeSegments: [[[46.5, -121.5], [46.51, -121.51]]], basemap: { name: 'Native topo', tiles: ['https://example.com/{z}/{x}/{y}.png'] } };
+    const nativeTopo = { name: 'Native topo', tiles: ['https://example.com/{z}/{x}/{y}.png'] };
+    const esriSatellite = { name: 'Esri Satellite', tiles: ['https://services.arcgisonline.com/arcgis/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}'] };
+    const payload = { routeSegments: [[[46.5, -121.5], [46.51, -121.51]]], basemap: nativeTopo, basemaps: [nativeTopo, esriSatellite] };
     const time = Date.now() - 2 * 86400000;
     const catalog = [0, 1].map(index => ({ id: `scene_${index}`, collection: 'sentinel-2-l2a', properties: { datetime: new Date(time - index * 86400000).toISOString(), platform: 'Sentinel-2B', 'sat:relative_orbit': 13, 'eo:cloud_cover': 41 }, geometry: { type: 'Polygon', coordinates: [[[-122,46],[-121,46],[-121,47],[-122,47],[-122,46]]] } }));
     const answer = async (index: number) => { pending[index].resolve({ ok: true, headers: { get: () => null }, text: async () => JSON.stringify({ features: catalog }) }); await new Promise(resolve => setImmediate(resolve)); };
@@ -2978,12 +2980,12 @@ test('3D overlays retain a pinned pass and native base through suspend, refresh,
         assert.ok(map!.getSource('basemap'), 'imagery keeps the native drape');
         assert.equal(dom.window.document.querySelector<HTMLElement>('.bpb-sentinel'), null, 'overlay settings stay in the outer shared menu');
         assert.ok(framePicker(dom.window), 'basemap has its separate frame-owned picker');
-        // Extension drapes follow the page's own layers, so native indexes stay stable.
+        // The page's own layers keep their native order and indexes.
         const offered = messages.filter(message => message.type === 'layerBasemaps').at(-1) as unknown as { choices: { id: string; label: string }[] };
         assert.deepEqual(Array.from(offered.choices, choice => String(choice.label)),
-            ['Native topo', 'Satellite (EOX, cloud-free)', 'Maptoolkit Hiking (BPB experiment)', 'Terrain only']);
+            ['Native topo', 'Esri Satellite', 'Maptoolkit Hiking (BPB experiment)', 'Terrain only']);
         dispatch({ type: 'layerAction', action: 'basemap', selection: '1' });
-        assert.deepEqual(Array.from((map!.getSource('basemap') as { tiles: string[] }).tiles, String), ['bpb-raster://BPB_S2C/{z}/{x}/{y}'],
+        assert.deepEqual(Array.from((map!.getSource('basemap') as { tiles: string[] }).tiles, String), ['bpb-raster://L_AI/{z}/{x}/{y}'],
             'a catalog drape is fetched through the credential-free raster protocol');
         dispatch({ type: 'layerAction', action: 'basemap', selection: '0' });
         assert.deepEqual(Array.from((map!.getSource('basemap') as { tiles: string[] }).tiles, String), ['https://example.com/{z}/{x}/{y}.png']);

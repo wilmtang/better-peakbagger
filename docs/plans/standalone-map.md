@@ -1255,12 +1255,12 @@ empty choice) and `live` (the page's uncatalogued active layer) are reserved.
 **Every entry** also carries:
 
 - `credits`: structured `{ text, href }[]`, rendered as DOM or escaped HTML;
-- `license`: a label and a URL, plus a `nonCommercial` flag;
+- `license`: a label and a URL;
 - `surfaces`:
   - `standalone`: listed in the standalone picker;
-  - `drape`: offered in the 3D picker when `#selmap` lists it;
-  - `extension-drape`: always offered in 3D, appended by the frame itself.
-    No entry uses it now that EOX is withdrawn.
+  - `drape`: offered in the 3D picker when `#selmap` lists it. The
+    `extension-drape` surface, which the frame appended itself, was removed
+    with EOX, its only user.
 - `inspection: 'not-applicable'` with its reason. Imagery and topo basemaps
   carry no point readings, which records the `AGENTS.md` decision.
 
@@ -1397,7 +1397,6 @@ Rendering stays per engine.
   becomes a composition root plus `frame-protocol.ts` (validation),
   `frame-picker.ts`, `frame-routes.ts` and `frame-peaks.ts`.
 - Then it adopts the engine.
-- The frame appends `extension-drape` entries itself.
 - The MAIN-world payload carries `#selmap` codes and, only for an uncatalogued
   active layer, one live URL.
 - A live URL that matches a catalog template is canonicalized to that entry.
@@ -1432,9 +1431,9 @@ Tile templates:
 **Withdrawn: EOX satellite.** Satellite (EOX, cloud-free) was the free
 satellite choice: keyless, global, CC BY-NC-SA 4.0, about 10 m. It landed in
 `2fe7b0e3`, and the owner withdrew it on 2026-12-01. Its non-commercial licence
-and the EOX tile-service terms were never cleared for release. The removal
-happens in a separate change. Esri Satellite, the sharper existing choice,
-stays.
+and the EOX tile-service terms were never cleared for release. A follow-up
+change removed it from the catalog, the 3D frame, tests, `PRIVACY.md` and the
+map docs. Esri Satellite, the sharper existing choice, stays.
 
 **Privacy and permissions.**
 
@@ -1567,9 +1566,10 @@ fixes that follow them.
   `PRIVACY.md`, `docs/map-layers.md` and `docs/3d-map.md` are updated.
 - **EOX withdrawn.** Satellite (EOX, cloud-free) landed in `2fe7b0e3` with
   credits, a never-remembered rule and a 3D extension drape. The owner
-  withdrew it on 2026-12-01, and its removal from the catalog, tests and docs
-  happens in a separate change. Until that change lands, its tests and the
-  docs above still describe it.
+  withdrew it on 2026-12-01. A follow-up change removed the catalog entry,
+  the `extension-drape` surface and the frame's append path, its tests, and
+  its `PRIVACY.md` and map-doc text. The 3D raster-protocol case now uses a
+  page-offered Esri Satellite drape.
 - **Checks run:** unit tests for the catalog, raster protocol and frame
   protocol, including exact zoom ceilings, the attribution snapshot, the
   600-character credit limit, a 429 without a readable `Retry-After`, and the
@@ -1594,9 +1594,9 @@ fixes that follow them.
   - live URLs are not canonicalized;
   - the frame still accepts the page's `thriftyLod` and attribution HTML.
 
-  With EOX withdrawn, no extension drape is appended, so the index-shift risk
-  the review found has no current trigger. It returns if an extension drape is
-  added before catalog IDs cross the boundary.
+  With EOX and the `extension-drape` surface removed, the frame appends no
+  drapes, so the index-shift risk the review found has no trigger. It returns
+  if an appended drape is reintroduced before catalog IDs cross the boundary.
 - **Missing modules and fields:**
   - `request-policy.ts` and `dem.ts`;
   - shared peak dots and the shared overlay session;

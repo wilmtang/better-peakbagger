@@ -5,7 +5,7 @@
 
 import { applyLod } from '../maps/engine/tile-lod.ts';
 import { createEngineMap } from '../maps/engine/create-map.ts';
-import { BASEMAPS, creditsHtml, type RasterBasemap } from '../maps/catalog/basemaps.ts';
+import { BASEMAPS, type RasterBasemap } from '../maps/catalog/basemaps.ts';
 import { createRasterRequest, rasterSourceTemplate, RASTER_PROTOCOL } from '../maps/engine/raster-protocol.ts';
 import { isPeakbaggerPageOrigin } from '../peakbagger/peakbagger-origin.ts';
 import { settingsSchema } from '../settings/settings-schema.ts';
@@ -999,12 +999,7 @@ export const startTerrainFrame = (maplibre: typeof MapLibre, { authorize = autho
         const seenTiles = new Set();
         // Keep the native control's order; append the initial layer only if the
         // offered list somehow omitted it.
-        // Extension-provided drapes follow the page's own layers, so the native
-        // choices keep their indexes; a 3D-only pick stays in 3D.
-        const extensionDrapes = BASEMAPS.filter((entry): entry is RasterBasemap => entry.kind === 'raster' && entry.surfaces.includes('extension-drape'))
-            .map(entry => validateBasemap({ name: entry.name, tiles: [entry.tiles], tileSize: entry.tileSize, minzoom: entry.minzoom,
-                maxzoom: entry.maxzoom.drape, scheme: entry.scheme, thriftyLod: entry.lod === 'thrifty', attribution: creditsHtml(entry.credits) }));
-        for (const candidate of [...offered.map(validateBasemap), initialBasemap, ...extensionDrapes]) {
+        for (const candidate of [...offered.map(validateBasemap), initialBasemap]) {
             if (!candidate) continue;
             const key = candidate.tiles[0];
             if (seenTiles.has(key)) continue;

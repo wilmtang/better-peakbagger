@@ -46,8 +46,7 @@ interface BasemapMap { _layers?: Record<string, LeafletTileLayer | null | undefi
 
 // Derived from the shared basemap catalog: every raster a 3D picker may drape.
 const TERRAIN_DRAPE_LAYERS: Readonly<Record<string, DrapeSpec>> = Object.freeze(Object.fromEntries(BASEMAPS
-    .filter((entry): entry is RasterBasemap => entry.kind === 'raster'
-        && (entry.surfaces.includes('drape') || entry.surfaces.includes('extension-drape')))
+    .filter((entry): entry is RasterBasemap => entry.kind === 'raster' && entry.surfaces.includes('drape'))
     .map(entry => [entry.id, { tiles: entry.tiles, minzoom: entry.minzoom, maxzoom: entry.maxzoom.drape,
         attribution: creditsHtml(entry.credits), thriftyLod: entry.lod === 'thrifty' }])));
 

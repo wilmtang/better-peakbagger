@@ -40,11 +40,9 @@ async function prepare(context: DomContext, fixture = false, endpoint?: string) 
     await context.page.route('https://services.arcgisonline.com/**', route => route.fulfill({
         headers: { 'access-control-allow-origin': '*' }, contentType: 'image/png', body: tile,
     }));
-    for (const host of ['https://a.tile.opentopomap.org/**', 'https://tiles.maps.eox.at/**']) {
-        await context.page.route(host, route => route.fulfill({
-            headers: { 'access-control-allow-origin': '*' }, contentType: 'image/png', body: tile,
-        }));
-    }
+    await context.page.route('https://a.tile.opentopomap.org/**', route => route.fulfill({
+        headers: { 'access-control-allow-origin': '*' }, contentType: 'image/png', body: tile,
+    }));
     await context.page.route('https://tiles.mapterhorn.com/**', route => route.fulfill({ status: 404, body: '' }));
 }
 
@@ -579,7 +577,7 @@ export const standaloneGpuSuite = defineDomSuite({
             await rainier.click();
             const picker = page.getByRole('combobox', { name: 'Base map' });
             assert.deepEqual(await picker.locator('option').allTextContents(),
-                ['Esri Topographic', 'Esri Satellite', 'Esri Light Gray', 'OpenTopoMap', 'Satellite (EOX, cloud-free)', 'Maptoolkit Hiking (BPB experiment)']);
+                ['Esri Topographic', 'Esri Satellite', 'Esri Light Gray', 'OpenTopoMap', 'Maptoolkit Hiking (BPB experiment)']);
             const overlays = page.locator('.bpb-layers-trigger');
             await overlays.click();
             assert.deepEqual(await page.locator('.bpb-layers-row:not([hidden])').evaluateAll(rows =>
@@ -1099,14 +1097,14 @@ export const standaloneGpuSuite = defineDomSuite({
             await page.getByRole('dialog', { name: 'Map location' }).waitFor();
         },
     }, {
-        name: 'OpenTopoMap and EOX satellite paint with their credits; only OpenTopoMap is remembered',
+        name: 'OpenTopoMap paints with its credits and is remembered',
         viewport: { width: 1280, height: 800 },
         stub: { settings: { rememberMapLayer: true, mapLastLayer: 'L_AG' } },
         async run(context) {
             const { page } = context;
             await prepare(context);
             const fetched: string[] = [];
-            page.on('request', request => { if (/opentopomap|maps\.eox\.at/.test(request.url())) fetched.push(new URL(request.url()).host); });
+            page.on('request', request => { if (/opentopomap/.test(request.url())) fetched.push(new URL(request.url()).host); });
             await context.open('/dist/map/peak-map.html');
             await page.getByRole('button', { name: 'Load map' }).click();
             await page.getByRole('link', { name: '© Esri' }).waitFor();
@@ -1119,13 +1117,8 @@ export const standaloneGpuSuite = defineDomSuite({
             await page.getByRole('link', { name: '© OpenTopoMap' }).waitFor();
             await page.getByRole('link', { name: '© OpenStreetMap contributors' }).waitFor();
             await waitForCondition(saved, { description: 'remembered OpenTopoMap', isReady: values => values.includes('L_OT') });
-            await picker.selectOption('BPB_S2C');
-            await page.locator('#bpb-map-viewport[data-basemap=BPB_S2C]').waitFor();
-            await page.getByRole('link', { name: 'Sentinel-2 cloudless' }).waitFor();
-            await page.getByRole('link', { name: 'CC BY-NC-SA 4.0' }).waitFor();
             assert.equal(await page.getByRole('link', { name: '© Esri' }).count(), 0, 'credits follow the active basemap');
-            assert.deepEqual([...new Set(fetched)].sort(), ['a.tile.opentopomap.org', 'tiles.maps.eox.at']);
-            assert.equal((await saved()).includes('BPB_S2C'), false, 'an extension-only basemap is never remembered');
+            assert.deepEqual([...new Set(fetched)], ['a.tile.opentopomap.org']);
         },
     }, {
         name: 'a rate-limited raster provider cools its basemap down instead of offering an immediate retry',

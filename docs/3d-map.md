@@ -460,7 +460,7 @@ remain visible rather than collapsing the layer. Source/tile errors after load
 also remain fail-open because a network hole is not a dead renderer.
 
 Most known drapes use a sharper pitch-aware LOD to avoid blurry imagery at
-high tilt. OpenTopoMap, EOX and unknown live Leaflet providers take the cheaper
+high tilt. OpenTopoMap and unknown live Leaflet providers take the cheaper
 thrifty setting instead, because their traffic policies are volunteer, donated
 or unknown. The elevation source takes its own measured setting. All three
 settings live in `src/maps/engine/tile-lod.ts`, which the standalone map's 3D
@@ -469,9 +469,7 @@ measurements.
 
 Drape definitions come from the shared catalog in
 `src/maps/catalog/basemaps.ts`. A Peakbagger page offers the drapes its
-`#selmap` lists. The frame then appends extension-provided drapes, currently
-**Satellite (EOX, cloud-free)**, after the page's own entries, so native
-choices keep their indexes, and a 3D-only pick stays in 3D.
+`#selmap` lists, in the page's order.
 
 If a user chooses a drape inside 3D, resume preserves that choice. Otherwise,
 resume re-resolves the page's current 2D layer so a change made while in 2D is

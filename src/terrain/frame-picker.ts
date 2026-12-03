@@ -7,7 +7,7 @@
 
 export interface PickerChoice { id: string; label: string; disabled?: boolean }
 
-// Drapes by index (the page's layers, then extension drapes), the vector
+// Drapes by index (the page's layers), the vector
 // basemaps by ID, then the empty choice.
 export function basemapChoices(drapes: readonly { name: string }[], vectors: readonly { id: string; name: string }[],
     cooling: (id: string) => boolean): PickerChoice[] {
