@@ -79,9 +79,10 @@ export async function extractEvidenceArchive(bytes: Buffer, artifact: EvidenceAr
         await writeFile(path.join(directory, entry.name), data, { flag: 'wx' });
     }
 }
+const mainCiEvents = ['push', 'repository_dispatch'] as const;
 type Snapshot = { run: Run; artifact: EvidenceArtifact; jobs: Job[] };
 type CandidateReceipt = { schemaVersion: 1; sourceCi: { id: number; attempt: number; artifactId: number; digest: string }; packageIdentity: unknown };
-async function snapshot(runId: number, workflow: string, event: string, commit: string, version: string, deps: EvidenceDependencies): Promise<Snapshot> {
+async function snapshot(runId: number, workflow: string, event: string | readonly string[], commit: string, version: string, deps: EvidenceDependencies): Promise<Snapshot> {
     const run = await deps.request(`actions/runs/${evidenceId(runId)}`) as Run;
     assert.equal(run.id, runId, 'Run response identity mismatch');
     validateVerificationRun(run, { commit, workflow, event });
@@ -126,7 +127,7 @@ export async function acquireEvidence({ mode, commit, version, ciRunId, rehearsa
 }, deps = evidenceDependencies) {
     assert.match(commit, /^[a-f0-9]{40}$/); assert.match(version, /^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)$/);
     if (mode === 'rehearsal') {
-        const source = await snapshot(evidenceId(ciRunId), 'test.yml', 'push', commit, version, deps);
+        const source = await snapshot(evidenceId(ciRunId), 'test.yml', mainCiEvents, commit, version, deps);
         const identity = await load(source, directory, version, commit, deps);
         const receipt: CandidateReceipt = { schemaVersion: 1, sourceCi: { id: source.run.id, attempt: source.run.run_attempt,
             artifactId: source.artifact.id, digest: source.artifact.digest }, packageIdentity: identity };
@@ -141,7 +142,7 @@ export async function acquireEvidence({ mode, commit, version, ciRunId, rehearsa
     const receipt = JSON.parse(await readFile(path.join(directory, 'candidate-evidence.json'), 'utf8')) as CandidateReceipt;
     assert.equal(receipt.schemaVersion, 1); evidenceId(receipt.sourceCi?.id);
     if (ciRunId !== undefined) assert.equal(receipt.sourceCi.id, evidenceId(ciRunId), 'Rehearsal used another CI run');
-    const source = await snapshot(receipt.sourceCi.id, 'test.yml', 'push', commit, version, deps);
+    const source = await snapshot(receipt.sourceCi.id, 'test.yml', mainCiEvents, commit, version, deps);
     assert.deepEqual(receipt.sourceCi, { id: source.run.id, attempt: source.run.run_attempt,
         artifactId: source.artifact.id, digest: source.artifact.digest }, 'Rehearsal CI linkage changed');
     const temp = await mkdtemp(path.join(os.tmpdir(), 'bpb-promote-ci-'));

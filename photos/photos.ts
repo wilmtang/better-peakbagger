@@ -3398,6 +3398,21 @@ const downloadProject = async (item: TopoPhoto) => {
     setTimeout(() => URL.revokeObjectURL(url), 1000);
 };
 
+// Keep Undo focused until the redraw has installed the restored card. A newer
+// toast or a user who moved focus while storage was busy owns its own focus.
+const finishLibraryUndo = async (generation: number, restoredIds: ReadonlySet<string>,
+    fallback: () => HTMLElement, conflict?: string) => {
+    await renderLibrary();
+    if (!ownsToast(generation)) return;
+    const ownedFocus = document.activeElement === ui.toastAction;
+    if (conflict) toast(conflict, { duration: 9000 });
+    else dismissToast(generation);
+    if (ownedFocus && (document.activeElement === document.body || document.activeElement === ui.toastAction)) {
+        const card = [...ui.libraryList.children].find(candidate => restoredIds.has((candidate as HTMLElement).dataset.localId!));
+        (card?.querySelector<HTMLElement>('[data-action="remove"]') || fallback()).focus({ preventScroll: true });
+    }
+};
+
 // Reversible, so no confirmation: the toast states the window and offers Undo.
 const moveToDeleted = async (item: TopoPhoto) => {
     let deleted;
@@ -3415,24 +3430,18 @@ const moveToDeleted = async (item: TopoPhoto) => {
     toast('Moved to Recently Deleted. Restorable with editing data for 30 days. '
         + 'The remote image was not deleted.', {
         action: 'Undo',
-        onAction: event => void runLibraryAction(event.currentTarget, async (control: HTMLButtonElement) => {
+        onAction: event => void runLibraryAction(event.currentTarget, async () => {
+            const generation = toastGeneration;
             try {
                 await store.restorePhoto(Library.restoreDeleted(deleted));
             } catch (error) {
                 if (!(error instanceof Store.PhotoStoreConflictError)) throw error;
-                toast(error.message, { duration: 9000 });
-                await renderLibrary();
+                await finishLibraryUndo(generation, new Set(), libraryFocusFallback, error.message);
                 return;
             }
             notifyBackupChanged();
-            undoDeleted = null;
-            const ownedFocus = document.activeElement === control;
-            dismissToast();
-            await renderLibrary();
-            if (ownedFocus && ([document.body, control] as (Element | null)[]).includes(document.activeElement)) {
-                const card = [...ui.libraryList.children].find(candidate => (candidate as HTMLElement).dataset.localId === item.localId);
-                ((card?.querySelector('[data-action="remove"]') || libraryFocusFallback()) as HTMLElement).focus({ preventScroll: true });
-            }
+            if (undoDeleted === item) undoDeleted = null;
+            await finishLibraryUndo(generation, new Set([item.localId]), libraryFocusFallback);
         }, 'The photo could not be restored. Try Undo again.', { retry: true }),
         duration: 10000,
     });
@@ -3749,7 +3758,7 @@ const removeSelected = async () => {
         // Restoring takes a new last-changed time, exactly as a single Undo
         // does: backup merges by that time, so an older one would let the
         // backed-up deletion win the next sync and undo the Undo.
-        onAction: event => void runLibraryAction(event.currentTarget, async (control: HTMLButtonElement) => {
+        onAction: event => void runLibraryAction(event.currentTarget, async () => {
             const undoGeneration = toastGeneration;
             while (pendingRestore.length) {
                 try {
@@ -3761,26 +3770,8 @@ const removeSelected = async () => {
                 pendingRestore.shift();
             }
             notifyBackupChanged();
-            // Keep Undo available through the redraw. Once the target exists,
-            // dismiss this toast and hand off focus in the same turn.
-            await renderLibrary();
-            if (!ownsToast(undoGeneration)) return;
-            const ownedFocus = document.activeElement === control;
-            if (undoConflicts) {
-                toast(`${photoCount(undoConflicts)} changed in another tab and stayed in Recently Deleted.`,
-                    { duration: 9000 });
-            } else {
-                dismissToast(undoGeneration);
-            }
-            // The Undo button just left with its toast; land on a restored
-            // photo, or on Select when the restored photos are on other pages.
-            if (ownedFocus && ([document.body, control] as (Element | null)[]).includes(document.activeElement)) {
-                const restoredIds = new Set(removed.map(item => item.localId));
-                const card = [...ui.libraryList.children].find(candidate =>
-                    restoredIds.has((candidate as HTMLElement).dataset.localId!));
-                ((card?.querySelector('[data-action="remove"]') || ui.librarySelect) as HTMLElement)
-                    .focus({ preventScroll: true });
-            }
+            const conflict = undoConflicts ? `${photoCount(undoConflicts)} changed in another tab and stayed in Recently Deleted.` : undefined;
+            await finishLibraryUndo(undoGeneration, new Set(removed.map(item => item.localId)), () => ui.librarySelect, conflict);
         }, 'Some photos could not be restored. Try Undo again.', { retry: true }),
         duration: 10000,
     });

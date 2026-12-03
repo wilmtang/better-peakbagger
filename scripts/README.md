@@ -43,6 +43,7 @@ independent of the existing targets.
 - [check-amo-version.mts](check-amo-version.mts)
 - [check-changelog-history.mts](check-changelog-history.mts)
 - [check-npm-audit.mts](check-npm-audit.mts)
+- [dependabot-merge.mts](dependabot-merge.mts)
 - [dependabot-queue-sweep.mts](dependabot-queue-sweep.mts)
 - [dependabot-branch-cleanup.mts](dependabot-branch-cleanup.mts)
 - [check-web-ext-lint.mts](check-web-ext-lint.mts)

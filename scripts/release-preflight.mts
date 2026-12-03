@@ -73,10 +73,11 @@ export function preflightArguments(args: string[]) {
     return { tag, ciRunId: values['--ci-run'], rehearsalRunId: values['--rehearsal-run'], output: values['--output'] };
 }
 
-export function validateVerificationRun(run: VerificationRun | null | undefined, { commit, workflow, event }: { commit: string; workflow: string; event: string }) {
+export function validateVerificationRun(run: VerificationRun | null | undefined, { commit, workflow, event }: { commit: string; workflow: string; event: string | readonly string[] }) {
     requireEvidence(run?.repository?.full_name === repository && run.head_repository?.full_name === repository,
         'Verification must belong to this repository, not a fork');
-    requireEvidence(run!.path === `.github/workflows/${workflow}` && run.event === event && run.head_branch === 'main',
+    const events = typeof event === 'string' ? [event] : event;
+    requireEvidence(run!.path === `.github/workflows/${workflow}` && events.includes(run.event ?? '') && run.head_branch === 'main',
         `Expected ${workflow} ${event} on main`);
     requireEvidence(run.head_sha === commit, `${workflow} verified a different commit; rerun CI and rehearsal after changes`);
     requireEvidence(run.status === 'completed' && run.conclusion === 'success', `${workflow} must be terminally successful`);

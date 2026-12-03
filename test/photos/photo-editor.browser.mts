@@ -4340,7 +4340,9 @@ test('library removal chooses a nearby action, empty state, and restored Undo ta
     const indexedDB = new IDBFactory();
     await seedUploadedLibraryPhoto(indexedDB, { localId: 'first' });
     await seedUploadedLibraryPhoto(indexedDB, { localId: 'second' });
-    const page = await loadEditor({ indexedDB, pickPhoto: false, startMode: 'library', confirmImpl: () => true });
+    let estimate = Promise.resolve<StorageEstimate>({});
+    const page = await loadEditor({ indexedDB, pickPhoto: false, startMode: 'library', confirmImpl: () => true,
+        storageEstimate: () => estimate });
     t.after(() => page.dom.window.close());
     const first = photoCard(page, 'first').querySelector('[data-action="remove"]'); first.focus(); first.click();
     await waitFor(page.dom, () => !photoCard(page, 'first'));
@@ -4349,8 +4351,23 @@ test('library removal chooses a nearby action, empty state, and restored Undo ta
     second.click();
     await waitFor(page.dom, () => !photoCard(page, 'second'));
     assert.equal(page.doc.activeElement, page.doc.getElementById('library-empty'));
-    const undo = page.doc.getElementById('toast-action'); undo.focus(); undo.click();
-    await waitFor(page.dom, () => !!photoCard(page, 'second'));
+    await waitFor(page.dom, () => !second.hasAttribute('aria-busy'));
+    const pendingEstimate = createDeferred<StorageEstimate>();
+    estimate = pendingEstimate.promise;
+    const undo = page.doc.getElementById('toast-action');
+    undo.focus();
+    const undoBounds = undo.getBoundingClientRect().toJSON();
+    await fireTrustedEvent(undo, { type: 'press', key: 'Enter' });
+    try {
+        await waitFor(page.dom, () => !!photoCard(page, 'second'));
+        assert.equal(undo.closest('[hidden]'), null, 'Undo must remain visible until the restored card can receive focus');
+        assert.equal(page.doc.activeElement, undo, 'Undo holds focus during the library redraw');
+        assert.deepEqual(undo.getBoundingClientRect().toJSON(), undoBounds, 'Undo stays in place while busy');
+    } finally {
+        pendingEstimate.resolve({});
+    }
+    await waitFor(page.dom, () => !undo.hasAttribute('aria-busy'));
+    assert.equal(page.doc.getElementById('toast').hidden, true);
     assert.equal(page.doc.activeElement, photoCard(page, 'second').querySelector('[data-action="remove"]'));
 });
 

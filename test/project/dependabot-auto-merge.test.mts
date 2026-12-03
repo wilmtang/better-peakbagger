@@ -70,8 +70,6 @@ const packageLock = JSON.parse(await readFile(
     'utf8',
 )) as PackageLock;
 
-const stepIndex = (name: string): number => workflow.indexOf(`- name: ${name}`);
-
 const groupPatterns = (name: string): string[] => {
     const match = dependabotConfig.match(new RegExp(
         `^      ${name}:\\n        patterns:\\n((?:          - .+\\n)+)`,
@@ -115,42 +113,23 @@ const bundledPackagesForEntries = async (
     }
 };
 
-test('the privileged merge decision runs only from trusted base-branch code', () => {
-    assert.match(workflow, /^  pull_request_target:\s*$/m);
-    assert.doesNotMatch(workflow, /^  pull_request:\s*$/m);
-    assert.doesNotMatch(workflow, /uses:\s*actions\/checkout@/,
-        'the privileged workflow must never check out pull-request content');
-    assert.doesNotMatch(workflow, /github\.event\.pull_request\.head\.(?:ref|repo\.clone_url)/,
-        'the privileged workflow must not fetch the pull-request branch');
-});
-
-test('every new Dependabot head clears stale auto-merge before full provenance verification', () => {
-    assert.match(workflow, /^\s+- synchronize\s*$/m);
-    assert.match(workflow, /gh pr merge --disable-auto "\$PR_URL"/);
-    assert.match(workflow, /length == 1/,
-        'Dependabot branches must stay single-commit changes');
-    assert.match(workflow, /\.\[0\]\.sha == \$head/,
-        'the verified commit must be the head named by the event');
-    assert.match(workflow, /\.\[0\]\.author\.login == "dependabot\[bot\]"/);
-    assert.match(workflow, /\.\[0\]\.commit\.verification\.verified == true/);
-
-    const reset = stepIndex('Reset any previously queued merge');
-    const verify = stepIndex('Verify the complete Dependabot branch');
-    const metadata = stepIndex('Read Dependabot metadata');
-    const queue = stepIndex('Queue the npm merge once required checks pass');
-    assert.ok(reset >= 0 && reset < verify && verify < metadata && metadata < queue,
-        'reset, complete verification, metadata parsing, and queueing must remain ordered');
-});
-
-test('only npm updates auto-merge and queueing is bound to the verified head', () => {
-    assert.match(workflow,
-        /if: steps\.metadata\.outputs\.package-ecosystem == 'npm_and_yarn'/,
-        'fetch-metadata reports npm updates with the npm_and_yarn ecosystem identifier');
-    assert.doesNotMatch(workflow,
-        /if: steps\.metadata\.outputs\.package-ecosystem == 'npm'/,
-        'the dependabot.yml ecosystem name is not a fetch-metadata output value');
-    assert.match(workflow,
-        /gh pr merge --auto --merge --match-head-commit "\$HEAD_SHA" "\$PR_URL"/);
+test('the merge workflow runs trusted default-branch code after CI or a queue sweep', () => {
+    const config = yaml.load(workflow) as { on: unknown; permissions: object; jobs: { 'auto-merge': {
+        if: string; permissions: object; steps: { uses?: string; with?: Record<string, unknown>; run?: string }[];
+    } } };
+    assert.deepEqual(config.on, { workflow_run: { workflows: ['Test', 'Dependabot queue sweep'], types: ['completed'] } });
+    assert.deepEqual(config.permissions, {});
+    const job = config.jobs['auto-merge'];
+    assert.deepEqual(job.permissions, { actions: 'read', contents: 'write', 'pull-requests': 'write' });
+    assert.match(job.if, /workflow_run\.event == 'pull_request'/);
+    assert.match(job.if, /workflow_run\.path == '\.github\/workflows\/test\.yml'/);
+    assert.match(job.if, /workflow_run\.conclusion == 'success'/);
+    assert.deepEqual(job.steps.find(step => step.uses?.startsWith('actions/checkout@'))?.with,
+        { ref: '${{ github.sha }}', 'persist-credentials': false });
+    assert.deepEqual(job.steps.filter(step => step.run).map(step => step.run), ['node scripts/dependabot-merge.mts']);
+    assert.doesNotMatch(workflow, /download-artifact|pull_request_target|npm (?:ci|install)|secrets\.(?!GITHUB_TOKEN)/);
+    assert.match(testWorkflow, /repository_dispatch:\n    types: \[dependabot-merged\]/);
+    assert.match(testWorkflow, /event_name == 'repository_dispatch' && '0{40}'/);
 });
 
 test('npm groups preserve release paths and catch otherwise separate updates', () => {

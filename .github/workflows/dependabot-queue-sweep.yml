@@ -1,11 +1,7 @@
 name: Dependabot queue sweep
 
-# Auto-merge only sets a flag, so a queued update that falls behind `main` or stops
-# on a failed check otherwise waits silently. This asks Dependabot to rebase one
-# behind update at a time and keeps one issue open while anything is stuck. Merges
-# made with GITHUB_TOKEN emit no push event, so the schedule is what continues the
-# queue after an auto-merge. Runs only trusted default-branch code and never checks
-# out a pull request.
+# Request rebases and report stalled npm updates. A successful sweep also
+# wakes the trusted merger to reconcile open PRs and missing main verification.
 on:
   push:
     branches:

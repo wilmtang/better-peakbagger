@@ -3,6 +3,8 @@ name: Test
 # A pull request branch on this repository would otherwise match both triggers
 # and run every job twice. Pushes to main still run the suite after a merge.
 on:
+  repository_dispatch:
+    types: [dependabot-merged]
   push:
     branches:
       - main
@@ -44,7 +46,8 @@ jobs:
       - name: Detect terrain runtime and verification changes
         id: impact
         env:
-          BASE_REVISION: ${{ github.event.pull_request.base.sha || github.event.before }}
+          # A dispatch verifies the default-branch SHA with full terrain coverage.
+          BASE_REVISION: ${{ github.event_name == 'repository_dispatch' && '0000000000000000000000000000000000000000' || github.event.pull_request.base.sha || github.event.before }}
         run: node scripts/copied-runtime-impact.mts "$BASE_REVISION"
 
   node:

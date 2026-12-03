@@ -1208,17 +1208,27 @@ test('an early native scrollend cannot finish alignment before document restorat
 // resolves with where it settled. A script's scrollTop write is not a reader's
 // scroll: the browser keeps re-landing on the URL's fragment until a user
 // scrolls, which this test's later layout changes would trigger.
-const scrollPane = async (dom: { window: { setTimeout(callback: () => void, delay: number): number } },
-    content: Element & { scrollTop: number }, deltaY: number) => {
+const scrollPane = async (dom: PageDom, content: Element, deltaY: number) => {
     const start = content.scrollTop;
-    await fireTrustedEvent(content, { type: 'wheel', deltaY });
-    let last = -1;
-    for (let turn = 0; turn < 100 && !(content.scrollTop !== start && content.scrollTop === last); turn++) {
-        last = content.scrollTop;
-        await new Promise(resolve => dom.window.setTimeout(() => resolve(null), 30));
+    const requested = start + deltaY;
+    const destination = Math.max(0, Math.min(requested, content.scrollHeight - content.clientHeight));
+    const tolerance = requested === destination ? 0.01 : 1;
+    assert.ok(Math.abs(destination - start) > 1, 'the wheel must have room to move the pane');
+    let delivered: number | null = null;
+    const onScroll = (event: Event) => { if (event.isTrusted) delivered = content.scrollTop; };
+    content.addEventListener('scroll', onScroll, { passive: true });
+    try {
+        await fireTrustedEvent(content, { type: 'wheel', deltaY });
+        // The fixture sends a CSS-pixel wheel delta. Wait for its final
+        // offset to reach the scroll handler, including in Firefox where a
+        // wheel can finish without scrollend. DOM scroll dimensions round.
+        await waitFor(dom, () => delivered === content.scrollTop && Math.abs(content.scrollTop - destination) <= tolerance).catch(() => {
+            assert.fail(`Wheel scroll did not reach its destination: ${JSON.stringify({ start, deltaY, destination, delivered, current: content.scrollTop })}`);
+        });
+        return content.scrollTop;
+    } finally {
+        content.removeEventListener('scroll', onScroll);
     }
-    assert.notEqual(content.scrollTop, start, 'the wheel moved the pane');
-    return content.scrollTop;
 };
 
 test('restoring the document from history re-reads the current fragment and preserves later manual reading positions', async () => {
@@ -1483,19 +1493,40 @@ test('a trailing scroll event at a clamped fragment landing preserves its active
     await waitFor(dom, () => activeLinks(dom)[0]?.hash === '#github-photos-backup' && content.style.scrollBehavior === '');
     const landed = content.scrollTop;
     assert.ok(Math.abs(landed - (content.scrollHeight - content.clientHeight)) <= 1, 'the deep link lands clamped at the bottom of the pane');
+    // Settings can arrive after fragment alignment. Hiding the report-editor
+    // controls above the link moves the bottom without a reader scroll.
+    content.dispatchEvent(new dom.window.Event('scrollend'));
+    await dom.chrome.storage.sync.set({ bpbSettings: { ...dom.chrome._store.bpbSettings, enableReportEditor: false } });
+    await waitFor(dom, () => dom.window.document.getElementById('drafts').hidden);
+    const newBottom = content.scrollHeight - content.clientHeight;
+    assert.ok(newBottom < landed - 2, 'the settings update shortens the pane');
+    assert.ok(Math.abs(content.scrollTop - newBottom) <= 1, 'the reader remains at the clamped landing');
     content.dispatchEvent(new dom.window.Event('scroll'));
     content.dispatchEvent(new dom.window.Event('scrollend'));
     content.dispatchEvent(new dom.window.Event('scroll'));
     assert.equal(activeLinks(dom)[0].hash, '#github-photos-backup',
         'a duplicate final scroll notification must not replace an explicit deep link with About');
-    assert.equal(content.scrollTop, landed);
-    // A reader scrolls up: the spy resumes and follows the section under its marker.
+    assert.ok(Math.abs(content.scrollTop - newBottom) <= 1);
+    // Linux Chrome can land one CSS pixel short of the rounded pane bottom.
+    // Re-select that fragment and immediately wheel away, while a smooth
+    // one-pixel correction would still be competing for the same pane.
+    content.scrollTo({ top: content.scrollHeight, behavior: 'instant' });
+    const clamped = content.scrollTop;
+    content.scrollTo({ top: clamped - 1, behavior: 'instant' });
+    activeLinks(dom)[0].click();
+    assert.equal(content.scrollTop, clamped, 'the repeat click must finish landing before the next wheel');
     await scrollPane(dom, content, -600);
-    await waitFor(dom, () => activeLinks(dom)[0]?.hash !== '#github-photos-backup');
     const marker = content.getBoundingClientRect().top + 40;
-    const sections = activeLinks(dom).map(link => dom.window.document.getElementById(link.hash.slice(1))!);
-    assert.notEqual(activeLinks(dom)[0].hash, '#github-photos-backup', 'actual pane movement resumes the scroll spy');
-    assert.ok(sections[0]!.getBoundingClientRect().top <= marker, 'the spy highlights a section that has reached its marker');
+    const links = [...dom.window.document.querySelectorAll('.side-nav a[href^="#"]')];
+    const reading = links.filter(link => {
+        const section = dom.window.document.getElementById(link.hash.slice(1));
+        return !link.closest('[hidden]') && section?.getClientRects().length && section.getBoundingClientRect().top <= marker;
+    }).at(-1)?.hash;
+    assert.ok(reading && reading !== '#github-photos-backup' && reading !== '#about', 'the wheel reached another settings section');
+    assert.equal(activeLinks(dom)[0].hash, reading, `the sidebar must follow the settled pane at scrollTop ${content.scrollTop}, expected ${reading}`);
+    await scrollPane(dom, content, content.scrollHeight);
+    assert.ok(Math.abs(content.scrollTop + content.clientHeight - content.scrollHeight) <= 1, 'the second wheel reached the bottom');
+    assert.equal(activeLinks(dom)[0].hash, '#about');
 });
 
 test('Instagram loading stays opt-in independently of the report editor',async()=>{

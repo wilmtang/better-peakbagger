@@ -21,7 +21,7 @@ const pull = (number: number, extra: Partial<QueuedPullRequest> = {}): QueuedPul
     createdAt: '2026-11-09T12:00:00Z',
     mergeStateStatus: 'BLOCKED',
     mergeable: 'MERGEABLE',
-    autoMergeRequest: { mergeMethod: 'MERGE' },
+    headRefName: 'dependabot/npm_and_yarn/pkg', isDraft: false, isCrossRepository: false,
     author: { login: 'app/dependabot' },
     comments: [],
     statusCheckRollup: [{ name: 'Node tests and lint', status: 'COMPLETED', conclusion: 'SUCCESS' }],
@@ -49,10 +49,22 @@ test('does not repeat a recent rebase request, but retries an ignored one', () =
 
 test('leaves hand-managed updates and other authors alone', () => {
     const pulls = [
-        pull(7, { mergeStateStatus: 'BEHIND', autoMergeRequest: null, createdAt: '2026-10-01T00:00:00Z' }),
+        pull(7, { mergeStateStatus: 'BEHIND', headRefName: 'dependabot/github_actions/actions', createdAt: '2026-10-01T00:00:00Z' }),
+        pull(5, { mergeStateStatus: 'BEHIND', isCrossRepository: true }),
+        pull(6, { mergeStateStatus: 'BEHIND', isDraft: true }),
         pull(8, { mergeStateStatus: 'BEHIND', author: { login: 'someone' }, createdAt: '2026-10-01T00:00:00Z' }),
     ];
     assert.deepEqual(planSweep(pulls, now), { rebase: null, problems: [] });
+});
+
+test('reports a refused rebase without repeating an ineffective command', () => {
+    const behind = pull(7, { mergeStateStatus: 'BEHIND', comments: [{
+        author: { login: 'dependabot' }, body: 'Sorry, only users with push access can use that command.',
+        createdAt: '2026-11-09T23:15:00Z',
+    }] });
+    assert.deepEqual(planSweep([behind], now), {
+        rebase: null, problems: ['#7 bump 7 (a maintainer must comment @dependabot rebase)'],
+    });
 });
 
 test('does not rebase a current update whose checks really failed, and reports it once stuck', () => {

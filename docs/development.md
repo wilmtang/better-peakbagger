@@ -1037,31 +1037,11 @@ upstream change and the workflows it reaches before merging one.
 
 ### How the merge happens
 
-1. Dependabot opens a pull request against `main`.
-2. `dependabot-auto-merge.yml` runs on `pull_request_target`, so the privileged
-   job comes from trusted `main`, not from the proposed merge commit. It never
-   checks out, downloads, or executes the pull-request branch.
-3. On every opened, reopened, or changed head, jobs serialize per PR. The job
-   checks that the event still names the current open head, clears any existing
-   auto-merge request, and verifies removal. API errors fail the job rather than
-   being hidden. It then asks GitHub for up to two commits and requires
-   exactly one: the event's current head, authored by `dependabot[bot]`, with a
-   verified signature. A hand-pushed commit therefore leaves the PR manual.
-4. `dependabot/fetch-metadata` parses that verified Dependabot commit. Only an
-   `npm` ecosystem result reaches `gh pr merge --auto --merge`, and the command
-   uses `--match-head-commit` so the head cannot change between verification and
-   queueing. A final read confirms that exact head is queued with the merge
-   method or already merged; CLI success alone is insufficient. GitHub Actions
-   updates stop here for human review.
-5. Queueing sets a flag and nothing more. GitHub merges once the `main` ruleset
-   is satisfied, which means the pull request is current with `main` and the
-   four stable required checks in `test.yml` have passed against that base. The
-   Chrome check conditionally includes its copied-runtime GPU run; the stable
-   Firefox check aggregates both matrix versions and its conditional GPU run.
-   Dependabot cannot skip that: it holds neither the repository-admin role nor
-   the skill cron's deploy key. The deploy-key exception bypasses those checks
-   for the skill cron; the separate history guard still forbids its branch
-   deletion and force pushes.
+1. Dependabot opens a PR against `main`. The read-only `Test` workflow builds and tests the proposed change.
+2. A successful npm PR test or queue sweep wakes `dependabot-auto-merge.yml` through `workflow_run`. It checks out the trusted default-branch revision and reads PR metadata through GitHub's API.
+3. The merger scans open Dependabot npm branches in this repository. A qualifying PR is ready for merge, targets current `main`, and contains exactly one verified Dependabot commit parented by that revision. Every changed file must be a modification to the root `package.json` or `package-lock.json`. Drafts and GitHub Actions updates stay manual.
+4. The latest canonical `Test` PR run for that head must have succeeded for the same PR and base. GitHub's merge endpoint checks the expected head SHA atomically and enforces the live ruleset. A new commit needs fresh verification. Each scan merges at most one update.
+5. After GitHub confirms a merge, the workflow dispatches `dependabot-merged` to run full `Test` verification on the current default-branch revision. A later scan can recover a missed dispatch when the bot's merge is still the tip of `main` and has no push or dispatch verification. A newer tip supersedes the old revision.
 
 The ruleset does not require a pull request, so ordinary work still commits
 straight to `main`. Dependabot goes through a pull request because that is the
@@ -1071,18 +1051,9 @@ ruleset—squash and rebase merges are disabled.
 
 ### Keeping the queue moving
 
-Queueing never tells anyone when a merge stalls, and GitHub does not rebase a
-branch that fell behind. `dependabot-queue-sweep.yml` runs on every push to
-`main` and every six hours, because merges made with `GITHUB_TOKEN` emit no push
-event. When no queued update is running checks and no rebase was requested in the
-last three hours, it comments `@dependabot rebase` on the oldest behind update;
-that keeps the single signed commit the provenance check requires. An
-update-branch merge would not, and a `GITHUB_TOKEN` push would not run the checks.
+The queue sweep runs on pushes to `main`, every six hours, and on manual dispatch. It identifies open, same-repository Dependabot npm branches directly. It requests a rebase of the oldest behind update after outstanding checks and the three-hour rebase cooldown clear. Rebasing through Dependabot preserves the single signed commit. If Dependabot declines the Actions account's comment, the sweep reports the need for a maintainer to comment `@dependabot rebase`.
 
-A single open issue, **Dependabot auto-merge needs attention**, lists every queued
-update older than three days with its failing checks or merge state. It closes itself once that list is empty, so
-it is the place to look rather than the green auto-merge job. The sweep holds no
-merge authority and does not bypass the required checks.
+A single issue, **Dependabot auto-merge needs attention**, reports refused rebases and updates stuck for three days. The sweep closes the issue when the list clears. Its successful completion also wakes the merge workflow so already-green updates can proceed after a missed event.
 
 GitHub's **Automatically delete head branches** setting is enabled, but a missed
 deletion otherwise has no retry, and GitHub can skip it without reporting why
@@ -1118,11 +1089,7 @@ For npm updates, three automated controls remain:
 - **Cooldown.** npm version updates wait 3, 7, or 21 days by semver level, which
   lets an ecosystem find a bad release first. Security updates ignore cooldown
   by design and arrive immediately.
-- **Complete branch provenance.** The trusted workflow resets stale auto-merge,
-  requires a single verified Dependabot commit at the exact event head, and
-  binds queueing to that SHA. `fetch-metadata` is retained for ecosystem parsing
-  and a redundant first-commit check; it is not treated as an all-commit
-  verifier because its implementation only checks the first commit.
+- **Complete branch provenance.** The trusted merger verifies the signed commit, its parent, the changed paths and the latest PR test run. The merge request names the verified head SHA.
 
 GitHub Actions updates add a fourth control—a person—because the extension tests
 cannot establish that a new action implementation handles release credentials
@@ -1152,9 +1119,7 @@ In every case the SHA is the truth and the comment is a hint.
 ### Turning it off
 
 Delete `.github/workflows/dependabot-auto-merge.yml`. Every update then waits
-for a human, and the checks are unaffected. To hold back one npm group instead,
-add it to the merge-step condition, for example
-`if: steps.metadata.outputs.dependency-group != 'bundled-runtime'`.
+for a human, and the checks are unaffected. Mark a single PR as a draft to hold it for manual handling.
 
 ## What each check can and cannot see
 

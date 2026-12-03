@@ -49,8 +49,8 @@ gh run watch RUN_ID --exit-status
 
 Use the new rehearsal run ID and confirm **Prepare release candidate**, **Verify
 release**, and all four **Packaged** browser jobs succeed, with both store jobs
-skipped. The explicit CI run must be a terminal full `Test` push on canonical
-main for the exact commit. Its required checks and actual successful job
+skipped. The explicit CI run must be a successful full `Test` run on canonical
+main for the exact commit, triggered by a push or the Dependabot post-merge dispatch. Its required checks and actual successful job
 coverage must be within 24 hours. Partial reruns that carry jobs from an earlier
 attempt do not refresh that evidence; rerun the complete CI workflow.
 
