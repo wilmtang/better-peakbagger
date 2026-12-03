@@ -36,6 +36,7 @@ work; feature follow-ups stay in this plan.
   - [Abuse, availability and bandwidth](#abuse-availability-and-bandwidth)
   - [Static delivery phases](#static-delivery-phases)
   - [Phase 0 results (2026-11-30)](#phase-0-results-2026-11-30)
+  - [Phase 2 results (2026-12-03)](#phase-2-results-2026-12-03)
   - [Static delivery verification](#static-delivery-verification)
   - [Static delivery follow-ups](#static-delivery-follow-ups)
   - [Static delivery owner decisions](#static-delivery-owner-decisions)
@@ -714,9 +715,9 @@ A key absent from the split set resolves to the bucket whose range holds it.
 That bucket is complete, so finding no rows there means no online match.
 
 Phase 0 measured the binary, front-coded directory, with the split set and
-truncated flags, at 31.5 KB gzipped for 6,446 buckets. The client limit is
-40 KB. The build gate's 20% margin allows 32 KB, so the directory is at the
-edge, and the builder must trim it or the limit must rise before launch.
+truncated flags, at 31.5 KB gzipped for 6,446 buckets. The phase 2 builder
+stores each bucket's size and truncated flag in one byte, which brings it to
+about 24 KB for 7,249 buckets, under the 32 KB gate. The client limit is 40 KB.
 
 **Bucket file** (`b/<n>.bin.gz`), columnar, per row:
 
@@ -761,13 +762,17 @@ Each bucket ends with its **Merkle proof**: about 13 sibling hashes, roughly
   - Firefox's existing minimum already qualifies.
   - No verifier library is bundled.
 
-**Manifest fields:**
+**Manifest fields** (the data repository's `FORMAT.md` is the exact
+specification):
 
 - `format`, `version`, `serial` (monotonic);
-- `notAfter`, about 12 months out;
-- `merkleRoot`;
-- the bucket and directory paths;
-- the directory's SHA-256;
+- `keyId`, `created`, `notAfter` (365 days after `created`), `source`;
+- `normalization`, the spec's SHA-256;
+- the bucket path, count, Merkle depth and `merkleRoot`;
+- the directory's path, size and SHA-256;
+- the path, size and SHA-256 of `packs.json`, the offline pack listing. The
+  listing is a separate file because 21 pack entries would not fit the 2 KB
+  manifest limit;
 - `retired`;
 - attribution.
 
@@ -991,9 +996,11 @@ on CORS; packs use only an optional permission.
    - Check Firefox private-window storage.
 1. **Normalization spec** with golden vectors in both repositories; adapt
    `place-search-model.ts`.
-2. **Builder and repository.** Buckets, proofs, the directory and packs; the
-   gate through the TypeScript decoder; the data repository with its Release
-   and deploy workflows and offline signing.
+2. **Builder and repository.** Built locally and reviewed 2026-12-03; the
+   repository is not yet on GitHub. See
+   [Phase 2 results](#phase-2-results-2026-12-03). Buckets, proofs, the
+   directory and packs; the gate through the TypeScript decoder; the data
+   repository with its Release and deploy workflows and offline signing.
 3. **Client.**
    - Verification (WebCrypto Ed25519 with the Chrome 137 minimum, Merkle
      proofs, serial).
@@ -1114,11 +1121,83 @@ values include edge cache misses on first requests.
   `about:blank` show nothing about it, so it must be captured in phase 3's
   real-extension case;
 - Firefox private-window storage;
-- bucket parse time and requests per typing session;
-- the Peakbagger ID crosswalk column;
-- a real Merkle tree; only its depth is computed.
+- bucket parse time and requests per typing session (measured in phase 2);
+- the Peakbagger ID crosswalk column (built in phase 2);
+- a real Merkle tree; only its depth is computed (built in phase 2).
 
 The temporary repository and its Pages site were deleted on 2026-12-01, after these results were recorded.
+
+### Phase 2 results (2026-12-03)
+
+The builder lives in a local repository, `~/Dev/places`, meant for
+`better-peakbagger/places`; it is not pushed yet. Its `FORMAT.md` specifies
+the files. The extension's decoder is `src/maps/places-data/`, which phase 3
+wires into search. The worldwide build ran on the 2026-11-30 extracts and the
+Wikidata crosswalk:
+
+| Measure | Result |
+| --- | --- |
+| Places; aliases | 2,214,506; 977,058 |
+| Near labels for same-name duplicates | 323,155 of 355,220 (91.0%) |
+| Peakbagger IDs linked through Wikidata | 6,696 |
+| Buckets; split keys; truncated buckets | 7,473; 2,006; 445 |
+| Search files per version | 152.9 MB; median bucket 21.8 KB, p95 30.0 KB, max 32.2 KB with proof |
+| Directory | 24.3 KB gzipped (gate 32.5 KB) |
+| Manifest | 737 bytes |
+| Offline packs (7 continents × 3 tiers) | 48.5 MB in all; largest 6.8 MB |
+| Qualifier table | 36.1 KB gzipped |
+| Build time and memory (Apple-silicon Mac) | 8.6 minutes, 3.7 GB |
+
+The gate ran through `src/maps/places-data/`:
+
+| Measure | Result |
+| --- | --- |
+| Curated queries shown in the top 12 | 59 of 59 |
+| Sample of 40,000: in the fetched bucket | 99.7% |
+| Shown by name | 87.4% |
+| Shown with state or country | 93.7% |
+| Typing 4,000 names: place reached | 87.3%; median at 67% of the name |
+| Buckets fetched while typing one name | median 2, max 9 |
+| Bucket decode time in Node, with proof check | 3.2 ms |
+
+**Changes from the design, all reflected above:**
+
+- **Near labels** prefer the nearest town in the same county within 10 km,
+  then the nearest in the same state within 30 km. The label stores only the
+  town; the client adds the locality.
+- **Heads** keep names that equal the key first, so **Bear** is not crowded
+  out of its head by more notable **Bear Lake** rows. A locality key's head
+  previews every row under it, so **Bear Lake, US** shows several states.
+- **Qualifiers** that name several places ("Georgia", a shared admin1 name)
+  read one bucket per place, up to four. Rows also match a qualifier by
+  locality code, so ISO alpha-3 codes such as **USA** work.
+- **Unspaced scripts:** a typed word matches anywhere inside an unspaced
+  word, which is what the position keys exist for.
+- **Signing** uses the OpenSSL command line (3.0 or later) on the owner's
+  machine, so the builder has no Python dependency. The extension verifies
+  with WebCrypto; a test checks a builder signature there.
+- **Bucket cap:** 31 KiB of gzip per bucket payload, leaving room for the
+  13-hash proof under the 32.5 KB gate.
+
+**Review (2026-12-03).** A subagent review found three blockers: a shared
+qualifier read one place's bucket only; a country qualifier read a head with
+only the first states; and a name containing "constructor" broke the
+TypeScript normalizer through `Object.prototype`. It also found six
+should-fixes: unspaced matching, a deploy that could publish a manifest from
+the tar, a build job holding a write token while running extension code,
+deploy treating a failed live-manifest fetch as none, the size gate (measured
+fine), and serial selection. All are fixed and covered by tests.
+
+**Still open:**
+
+- the data repository, its first signing key and the `PLACES_KEY_ID`
+  variable, and a first run of the build and deploy workflows on GitHub;
+- whether GitHub's runner finishes the build within its limits (16 GB;
+  measured locally only);
+- the client limits, `notAfter` and serial checks, and the pinned key all
+  belong to phase 3, along with the Chrome 137 minimum;
+- `map-server` still holds its copy of the normalizer and its loopback
+  service until phase 3 replaces the loopback harness.
 
 ### Static delivery verification
 
