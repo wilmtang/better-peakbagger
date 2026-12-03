@@ -15,6 +15,11 @@ const decodeBase64GzipUtf8 = (input: Uint8Array) => {
     return decodeUtf8(gunzipSync(Buffer.from(encoded, 'base64')));
 };
 
+// Binary place data (test/fixtures/place-search/static/): strings are stored
+// as UTF-8 among binary columns, so decode leniently and scan the text runs.
+const decodeGzipBinary = (input: Uint8Array) =>
+    new TextDecoder('utf-8').decode(gunzipSync(input));
+
 // Parse JSON before scanning so escaped names, keys and identifiers cannot
 // evade the same privacy checks applied to literal fixture text.
 const decodeJsonUtf8 = (input: Uint8Array) =>
@@ -30,6 +35,10 @@ export const FIXTURE_PRIVACY_MANIFEST = Object.freeze([
     Object.freeze({ suffix: '.md', format: 'markdown', decoder: 'utf8' }),
     Object.freeze({ suffix: '.json', format: 'json', decoder: 'json+utf8' }),
     // Test-only Svelte components and their TypeScript (test/fixtures/svelte/).
+    // Static place-search data: gzip buckets and directories, and base64
+    // Ed25519 signatures.
+    Object.freeze({ suffix: '.bin.gz', format: 'place-data', decoder: 'gzip+binary' }),
+    Object.freeze({ suffix: '.sig', format: 'signature', decoder: 'utf8' }),
     Object.freeze({ suffix: '.svelte', format: 'svelte', decoder: 'utf8' }),
     Object.freeze({ suffix: '.ts', format: 'typescript', decoder: 'utf8' }),
 ] as const);
@@ -38,6 +47,7 @@ const DECODERS = Object.freeze({
     utf8: decodeUtf8,
     'base64+gzip+utf8': decodeBase64GzipUtf8,
     'json+utf8': decodeJsonUtf8,
+    'gzip+binary': decodeGzipBinary,
 });
 
 export function decodeFixtureForPrivacy(relativePath: string, input: Uint8Array) {
