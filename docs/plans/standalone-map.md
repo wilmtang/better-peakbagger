@@ -57,6 +57,7 @@ work; feature follow-ups stay in this plan.
   - [Modules](#modules)
   - [Privacy and disclosures](#privacy-and-disclosures)
   - [Starting location phases](#starting-location-phases)
+  - [Phase 0 results (2026-12-02)](#phase-0-results-2026-12-02)
   - [Starting location verification](#starting-location-verification)
   - [Starting location owner decisions](#starting-location-owner-decisions)
 
@@ -1626,8 +1627,10 @@ fixes that follow them.
 ## Part 4: Starting location
 
 Status: designed and reviewed 2026-12-01 (approve with changes, all
-incorporated below); not implemented. Phase 0 must measure Chrome's behavior
-before anyone commits to the location path.
+incorporated below); not implemented. Phase 0's probes ran 2026-12-02 (Chrome)
+and 2026-12-03 (Firefox). Both browsers show their ordinary location prompt to
+the extension's tab page without a manifest permission, so Phase 2 is
+unblocked.
 
 ### Starting location goal
 
@@ -1649,9 +1652,9 @@ near the user:
 | Question | Answer | Source |
 | --- | --- | --- |
 | Can Chrome's `geolocation` permission be optional? | No. It is in Chrome's list of permissions that cannot be optional. | [Chrome permissions API](https://developer.chrome.com/docs/extensions/reference/api/permissions) |
-| Chrome extension page without the manifest permission | Popups and side panels fail at once, as if the user had refused. The docs do not cover a page in a tab. | [Chrome geolocation guide](https://developer.chrome.com/docs/extensions/how-to/web-platform/geolocation) |
+| Chrome extension page without the manifest permission | Popups and side panels fail at once, as if the user had refused. A page in a tab gets the ordinary site prompt, named after the extension; [Phase 0 results](#phase-0-results-2026-12-02) has the measurement. | [Chrome geolocation guide](https://developer.chrome.com/docs/extensions/how-to/web-platform/geolocation), [Chromium source](https://chromium.googlesource.com/chromium/src/+/main/chrome/browser/geolocation/geolocation_permission_context_extensions.cc) |
 | Cost of a required `geolocation` permission | An install warning to detect the user's physical location. Adding a warning in an update disables the extension until the user re-approves. | Chrome permission warnings |
-| Firefox extension page in a tab | Prompts like a web page: the intent stated in bug 1203233, fixed in Firefox 54. `geolocation` may also be an optional permission. | [Bug 1203233](https://bugzilla.mozilla.org/show_bug.cgi?id=1203233), [optional_permissions](https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/manifest.json/optional_permissions) |
+| Firefox extension page in a tab | Shows the ordinary site prompt, named after the extension; [Phase 0 results](#phase-0-results-2026-12-02) has the measurement. `geolocation` can also be an optional permission in Firefox, unlike Chrome. | [Bug 1203233](https://bugzilla.mozilla.org/show_bug.cgi?id=1203233), [optional_permissions](https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/manifest.json/optional_permissions) |
 | On-device region signal | `Intl.DateTimeFormat().resolvedOptions().timeZone` returns an IANA zone with no prompt. Firefox's fingerprinting resistance reports `UTC`. Browsers also return legacy link names such as `Asia/Calcutta`. | ECMA-402, tzdb `backward` |
 | Country zones that are links | Since tzdb 2022b, many country zones are links: `Europe/Oslo` and `Europe/Stockholm` link to `Europe/Berlin`, `Europe/Ljubljana` to `Europe/Belgrade`, and `Atlantic/Reykjavik` to `Africa/Abidjan`. `zone.tab` still lists each with its own city. | tzdb `backward`, `zone.tab` |
 
@@ -1851,8 +1854,9 @@ location start does not change search results.
      launch prefs can drive a `moz-extension://` origin.
 
    Firefox's launch prefs fit the existing Selenium and BiDi verifiers
-   (`verify-firefox-extension.mts`, `verify-ascent-weather.mts`). Record the
-   results here.
+   (`verify-firefox-extension.mts`, `verify-ascent-weather.mts`). The results
+   for both browsers, including grant persistence, are recorded
+   [below](#phase-0-results-2026-12-02).
 1. **Time-zone start.** This phase covers:
    - the vendored tzdb files;
    - the generator and table;
@@ -1862,14 +1866,124 @@ location start does not change search results.
 
    It ships on its own. Its only privacy-text change is the on-device note.
 2. **Location start.** This phase covers `peak-map-location.ts`, the card
-   states and `PRIVACY.md`. It ships only if Phase 0 shows that both browsers
-   can prompt from the tab page.
+   states and `PRIVACY.md`. Both browsers prompt from the tab page, so one web
+   permission path serves both, with no manifest change.
 3. **Follow-ups:**
    - a **Locate** control in `MapControls.svelte` for use after load, which
      moves the camera only on request and keeps the same coarsening unless the
      owner chooses precise location;
    - a remembered last view (see the owner decisions below);
    - adding Mount Fuji to the catalog.
+
+### Phase 0 results (2026-12-02)
+
+#### Chrome
+
+Chrome for Testing 159.0.8154.6 on macOS ran a throwaway MV3 probe in three
+variants. Each opened a page in a tab at `chrome-extension://<id>/page.html`:
+one with no `geolocation` permission, one with it in `optional_permissions`,
+and one with it in `permissions`. The headless runs used a disposable profile.
+The headed run used `open -g`, so the window was never activated, and a
+capture of that window only. Each profile was deleted afterwards, and no probe
+process was left running.
+
+| Probe | Result |
+| --- | --- |
+| **No permission, headed** | `permissions.query` reports `prompt`. `getCurrentPosition` stays pending, and Chrome shows its ordinary location bubble: "BPB geo probe none wants to know your location", with **Allow while visiting the site**, **Allow this time** and **Never allow**. The address bar shows the location chip for the `chrome-extension://` origin. This is the path the design relies on. |
+| **No permission, headless** | Denied after 3 ms. A plain `http://localhost` page is denied the same way, so this is headless declining prompts, not an extension rule. Headless runs cannot test the prompt. |
+| `optional_permissions: ["geolocation"]` | Behaves exactly like no permission. `chrome.permissions.request`, with or without a click, rejects with "Only permissions specified in the manifest may be requested." `contains` is `false`. Chrome does not support optional geolocation, so that route is closed. |
+| `permissions: ["geolocation"]` | Allowed with no prompt; `contains` is `true`. In headless with no emulated fix it times out waiting for a position. The required permission works, but it brings the install-warning cost described above. |
+| CDP `Browser.grantPermissions` for the `chrome-extension://` origin, plus `Emulation.setGeolocationOverride` | Works for every variant. `query` becomes `granted` and the emulated fix arrives in 0–1 ms. After `Browser.resetPermissions`, `query` reports `denied` in headless. Hidden fixtures can drive the granted path this way. |
+
+The Chromium source matches these results. For an extension without the API
+permission, `geolocation_permission_context_extensions.cc` denies only views
+other than tabs. For a tab, it returns no decision, and the normal permission
+flow and prompt follow. In the no-permission variants, the console suggests
+"Is the 'geolocation' permission appropriate?". That is a hint, not a denial.
+
+#### Firefox (2026-12-03)
+
+Release Firefox 161.0 on macOS ran the same three variants, as MV3 add-ons
+installed temporarily over WebDriver BiDi (`webExtension.install`). Prefs
+fixed each extension's UUID and served the position from a fixed `data:`
+network provider with CoreLocation off, so no real location was read. The
+probe opened its page with `tabs.create`, because BiDi refuses to navigate a
+tab to `moz-extension://`. Script access to the page needed
+`MOZ_REMOTE_ALLOW_SYSTEM_ACCESS=1`. A headed run (`open -g`, never activated)
+and a headless run gave the same results. The probe profile was deleted
+afterwards; the user's own Firefox was not touched.
+
+| Probe | Result |
+| --- | --- |
+| **No permission** | `permissions.query` reports `prompt` and `getCurrentPosition` stays pending. Firefox's own notification list holds the ordinary `geolocation` doorhanger, "Allow «extension name» to access your location?". It offers **Allow** and **Block**, with a **Remember this decision** checkbox that is unchecked by default. Accepting it returns the fix and `query` reports `granted`. This is the path the design relies on. |
+| `optional_permissions: ["geolocation"]` | Works, unlike Chrome. Without a click, `permissions.request` rejects: "may only be called from a user input handler". A trusted click opens the add-on doorhanger, "«extension name» requests additional settings", with **Allow** and **Deny**. Accepting it grants the permission, and later reads need no prompt. Not needed for the design. |
+| `permissions: ["geolocation"]` | Granted from the start with no prompt (`query` reports `granted`). |
+| BiDi `permissions.setPermission` for the `moz-extension://` origin | Works, so hidden fixtures can drive the granted path. Unlike Chrome, headless Firefox queues the prompt instead of declining it. |
+
+What the capture could not show: Firefox opens a doorhanger only in the active
+window, and the panel is its own OS window. A window capture of the background
+probe therefore shows neither, and the prompt's presence and wording come from
+Firefox's notification list (`PopupNotifications`), read from the browser
+chrome.
+
+**Copy consequence.** In Firefox, an unchecked **Remember this decision** makes
+a one-off grant, so the card will ask again on a later visit. That is the
+browser's choice, and the design adds nothing to work around it. **Use my
+location** stays a click every time, whatever the grant.
+
+#### Grant persistence (2026-12-03)
+
+**Chrome 159 (Chrome for Testing).** The background window showed the real
+prompt, and the user clicked **Allow while visiting the site**. The script
+held an emulated fix throughout.
+
+- Chrome stored a persistent allow for the origin in the profile's
+  `Preferences` (`content_settings.exceptions.geolocation`, `setting: 1`).
+- A new tab read location with no prompt, and `query` reported `granted`.
+- After a full browser restart on the same profile, the page read location
+  with no prompt.
+- `chrome://settings/content/location` lists the extension by its name and
+  ID. That is where the user sees and revokes the grant.
+- **Same-tab rerun.** In the first run, the tab where the prompt was
+  answered still reported `prompt`, and it seemed to ask again after a reload.
+  An instrumented rerun the same day, with the same click and the same flow,
+  did not reproduce it:
+  - `query` reported `granted` immediately after the click, and a
+    `PermissionStatus` `change` event fired;
+  - a second read without a reload, a read after a reload, and a read after
+    navigating away and back all returned in 0–1 ms;
+  - the CDP target stayed the same throughout.
+
+  The first observation is treated as a one-off artifact of that run, not as
+  Chrome behavior.
+- **Allow this time** was not exercised.
+
+**Firefox.** The prompt was accepted through its own **Allow** handler (the
+callback the button calls), with **Remember this decision** set as stated
+below:
+
+| Case | Result |
+| --- | --- |
+| **Remember** ticked | Firefox stores a permanent allow for the origin (`Services.perms`, `geo`, never expires). A reload and a new tab read with no prompt. |
+| **Remember** not ticked | Nothing is stored. A reload in that tab still reads without asking, but a new tab asks again. |
+| Restart with a remembered grant, permanent install (Nightly 154 with signing off) | The allow survives. Once the tab is active, a read returns with no prompt. |
+| Restart, temporary install (release 161) | The allow is gone. Firefox uninstalls temporary add-ons at shutdown and clears their origin's permissions, so this is a test artifact. It also means that uninstalling the extension in Firefox clears the grant. |
+
+Firefox holds a location request from a background tab: neither a read nor a
+prompt happens until the tab is active. A user clicking **Use my location** is
+always in the active tab.
+
+#### Still open
+
+- Revoking in Firefox: the stored `geo` permission is what Settings → Privacy &
+  Security → Permissions → Location lists. That dialog was not opened to
+  confirm it shows a `moz-extension://` origin.
+- How each prompt looks in an active, focused window. Chrome's was captured
+  in the background window; Firefox's was not.
+- macOS Location Services. A real fix needs the browser itself to be allowed
+  under System Settings → Privacy & Security → Location Services. Every probe
+  used an emulated or fixed position, so none touched that setting or read a
+  real location.
 
 ### Starting location verification
 
@@ -1906,7 +2020,7 @@ location start does not change search results.
 
 | Topic | Recommendation |
 | --- | --- |
-| Chrome without a tab-page prompt | Ship the time-zone start alone, in both browsers. Do not add the required `geolocation` permission: its install warning and the update that disables the extension cost more than the start is worth. A Firefox-only location path adds code, privacy text and tests for a minority of users. |
+| Permission route | Use the ordinary web prompt from the tab page in both browsers; Phase 0 confirmed it. Do not add the required `geolocation` permission: its install warning, and the update that disables the extension until users re-approve it, cost more than the start is worth. Do not use Firefox's optional permission either: Chrome cannot match it, and it adds a second prompt. |
 | Coarsening | A cell about 11 km across. Precise location adds nothing for a start view and lets Peakbagger infer more. |
 | Remember the last view | Not now. It would persist a map location that the privacy text says stays in the tab. Revisit it as an opt-in, device-local setting if users ask. |
 | Pick rule | 200 km and 1,000 m of prominence, plus reviewed overrides. Phase 1 reports coverage before the rule is fixed. |
