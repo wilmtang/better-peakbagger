@@ -436,7 +436,7 @@ const onlinePlaceSearch = (size: 'desktop' | 'narrow' | 'enlarged'): DomCase => 
         const response = (results: unknown[]) => ({ json: { version: 1, dataset: '2026-11-29', truncated: false, results } });
         try {
             await page.getByRole('button', { name: 'Load map' }).click();
-            await page.getByRole('link', { name: '© Esri' }).waitFor();
+            await page.getByRole('link', { name: 'Esri', exact: true }).waitFor();
             await trigger.click();
             await field.fill('Lake Serene, WA');
             const enable = searchPanel.getByRole('button', { name: 'Search online' });
@@ -653,7 +653,7 @@ export const standaloneGpuSuite = defineDomSuite({
                     ? window.bpbMarkerFixture(message, false, performance.now() - resetAt) : send(message)) as typeof send;
             }, { request: LIVE_PEAKS_REQUEST, cancel: LIVE_PEAKS_CANCEL });
             await page.getByRole('button', { name: 'Load map' }).click();
-            await page.getByRole('link', { name: '© Esri' }).waitFor();
+            await page.getByRole('link', { name: 'Esri', exact: true }).waitFor();
             assert.equal(demRequests, 0, 'the flat Esri map must not request DEM tiles');
             const canvas = page.locator('canvas.maplibregl-canvas');
             const renderer = await canvas.evaluate(element => {
@@ -848,7 +848,7 @@ export const standaloneGpuSuite = defineDomSuite({
                 queueMicrotask(() => document.querySelector<HTMLElement>('button[aria-label="Search places or coordinates"]')!.focus());
             }, { capture: true, once: true }));
             await page.getByRole('button', { name: 'Load map' }).click();
-            await page.getByRole('link', { name: '© Esri' }).waitFor();
+            await page.getByRole('link', { name: 'Esri', exact: true }).waitFor();
             await page.locator('button[data-peak-id="2296"]').waitFor();
             assert.equal(await page.evaluate(() => document.activeElement?.matches('button[aria-label="Search places or coordinates"]')), true);
         },
@@ -906,7 +906,7 @@ export const standaloneGpuSuite = defineDomSuite({
             }));
             await context.open('/dist/map/peak-map.html');
             await page.getByRole('button', { name: 'Load map' }).click();
-            await page.getByRole('link', { name: '© Esri' }).waitFor();
+            await page.getByRole('link', { name: 'Esri', exact: true }).waitFor();
             await page.getByRole('button', { name: 'Overlays' }).click();
             await page.getByRole('checkbox', { name: 'Slope angle', exact: true }).check();
             await page.getByRole('button', { name: 'Overlays' }).click();
@@ -1068,7 +1068,7 @@ export const standaloneGpuSuite = defineDomSuite({
             await prepare(context);
             await context.open('/dist/map/peak-map.html');
             await page.getByRole('button', { name: 'Load map' }).click();
-            await page.getByRole('link', { name: '© Esri' }).waitFor();
+            await page.getByRole('link', { name: 'Esri', exact: true }).waitFor();
             await page.locator('button[data-peak-id="2296"]').click();
             await page.locator('.map-mark--summit').filter({ hasText: 'Mount Rainier' }).waitFor();
             const base = page.getByRole('combobox', { name: 'Base map' });
@@ -1088,7 +1088,7 @@ export const standaloneGpuSuite = defineDomSuite({
             assert.equal(await retry.evaluate(node => node === document.activeElement), true);
             assert.equal(await canvas.count(), 0);
             await retry.press('Enter');
-            await page.getByRole('link', { name: '© Esri' }).waitFor();
+            await page.getByRole('link', { name: 'Esri', exact: true }).waitFor();
             assert.equal(await canvas.count(), 1);
             assert.equal(await base.inputValue(), 'L_AI');
             await page.getByRole('heading', { name: 'Mount Rainier' }).waitFor();
@@ -1107,7 +1107,27 @@ export const standaloneGpuSuite = defineDomSuite({
             page.on('request', request => { if (/opentopomap/.test(request.url())) fetched.push(new URL(request.url()).host); });
             await context.open('/dist/map/peak-map.html');
             await page.getByRole('button', { name: 'Load map' }).click();
-            await page.getByRole('link', { name: '© Esri' }).waitFor();
+            await page.getByRole('link', { name: 'Esri', exact: true }).waitFor();
+            const sources = page.locator('footer.map-attribution');
+            assert.match(await sources.innerText(), /Powered by\s+Esri\s+· Sources: Esri, HERE, Garmin,[^]*the GIS User Community/,
+                'Esri layers credit Esri and the service\'s own data providers');
+            // The long topographic list stays on one line behind More, and the
+            // toggle stays anchored while the list expands above it.
+            const more = sources.getByRole('button', { name: 'More map sources' });
+            const collapsed = (await sources.boundingBox())!, before = (await more.boundingBox())!;
+            assert.ok(collapsed.height < 40, `the clipped source list keeps the footer to one line (${collapsed.height}px)`);
+            await more.click();
+            const less = sources.getByRole('button', { name: 'Less map sources' });
+            assert.equal(await less.getAttribute('aria-expanded'), 'true');
+            await waitForCondition(async () => (await sources.boundingBox())!.height,
+                { description: 'expanded source list', isReady: height => height > collapsed.height + 4 });
+            const after = (await less.boundingBox())!;
+            assert.ok(Math.abs(after.x + after.width - before.x - before.width) <= 1 && Math.abs(after.y + after.height - before.y - before.height) <= 1,
+                `the toggle stays anchored (${JSON.stringify(before)} → ${JSON.stringify(after)})`);
+            await less.press('Enter');
+            await more.waitFor();
+            await waitForCondition(async () => (await sources.boundingBox())!.height,
+                { description: 'collapsed source list', isReady: height => Math.abs(height - collapsed.height) <= 1 });
             const picker = page.getByRole('combobox', { name: 'Base map' });
             const saved = () => page.evaluate(() => ((globalThis as unknown as { __bpbDomTier: { messages: { type?: string; patch?: Record<string, unknown> }[] } })
                 .__bpbDomTier.messages.filter(message => message.type === 'SETTINGS_PATCH' && 'mapLastLayer' in (message.patch ?? {}))
@@ -1117,7 +1137,8 @@ export const standaloneGpuSuite = defineDomSuite({
             await page.getByRole('link', { name: '© OpenTopoMap' }).waitFor();
             await page.getByRole('link', { name: '© OpenStreetMap contributors' }).waitFor();
             await waitForCondition(saved, { description: 'remembered OpenTopoMap', isReady: values => values.includes('L_OT') });
-            assert.equal(await page.getByRole('link', { name: '© Esri' }).count(), 0, 'credits follow the active basemap');
+            assert.equal(await page.getByRole('link', { name: 'Esri', exact: true }).count(), 0, 'credits follow the active basemap');
+            assert.equal(await sources.getByRole('button').count(), 0, 'a short credit has no source toggle');
             assert.deepEqual([...new Set(fetched)], ['a.tile.opentopomap.org']);
         },
     }, {
@@ -1134,7 +1155,7 @@ export const standaloneGpuSuite = defineDomSuite({
             });
             await context.open('/dist/map/peak-map.html');
             await page.getByRole('button', { name: 'Load map' }).click();
-            await page.getByRole('link', { name: '© Esri' }).waitFor();
+            await page.getByRole('link', { name: 'Esri', exact: true }).waitFor();
             await page.getByRole('combobox', { name: 'Base map' }).selectOption('L_AI');
             await page.getByText('Map service is busy.', { exact: true }).waitFor({ timeout: 18000 });
             assert.ok(limited > 0);
@@ -1152,7 +1173,7 @@ export const standaloneGpuSuite = defineDomSuite({
             await prepare(context);
             await context.open('/dist/map/peak-map.html');
             await page.getByRole('button', { name: 'Load map' }).click();
-            await page.getByRole('link', { name: '© Esri' }).waitFor();
+            await page.getByRole('link', { name: 'Esri', exact: true }).waitFor();
             await waitForCondition(() => page.evaluate(() => ({
                 map: Math.round(document.querySelector('.map-viewport')!.getBoundingClientRect().width),
                 canvas: Math.round(document.querySelector('canvas.maplibregl-canvas')!.getBoundingClientRect().width),
@@ -1167,7 +1188,7 @@ export const standaloneGpuSuite = defineDomSuite({
             await prepare(context);
             await context.open('/dist/map/peak-map.html');
             await page.getByRole('button', { name: 'Load map' }).click();
-            await page.getByRole('link', { name: '© Esri' }).waitFor();
+            await page.getByRole('link', { name: 'Esri', exact: true }).waitFor();
             const splitter = page.getByRole('separator', { name: 'Resize peaks and planning' });
             const rail = page.locator('#map-peak-rail');
             const canvas = page.locator('canvas.maplibregl-canvas');

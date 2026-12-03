@@ -114,6 +114,16 @@ html[data-bpb-theme='dark'] .map-viewport { --map-ground: #354b3e; }
     min-height: 22px; padding: 2px 8px; font-size: .73rem; overflow-wrap: anywhere;
 }
 .map-attribution img { display: block; object-fit: contain; }
+/* One line, right-aligned; an expanded list wraps and scrolls past six lines. */
+.map-credit-detail { flex: 1 1 0; min-width: 5ch; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; text-align: end; }
+.map-credit-detail.open { white-space: normal; overflow: hidden auto; max-block-size: 6lh; }
+/* Bottom-aligned so the toggle stays put while the list above it expands. The
+   padding widens its hit area into the footer's own padding, never past the
+   map's edge, so focusing it cannot scroll the page. */
+.map-credit-toggle {
+    flex: none; align-self: flex-end; margin: -2px -4px; padding: 2px 4px; border: 0; background: none;
+    color: var(--link); font: inherit; text-decoration: underline; cursor: pointer;
+}
 .map-feedback {
     position: absolute; pointer-events: none; z-index: 4; inset: auto auto calc(var(--map-credit-height, 22px) + 8px) 8px;
     width: min(21rem, calc(100% - 70px)); display: grid; gap: 5px; justify-items: start;

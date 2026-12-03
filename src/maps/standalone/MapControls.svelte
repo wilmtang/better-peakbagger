@@ -10,6 +10,7 @@
     import { WILDFIRE_MIN_ZOOM } from '../wildfire-core.ts';
     import type { MapControlActions, PeakMapState } from './peak-map-state.ts';
     import MapOverlayControls from './MapOverlayControls.svelte';
+    import CreditDetail from './CreditDetail.svelte';
     import { focusTargets } from './peak-map-focus.ts';
 
     interface Props { state: PeakMapState; actions: MapControlActions; tools?: Snippet; terrainBlocked: boolean; }
@@ -69,7 +70,8 @@
         <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener noreferrer">© OpenStreetMap</a>
     {:else if active}
         {#each active.credits as credit (credit.text)}
-            {#if credit.href}<a href={credit.href} target="_blank" rel="noopener noreferrer">{credit.copyright ? '© ' : ''}{credit.text}</a>
+            {#if credit.detail}<CreditDetail text={credit.text} />
+            {:else if credit.href}<a href={credit.href} target="_blank" rel="noopener noreferrer">{credit.copyright ? '© ' : ''}{credit.text}</a>
             {:else}<span>{credit.copyright ? '© ' : ''}{credit.text}</span>{/if}
         {/each}
     {/if}

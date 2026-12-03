@@ -84,9 +84,14 @@ test('zoom ceilings, LOD policies and drape attribution are pinned', () => {
     assert.deepEqual(zoom('L_AG'), { standalone: 19, drape: 19 });
     assert.deepEqual(BASEMAPS.filter(entry => entry.kind === 'raster' && entry.lod === 'thrifty').map(entry => entry.id), ['L_OT']);
     for (const entry of BASEMAPS) assert(creditsHtml(entry.credits).length < 600, `${entry.id} credits fit the frame's attribution limit`);
-    const esri = '&copy; <a href="https://www.esri.com" target="_blank" rel="noopener noreferrer">Esri</a>';
+    // Esri's attribution terms: "Powered by Esri" with Esri linked, then the
+    // service's own data-provider names.
+    const esri = (sources: string) => `Powered by <a href="https://www.esri.com" target="_blank" rel="noopener noreferrer">Esri</a> · Sources: ${sources}`;
     assert.deepEqual(Object.fromEntries(['L_AG', 'L_AI', 'L_XX', 'L_AU', 'L_CT', 'L_MT', 'L_OS'].map(id => [id, creditsHtml(rasterById(id)!.credits)])), {
-        L_AG: esri, L_AI: esri, L_XX: esri, L_AU: esri,
+        L_AG: esri('Esri, HERE, Garmin, Intermap, increment P Corp., GEBCO, USGS, FAO, NPS, NRCAN, GeoBase, IGN, Kadaster NL, Ordnance Survey, Esri Japan, METI, Esri China (Hong Kong), © OpenStreetMap contributors, and the GIS User Community'),
+        L_AI: esri('Esri, Vantor, Earthstar Geographics, and the GIS User Community'),
+        L_XX: esri('Esri, HERE, Garmin, © OpenStreetMap contributors, and the GIS User Community'),
+        L_AU: esri('© 2013 National Geographic Society, i-cubed'),
         L_CT: '&copy; <a href="https://caltopo.com" target="_blank" rel="noopener noreferrer">CalTopo</a>',
         L_MT: '&copy; <a href="https://mytopo.com" target="_blank" rel="noopener noreferrer">MyTopo</a>',
         L_OS: '&copy; <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener noreferrer">OpenStreetMap</a> contributors',

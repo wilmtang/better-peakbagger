@@ -8,7 +8,9 @@
 
 import { MAPTOOLKIT_BASEMAP, type VectorBasemap } from '../vector-basemap.ts';
 
-export interface Credit { readonly text: string; readonly href?: string; readonly copyright?: boolean }
+// detail: a long provider list that a small map may show on one line behind
+// a disclosure; the 3D frame's attribution still renders it in full.
+export interface Credit { readonly text: string; readonly href?: string; readonly copyright?: boolean; readonly detail?: boolean }
 export interface License { readonly label: string; readonly href: string }
 // standalone: listed in the standalone map's picker.
 // drape: offered in a Peakbagger page's 3D picker when its #selmap lists it.
@@ -43,17 +45,23 @@ export interface VectorCatalogBasemap extends Common {
 }
 export type CatalogBasemap = RasterBasemap | VectorCatalogBasemap;
 
-const esri: readonly Credit[] = [{ text: 'Esri', href: 'https://www.esri.com', copyright: true }];
+// Esri's terms require "Powered by Esri" with Esri linked, plus each service's
+// own data-provider names (its MapServer copyrightText, checked 2026-12-03).
+const esri = (sources: string): readonly Credit[] =>
+    [{ text: 'Powered by' }, { text: 'Esri', href: 'https://www.esri.com' }, { text: `· Sources: ${sources}`, detail: true }];
 const raster = (entry: Omit<RasterBasemap, 'kind' | 'tileSize' | 'scheme'> & Partial<Pick<RasterBasemap, 'tileSize' | 'scheme'>>): RasterBasemap =>
     Object.freeze({ kind: 'raster', tileSize: 256, scheme: 'xyz', ...entry });
 const same = (zoom: number) => ({ standalone: zoom, drape: zoom });
 
 export const BASEMAPS: readonly CatalogBasemap[] = Object.freeze([
-    raster({ id: 'L_AG', name: 'Esri Topographic', provider: 'Esri', credits: esri, surfaces: ['standalone', 'drape'], remember: 'native',
+    raster({ id: 'L_AG', name: 'Esri Topographic', provider: 'Esri',
+        credits: esri('Esri, HERE, Garmin, Intermap, increment P Corp., GEBCO, USGS, FAO, NPS, NRCAN, GeoBase, IGN, Kadaster NL, Ordnance Survey, Esri Japan, METI, Esri China (Hong Kong), © OpenStreetMap contributors, and the GIS User Community'), surfaces: ['standalone', 'drape'], remember: 'native',
         tiles: 'https://services.arcgisonline.com/ArcGIS/rest/services/World_Topo_Map/MapServer/tile/{z}/{y}/{x}', minzoom: 0, maxzoom: same(19), lod: 'standard' }),
-    raster({ id: 'L_AI', name: 'Esri Satellite', provider: 'Esri', credits: esri, surfaces: ['standalone', 'drape'], remember: 'native',
+    raster({ id: 'L_AI', name: 'Esri Satellite', provider: 'Esri',
+        credits: esri('Esri, Vantor, Earthstar Geographics, and the GIS User Community'), surfaces: ['standalone', 'drape'], remember: 'native',
         tiles: 'https://services.arcgisonline.com/arcgis/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}', minzoom: 0, maxzoom: same(19), lod: 'standard' }),
-    raster({ id: 'L_XX', name: 'Esri Light Gray', provider: 'Esri', credits: esri, surfaces: ['standalone', 'drape'], remember: 'native',
+    raster({ id: 'L_XX', name: 'Esri Light Gray', provider: 'Esri',
+        credits: esri('Esri, HERE, Garmin, © OpenStreetMap contributors, and the GIS User Community'), surfaces: ['standalone', 'drape'], remember: 'native',
         tiles: 'https://services.arcgisonline.com/ArcGIS/rest/services/Canvas/World_Light_Gray_Base/MapServer/tile/{z}/{y}/{x}', minzoom: 0, maxzoom: same(16), lod: 'standard' }),
     // Volunteer-run under a tile usage policy: thrifty drape LOD.
     // The 3D drape stays at 15, the ceiling docs/3d-map.md measured; the 2D
@@ -77,7 +85,8 @@ export const BASEMAPS: readonly CatalogBasemap[] = Object.freeze([
     raster({ id: 'L_OS', name: 'OpenStreetMap', provider: 'OpenStreetMap',
         credits: [{ text: 'OpenStreetMap', href: 'https://www.openstreetmap.org/copyright', copyright: true }, { text: 'contributors' }],
         surfaces: ['drape'], remember: 'native', tiles: 'https://tile.openstreetmap.org/{z}/{x}/{y}.png', minzoom: 0, maxzoom: same(18), lod: 'standard' }),
-    raster({ id: 'L_AU', name: 'USA Topo Maps', provider: 'Esri', credits: esri, surfaces: ['drape'], remember: 'none',
+    raster({ id: 'L_AU', name: 'USA Topo Maps', provider: 'Esri',
+        credits: esri('© 2013 National Geographic Society, i-cubed'), surfaces: ['drape'], remember: 'none',
         tiles: 'https://services.arcgisonline.com/ArcGIS/rest/services/USA_Topo_Maps/MapServer/tile/{z}/{y}/{x}.png', minzoom: 0, maxzoom: same(15), lod: 'standard' }),
     Object.freeze({ kind: 'vector', id: MAPTOOLKIT_BASEMAP.code, name: MAPTOOLKIT_BASEMAP.name, provider: 'Maptoolkit and Mapterhorn',
         credits: [{ text: 'Maptoolkit', href: 'https://www.maptoolkit.com/copyright/', copyright: true },
