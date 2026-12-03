@@ -2014,9 +2014,10 @@ elevation, then the lower catalog ID) gives:
   picked it over Triglav, 64 km away.
 - **No pick:** New York, London, Paris, Berlin, Oslo, Reykjavik, Shanghai,
   Kolkata and Sydney all fall through to Mount Rainier.
-- **For owner review:**
-  - America/Los_Angeles → San Jacinto Peak, instead of Mount Rainier.
-  - Borderline picks across a border or sea: Dublin → Snowdon, Skopje →
+- **Owner review (2026-12-03): accepted as generated.**
+  - America/Los_Angeles → San Jacinto Peak. Mount Rainier makes no sense as a
+    start for Los Angeles.
+  - The picks across a border or sea stand: Dublin → Snowdon, Skopje →
     Musala, Monaco → Monte Cinto.
 
 The page starts from `initialStart(deviceTimeZone(), table)`; a search result
@@ -2071,4 +2072,4 @@ ICU's legacy `Asia/Katmandu` for Kathmandu.
 | Permission route | Use the ordinary web prompt from the tab page in both browsers; Phase 0 confirmed it. Do not add the required `geolocation` permission: its install warning, and the update that disables the extension until users re-approve it, cost more than the start is worth. Do not use Firefox's optional permission either: Chrome cannot match it, and it adds a second prompt. |
 | Coarsening | A cell about 11 km across. Precise location adds nothing for a start view and lets Peakbagger infer more. |
 | Remember the last view | Not now. It would persist a map location that the privacy text says stays in the tab. Revisit it as an opt-in, device-local setting if users ask. |
-| Pick rule | 200 km and 1,000 m of prominence, plus reviewed overrides. Phase 1 measured 141 of 418 zones; the Los Angeles pick and the borderline picks in the [Phase 1 results](#phase-1-results-2026-12-03) await review. |
+| Pick rule | **Decided 2026-12-03:** 200 km and 1,000 m of prominence, plus reviewed overrides. Phase 1 measured 141 of 418 zones; the owner accepted the Los Angeles pick and the borderline picks in the [Phase 1 results](#phase-1-results-2026-12-03) as generated. |
