@@ -1507,9 +1507,14 @@ test('a trailing scroll event at a clamped fragment landing preserves its active
     assert.equal(activeLinks(dom)[0].hash, '#github-photos-backup',
         'a duplicate final scroll notification must not replace an explicit deep link with About');
     assert.ok(Math.abs(content.scrollTop - newBottom) <= 1);
-    // Choosing the already-landed link may produce no scrollend. A reader
-    // scrolling immediately afterward must still be able to leave it.
+    // Linux Chrome can land one CSS pixel short of the rounded pane bottom.
+    // Re-select that fragment and immediately wheel away, while a smooth
+    // one-pixel correction would still be competing for the same pane.
+    content.scrollTo({ top: content.scrollHeight, behavior: 'instant' });
+    const clamped = content.scrollTop;
+    content.scrollTo({ top: clamped - 1, behavior: 'instant' });
     activeLinks(dom)[0].click();
+    assert.equal(content.scrollTop, clamped, 'the repeat click must finish landing before the next wheel');
     await scrollPane(dom, content, -600);
     const marker = content.getBoundingClientRect().top + 40;
     const links = [...dom.window.document.querySelectorAll('.side-nav a[href^="#"]')];

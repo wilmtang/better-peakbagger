@@ -67,7 +67,7 @@ export const initSectionNav = (): void => {
     // a nominally "nearby" jump into a lengthy animation.
     const MAX_SMOOTH_SCROLL_VIEWPORTS = 2;
     const MAX_SMOOTH_SCROLL_PX = 1200;
-    const prepareAnchorScroll = (section: HTMLElement) => {
+    const prepareAnchorScroll = (section: HTMLElement, repeatClampedLanding: boolean) => {
         const revision = ++distanceScrollRevision;
         content.style.removeProperty('scroll-behavior');
 
@@ -77,13 +77,16 @@ export const initSectionNav = (): void => {
             viewportHeight * MAX_SMOOTH_SCROLL_VIEWPORTS,
             MAX_SMOOTH_SCROLL_PX,
         );
-        if (Math.abs(offsetToSection(section)) <= smoothLimit) return;
+        // Re-selecting a clamped fragment may correct a single pixel of layout
+        // rounding. A native smooth correction can race the reader's next wheel.
+        if (!repeatClampedLanding && Math.abs(offsetToSection(section)) <= smoothLimit) return;
 
         // Chromium performs fragment scrolling during the click's default
         // action; Firefox defers nested-scroller movement until rendering.
         // Span two frames so both see the override, using a timer only in
         // non-visual test environments without requestAnimationFrame.
         content.style.scrollBehavior = 'auto';
+        if (repeatClampedLanding) content.scrollTop += offsetToSection(section);
         const restore = () => {
             if (revision === distanceScrollRevision) content.style.removeProperty('scroll-behavior');
         };
@@ -164,8 +167,8 @@ export const initSectionNav = (): void => {
     let navLockTimer: ReturnType<typeof setTimeout> | null = null;
     let lastScrollTop = content.scrollTop;
     let explicitTarget: HTMLElement | null = null;
-    const atClampedTarget = () => explicitTarget && atBottom()
-        && explicitTarget.getClientRects().length > 0 && offsetToSection(explicitTarget) >= -1;
+    const atClampedTarget = (section: HTMLElement | null) => section !== null && atBottom()
+        && section.getClientRects().length > 0 && offsetToSection(section) >= -1;
     let pendingLinkClick: { hash: string; at: number } | null = null;
     const armIdleRelease = () => {
         if (navLockTimer !== null) clearTimeout(navLockTimer);
@@ -174,7 +177,7 @@ export const initSectionNav = (): void => {
     const lockTo = ({ link, section }: Pick<NavEntry, 'link' | 'section'>) => {
         explicitTarget = section;
         setActive(link, true);
-        navLocked = !atClampedTarget();
+        navLocked = !atClampedTarget(section);
         if (navLocked) armIdleRelease();
     };
 
@@ -186,7 +189,7 @@ export const initSectionNav = (): void => {
         lastScrollTop = content.scrollTop;
         // Late settings can shorten the pane and move scrollTop while the
         // selected fragment is still clamped to its correct landing.
-        if (atClampedTarget()) navLocked = false;
+        if (atClampedTarget(explicitTarget)) navLocked = false;
         else if (navLocked) armIdleRelease();
         else {
             explicitTarget = null;
@@ -209,7 +212,7 @@ export const initSectionNav = (): void => {
                 ? { hash: link.hash, at: Date.now() }
                 : null;
             finishInitialScroll(false);
-            prepareAnchorScroll(section);
+            prepareAnchorScroll(section, link.hash === location.hash && atClampedTarget(section));
             lockTo({ link, section });
         });
     }
