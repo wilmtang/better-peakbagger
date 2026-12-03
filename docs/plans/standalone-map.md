@@ -1664,7 +1664,7 @@ The start is resolved before **Load map**, highest first:
 
 1. **Graphics recovery:** the camera saved from a lost renderer (existing).
 2. **A choice on this page:** a search result or coordinate opened before
-   **Load map** (existing `customStart`).
+   **Load map** (`startSource: 'custom'`, formerly `customStart`).
 3. **Your location:** a fix that arrived before **Load map**.
 4. **Time zone:** the zone's start summit.
 5. **Global default:** Mount Rainier.
@@ -1678,27 +1678,36 @@ center still lives only in the tab.
 
 ### Without location: time-zone start
 
-**Source data.** Pinned copies of tzdb `zone.tab` and `backward` are checked
-in beside the generator, with their tzdb version recorded. Both are public
-domain and small. Regeneration stays offline and deterministic. The catalog
-refresh still makes only its Wikidata request.
+**Source data.** [`scripts/data/tzdb`](../../scripts/data/tzdb/README.md)
+holds tzdb 2026e's `zone.tab` verbatim and `links.tab`, every link from the
+release's `tzdata.zi` (its `L` lines, a superset of `backward`), with the
+version in the header. Both are public domain and small. Regeneration stays
+offline and deterministic. The catalog refresh still makes only its Wikidata
+request.
 
-**Generation.** `scripts/refresh-peak-catalog.mts` also writes a new
-src/maps/standalone/peak-start-zones.json, so a start summit always exists
-in the bundled catalog.
+**Generation.** [`scripts/build-peak-start-zones.mts`](../../scripts/build-peak-start-zones.mts)
+writes [`peak-start-zones.json`](../../src/maps/standalone/peak-start-zones.json).
+`scripts/refresh-peak-catalog.mts` builds the table from a new catalog before
+writing anything, then rewrites it, so a start summit always exists in the
+bundled catalog.
 
 - Keys are `zone.tab` names with `zone.tab` coordinates, so Ljubljana,
   Sarajevo, Skopje and Reykjavik use their own cities rather than their link
-  targets. `backward` resolves only names `zone.tab` lacks, such as
-  `Asia/Calcutta`.
+  targets. `links.tab` resolves only names `zone.tab` lacks, such as
+  `Asia/Katmandu` or `US/Mountain`, and only when the target has a summit.
+  Browsers report ICU's legacy names, so a link is dropped when its name has no
+  `/` (offsets such as `MST` or `EET`) or when its target absorbed another
+  `zone.tab` zone: since 2022 `Africa/Asmera` links to Nairobi and
+  `Pacific/Truk` to Port Moresby, which would start Eritrea or Chuuk in another
+  country.
 - The pick is the bundled summit with the highest prominence (ties:
   elevation), within 200 km of the zone's city, with at least 1,000 m of
   prominence. A zone with no such summit gets no entry and falls through to
   the global default.
   - The review measured the first draft's rule (150 km, 300 m): 106 of 312
     `zone1970` zones got a pick, and many picks sat right at the cutoff.
-  - Phase 1 records coverage and how stable the picks are under the final rule
-    before it lands.
+  - Phase 1 measured the final rule; see
+    [Phase 1 results](#phase-1-results-2026-12-03).
 - Each entry carries `[catalogId, name, lat, lon]`, so the start card names the
   summit without loading the catalog.
 - The table bundles into the page script, so the start is known before the
@@ -1707,8 +1716,9 @@ in the bundled catalog.
 - The generator prints a review table: zone, city, summit, distance and
   prominence. The committed JSON makes every pick change visible in review.
 - A short curated override list in the generator can replace a poor pick, or
-  keep Mount Rainier for a zone. Each override needs a comment giving the
-  reason.
+  keep Mount Rainier for a zone (`null`). Each override needs a comment giving
+  the reason. The generator rejects an override for an unknown zone or a
+  catalog ID that is not bundled.
 
 **Runtime.** `UTC`, `Etc/*`, an unknown zone, a missing entry or a throwing
 `Intl` resolve to the global default. Nothing is requested, stored or sent.
@@ -1802,12 +1812,14 @@ location start does not change search results.
 
 ### Modules
 
-- new src/maps/standalone/peak-map-start.ts (pure, unit-tested):
-  - `zoneStart(timeZone, table)`;
-  - `coarsenFix(lat, lon)`;
-  - `resolveStart(...)`, which implements the precedence and returns
-    `{ point, source: 'recovery' | 'custom' | 'location' | 'zone' | 'default',
-    name }`.
+- [`peak-map-start.ts`](../../src/maps/standalone/peak-map-start.ts) (pure,
+  unit-tested):
+  - `zoneStart(timeZone, table)` and `initialStart(timeZone, table)`, which
+    returns `{ point, source: 'zone' | 'default', name }` (Phase 1);
+  - `coarsenFix(lat, lon)` (Phase 2);
+  - `resolveStart(...)` (Phase 2), which replaces `initialStart`, implements
+    the whole precedence and adds the sources `recovery` and `location`.
+    Recovery needs no source in Phase 1: the saved camera already wins.
 - new src/maps/standalone/peak-map-location.ts is the only code that touches
   `navigator.permissions` and `navigator.geolocation`.
   - It returns typed states: `unsupported`, `idle`, `denied`, `locating`,
@@ -1817,7 +1829,7 @@ location start does not change search results.
 - `PeakMapState`: `customStart` becomes `startSource` (the union above), and
   `location` holds the card state. `MapViewport.svelte` derives the heading
   from `startSource` instead of the hard-coded name.
-- `INITIAL_POINT` moves to `peak-map-start.ts` as the global default.
+- `INITIAL_POINT` moves to `peak-map-start.ts` as `DEFAULT_START`.
 
 ### Privacy and disclosures
 
@@ -1865,6 +1877,7 @@ location start does not change search results.
    - the card heading.
 
    It ships on its own. Its only privacy-text change is the on-device note.
+   **Done 2026-12-03**; see [Phase 1 results](#phase-1-results-2026-12-03).
 2. **Location start.** This phase covers `peak-map-location.ts`, the card
    states and `PRIVACY.md`. Both browsers prompt from the tab page, so one web
    permission path serves both, with no manifest change.
@@ -1985,12 +1998,45 @@ always in the active tab.
   used an emulated or fixed position, so none touched that setting or read a
   real location.
 
+### Phase 1 results (2026-12-03)
+
+The rule (200 km, at least 1,000 m of prominence, highest prominence, then
+elevation, then the lower catalog ID) gives:
+
+- **Coverage:** 141 of 418 `zone.tab` zones get a summit; 27 link names
+  resolve to them. The table is about 10 KB. A unit test checks that the name
+  the runtime's Intl reports for every `zone.tab` zone starts where the zone
+  does.
+- **Near the cutoff:** 32 picks lie beyond 85% of the radius, so a small rule
+  change moves them.
+- **Override:** `Europe/Ljubljana` → Triglav. Wikidata gives Tre Cime di
+  Lavaredo (181 km away) a prominence equal to its 2,999 m height, so the rule
+  picked it over Triglav, 64 km away.
+- **No pick:** New York, London, Paris, Berlin, Oslo, Reykjavik, Shanghai,
+  Kolkata and Sydney all fall through to Mount Rainier.
+- **For owner review:**
+  - America/Los_Angeles → San Jacinto Peak, instead of Mount Rainier.
+  - Borderline picks across a border or sea: Dublin → Snowdon, Skopje →
+    Musala, Monaco → Monte Cinto.
+
+The page starts from `initialStart(deviceTimeZone(), table)`; a search result
+or coordinate opened before **Load map** still sets `startSource: 'custom'`.
+The start card is top-anchored, with a gap sized in container units so the
+card clears the search button but gives way when a search shrinks the narrow
+map area. A DOM case keeps **Load map** inside that area at 390×790, and within
+reach by scrolling the overlay at 200% text. The standalone DOM suites pin
+`timezoneId: 'UTC'`, so their Mount Rainier assertions hold on any host, and
+zone cases launch with `America/Denver`, `Europe/Ljubljana` and
+`Asia/Kathmandu`. Firefox's automation refuses link names as a time-zone
+override, so links are covered by unit tests and by Chrome, whose Intl reports
+ICU's legacy `Asia/Katmandu` for Kathmandu.
+
 ### Starting location verification
 
 - **Unit tests:**
-  - zone resolution: the `zone.tab` names Oslo, Ljubljana and Reykjavik, the
-    `backward`-only name `Asia/Calcutta`, `UTC`, unknown zones and absent
-    entries;
+  - zone resolution: the `zone.tab` names Ljubljana, Denver and Oslo (no
+    pick), the link names `Asia/Katmandu` and `US/Mountain`, `UTC`, unknown
+    zones, absent entries and damaged tables (Phase 1);
   - coarsening: cell edges, high latitudes, the clamp to
     `MAP_MAX_LATITUDE`, and the antimeridian;
   - every precedence pairing, including a fix dropped after **Load map**,
@@ -2002,8 +2048,10 @@ always in the active tab.
   - the size budget is under 16 KB.
 - **Browser fixtures.** Run hidden, on the hardware renderer, in Chrome and
   Firefox, at 1280×800 and 390×790, with 200% text on the narrow layout.
-  - Launch with the `TZ` environment variable, so the zone applies before
-    page script runs. The first frame shows the zone summit.
+  - Set the zone at launch so it applies before page script runs: Playwright's
+    `timezoneId` in the DOM tier (Phase 1), or the `TZ` environment variable
+    for the hidden real-browser verifiers. The first frame shows the zone
+    summit.
   - Cover the location paths: click with permission granted, click → allow,
     deny, revoke while the page is open, and timeout. Check the focus move to
     **Load map** in both browsers.
@@ -2023,4 +2071,4 @@ always in the active tab.
 | Permission route | Use the ordinary web prompt from the tab page in both browsers; Phase 0 confirmed it. Do not add the required `geolocation` permission: its install warning, and the update that disables the extension until users re-approve it, cost more than the start is worth. Do not use Firefox's optional permission either: Chrome cannot match it, and it adds a second prompt. |
 | Coarsening | A cell about 11 km across. Precise location adds nothing for a start view and lets Peakbagger infer more. |
 | Remember the last view | Not now. It would persist a map location that the privacy text says stays in the tab. Revisit it as an opt-in, device-local setting if users ask. |
-| Pick rule | 200 km and 1,000 m of prominence, plus reviewed overrides. Phase 1 reports coverage before the rule is fixed. |
+| Pick rule | 200 km and 1,000 m of prominence, plus reviewed overrides. Phase 1 measured 141 of 418 zones; the Los Angeles pick and the borderline picks in the [Phase 1 results](#phase-1-results-2026-12-03) await review. |

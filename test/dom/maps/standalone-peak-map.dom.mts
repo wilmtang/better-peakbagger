@@ -115,6 +115,86 @@ const pointForecast = (fixture: boolean): DomCase => ({
     },
 });
 
+const denyWebGl = (context: DomContext) => context.page.addInitScript(() => {
+    const getContext = HTMLCanvasElement.prototype.getContext;
+    Object.defineProperty(HTMLCanvasElement.prototype, 'getContext', {
+        value(this: HTMLCanvasElement, kind: string, options?: unknown) {
+            return kind === 'webgl2' ? null : Reflect.apply(getContext, this, [kind, options]);
+        },
+    });
+});
+
+// The device time zone picks the start summit with no request: the card names
+// it before Load map, and the local peak list centres on it after.
+const zoneStartCase = (timezoneId: string, summit: string, id: number): DomCase => ({
+    name: `the ${timezoneId} time zone starts the map at ${summit} without a request`,
+    viewport: { width: 390, height: 790 },
+    timezoneId,
+    async run(context) {
+        const { page } = context;
+        await prepare(context);
+        await denyWebGl(context);
+        const requests: string[] = [];
+        page.on('request', request => {
+            if (!request.url().startsWith('https://www.peakbagger.com/dist/')) requests.push(request.url());
+        });
+        await context.open('/dist/map/peak-map.html');
+        assert.equal(await page.locator('.map-start-card h2').textContent(), summit);
+        assert.equal(await page.locator('.map-start-card p').count(), 1, 'a zone start is named, with no coordinate line');
+        await page.getByRole('button', { name: 'Load map' }).click();
+        await page.getByText(/requires WebGL 2/).waitFor();
+        await page.getByRole('button', { name: 'Peaks near this location' }).click();
+        await page.locator(`button[data-peak-id="${id}"]`).click();
+        await page.getByRole('heading', { name: summit, exact: true }).waitFor();
+        assert.deepEqual(requests, []);
+    },
+});
+
+// After a search the narrow map area shrinks below the rail; the top-anchored
+// card must keep Load map inside it, with the search panel open or closed,
+// and at 200% text within reach by scrolling the start overlay.
+const startCardFits = (enlarged: boolean): DomCase => ({
+    name: `the start card keeps Load map inside the narrow map area after a search${enlarged ? ' at 200% text' : ''}`,
+    viewport: { width: 390, height: 790 },
+    async run(context) {
+        const { page } = context;
+        await prepare(context);
+        await context.open('/dist/map/peak-map.html');
+        if (enlarged) await page.evaluate(() => { document.documentElement.style.fontSize = '200%'; });
+        const load = page.getByRole('button', { name: 'Load map' });
+        const inside = async (stage: string) => {
+            // At 200% text the card can outgrow the shrunk map area; the
+            // overlay scrolls, so Load map must still be reachable there.
+            await waitForCondition(() => load.evaluate((button, scroll) => {
+                if (scroll) button.scrollIntoView({ block: 'nearest' });
+                const area = document.getElementById('bpb-map-viewport')!.getBoundingClientRect();
+                const box = button.getBoundingClientRect();
+                const visible = button.closest('.map-start')!.getBoundingClientRect();
+                return box.top >= Math.max(area.top, visible.top) && box.bottom <= Math.min(area.bottom, visible.bottom) && box.height > 0;
+            }, enlarged), { description: `Load map inside the map area ${stage}` });
+        };
+        await inside('before a search');
+        await page.getByRole('button', { name: 'Search places or coordinates' }).click();
+        await page.getByRole('combobox', { name: 'Search places or coordinates' }).fill('Mount Everest');
+        await page.getByRole('option', { name: /^Mount Everest Mountain/ }).click();
+        await page.locator('.map-start-card h2', { hasText: 'Start at Mount Everest' }).waitFor();
+        await inside('with the search details open');
+        await page.getByRole('button', { name: 'Back to results' }).click();
+        await inside('with the search results open');
+        await page.getByRole('button', { name: 'Done with search' }).click();
+        await inside('after the search');
+        // A coordinate adds a line to the card and closes search by itself.
+        await page.getByRole('button', { name: 'Search places or coordinates' }).click();
+        await page.getByRole('combobox', { name: 'Search places or coordinates' }).fill('46.85, -121.76');
+        await page.getByRole('option', { name: /^Go to coordinates/ }).click();
+        await page.locator('.map-start-card h2', { hasText: 'Custom starting point' }).waitFor();
+        await inside('after a coordinate');
+    },
+});
+
+// Every other case starts at Mount Rainier, the start for zones with no summit.
+const atDefaultStart = (cases: DomCase[]) => cases.map(item => ({ timezoneId: 'UTC', ...item }));
+
 const webGlDenial: DomCase = {
     name: 'WebGL denial leaves local peak planning usable without a map or provider requests',
     viewport: { width: 390, height: 790 },
@@ -122,14 +202,7 @@ const webGlDenial: DomCase = {
     async run(context) {
         const { page } = context;
         await prepare(context);
-        await page.addInitScript(() => {
-            const getContext = HTMLCanvasElement.prototype.getContext;
-            Object.defineProperty(HTMLCanvasElement.prototype, 'getContext', {
-                value(this: HTMLCanvasElement, kind: string, options?: unknown) {
-                    return kind === 'webgl2' ? null : Reflect.apply(getContext, this, [kind, options]);
-                },
-            });
-        });
+        await denyWebGl(context);
         const providers: string[] = [];
         page.on('request', request => {
             if (!request.url().startsWith('https://www.peakbagger.com/')) providers.push(request.url());
@@ -562,7 +635,7 @@ const outdoorSearchCases = [coldPlaceSearch, onlinePlaceSearch('desktop'), onlin
 
 export const standaloneGpuSuite = defineDomSuite({
     name: 'standalone peak map GPU',
-    cases: [pointForecast(false), webGlDenial, liveSupplement(false), liveSupplement(true), liveSupplement(true, true), ...outdoorSearchCases, {
+    cases: atDefaultStart([pointForecast(false), webGlDenial, liveSupplement(false), liveSupplement(true), liveSupplement(true, true), ...outdoorSearchCases, {
         name: 'native overlay choices, exact search inspections and coverage reset',
         viewport: { width: 1280, height: 800 },
         async run(context) {
@@ -1306,7 +1379,16 @@ export const standaloneGpuSuite = defineDomSuite({
             await page.getByRole('button', { name: 'Show peaks and planning' }).click();
             await splitter.waitFor();
         },
-    }],
+    }]),
 });
 
-export default defineDomSuite({ name: 'standalone peak map', cases: [pointForecast(true), webGlDenial, expiringLiveReply] });
+export default defineDomSuite({ name: 'standalone peak map', cases: [
+    ...atDefaultStart([pointForecast(true), webGlDenial, expiringLiveReply]),
+    ...atDefaultStart([startCardFits(false), startCardFits(true)]),
+    zoneStartCase('America/Denver', 'Mount Elbert', 5736),
+    zoneStartCase('Europe/Ljubljana', 'Triglav', 10160),
+    // Firefox's automation refuses link names such as Asia/Katmandu as an
+    // override, so pass the canonical zone. Chrome's Intl still reports ICU's
+    // legacy Asia/Katmandu for it, which exercises the link table.
+    zoneStartCase('Asia/Kathmandu', 'Mount Everest', 10640),
+] });

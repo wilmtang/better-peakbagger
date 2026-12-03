@@ -67,7 +67,12 @@ html[data-bpb-theme='dark'] .map-viewport { --map-ground: #354b3e; }
 .map-canvas canvas:focus-visible { outline-offset: -3px !important; }
 .map-canvas .maplibregl-ctrl-bottom-left { bottom: var(--map-credit-height, 22px); }
 .map-viewport:not([data-terrain='terrain']) .maplibregl-ctrl-scale { display: none; }
-.map-start { position: absolute; inset: 0; display: grid; place-items: center; padding: 16px; overflow: auto; }
+/* Top-anchored, so content that changes below the card's actions never moves them.
+   The gap clears the search button but gives way when the map area is short. */
+.map-start {
+    position: absolute; inset: 0; display: grid; justify-items: center; align-content: start;
+    padding: clamp(16px, min(max(60px, 12cqh), 100cqh - 300px), 120px) 16px 16px; overflow: auto;
+}
 .map-start-card {
     width: min(100%, 360px); padding: 22px; border-radius: 12px;
     background: var(--card); border: 1px solid var(--border);

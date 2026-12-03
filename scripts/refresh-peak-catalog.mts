@@ -5,6 +5,7 @@ import { readFile, writeFile, rename, unlink } from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
 import { MAX_CATALOG_PEAKS, isCatalogDate, readCatalogRow, normalizeLongitude, type CatalogRow } from '../src/maps/standalone/peak-catalog.ts';
 import { readBoundedResponseText } from '../src/net/bounded-text.ts';
+import { buildPeakStartZones, readStartZoneInputs, writePeakStartZones } from './build-peak-start-zones.mts';
 
 const QUERY = `SELECT ?item ?peak ?point ?label ?height ?heightUnit ?country ?prominence ?prominenceUnit WHERE {
   ?item wdt:P3109 ?peak ; wdt:P625 ?point .
@@ -103,6 +104,9 @@ if (import.meta.main) {
         || !catalog.peaks.some(row => row[0] === 2296 && row[1] === 'Q194057')) {
         throw new Error(`Incomplete Wikidata export (${catalog.peaks.length} valid peaks). Prior catalog kept.`);
     }
+    // Fail before writing anything if the new catalog breaks the start table,
+    // for example by dropping a summit an override names.
+    buildPeakStartZones({ ...await readStartZoneInputs(), catalog: { date, peaks: catalog.peaks } });
     const temporary = `${output}.${process.pid}.tmp`;
     try {
         await writeFile(temporary, `{"version":1,"date":${JSON.stringify(date)},"peaks":[\n${catalog.peaks.map(row => JSON.stringify(row)).join(',\n')}\n]}\n`, { flag: 'wx' });
@@ -110,5 +114,6 @@ if (import.meta.main) {
     } finally {
         await unlink(temporary).catch((error: NodeJS.ErrnoException) => { if (error.code !== 'ENOENT') throw error; });
     }
-    console.log(`Packaged ${catalog.peaks.length} Wikidata peaks linked to Peakbagger (${date}).`);
+    const { picks } = await writePeakStartZones({ date, peaks: catalog.peaks });
+    console.log(`Packaged ${catalog.peaks.length} Wikidata peaks linked to Peakbagger (${date}); ${picks.length} time zones have a start summit.`);
 }

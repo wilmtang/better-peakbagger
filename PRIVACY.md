@@ -658,7 +658,11 @@ Map center, zoom, coordinate input, selection, disclosure and results live in
 the tab. Overlay opacity, land types and a remembered compatible Esri basemap
 use their existing settings. A side-panel width you choose stays in this
 device's local settings record and is never synced or exported.
-The map does not request the device location.
+The map does not request the device location. Before you choose a place, it
+may start near a summit picked from your device's time zone, and otherwise
+starts at Mount Rainier. The browser reports the time zone locally; it is looked
+up in a table bundled with the extension and is not stored or sent. After **Load map**, that starting view
+reaches the tile provider and Peakbagger like any other view.
 
 ## Optional map overlays and 3D terrain
 

@@ -10,6 +10,7 @@ import type { BasemapStatus } from './peak-map-basemaps.ts';
 import type { PeakOverlayView } from './peak-map-overlays.ts';
 import type { TerrainMode } from './peak-map-terrain.ts';
 import type { NamedPlace } from './place-search-model.ts';
+import type { StartSource } from './peak-map-start.ts';
 
 export interface PointReadoutState {
     id: number;
@@ -34,7 +35,9 @@ export interface PeakMapState {
     recovering: boolean;
     mapOnly: boolean;
     start: MapPoint;
-    customStart: boolean;
+    startSource: StartSource;
+    /** The summit named on the start card for a zone or default start. */
+    startName: string;
     pin: MapPoint | null;
     place: NamedPlace | null;
     nearbyPeak: MapPeak | null;

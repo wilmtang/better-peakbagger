@@ -55,6 +55,8 @@ export interface DomCase {
     readonly viewport?: { width: number; height: number };
     readonly stub?: DomStubOptions;
     readonly trustFixtureCertificate?: boolean;
+    /** IANA zone for the page's clock and Intl; omitted, the host's zone applies. */
+    readonly timezoneId?: string;
     run(context: DomContext): Promise<void>;
 }
 
@@ -214,6 +216,7 @@ const createContext = async (browser: Browser, engine: DomEngine, item: DomCase,
         viewport: item.viewport ?? { width: 1000, height: 760 },
         // Outbound requests still pass the fixture's closed route registry.
         ignoreHTTPSErrors: item.trustFixtureCertificate === true,
+        ...(item.timezoneId ? { timezoneId: item.timezoneId } : {}),
     });
     const routes = new Map<string, { body: string | Buffer; contentType: string }>();
     // Every request a case causes must be one it planned: a missing built

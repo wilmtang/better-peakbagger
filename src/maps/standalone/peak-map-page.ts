@@ -27,18 +27,21 @@ import { SEARCH_METADATA_LIMIT, createSummitSearch, normalizePlaceName, placeDis
 import { createPlaceSearch } from './place-search.ts';
 import { createPlaceSearchQuota } from './place-search-online.ts';
 import { createFocusTargets } from './peak-map-focus.ts';
+import { deviceTimeZone, initialStart } from './peak-map-start.ts';
+import startZones from './peak-start-zones.json' with { type: 'json' };
 import PeakMapPage from './PeakMapPage.svelte';
 
 const mount = document.getElementById('peak-map')!;
 const extension = globalThis.browser || chrome;
 const runtime = extension.runtime;
-const INITIAL_POINT = { lat: 46.8516667, lon: -121.7602778 };
+// Known before the first render, so the start card never changes its summit.
+const firstStart = initialStart(deviceTimeZone(), startZones);
 const EMPTY_PEAKS: MapPeak[] = [];
 const baseCooldowns = new Map<string, number>();
 const state: PeakMapState = {
     settings: null, authorized: false, webgl: 'idle', basemap: null, graphicsRetrying: false, recovering: false,
     terrain: 'flat', terrainRetryAt: 0, terrainConsent: false, terrainSaving: false, terrainError: false, bearing: 0, layers: null, mapOnly: false,
-    start: INITIAL_POINT, customStart: false, pin: null, place: null, nearbyPeak: null,
+    start: firstStart.point, startSource: firstStart.source, startName: firstStart.name, pin: null, place: null, nearbyPeak: null,
     inspecting: false, inspection: null, weatherPoint: null, weatherLimited: false, status: 'loading', peaks: EMPTY_PEAKS, total: 0, catalogDate: null,
     selected: null, choices: EMPTY_PEAKS,
     liveVisible: false, livePending: false, liveLimited: false, liveState: 'idle',
@@ -412,7 +415,7 @@ function goToCoordinate(value: MapPoint) {
         const summit = state.selected ? { lat: state.selected.latitude, lon: state.selected.longitude } : null;
         renderer.pin(point, summit, focus.get('searchTrigger') ?? renderer.canvas);
     } else {
-        state.start = point; state.customStart = true; state.pin = point;
+        state.start = point; state.startSource = 'custom'; state.pin = point;
         if (state.webgl === 'starting') centerSelectionOnReady = true;
         if (state.authorized) {
             recoveryCamera = null; fallbackCamera(point);
@@ -453,7 +456,7 @@ function openNamedPlace(place: NamedPlace, peak: MapPeak | null) {
     state.mapOnly = false; state.pin = null; renderer?.pin(null);
     const named = namedSelection();
     if (named) {
-        userCamera = true; state.start = named.point; state.customStart = true;
+        userCamera = true; state.start = named.point; state.startSource = 'custom';
         if (state.webgl === 'starting') centerSelectionOnReady = true;
         if (state.authorized && state.webgl !== 'ready') { recoveryCamera = null; fallbackCamera(named.point); }
     }

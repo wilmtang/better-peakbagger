@@ -29,7 +29,8 @@ independent of the existing targets.
 - [build-publication.mts](build-publication.mts) — Publishes complete build trees and restores the previous generation when a swap or reload signal fails.
 - [build.mts](build.mts)
 - [generate-map-overlay-regions.mts](generate-map-overlay-regions.mts)
-- [refresh-peak-catalog.mts](refresh-peak-catalog.mts)
+- [refresh-peak-catalog.mts](refresh-peak-catalog.mts) — Refreshes the bundled catalog, then rebuilds the time-zone start table from it.
+- [build-peak-start-zones.mts](build-peak-start-zones.mts) — Gives each tzdb time zone a nearby start summit from the catalog; rerun after updating scripts/data/tzdb.
 - [refresh-peak-search.mts](refresh-peak-search.mts) — Builds the bundled summit search aliases and localities against the catalog snapshot.
 - [install-git-hooks.mts](install-git-hooks.mts)
 - [maplibre-terrain-lod-patch.mts](maplibre-terrain-lod-patch.mts)
