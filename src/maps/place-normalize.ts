@@ -16,15 +16,20 @@ const UNSPACED = ranges(spec.unspacedRanges);
 const THOUSANDS = new Set(Array.from(spec.thousandsSeparators));
 const DELETE = new Set(Array.from(spec.deleteChars));
 const SPLIT = new Set(Array.from(spec.splitChars));
-const PRE_FOLD: Readonly<Record<string, string>> = spec.preFold;
-const FOLD_LETTERS: Readonly<Record<string, string>> = spec.foldLetters;
-const FOLD_ARABIC: Readonly<Record<string, string>> = spec.foldArabic;
-const ABBREVIATIONS: Readonly<Record<string, string>> = spec.abbreviations;
-export const QUERY_SYNONYMS: Readonly<Record<string, string>> = spec.querySynonyms;
+// Null-prototype tables: a word such as "constructor" must not reach Object.prototype.
+const table = (entries: Record<string, string>): Readonly<Record<string, string>> => Object.freeze(Object.assign(Object.create(null) as Record<string, string>, entries));
+const PRE_FOLD = table(spec.preFold);
+const FOLD_LETTERS = table(spec.foldLetters);
+const FOLD_ARABIC = table(spec.foldArabic);
+export const PLACE_ABBREVIATIONS = table(spec.abbreviations);
+export const QUERY_SYNONYMS = table(spec.querySynonyms);
 const DIGIT_ZEROS = spec.digitZeros.map(zero => parseInt(zero, 16));
 const MARK = /\p{M}/u, DIGIT = /\p{Nd}/u, FORMAT = /\p{Cf}/u;
 const SEPARATOR = new RegExp(`[${spec.separatorCategories.map(category => `\\p{${category}}`).join('')}]`, 'u');
 export const PLACE_KEY_LENGTH = spec.keyLength;
+// SHA-256 of place-normalization.json; place data built under other rules is refused.
+// test/maps/place-normalize.test.mts pins it to the file.
+export const PLACE_NORMALIZATION_SHA256 = '1e437e57be226b874e75ec76ddd309ab5c5092a3fab3f515856d3611002052d9';
 
 // name: data-side names, every abbreviation expanded. query: what a person
 // typed; the last word stays literal while it may still be growing ("Cr" is
@@ -84,7 +89,7 @@ export function placeWords(value: string, mode: NormalizeMode = 'name'): string[
     const list = words(rawPass(value));
     if (mode === 'locality') return list;
     const typing = mode === 'query' && !/[\p{Z}\p{P}\p{S}]$/u.test(value);
-    return list.map((entry, index) => typing && index === list.length - 1 ? entry : ABBREVIATIONS[entry] ?? entry);
+    return list.map((entry, index) => typing && index === list.length - 1 ? entry : PLACE_ABBREVIATIONS[entry] ?? entry);
 }
 
 export const normalizePlace = (value: string, mode: NormalizeMode = 'name') => placeWords(value, mode).join(' ');

@@ -6,7 +6,7 @@ import { createHash } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 import test from 'node:test';
 
-import { compareKeys, isUnspaced, placeKey, placeWords, type NormalizeMode } from '../../src/maps/place-normalize.ts';
+import { PLACE_NORMALIZATION_SHA256, compareKeys, isUnspaced, placeKey, placeWords, type NormalizeMode } from '../../src/maps/place-normalize.ts';
 import { classifyPlaceQuery, createSummitSearch, normalizePlaceName } from '../../src/maps/standalone/place-search-model.ts';
 
 type Vector = { mode: NormalizeMode; rule: string; input: string; words: string[]; keys: string[] };
@@ -17,6 +17,7 @@ const specBytes = await readFile(new URL('../../src/maps/place-normalization.jso
 test('the vectors were built from this exact spec', () => {
     assert.equal(createHash('sha256').update(specBytes).digest('hex'), golden.specSha256,
         'regenerate the vectors with the builder tool after changing place-normalization.json');
+    assert.equal(PLACE_NORMALIZATION_SHA256, golden.specSha256, 'update PLACE_NORMALIZATION_SHA256 with the spec');
 });
 
 test('the extension normalizes every golden vector exactly as the builder does', () => {
