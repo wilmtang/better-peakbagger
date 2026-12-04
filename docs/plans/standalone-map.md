@@ -2075,9 +2075,17 @@ always in the active tab.
 
 #### Still open
 
-- Revoking in Firefox: the stored `geo` permission is what Settings → Privacy &
-  Security → Permissions → Location lists. That dialog was not opened to
-  confirm it shows a `moz-extension://` origin.
+- Revoking in Firefox: **checked 2026-12-03** (Firefox 161, headless,
+  the Phase 0 probe add-on with a remembered **Allow**):
+  - In the extension's tab, the address bar shows the permissions icon. Its
+    panel, titled with the extension's name, lists **Access your location:
+    Allowed** with a remove button.
+  - Settings → Privacy and security → Permissions → **Location** opens
+    "Settings - Location Permissions", which lists the grant as
+    `moz-extension://<uuid>` (the address, not the extension's name) with
+    **Allow**. **Remove website** then **Save changes** deletes the stored
+    permission, and the page's `permissions.query` reports `prompt` again.
+  - `PRIVACY.md` names both paths.
 - How each prompt looks in an active, focused window. Chrome's was captured
   in the background window; Firefox's was not.
 - macOS Location Services. A real fix needs the browser itself to be allowed
@@ -2194,8 +2202,6 @@ ICU's legacy `Asia/Katmandu` for Kathmandu.
 
 **Still open.**
 
-- Firefox's revoke path for a `moz-extension://` origin (see
-  [Still open](#still-open)); `PRIVACY.md` names only Chrome's.
 - Before release, recheck the Chrome Web Store privacy-practices location
   answer against the new `PRIVACY.md` text.
 

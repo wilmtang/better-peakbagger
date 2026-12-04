@@ -677,8 +677,11 @@ own. After **Load map**, the starting view, whichever start it came from, reache
 the tile provider and Peakbagger like any other view; a location start places
 you only within that cell. A position that arrives after **Load map** or after
 you choose another start is discarded. Revoke the permission in your browser's
-location permissions; Chrome lists the extension by name under Settings →
-Privacy and security → Site settings → Location.
+location permissions. Chrome lists the extension by name under Settings →
+Privacy and security → Site settings → Location. In Firefox, open the
+permissions icon in the map tab's address bar and remove **Access your
+location**, or use Settings → Privacy and security → Permissions → Location,
+which lists the extension by its `moz-extension://` address.
 
 ## Optional map overlays and 3D terrain
 
