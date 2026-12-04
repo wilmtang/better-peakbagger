@@ -3,6 +3,7 @@
 
 export interface DiscoveredLeafletMap {
     on(type: 'unload', listener: () => void): unknown;
+    remove?(...args: unknown[]): unknown;
 }
 
 export interface LeafletMapConstructor {
@@ -32,7 +33,20 @@ export function installMapDiscovery(win: MapDiscoveryWindow = window): void {
         if (!library?.Map?.addInitHook || hooked.has(library.Map)) return;
         hooked.add(library.Map);
         library.Map.addInitHook(function (this: DiscoveredLeafletMap) {
+            // Peakbagger replaces its map with `map.off(); map.remove()`, which
+            // strips every 'unload' listener first. Announce the removal from
+            // remove() itself so map owners can still let go of this map.
+            const remove = this.remove;
+            let removed = false;
+            if (typeof remove === 'function') {
+                this.remove = function (this: DiscoveredLeafletMap, ...args: unknown[]) {
+                    try { return remove.apply(this, args); } finally {
+                        if (!removed) { removed = true; maps.delete(this); win.dispatchEvent(new win.CustomEvent('bpb-map-removed', { detail: { map: this } })); }
+                    }
+                };
+            }
             queueMicrotask(() => {
+                if (removed) return;
                 maps.add(this); this.on('unload', () => maps.delete(this));
                 win.dispatchEvent(new win.CustomEvent('bpb-map-ready', { detail: { map: this } }));
             });
