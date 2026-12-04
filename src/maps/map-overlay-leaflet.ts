@@ -7,6 +7,7 @@ import { createPageBCTileFetch } from './bc-land-client.ts';
 import { OVERLAY_ATTRIBUTION, OVERLAY_MIN_ZOOM, type OverlayTile } from './map-overlay-providers.ts';
 import { SNOW_DEPTH_MAX_ZOOM } from './snow-depth.ts';
 import { SENTINEL_ATTRIBUTION } from './sentinel-core.ts';
+import { creditLeafletLayer, type CreditedMap } from './leaflet-credit.ts';
 import { snotelSymbol, snotelPopup, updateSnotelPopupAction } from '../snow/snotel-map-marker.ts';
 import type { SnotelMapStation } from '../snow/snotel-map-data.ts';
 
@@ -20,6 +21,7 @@ export interface LeafletOverlayState {
 
 interface LeafletGridLayer {
     on(type: 'tileunload', listener: (event: { tile: HTMLCanvasElement }) => void): unknown;
+    on(type: 'add' | 'remove', listener: () => void): unknown;
     setOpacity(value: number): LeafletGridLayer;
     addTo(map: LeafletOverlayMap): unknown;
 }
@@ -32,7 +34,7 @@ interface LeafletMarker {
     bindPopup(content: HTMLElement, options: { maxWidth: number }): { addTo(group: LeafletLayerGroup): unknown };
 }
 
-export interface LeafletOverlayMap {
+export interface LeafletOverlayMap extends CreditedMap {
     getPane(name: string): HTMLElement | undefined;
     createPane(name: string): HTMLElement;
     removeLayer(layer: unknown): unknown;
@@ -126,8 +128,9 @@ export function createLeafletOverlays({ win, map, onError, onActivity, bridgeWin
             },
         });
         const layer = new Grid({ pane, tileSize: 256, minZoom: OVERLAY_MIN_ZOOM, maxNativeZoom: id === 'sentinel' ? 14 : id === 'snow' ? SNOW_DEPTH_MAX_ZOOM : 15,
-            maxZoom: 24, keepBuffer: 1, updateWhenIdle: true, bpbOverlay: true,
-            attribution: id === 'sentinel' ? SENTINEL_ATTRIBUTION : OVERLAY_ATTRIBUTION[id as keyof typeof OVERLAY_ATTRIBUTION] });
+            maxZoom: 24, keepBuffer: 1, updateWhenIdle: true, bpbOverlay: true });
+        // No Leaflet attribution: the native basemap switch removes attributed layers.
+        creditLeafletLayer(layer, map, id === 'sentinel' ? SENTINEL_ATTRIBUTION : OVERLAY_ATTRIBUTION[id as keyof typeof OVERLAY_ATTRIBUTION]);
         layer.on('tileunload', event => {
             controllers.get(event.tile)?.abort(); controllers.delete(event.tile);
             const record = records.get(event.tile); records.delete(event.tile);

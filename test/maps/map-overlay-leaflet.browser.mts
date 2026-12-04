@@ -199,3 +199,70 @@ for (const id of ['slope', 'land', 'snow', 'sentinel']) test(`${id} retry fills 
         assert.ok(canvases.every(canvas => done.get(canvas) === 'loaded'));
     } finally { owner.dispose(); }
 });
+
+// Leaflet's layer and attribution semantics, as far as Peakbagger's basemap switch reads them.
+function leafletLikeMap() {
+    const credits = new Map<string, number>(), layers = new Set<Layer>();
+    class Layer {
+        declare createTile: CreateTile;
+        options: Record<string, unknown>; events = new Map<string, ((event: { tile: FakeCanvas }) => void)[]>(); canvas?: FakeCanvas;
+        constructor(options: Record<string, unknown>) { this.options = options; }
+        on(name: string, callback: (event: { tile: FakeCanvas }) => void) { this.events.set(name, [...this.events.get(name) || [], callback]); return this; }
+        fire(name: string, event = { tile: this.canvas! }) { for (const callback of this.events.get(name) || []) callback(event); }
+        // L.Layer.getAttribution: the layer's attribution option, null when absent.
+        getAttribution() { return (this.options.attribution as string | undefined) ?? null; }
+        setOpacity(value: number) { this.options.opacity = value; return this; }
+        addTo() {
+            layers.add(this); if (this.createTile) this.canvas = this.createTile({ z: 14, x: 2666, y: 5796 }, () => {}); this.fire('add');
+            // Leaflet's attribution control credits each added layer's getAttribution().
+            const text = this.getAttribution(); if (text) map.attributionControl.addAttribution(text);
+            return this;
+        }
+    }
+    const map = {
+        attributionControl: {
+            addAttribution(text: string) { credits.set(text, (credits.get(text) || 0) + 1); },
+            removeAttribution(text: string) { const count = (credits.get(text) || 0) - 1; if (count > 0) credits.set(text, count); else credits.delete(text); },
+        },
+        getPane: () => ({ style: {} }), createPane: () => ({ style: {} }),
+        hasLayer: (layer: Layer) => layers.has(layer),
+        eachLayer(callback: (layer: Layer) => void) { for (const layer of [...layers]) callback(layer); },
+        removeLayer(layer: Layer) {
+            if (!layers.delete(layer)) return; layer.fire('tileunload'); layer.fire('remove');
+            const text = layer.getAttribution(); if (text) map.attributionControl.removeAttribution(text);
+        },
+    };
+    // Peakbagger MasterMap's MapChange in effect: "We only ever have one
+    // leaflet layer present at a time", so every attributed layer is removed.
+    const nativeBasemapSwitch = () => map.eachLayer(layer => {
+        const credit = layer.getAttribution();
+        if (credit != null && ''.substring(2, 2) !== credit.substring(0, 2)) map.removeLayer(layer);
+    });
+    return { Layer, map, layers, credits, nativeBasemapSwitch };
+}
+
+test('overlays survive Peakbagger’s native basemap switch and still credit their sources', async t => {
+    stubImageBitmap(t, async () => ({ width: 256, height: 256, close() {} }));
+    const { Layer, map, layers, credits, nativeBasemapSwitch } = leafletLikeMap();
+    const document = { createElement: () => ({ getContext: () => ({ clearRect() {}, drawImage() {} }) }) };
+    const win = { document, addEventListener() {}, removeEventListener() {},
+        fetch: async () => new Response(new Uint8Array([1]), { headers: { 'content-type': 'image/png' } }), L: { GridLayer: gridLayer(Layer) } };
+    const owner = createLeafletOverlays({ win: overlayWindow(win), map: overlayMap(map) });
+    const native = new Layer({ attribution: 'OT:Basemap © OpenTopoMap' }); native.addTo();
+    try {
+        for (const id of ['slope', 'land', 'snow']) owner.set(id, { enabled: true, opacity: 60 });
+        owner.scenes([{ id: 'scene_new', bounds: [-122, 46, -121, 47] }], 60);
+        const overlays = [...layers].filter(layer => layer !== native);
+        assert.equal(overlays.length, 4, 'every enabled overlay is on the map');
+        const sources = [...credits.keys()].filter(text => !text.startsWith('OT:'));
+        assert.equal(sources.length, 4, 'each overlay credits its source while shown');
+        nativeBasemapSwitch();
+        assert.equal(layers.has(native), false, 'the native basemap is still replaced');
+        assert.deepEqual(overlays.filter(layer => !layers.has(layer)).map(layer => layer.options.pane), [],
+            'switching the Peakbagger basemap must not remove extension overlays');
+        assert.deepEqual([...credits.keys()].filter(text => !text.startsWith('OT:')), sources, 'overlay credits remain shown');
+        owner.set('slope', { enabled: false, opacity: 60 });
+        assert.equal(credits.size, 3, 'a removed overlay withdraws its credit');
+    } finally { owner.dispose(); }
+    assert.equal(credits.size, 0, 'disposal withdraws every overlay credit');
+});

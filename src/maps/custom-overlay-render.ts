@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import { createCustomClient } from './custom-overlay-client.ts';
 import { createPagePrivateFetch, createPrivateLayerFetch } from './custom-private-client.ts';
+import { creditLeafletLayer, type CreditedMap } from './leaflet-credit.ts';
 import type { CustomMvtFeature, CustomParseRequest } from './custom-overlay-data.ts';
 
 export type CustomGeometryKind = 'point' | 'line' | 'polygon';
@@ -115,7 +116,6 @@ interface LeafletOverlayLayer {
     _tiles?: Record<string, LeafletTileEntry>;
     options?: { minZoom?: number };
     retired?: boolean;
-    getAttribution?: () => string;
     setOpacity(opacity: number): void;
     addTo(map: LeafletMapLike): unknown;
     on(event: string, listener: (event: { tile: HTMLCanvasElement }) => void): void;
@@ -124,7 +124,7 @@ interface LeafletOverlayLayer {
     getLayers?(): LeafletGeoJsonGroup[];
 }
 
-interface LeafletMapLike {
+interface LeafletMapLike extends CreditedMap {
     getPane(name: string): HTMLElement | undefined;
     createPane(name: string): HTMLElement;
     removeLayer(layer: unknown): void;
@@ -725,7 +725,8 @@ export function createCustomRenderer({
                             }),
                         }));
                         layer = L.layerGroup(groups);
-                        layer.getAttribution = () => attribution(source);
+                        // Credited, not attributed: the native basemap switch removes attributed layers.
+                        creditLeafletLayer(layer, leafletMap, attribution(source));
                         layer.addTo(leafletMap);
                     } catch (error) {
                         if (layer) leafletMap.removeLayer(layer);
@@ -798,7 +799,6 @@ export function createCustomRenderer({
                         // scaling a parent canvas would also scale stroke/radius sizes.
                         ...(source.kind === 'raster' ? { maxNativeZoom: (source.source.maxNativeZoom ?? 18) + offset } : {}),
                         maxZoom: 24,
-                        attribution: attribution(source),
                         opacity: previousLayer ? 0 : entry.opacity / 100,
                         updateWhenIdle: true,
                         keepBuffer: 0,
@@ -807,6 +807,7 @@ export function createCustomRenderer({
                             ? [[source.source.bounds[1], source.source.bounds[0]], [source.source.bounds[3], source.source.bounds[2]]]
                             : undefined,
                     });
+                    creditLeafletLayer(layer, leafletMap, attribution(source));
                     layer.on('tileunload', event => {
                         accepted.delete(event.tile);
                         entry.tiles.get(event.tile)?.abort();
