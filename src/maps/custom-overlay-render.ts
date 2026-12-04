@@ -4,6 +4,7 @@ import { createCustomClient } from './custom-overlay-client.ts';
 import { createPagePrivateFetch, createPrivateLayerFetch } from './custom-private-client.ts';
 import { creditLeafletLayer, type CreditedMap } from './leaflet-credit.ts';
 import type { CustomMvtFeature, CustomParseRequest } from './custom-overlay-data.ts';
+import { overlayBefore } from './maplibre-overlay-order.ts';
 
 export type CustomGeometryKind = 'point' | 'line' | 'polygon';
 export type CustomSourceKind = 'raster' | 'mvt' | 'geojson';
@@ -332,9 +333,12 @@ export function createCustomRenderer({
     let canvasBytes = 0;
     let lastUpdate: [readonly CustomRenderSource[], Record<string, unknown>, Record<string, number | undefined>] | null = null;
 
-    const before = (): string | undefined => beforeLayer?.() ??
-        terrainMap.getStyle().layers.find(layer =>
-            layer.type === 'symbol' || /^(bpb-(?:route|peaks|highlight|fire|snotel))/.test(layer.id))?.id;
+    // Custom layers sit on top of the raster overlays and below wildfires.
+    const before = (): string | undefined => {
+        const layers = terrainMap.getStyle().layers;
+        return overlayBefore(layers.map(layer => layer.id), 'custom', beforeLayer?.() ??
+            layers.find(layer => layer.type === 'symbol' || /^(bpb-(?:route|peaks|highlight|fire|snotel))/.test(layer.id))?.id);
+    };
 
     const order = (): void => {
         // The first saved row is the topmost custom overlay in either renderer.

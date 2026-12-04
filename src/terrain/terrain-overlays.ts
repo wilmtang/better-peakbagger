@@ -14,6 +14,7 @@ import { createCustomParser } from '../maps/custom-overlay-parser.ts';
 import { readCustomRegistry } from '../maps/custom-overlay-schema.ts';
 import { createCustomClient, createCustomPool, customFailure } from '../maps/custom-overlay-client.ts';
 import { probeCustomSource } from '../maps/custom-overlay-probe.ts';
+import { overlayBefore, restackOverlays, type OverlayKind } from '../maps/maplibre-overlay-order.ts';
 
 // The authorized renderer searches its own catalog. No scene geometry, remote
 // tile URLs or executable styles cross the page/frame boundary.
@@ -111,7 +112,6 @@ export function createTerrainOverlays({ map, maplibre, document: doc, post, incl
     };
     const beforeVectors = () => beforeLayer?.() ?? map.getLayersOrder().find(id => map.getLayer(id)?.type === 'symbol'
         || ['bpb-route', 'bpb-peaks', 'bpb-highlight'].some(prefix => id.startsWith(prefix)));
-    let reorder = false;
     const paint = () => {
         if (!snapshot || disposed) return;
         for (const id of ['sentinel', 'land', 'snow', 'slope']) {
@@ -125,21 +125,13 @@ export function createTerrainOverlays({ map, maplibre, document: doc, post, incl
                 map.addSource(source, { type: 'raster', tiles: [`${protocol}://${id}/${id === 'sentinel' ? sceneRevision : id === 'land' ? landRevision : 0}/{z}/{x}/{y}`],
                     tileSize: 256, minzoom: OVERLAY_MIN_ZOOM, maxzoom: id === 'sentinel' ? 14 : id === 'snow' ? SNOW_DEPTH_MAX_ZOOM : 15,
                     attribution: id === 'sentinel' ? SENTINEL_ATTRIBUTION : OVERLAY_ATTRIBUTION[id as RasterId].split(' · ').filter(part => includeBC || !part.includes('ParcelMap BC')).join(' · ') });
-                const before = beforeVectors(); reorder = true;
+                // Rank, not toggle order, decides where a new overlay goes.
+                const before = overlayBefore(map.getLayersOrder(), id as OverlayKind, beforeVectors());
                 map.addLayer({ id: source, source, type: 'raster', paint: { 'raster-opacity': state.opacity / 100, 'raster-fade-duration': 0, ...(id === 'snow' ? { 'raster-resampling': 'nearest' } : {}) } }, before);
                 layers.set(id, source);
                 if (id !== 'sentinel') reportRaster(id, { pending: true, error: false, permission: false, retryAt: 0, retry: rasterStatus[id]?.retry === true, message: loadingMessage(id) });
             }
             map.setPaintProperty(source, 'raster-opacity', state.opacity / 100);
-        }
-        // Adding a previously disabled lower overlay, or a basemap's symbols,
-        // must retain fixed order. Nothing else can change it.
-        if (!reorder) return;
-        reorder = false;
-        const before = beforeVectors();
-        if (before) for (const id of ['sentinel', 'land', 'snow', 'slope']) {
-            const source = layers.get(id);
-            if (source) map.moveLayer(source, before);
         }
     };
     const sentinel = (createSentinelSession as (options: unknown) => ReturnType<typeof createSentinelSession>)({ readView: () => ({ bounds: map.getBounds(), zoom: map.getZoom() + 1 }),
@@ -237,7 +229,9 @@ export function createTerrainOverlays({ map, maplibre, document: doc, post, incl
         },
         menuOpen: () => snapshot?.menuOpen === true,
         suspend() { cancelCustomTasks(); customGeneration++; customSignature = ''; customOpacitySignature = ''; customApplied = null; custom?.dispose(); custom = null; customParser?.dispose(); customParser = null; wildfire?.dispose(); wildfire = null; snapshot = null; sentinel.deactivate(); for (const id of [...layers.keys()]) remove(id); },
-        basemapChanged() { reorder = true; paint(); wildfire?.paint(); if (beforeLayer) custom?.reorder(); },
+        // A swap inserts basemap layers around the band and may move the anchor; restack
+        // every overlay (rasters, custom, fires) below it in rank order.
+        basemapChanged() { restackOverlays(map, map.getLayersOrder(), beforeVectors()); paint(); wildfire?.paint(); },
         dispose() { disposed = true; cancelCustomTasks(); if (taskListener) { map.off('movestart', cancelCustomTasks); taskListener = false; } customGeneration++; custom?.dispose(); customParser?.dispose(); wildfire?.dispose(); wildfire = null; sentinel.dispose(); for (const id of [...layers.keys()]) remove(id); tiles.dispose(); if (registered) maplibre.removeProtocol(protocol); },
     };
 }
