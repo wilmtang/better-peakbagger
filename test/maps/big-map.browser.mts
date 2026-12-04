@@ -625,23 +625,41 @@ test('Full Screen styling and 3D routes follow a map Peakbagger replaces inside 
     assert.equal(casingsOf(first).length, 1);
 
     // Peakbagger strips every listener, removes the map (and with it every
-    // layer), then builds a fresh map on the same frame window.
-    first.events = {};
-    first.layers.slice().forEach(layer => { (layer as { _map: unknown })._map = null; });
-    first.layers = [];
-    mapWin.dispatchEvent(new mapWin.CustomEvent('bpb-map-removed', { detail: { map: first } }));
-    const nextRoute = new leaflet.Polyline(
-        [{ lat: 44.21, lng: -121.68 }, { lat: 44.22, lng: -121.67 }], { color: '#d9483b', weight: 2 });
-    const next = new leaflet.MapStub([]);
-    mapWin.mapsPlaceholder = next;
-    mapWin.dispatchEvent(new mapWin.CustomEvent('bpb-map-ready', { detail: { map: next } }));
-    // LeafletInit adds the track after the map itself exists.
-    next.addLayer(nextRoute);
+    // layer), then builds a fresh map on the same frame window. Discovery
+    // announces the new map a microtask after construction, normally once
+    // `mapsPlaceholder` names it; `readyFirst` covers an announcement that
+    // arrives while `mapsPlaceholder` still names the removed map.
+    const replaceMap = (old: MapStubInstance, points: LatLng[], { readyFirst = false } = {}) => {
+        old.events = {};
+        old.layers.slice().forEach(layer => { (layer as { _map: unknown })._map = null; });
+        old.layers = [];
+        mapWin.dispatchEvent(new mapWin.CustomEvent('bpb-map-removed', { detail: { map: old } }));
+        const route = new leaflet.Polyline(points, { color: '#d9483b', weight: 2 });
+        const map = new leaflet.MapStub([]);
+        if (!readyFirst) mapWin.mapsPlaceholder = map;
+        mapWin.dispatchEvent(new mapWin.CustomEvent('bpb-map-ready', { detail: { map } }));
+        if (readyFirst) mapWin.mapsPlaceholder = map;
+        // LeafletInit adds the track after the map itself exists.
+        map.addLayer(route);
+        return { map, route };
+    };
+    const assertStyled = async ({ map, route }: { map: MapStubInstance; route: PolylineStub }, label: string) => {
+        await waitFor(dom, () => route.options.weight === 8 && casingsOf(map).length === 1, 2000).catch(() => {});
+        assert.equal(route.options.weight, 8, `the ${label} map’s track is widened`);
+        assert.equal(casingsOf(map).length, 1, `the ${label} map’s track gains one casing`);
+    };
 
-    await waitFor(dom, () => nextRoute.options.weight === 8 && casingsOf(next).length === 1, 2000).catch(() => {});
-    assert.equal(nextRoute.options.weight, 8, 'the replacement map’s track is widened');
-    assert.equal(casingsOf(next).length, 1, 'the replacement map’s track gains one casing');
+    const second = replaceMap(first, [{ lat: 44.21, lng: -121.68 }, { lat: 44.22, lng: -121.67 }]);
+    await assertStyled(second, 'replacement');
     assert.equal(casingsOf(first).length, 0, 'nothing is drawn onto the removed map');
+
+    // A second switch (regional → standard → regional) reuses the same frame
+    // window, so the listeners must outlive the first replacement.
+    const third = replaceMap(second.map, [{ lat: 44.31, lng: -121.58 }, { lat: 44.32, lng: -121.57 }],
+        { readyFirst: true });
+    await assertStyled(third, 'second replacement');
+    assert.equal(casingsOf(second.map).length, 0, 'nothing is drawn onto the second removed map');
+    assert.equal(second.route.options.weight, 2, 'the removed map’s track gets its native style back');
 
     const toggle = win.document.getElementById('bpb-terrain-toggle');
     await waitFor(dom, () => toggle?.disabled === false, 2000).catch(() => {});
@@ -650,8 +668,8 @@ test('Full Screen styling and 3D routes follow a map Peakbagger replaces inside 
     await waitFor(dom, () => messages.some(message => message.__bpbTerrain === true && message.type === 'init'), 2000)
         .catch(() => {});
     const init = messages.find(message => message.__bpbTerrain === true && message.type === 'init');
-    assert.deepEqual(init?.routeSegments, [[[44.21, -121.68], [44.22, -121.67]]],
-        '3D reads the route from the replacement map');
+    assert.deepEqual(init?.routeSegments, [[[44.31, -121.58], [44.32, -121.57]]],
+        '3D reads the route from the current replacement map');
 
     win.dispatchEvent(new win.Event('pagehide'));
     await new Promise(resolve => win.setTimeout(resolve, 0));
