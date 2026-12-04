@@ -27,7 +27,8 @@ import { SEARCH_METADATA_LIMIT, createSummitSearch, normalizePlaceName, placeDis
 import { createPlaceSearch } from './place-search.ts';
 import { createPlaceSearchQuota } from './place-search-online.ts';
 import { createFocusTargets } from './peak-map-focus.ts';
-import { deviceTimeZone, initialStart } from './peak-map-start.ts';
+import { deviceTimeZone, initialStart, type MapStart } from './peak-map-start.ts';
+import { createStartLocation } from './peak-map-location.ts';
 import startZones from './peak-start-zones.json' with { type: 'json' };
 import PeakMapPage from './PeakMapPage.svelte';
 
@@ -41,7 +42,8 @@ const baseCooldowns = new Map<string, number>();
 const state: PeakMapState = {
     settings: null, authorized: false, webgl: 'idle', basemap: null, graphicsRetrying: false, recovering: false,
     terrain: 'flat', terrainRetryAt: 0, terrainConsent: false, terrainSaving: false, terrainError: false, bearing: 0, layers: null, mapOnly: false,
-    start: firstStart.point, startSource: firstStart.source, startName: firstStart.name, pin: null, place: null, nearbyPeak: null,
+    start: firstStart.point, startSource: firstStart.source, startName: firstStart.name, location: 'unsupported',
+    pin: null, place: null, nearbyPeak: null,
     inspecting: false, inspection: null, weatherPoint: null, weatherLimited: false, status: 'loading', peaks: EMPTY_PEAKS, total: 0, catalogDate: null,
     selected: null, choices: EMPTY_PEAKS,
     liveVisible: false, livePending: false, liveLimited: false, liveState: 'idle',
@@ -401,8 +403,44 @@ function startMap() {
 
 function onLoad(event: MouseEvent) {
     if (!event.isTrusted || !host || !customHost || state.authorized || lifecycle.state !== 'active') return;
-    state.authorized = true;
+    // Load map freezes the start: a fix still pending is abandoned.
+    state.authorized = true; startLocation.cancel();
     startMap(); loadCatalog();
+}
+
+// Use my location only changes the start before Load map; the map never
+// moves on its own afterwards.
+const startLocation = createStartLocation({
+    geolocation: navigator.geolocation,
+    permissions: navigator.permissions,
+    onChange(next, start) {
+        // Load map and suspension cancel a pending read; this guard keeps the
+        // card from claiming a start that can no longer apply.
+        if (start && (state.authorized || lifecycle.state !== 'active')) return;
+        // A fix or a block removes the button, so focus would fall to the page:
+        // hand it to Load map unless the user has already moved on.
+        const active = document.activeElement;
+        const handOff = (next === 'located' || next === 'denied')
+            && (!active || active === document.body || focus.contains('useLocation', active));
+        state.location = next;
+        if (start) applyLocationStart(start);
+        render();
+        if (handOff) void tick().then(() => { if (!state.authorized) focus.focus('loadMap'); });
+    },
+});
+state.location = startLocation.state;
+
+// The location is the latest start choice: it replaces a searched place or
+// coordinate, and like any start it leaves search ranking alone.
+function applyLocationStart(start: MapStart) {
+    state.start = start.point; state.startSource = start.source; state.startName = start.name;
+    state.pin = null; state.place = null; state.selected = null; state.nearbyPeak = null;
+    userCamera = false; centerSelectionOnReady = false;
+}
+
+function onUseLocation(event: MouseEvent) {
+    if (!event.isTrusted || state.authorized || lifecycle.state !== 'active') return;
+    startLocation.request();
 }
 
 function goToCoordinate(value: MapPoint) {
@@ -415,6 +453,7 @@ function goToCoordinate(value: MapPoint) {
         const summit = state.selected ? { lat: state.selected.latitude, lon: state.selected.longitude } : null;
         renderer.pin(point, summit, focus.get('searchTrigger') ?? renderer.canvas);
     } else {
+        if (!state.authorized) startLocation.clear();
         state.start = point; state.startSource = 'custom'; state.pin = point;
         if (state.webgl === 'starting') centerSelectionOnReady = true;
         if (state.authorized) {
@@ -456,6 +495,7 @@ function openNamedPlace(place: NamedPlace, peak: MapPeak | null) {
     state.mapOnly = false; state.pin = null; renderer?.pin(null);
     const named = namedSelection();
     if (named) {
+        if (!state.authorized) startLocation.clear();
         userCamera = true; state.start = named.point; state.startSource = 'custom';
         if (state.webgl === 'starting') centerSelectionOnReady = true;
         if (state.authorized && state.webgl !== 'ready') { recoveryCamera = null; fallbackCamera(named.point); }
@@ -546,6 +586,7 @@ const island = mountIsland(PeakMapPage, { target: mount, props: {
     model: model(), cards, controls, search, focus, onForecastHere: () => forecastHere(), onPlaceForecast: forecastHere, onCloseForecast: closeForecast,
     onHost: (target: HTMLElement) => { host = target; },
     onLoad,
+    onUseLocation,
     onRetryMap(event: MouseEvent) {
         if (!event.isTrusted || !renderer || state.basemap?.kind !== 'unavailable' || (state.basemap?.retryAt ?? 0) > Date.now()) return;
         state.recovering = true; renderer.basemaps.retry();
@@ -623,7 +664,7 @@ document.addEventListener('pointerdown', dismissOutside, true);
 document.addEventListener('focusin', dismissOutside);
 
 function suspend() {
-    closePoint(); clearTimeout(settleTimer); live.suspend(); cancelAnimationFrame(bearingFrame); bearingFrame = 0;
+    startLocation.cancel(); closePoint(); clearTimeout(settleTimer); live.suspend(); cancelAnimationFrame(bearingFrame); bearingFrame = 0;
     search.suspend(); search.disable(); searchRead?.abort(); searchRead = null;
     dataRead?.abort(); dataRead = null; dataPromise = null;
     weatherCooldown.suspend(); overlays?.suspend();
@@ -641,6 +682,6 @@ const lifecycle = createPageLifecycle({
     onDispose() {
         suspend(); unsubscribe(); unsubscribeInspection(); document.removeEventListener('visibilitychange', hide);
         document.removeEventListener('pointerdown', dismissOutside, true); document.removeEventListener('focusin', dismissOutside);
-        search.dispose(); weatherCooldown.dispose(); live.dispose(); elevation.clear(); overlays?.dispose(); customBridge?.dispose(); renderer?.dispose(); island.dispose(); cards.dispose();
+        startLocation.dispose(); search.dispose(); weatherCooldown.dispose(); live.dispose(); elevation.clear(); overlays?.dispose(); customBridge?.dispose(); renderer?.dispose(); island.dispose(); cards.dispose();
     },
 });

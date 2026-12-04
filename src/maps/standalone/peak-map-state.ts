@@ -11,6 +11,7 @@ import type { PeakOverlayView } from './peak-map-overlays.ts';
 import type { TerrainMode } from './peak-map-terrain.ts';
 import type { NamedPlace } from './place-search-model.ts';
 import type { StartSource } from './peak-map-start.ts';
+import type { LocationState } from './peak-map-location.ts';
 
 export interface PointReadoutState {
     id: number;
@@ -36,8 +37,10 @@ export interface PeakMapState {
     mapOnly: boolean;
     start: MapPoint;
     startSource: StartSource;
-    /** The summit named on the start card for a zone or default start. */
+    /** The heading of the start card for a zone, default or location start. */
     startName: string;
+    /** Use my location on the start card. */
+    location: LocationState;
     pin: MapPoint | null;
     place: NamedPlace | null;
     nearbyPeak: MapPeak | null;

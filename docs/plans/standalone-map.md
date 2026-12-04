@@ -59,6 +59,8 @@ work; feature follow-ups stay in this plan.
   - [Privacy and disclosures](#privacy-and-disclosures)
   - [Starting location phases](#starting-location-phases)
   - [Phase 0 results (2026-12-02)](#phase-0-results-2026-12-02)
+  - [Phase 1 results (2026-12-03)](#phase-1-results-2026-12-03)
+  - [Phase 2 results (2026-12-03)](#phase-2-results-2026-12-03)
   - [Starting location verification](#starting-location-verification)
   - [Starting location owner decisions](#starting-location-owner-decisions)
 
@@ -1706,10 +1708,11 @@ fixes that follow them.
 ## Part 4: Starting location
 
 Status: designed and reviewed 2026-12-01 (approve with changes, all
-incorporated below); not implemented. Phase 0's probes ran 2026-12-02 (Chrome)
-and 2026-12-03 (Firefox). Both browsers show their ordinary location prompt to
-the extension's tab page without a manifest permission, so Phase 2 is
-unblocked.
+incorporated below). Phase 0's probes ran 2026-12-02 (Chrome) and 2026-12-03
+(Firefox): both browsers show their ordinary location prompt to the
+extension's tab page without a manifest permission. Phase 1 (time-zone start)
+and Phase 2 (location start) are implemented and reviewed (2026-12-03); see
+their results below. Phase 3 follow-ups remain.
 
 ### Starting location goal
 
@@ -1742,11 +1745,13 @@ near the user:
 The start is resolved before **Load map**, highest first:
 
 1. **Graphics recovery:** the camera saved from a lost renderer (existing).
-2. **A choice on this page:** a search result or coordinate opened before
-   **Load map** (`startSource: 'custom'`, formerly `customStart`).
-3. **Your location:** a fix that arrived before **Load map**.
-4. **Time zone:** the zone's start summit.
-5. **Global default:** Mount Rainier.
+2. **The latest choice on this page:** a search result or coordinate
+   (`startSource: 'custom'`, formerly `customStart`) or a fix from **Use my
+   location** (`'location'`), whichever the user chose last before **Load
+   map**. A read still pending when the user chooses something else is
+   dropped.
+3. **Time zone:** the zone's start summit.
+4. **Global default:** Mount Rainier.
 
 **Load map** freezes the start. **Load map** is the consent point for tile and
 Peakbagger requests. A fix still pending when the user presses it is abandoned,
@@ -1895,12 +1900,14 @@ location start does not change search results.
   unit-tested):
   - `zoneStart(timeZone, table)` and `initialStart(timeZone, table)`, which
     returns `{ point, source: 'zone' | 'default', name }` (Phase 1);
-  - `coarsenFix(lat, lon)` (Phase 2);
-  - `resolveStart(...)` (Phase 2), which replaces `initialStart`, implements
-    the whole precedence and adds the sources `recovery` and `location`.
-    Recovery needs no source in Phase 1: the saved camera already wins.
-- new src/maps/standalone/peak-map-location.ts is the only code that touches
-  `navigator.permissions` and `navigator.geolocation`.
+  - `coarsenFix(lat, lon)` and `locationStart(lat, lon)`, which adds the
+    source `location` (Phase 2).
+  - No `resolveStart`: Phase 2 enforces the precedence where starts change
+    instead (see [Phase 2 results](#phase-2-results-2026-12-03)). Recovery
+    needs no source: the saved camera already wins.
+- [`peak-map-location.ts`](../../src/maps/standalone/peak-map-location.ts) is
+  the only code that touches `navigator.permissions` and
+  `navigator.geolocation`.
   - It returns typed states: `unsupported`, `idle`, `denied`, `locating`,
     `located` and `failed`.
   - It owns the timeout, the load token and the lifecycle drops, and it
@@ -1959,7 +1966,8 @@ location start does not change search results.
    **Done 2026-12-03**; see [Phase 1 results](#phase-1-results-2026-12-03).
 2. **Location start.** This phase covers `peak-map-location.ts`, the card
    states and `PRIVACY.md`. Both browsers prompt from the tab page, so one web
-   permission path serves both, with no manifest change.
+   permission path serves both, with no manifest change. **Done 2026-12-03**;
+   see [Phase 2 results](#phase-2-results-2026-12-03).
 3. **Follow-ups:**
    - a **Locate** control in `MapControls.svelte` for use after load, which
      moves the camera only on request and keeps the same coarsening unless the
@@ -2111,6 +2119,86 @@ zone cases launch with `America/Denver`, `Europe/Ljubljana` and
 override, so links are covered by unit tests and by Chrome, whose Intl reports
 ICU's legacy `Asia/Katmandu` for Kathmandu.
 
+### Phase 2 results (2026-12-03)
+
+**Behavior as built.**
+
+- The page creates one `createStartLocation` controller. It queries the
+  permission once at load and listens for its `change` event, but reads
+  location only from a trusted **Use my location** click, one
+  `getCurrentPosition` per click with the planned options.
+- **Precedence.** A token drops a read when **Load map** is pressed, when the
+  page is suspended or disposed, when the permission turns `denied`, and when
+  the user chooses a search result or coordinate. A click on **Use my
+  location** is itself the latest choice, so it can replace an earlier search
+  start; only a read already pending when another choice is made is dropped.
+  Choosing another start after a fix offers the button again. A fix replaces
+  a searched place or coordinate entirely (pin, place details and selection)
+  and, like every start, leaves the search bias null until the user moves the
+  camera.
+- **Errors.** A timeout or unavailable position shows **Couldn’t get your
+  location**; a refusal the browser does not remember (Firefox's unticked
+  **Block**, for example) shows **Location wasn’t allowed** (state `refused`).
+  Both keep the button for a retry. A remembered block arrives as the
+  permission's `change` event and shows **Location is blocked for this page**;
+  unblocking in browser settings brings the button back. Revoking after a fix
+  keeps the start already chosen and shows the blocked text.
+- **Card.** Under **Load map**, an area reserved for the button and one
+  status line, so no location change resizes the card. The status line is one
+  persistent `role="status"` region holding every message (**Finding your
+  location…**, the result, the failure or the block), so each change is
+  announced; it is empty while idle because a live region must exist before
+  its text changes. The button goes away on a fix or a block, and when it held
+  focus (or nothing did), focus moves to **Load map**. Without
+  `navigator.geolocation`, and after **Load map**, the area is not rendered:
+  nothing below **Load map** can move it either way. The heading becomes
+  **Near your location** only on a fix.
+- **Cells.** Each 0.1° row is split into whole columns, so the column just
+  west of 180° is as wide as the rest; a test checks every row's first and
+  last column.
+- **Enlarged text.** At 200% text on 390×790, **Near your location** wraps to
+  two lines where **Mount Rainier** fits on one, so the fix moves **Load map**
+  down 57 px; focus moves with it. At default sizes **Load map** never moves.
+- The fix never appears as coordinates, and no marker shows it.
+
+**Checks.**
+
+- Unit tests: cell edges (46.8 opens a row; 46.79999 does not), every point
+  within 9 km of its cell centre, the widened step at 70°, the 1° cap and the
+  clamp to `MAP_MAX_LATITUDE`, the antimeridian, rejected inputs, the read
+  options, a granted permission never reading on its own, drops after cancel,
+  clear and dispose, block and unblock, and missing or throwing APIs.
+- DOM tier, Chrome and Firefox (hidden):
+  - the real browser API, granted through Playwright, with a position near
+    Mount Elbert: the heading, the status, focus on **Load map**, an unchanged
+    **Load map** rectangle, no request before **Load map**, and Mount Elbert
+    among the peaks near the start;
+  - a stub of `navigator.geolocation` and the permission (not of
+    `peak-map-location.ts`, which runs as shipped): a forced second click
+    while locating, timeout then retry, a fix replacing a searched summit, a
+    pending read dropped by a coordinate choice and a fix after **Load map**
+    left unused, block and unblock with focus handed to **Load map**, and no
+    geolocation.
+- Screenshots (Chrome, hidden) of every card state at 1280×800 and 390×790,
+  in light and dark theme and at 200% text.
+- A subagent review found the antimeridian strip, the lost focus on a block,
+  the unannounced results, the searched place left behind a fix, and copy for
+  a one-off refusal; all are fixed above.
+- Real build in Chrome for Testing 159, in a background window with an
+  emulated position: the permission read `prompt` at open and the click left
+  the request pending with **Finding your location…** (headless would have
+  declined at once), so the browser's prompt was up. A CDP grant then made the
+  next click produce **Near your location** with focus on **Load map** and no
+  outside request. The window captures came out blank, so the prompt's look
+  rests on the Phase 0 captures.
+
+**Still open.**
+
+- Firefox's revoke path for a `moz-extension://` origin (see
+  [Still open](#still-open)); `PRIVACY.md` names only Chrome's.
+- Before release, recheck the Chrome Web Store privacy-practices location
+  answer against the new `PRIVACY.md` text.
+
 ### Starting location verification
 
 - **Unit tests:**
@@ -2120,7 +2208,8 @@ ICU's legacy `Asia/Katmandu` for Kathmandu.
   - coarsening: cell edges, high latitudes, the clamp to
     `MAP_MAX_LATITUDE`, and the antimeridian;
   - every precedence pairing, including a fix dropped after **Load map**,
-    after another start choice, while suspended and after disposal.
+    after another start choice, while suspended and after disposal (Phase 2:
+    controller tests plus DOM cases; suspension is covered by `cancel`).
 - **Generator:**
   - the table is deterministic;
   - every entry's ID is in the bundled catalog;
@@ -2135,9 +2224,10 @@ ICU's legacy `Asia/Katmandu` for Kathmandu.
   - Cover the location paths: click with permission granted, click → allow,
     deny, revoke while the page is open, and timeout. Check the focus move to
     **Load map** in both browsers.
-  - Timing cases, such as a fix arriving after **Load map**, use a stub of
-    `peak-map-location.ts`. That stub is recorded as the production behavior
-    left unexercised.
+  - Timing cases, such as a fix arriving after **Load map**, stub
+    `navigator.geolocation` and the permission instead, so
+    `peak-map-location.ts` runs as shipped; what is left unexercised is the
+    browser's own geolocation service.
   - Compare **Load map**'s rectangle before, during and after each
     transition. No page request leaves before **Load map**.
 - **Not provable hidden:** the browser's own permission prompt and its

@@ -5,7 +5,8 @@
 // zone picks a nearby summit on the device: nothing is requested, stored or
 // sent. Pure; the page passes in the bundled table.
 
-import { validPoint } from '../coordinate-parse.ts';
+import { MAP_MAX_LATITUDE, validPoint } from '../coordinate-parse.ts';
+import { normalizeLongitude } from './peak-catalog.ts';
 
 export const START_ZONES_VERSION = 1;
 
@@ -23,8 +24,11 @@ export interface StartZoneTable {
     links: Record<string, string>;
 }
 
-/** zone: from the time zone; default: Mount Rainier; custom: a search result or coordinate opened before Load map. */
-export type StartSource = 'zone' | 'default' | 'custom';
+/**
+ * zone: from the time zone; default: Mount Rainier; location: a coarsened fix
+ * from Use my location; custom: a search result or coordinate opened before Load map.
+ */
+export type StartSource = 'zone' | 'default' | 'location' | 'custom';
 
 export interface MapStart {
     point: { lat: number; lon: number };
@@ -60,3 +64,31 @@ export function zoneStart(timeZone: unknown, table: unknown): MapStart | null {
 /** The start before any user choice: the time zone's summit, else Mount Rainier. */
 export const initialStart = (timeZone: string | null, table: unknown): MapStart =>
     zoneStart(timeZone, table) ?? DEFAULT_START;
+
+export const LOCATION_START_NAME = 'Near your location';
+
+/**
+ * Snaps a fix to the centre of a cell about 11 km on each side: latitude in
+ * 0.1° rows, each row split into whole columns at least 0.1° / cos(row
+ * latitude) wide, capped at 1°, so cells do not shrink towards the poles or
+ * at the antimeridian. Rows beyond the map's latitude limit
+ * clamp to it. Nothing finer than the cell survives.
+ */
+export function coarsenFix(lat: unknown, lon: unknown): { lat: number; lon: number } | null {
+    if (typeof lat !== 'number' || typeof lon !== 'number' || !Number.isFinite(lat) || !Number.isFinite(lon)
+        || Math.abs(lat) > 90 || Math.abs(lon) > 180) return null;
+    // Multiplying by 10 keeps row edges exact (46.8 * 10 is 468; 46.8 / .1 is not).
+    const round = (value: number) => Math.round(value * 1e6) / 1e6;
+    const row = Math.min(Math.floor(lat * 10), 899);
+    const cellLat = Math.max(-MAP_MAX_LATITUDE, Math.min(MAP_MAX_LATITUDE, round((row + .5) / 10)));
+    // Whole columns per row, so no narrow leftover strip forms at 180°.
+    const columns = Math.floor(360 / Math.min(1, .1 / Math.cos(cellLat * Math.PI / 180)));
+    const step = 360 / columns;
+    const column = Math.min(Math.floor((normalizeLongitude(lon) + 180) / step), columns - 1);
+    return validPoint(cellLat, round(normalizeLongitude(-180 + (column + .5) * step)));
+}
+
+export function locationStart(lat: unknown, lon: unknown): MapStart | null {
+    const point = coarsenFix(lat, lon);
+    return point && { point, source: 'location', name: LOCATION_START_NAME };
+}

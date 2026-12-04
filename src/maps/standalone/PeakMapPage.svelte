@@ -34,6 +34,7 @@
         readonly onHost: (host: HTMLElement) => void;
         readonly controls: MapControlActions;
         readonly onLoad: (event: MouseEvent) => void;
+        readonly onUseLocation: (event: MouseEvent) => void;
         readonly onRetryMap: (event: MouseEvent) => void;
         readonly onRetryGraphics: (event: MouseEvent) => void;
         readonly onRetryPeaks: () => void;
@@ -52,7 +53,7 @@
         readonly onPanelWidth: (width: number | null) => Promise<unknown>;
         readonly onRevealSnow: () => void;
     }
-    const { model, cards, search, focus: targets, onForecastHere, onPlaceForecast, onCloseForecast, onHost, controls, onLoad, onRetryMap, onRetryGraphics,
+    const { model, cards, search, focus: targets, onForecastHere, onPlaceForecast, onCloseForecast, onHost, controls, onLoad, onUseLocation, onRetryMap, onRetryGraphics,
         onRetryPeaks, onRetryLive, onZoomToPeaks, onSearchHit, onSearchScope, onInspectPlace, onNearbySummit, onClear, onInspectMode,
         onClosePoint, onSelectPeak, onBack, onToggleRail, onPanelWidth, onRevealSnow }: Props = $props();
 
@@ -311,7 +312,7 @@
 <main bind:this={workspace} class="map-workspace" class:map-cold={!model.authorized && !model.place}
     class:map-only={model.mapOnly && !temporarilyCovered} class:map-search-open={searchOpen} class:map-resizing={resizing}
     style:--panel-width={panelWidth === null ? null : `clamp(${PANEL_MIN}px, ${panelWidth}px, calc(100% - ${MAP_MIN}px))`}>
-    <MapViewport state={model} actions={controls} {onHost} {onLoad} onRetry={onRetryMap} {onRetryGraphics}>
+    <MapViewport state={model} actions={controls} {onHost} {onLoad} {onUseLocation} onRetry={onRetryMap} {onRetryGraphics}>
         {#snippet tools()}
             <button type="button" class="map-button icon-button map-search-trigger" data-bpb-search-trigger
                 aria-label="Search places or coordinates" aria-expanded={searchOpen} aria-controls="place-search-panel"

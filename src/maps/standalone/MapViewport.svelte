@@ -13,12 +13,13 @@
         readonly actions: MapControlActions;
         readonly onHost: (host: HTMLElement) => void;
         readonly onLoad: (event: MouseEvent) => void;
+        readonly onUseLocation: (event: MouseEvent) => void;
         readonly onRetry: (event: MouseEvent) => void;
         readonly onRetryGraphics: (event: MouseEvent) => void;
         readonly tools?: Snippet;
     }
 
-    const { state: model, actions, onHost, onLoad, onRetry, onRetryGraphics, tools }: Props = $props();
+    const { state: model, actions, onHost, onLoad, onUseLocation, onRetry, onRetryGraphics, tools }: Props = $props();
     const focus = focusTargets();
     // Name the searched place only when the map will open on it; a
     // details-only place beyond map coverage keeps the previous start.
@@ -29,6 +30,10 @@
         return model.start.lat === lat && normalizeLongitude(model.start.lon) === lon ? peak?.name ?? place.name : null;
     });
     const initialBase = $derived(startingPeakBasemap(model.settings));
+    const locationMessage: Record<PeakMapState['location'], string> = {
+        unsupported: '', idle: '', locating: 'Finding your location…', located: 'Starting near your location',
+        denied: 'Location is blocked for this page', refused: 'Location wasn’t allowed', failed: 'Couldn’t get your location',
+    };
     const loadingGraphics = $derived(model.webgl === 'starting');
     const graphicsError = $derived(model.webgl === 'unavailable' || model.webgl === 'lost' || model.webgl === 'error' || model.graphicsRetrying);
     let host: HTMLElement;
@@ -69,7 +74,19 @@
                 <h2>{chosenName ? 'Start at ' + chosenName : model.startSource === 'custom' ? 'Custom starting point' : model.startName}</h2>
                 {#if model.startSource === 'custom'}<p>{coordinateLabel(model.start.lat, model.start.lon)}</p>{/if}
                 <p>The starting map comes from {initialBase.provider}. When zoomed in, Peakbagger receives the visible area to find more peaks using your existing browser session.</p>
-                <button type="button" class="panel-button primary" aria-disabled={loadingGraphics} onclick={onLoad}>Load map</button>
+                <button type="button" class="panel-button primary" {@attach focus.register('loadMap')} aria-disabled={loadingGraphics} onclick={onLoad}>Load map</button>
+                <!-- Below Load map, so nothing that changes here can move it. The area
+                     keeps its height when the button goes; its one status region
+                     persists, so screen readers announce every change. -->
+                {#if model.location !== 'unsupported' && !model.authorized}
+                    <div class="map-start-location">
+                        {#if model.location !== 'located' && model.location !== 'denied'}
+                            <button type="button" class="panel-button" {@attach focus.register('useLocation')}
+                                aria-disabled={model.location === 'locating'} onclick={onUseLocation}>Use my location</button>
+                        {/if}
+                        <p class="map-start-status" role="status">{locationMessage[model.location]}</p>
+                    </div>
+                {/if}
             </div>
         </div>
     {:else if graphicsError}

@@ -18,6 +18,12 @@ declare global {
     interface Window {
         bpbMarkerFixture(message: object, offlineVisible: boolean, resetElapsed?: number): Promise<unknown>;
         bpbDeadlineFixture: { retries: boolean[]; crossedDuringBusy: boolean };
+        bpbLocation: {
+            calls(): number;
+            resolve(call: number, latitude: number, longitude: number): void;
+            reject(call: number, code: number): void;
+            permission(state: PermissionState): void;
+        };
     }
 }
 
@@ -140,7 +146,7 @@ const zoneStartCase = (timezoneId: string, summit: string, id: number): DomCase 
         });
         await context.open('/dist/map/peak-map.html');
         assert.equal(await page.locator('.map-start-card h2').textContent(), summit);
-        assert.equal(await page.locator('.map-start-card p').count(), 1, 'a zone start is named, with no coordinate line');
+        assert.doesNotMatch(await page.locator('.map-start-card').innerText(), /°/, 'a zone start is named, with no coordinate line');
         await page.getByRole('button', { name: 'Load map' }).click();
         await page.getByText(/requires WebGL 2/).waitFor();
         await page.getByRole('button', { name: 'Peaks near this location' }).click();
@@ -191,6 +197,191 @@ const startCardFits = (enlarged: boolean): DomCase => ({
         await inside('after a coordinate');
     },
 });
+
+// Use my location. Load map keeps its rectangle through every card change, and
+// nothing leaves the page before Load map.
+const elbert = { latitude: 39.117778, longitude: -106.445278 };
+// Vertical only: opening or closing search panels re-centres the card across.
+const loadMapBox = async (context: DomContext) => {
+    const box = await context.page.getByRole('button', { name: 'Load map' }).boundingBox();
+    return box && { top: box.y, height: box.height };
+};
+const outsideRequests = (context: DomContext) => {
+    const requests: string[] = [];
+    context.page.on('request', request => {
+        if (!request.url().startsWith('https://www.peakbagger.com/dist/')) requests.push(request.url());
+    });
+    return requests;
+};
+const peaksNearStart = async (context: DomContext) => {
+    await context.page.getByRole('button', { name: 'Load map' }).click();
+    await context.page.getByText(/requires WebGL 2/).waitFor();
+    await context.page.getByRole('button', { name: 'Peaks near this location' }).click();
+};
+
+const realLocation: DomCase = {
+    name: 'use my location reads the browser fix once, starts near it and hands focus to Load map',
+    viewport: { width: 390, height: 790 },
+    async run(context) {
+        const { page } = context;
+        await prepare(context);
+        await denyWebGl(context);
+        await page.context().grantPermissions(['geolocation'], { origin: 'https://www.peakbagger.com' });
+        await page.context().setGeolocation(elbert);
+        const requests = outsideRequests(context);
+        await context.open('/dist/map/peak-map.html');
+        const before = await loadMapBox(context);
+        assert.equal(await page.locator('.map-start-card h2').textContent(), 'Mount Rainier', 'a granted permission alone reads nothing');
+        await page.getByRole('button', { name: 'Use my location' }).click();
+        await page.getByText('Starting near your location').waitFor();
+        assert.equal(await page.locator('.map-start-card h2').textContent(), 'Near your location');
+        assert.doesNotMatch(await page.locator('.map-start-card').innerText(), /°/, 'the start is an area, never coordinates');
+        assert.equal(await page.getByRole('button', { name: 'Use my location' }).count(), 0);
+        await waitForCondition(() => page.evaluate(() => document.activeElement?.textContent === 'Load map'),
+            { description: 'focus on Load map after the fix' });
+        assert.deepEqual(await loadMapBox(context), before);
+        assert.deepEqual(requests, []);
+        await peaksNearStart(context);
+        await page.locator('button[data-peak-id="5736"]').waitFor();
+        assert.deepEqual(requests, []);
+    },
+};
+
+// Stubbed geolocation and permission, to hold a read open and order its answer.
+const stubLocation = (context: DomContext, initial: PermissionState | null, available = true) => context.page.addInitScript(
+    ([permission, supported]) => {
+        const calls: { success: PositionCallback; failure: PositionErrorCallback }[] = [];
+        const listeners = new Set<EventListener>();
+        const status = { state: permission ?? 'prompt', addEventListener: (_: string, listener: EventListener) => listeners.add(listener),
+            removeEventListener: (_: string, listener: EventListener) => listeners.delete(listener) };
+        window.bpbLocation = {
+            calls: () => calls.length,
+            resolve: (call, latitude, longitude) => calls[call]!.success({ coords: { latitude, longitude, accuracy: 3 }, timestamp: Date.now() } as GeolocationPosition),
+            reject: (call, code) => calls[call]!.failure({ code, message: '' } as GeolocationPositionError),
+            permission(state) { status.state = state; for (const listener of listeners) listener(new Event('change')); },
+        };
+        Object.defineProperty(navigator, 'geolocation', { configurable: true, value: supported
+            ? { getCurrentPosition: (success: PositionCallback, failure: PositionErrorCallback) => calls.push({ success, failure }) } : undefined });
+        if (permission) Object.defineProperty(navigator, 'permissions', { configurable: true, value: { query: async () => status } });
+    }, [initial, available] as const);
+
+const locationTiming: DomCase = {
+    name: 'a location read retries after a failure and is dropped by a later choice or Load map',
+    viewport: { width: 1280, height: 800 },
+    async run(context) {
+        const { page } = context;
+        await prepare(context);
+        await denyWebGl(context);
+        await stubLocation(context, 'granted');
+        const requests = outsideRequests(context);
+        await context.open('/dist/map/peak-map.html');
+        let before = await loadMapBox(context);
+        const heading = page.locator('.map-start-card h2');
+        const use = page.getByRole('button', { name: 'Use my location' });
+        const calls = () => page.evaluate(() => window.bpbLocation.calls());
+        await page.waitForTimeout(100);
+        assert.equal(await calls(), 0, 'a granted permission alone never reads location');
+
+        await use.click();
+        await page.getByText('Finding your location…').waitFor();
+        assert.equal(await use.getAttribute('aria-disabled'), 'true');
+        await use.click({ force: true });
+        assert.equal(await calls(), 1, 'a click while locating starts nothing');
+        await page.evaluate(() => window.bpbLocation.reject(0, 3));
+        await page.getByText('Couldn’t get your location').waitFor();
+        assert.equal(await heading.textContent(), 'Mount Rainier', 'a failure never changes the heading');
+        assert.deepEqual(await loadMapBox(context), before);
+
+        await use.click();
+        await page.evaluate(([lat, lon]) => window.bpbLocation.resolve(1, lat!, lon!), [elbert.latitude, elbert.longitude]);
+        await page.getByText('Starting near your location').waitFor();
+        assert.equal(await heading.textContent(), 'Near your location');
+        assert.deepEqual(await loadMapBox(context), before);
+
+        // A search result replaces the location and offers the button again.
+        await page.getByRole('button', { name: 'Search places or coordinates' }).click();
+        const field = page.getByRole('combobox', { name: 'Search places or coordinates' });
+        await field.fill('Mount Everest');
+        await page.getByRole('option', { name: /^Mount Everest Mountain/ }).click();
+        await heading.filter({ hasText: 'Start at Mount Everest' }).waitFor();
+        // A later fix is the newer choice: it replaces the searched place too.
+        await use.click();
+        await page.evaluate(([lat, lon]) => window.bpbLocation.resolve(2, lat!, lon!), [elbert.latitude, elbert.longitude]);
+        await heading.filter({ hasText: 'Near your location' }).waitFor();
+        await page.getByRole('heading', { name: 'Mount Everest', exact: true }).waitFor({ state: 'detached' });
+        assert.deepEqual(await loadMapBox(context), before);
+
+        // A fix still pending when a coordinate is chosen is dropped.
+        await page.getByRole('button', { name: 'Search places or coordinates' }).click();
+        await field.fill('46.85, -121.76');
+        await page.getByRole('option', { name: /^Go to coordinates/ }).click();
+        await heading.filter({ hasText: 'Custom starting point' }).waitFor();
+        // A chosen coordinate shows its line above Load map; location changes never move it.
+        before = await loadMapBox(context);
+        await use.click();
+        await page.getByRole('button', { name: 'Search places or coordinates' }).click();
+        await field.fill('46.86, -121.75');
+        await page.getByRole('option', { name: /^Go to coordinates/ }).click();
+        await page.evaluate(([lat, lon]) => window.bpbLocation.resolve(3, lat!, lon!), [elbert.latitude, elbert.longitude]);
+        await page.waitForTimeout(100);
+        assert.equal(await heading.textContent(), 'Custom starting point');
+        assert.equal(await page.getByText('Couldn’t get your location').count() + await page.getByText('Starting near your location').count(), 0);
+        assert.deepEqual(await loadMapBox(context), before);
+
+        // A fix pending at Load map never moves the map: it opens at the coordinate.
+        // (Unit tests cover the cancel itself; the page also ignores a fix after Load map.)
+        await use.click();
+        assert.equal(await calls(), 5);
+        await page.getByRole('button', { name: 'Load map' }).click();
+        await page.evaluate(([lat, lon]) => window.bpbLocation.resolve(4, lat!, lon!), [elbert.latitude, elbert.longitude]);
+        await page.getByText(/requires WebGL 2/).waitFor();
+        // The wide rail already lists the peaks near the start.
+        await page.getByRole('heading', { name: 'Peaks near this location' }).waitFor();
+        await page.locator('button[data-peak-id="2296"]').waitFor();
+        assert.equal(await page.locator('button[data-peak-id="5736"]').count(), 0);
+        assert.deepEqual(requests, []);
+    },
+};
+
+const locationBlocked: DomCase = {
+    name: 'a blocked location replaces the button, and unblocking brings it back',
+    viewport: { width: 390, height: 790 },
+    async run(context) {
+        const { page } = context;
+        await prepare(context);
+        await stubLocation(context, 'denied');
+        await context.open('/dist/map/peak-map.html');
+        const before = await loadMapBox(context);
+        await page.getByText('Location is blocked for this page').waitFor();
+        assert.equal(await page.getByRole('button', { name: 'Use my location' }).count(), 0);
+        await page.evaluate(() => window.bpbLocation.permission('prompt'));
+        const use = page.getByRole('button', { name: 'Use my location' });
+        await use.focus();
+        await use.press('Enter');
+        await page.evaluate(() => window.bpbLocation.permission('denied'));
+        await page.getByText('Location is blocked for this page').waitFor();
+        await waitForCondition(() => page.evaluate(() => document.activeElement?.textContent === 'Load map'),
+            { description: 'focus on Load map when a block removes the focused button' });
+        await page.evaluate(() => window.bpbLocation.resolve(0, 39.1, -106.4));
+        await page.waitForTimeout(100);
+        assert.equal(await page.locator('.map-start-card h2').textContent(), 'Mount Rainier', 'a block drops the pending read');
+        assert.deepEqual(await loadMapBox(context), before);
+    },
+};
+
+const locationUnsupported: DomCase = {
+    name: 'without geolocation the start card offers no location',
+    viewport: { width: 390, height: 790 },
+    async run(context) {
+        const { page } = context;
+        await prepare(context);
+        await stubLocation(context, null, false);
+        await context.open('/dist/map/peak-map.html');
+        await page.getByRole('button', { name: 'Load map' }).waitFor();
+        assert.equal(await page.getByRole('button', { name: 'Use my location' }).count(), 0);
+        assert.equal(await page.locator('.map-start-location, .map-start-status').count(), 0);
+    },
+};
 
 // Every other case starts at Mount Rainier, the start for zones with no summit.
 const atDefaultStart = (cases: DomCase[]) => cases.map(item => ({ timezoneId: 'UTC', ...item }));
@@ -1385,6 +1576,7 @@ export const standaloneGpuSuite = defineDomSuite({
 export default defineDomSuite({ name: 'standalone peak map', cases: [
     ...atDefaultStart([pointForecast(true), webGlDenial, expiringLiveReply]),
     ...atDefaultStart([startCardFits(false), startCardFits(true)]),
+    ...atDefaultStart([realLocation, locationTiming, locationBlocked, locationUnsupported]),
     zoneStartCase('America/Denver', 'Mount Elbert', 5736),
     zoneStartCase('Europe/Ljubljana', 'Triglav', 10160),
     // Firefox's automation refuses link names such as Asia/Katmandu as an
