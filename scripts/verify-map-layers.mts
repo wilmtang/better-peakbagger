@@ -80,14 +80,33 @@ try {
     const catalog = [capture('scene_new'), capture('scene_old')];
     await context.route(`${origin}/leaflet.*`, route => route.fulfill({ body: assets[route.request().url().endsWith('.js') ? 0 : 1],
         contentType: route.request().url().endsWith('.js') ? 'text/javascript' : 'text/css' }));
-    await context.route(`${origin}/map/MasterMap.aspx*`, route => route.fulfill({ contentType: 'text/html', body: `<!doctype html><html><head>
-        <link rel="stylesheet" href="/leaflet.css"><style>html,body,#map{height:100%;margin:0}#selmap{position:absolute;top:10px;right:10px;z-index:1000}</style>
-        </head><body><div id="map"></div><select id="selmap" aria-label="Base map"><option value="L_FIX">Base map</option></select><script src="/leaflet.js"></script><script>
+    // `switch=1` adds Peakbagger's basemap switch as MasterMap.aspx ships it:
+    // Google/Bing stack over the Leaflet map; leaving them or a regional
+    // projection replaces the map; every switch then removes each layer that
+    // has an attribution and adds the new credited basemap.
+    const nativeSwitch = `var maptype='LL', REGIONAL=['L_RO'];
+        function MapChange(code){
+            var lmap=mapsPlaceholder, center=lmap.getCenter(), zoom=lmap.getZoom(), leaflet=document.getElementById('map'), google=document.getElementById('gmap');
+            if(code.charAt(0)==='G'){ maptype='GG'; google.style.zIndex=3; leaflet.style.zIndex=2; }
+            else {
+                if(maptype!=='LL'||REGIONAL.indexOf(code)>=0||lmap.options.crs!==L.CRS.EPSG3857){
+                    lmap.off(); lmap.remove();
+                    lmap=window.mapsPlaceholder=L.map('map',{inertia:false,zoomControl:false,crs:REGIONAL.indexOf(code)>=0?L.CRS.EPSG4326:L.CRS.EPSG3857}).setView(center,zoom);
+                }
+                maptype='LL'; leaflet.style.zIndex=3; google.style.zIndex=2;
+            }
+            lmap.eachLayer(function(layer){ if(layer.getAttribution()!=null) lmap.removeLayer(layer); });
+            if(maptype==='LL') window.nativeTiles=L.tileLayer('/native/{z}/{x}/{y}.png',{attribution:'Native '+code}).addTo(lmap);
+        }`;
+    await context.route(`${origin}/map/MasterMap.aspx*`, route => { const switching = new URL(route.request().url()).searchParams.has('switch'); return route.fulfill({ contentType: 'text/html', body: `<!doctype html><html><head>
+        <link rel="stylesheet" href="/leaflet.css"><style>html,body,#map{height:100%;margin:0}#selmap{position:absolute;top:10px;right:10px;z-index:1000}${switching ? '#map{z-index:3}#gmap{position:absolute;inset:0;z-index:2;background:#c33}' : ''}</style>
+        </head><body>${switching ? '<div id="gmap"></div>' : ''}<div id="map"></div><select id="selmap" aria-label="Base map"${switching ? ' onchange="MapChange(this.value)"' : ''}><option value="L_FIX">Base map</option>${switching ? '<option value="L_CT">Other map</option><option value="G_SA">Google Satellite</option><option value="L_RO">Regional map</option>' : ''}</select><script src="/leaflet.js"></script><script>
         window.mapsPlaceholder=L.map('map',{inertia:false,zoomControl:false}).setView([46.78,-121.74],13);
         L.control.zoom({position:'bottomright'}).addTo(mapsPlaceholder);
-        window.nativeTiles=L.tileLayer('/native/{z}/{x}/{y}.png').addTo(mapsPlaceholder);
+        window.nativeTiles=L.tileLayer('/native/{z}/{x}/{y}.png'${switching ? ",{attribution:'Native L_FIX'}" : ''}).addTo(mapsPlaceholder);
         window.nativeRoute=L.polyline([[46.48,-121.51],[46.52,-121.49]],{color:'#e55',weight:5}).addTo(mapsPlaceholder);
-        </script></body></html>` }));
+        ${switching ? nativeSwitch : ''}
+        </script></body></html>` }); });
     // Solid, decoded PNG tiles distinguish loaded satellite imagery from the
     // grey native fallback without using the live imagery service.
     const tiles = await page.evaluate(() => Object.fromEntries(['#a8b1ba', '#315bb0', '#347d61'].map(color => {
@@ -473,6 +492,63 @@ try {
     await wait(() => ['slope','land','snotel'].every(id => !document.querySelector<PageElement>(`[data-layer="${id}"] input`)?.disabled), 'returning to coverage restores available controls');
     for (const id of ['slope','land','snotel']) assert.equal(await page.locator(`[data-layer="${id}"] input`).isChecked(), false, 'returning never silently re-enables overlays');
     cases.push('native regional availability cancels overlays and preserves layout without auto-reactivation');
+    // The reported bug: overlays on, then Peakbagger's own basemap picker.
+    await page.goto(`${origin}/map/MasterMap.aspx?t=P&switch=1`);
+    await page.getByRole('button', { name: /^Overlays/ }).click();
+    for (const label of ['Sentinel-2 (experimental)', 'Slope angle', 'Public lands']) await page.getByRole('checkbox', { name: label, exact: true }).check();
+    const overlayIds = ['sentinel', 'slope', 'land'];
+    const overlaysPainted = (description: string) => wait(() => ['sentinel', 'slope', 'land'].every(id => document.querySelector<PageElement>(`[data-layer="${id}"] .bpb-layers-value`)?.hidden === false)
+        && Object.values(mapsPlaceholder._layers).filter(layer => layer.options?.bpbOverlay && layer._tiles && Object.keys(layer._tiles).length).length === 3, description);
+    const switchState = () => page.evaluate(() => ({
+        note: document.querySelector<PageElement>('.bpb-layers-note')?.hidden === false ? document.querySelector('.bpb-layers-note')!.textContent : null,
+        rows: ['sentinel', 'slope', 'land'].map(id => { const input = document.querySelector<HTMLInputElement>(`[data-layer="${id}"] input`)!; return [input.checked, input.disabled]; }),
+        overlays: Object.values(mapsPlaceholder._layers).filter(layer => layer.options?.bpbOverlay).length,
+        credit: document.querySelector('#map .leaflet-control-attribution')?.textContent || '',
+        controls: document.querySelectorAll('.bpb-map-layers').length,
+        trigger: document.querySelector('.bpb-layers-trigger')!.getAttribute('aria-label'),
+    }));
+    await overlaysPainted('three overlays paint before the basemap switch');
+    await page.locator('#selmap').selectOption('L_CT');
+    await overlaysPainted('overlays stay painted through a Leaflet-to-Leaflet switch');
+    let switched = await switchState();
+    assert.deepEqual(switched.rows, overlayIds.map(() => [true, false]), 'the switch leaves every chosen overlay on and usable');
+    assert.match(switched.credit, /Native L_CT/); assert.doesNotMatch(switched.credit, /Native L_FIX/);
+    assert.match(switched.credit, /Copernicus Sentinel-2/, 'overlay sources stay credited after the native credit clear');
+    assert.match(switched.credit, /USGS 3DEP/); assert.match(switched.credit, /PAD-US/);
+    await page.locator('#selmap').selectOption('G_SA');
+    await wait(() => document.querySelector<PageElement>('.bpb-layers-note')?.hidden === false, 'Google explains why overlays are held');
+    switched = await switchState();
+    assert.match(switched.note!, /Google or Bing/);
+    assert.deepEqual(switched.rows, overlayIds.map(() => [true, true]), 'held overlays keep the user’s choice but cannot be toggled unseen');
+    assert.equal(switched.overlays, 0, 'nothing draws on the hidden Leaflet map');
+    assert.match(switched.trigger!, /unavailable on this basemap/);
+    assert.equal(await page.locator('.bpb-layers-trigger').isVisible(), true, 'the Overlays control stays reachable over Google');
+    if (output) await page.screenshot({ path: path.join(output, 'native-google-held.png') });
+    const googleMap = await page.evaluateHandle(() => mapsPlaceholder);
+    await page.locator('#selmap').selectOption('L_FIX');
+    await overlaysPainted('overlays resume on the replacement map after Google');
+    switched = await switchState();
+    assert.equal(await page.evaluate(previous => previous !== mapsPlaceholder, googleMap), true, 'leaving Google replaced the Leaflet map');
+    assert.equal(switched.note, null); assert.deepEqual(switched.rows, overlayIds.map(() => [true, false]));
+    assert.equal(switched.controls, 1, 'one Overlays control after the map is replaced');
+    assert.match(switched.credit, /Copernicus Sentinel-2/);
+    await page.locator('#selmap').selectOption('L_RO');
+    await wait(() => /regional basemap/.test(document.querySelector<PageElement>('.bpb-layers-note')?.hidden === false ? document.querySelector('.bpb-layers-note')!.textContent! : ''), 'a regional projection holds overlays');
+    switched = await switchState();
+    assert.equal(switched.overlays, 0, 'nothing draws in a projection the tiles do not match');
+    assert.deepEqual(switched.rows, overlayIds.map(() => [true, true])); assert.equal(switched.controls, 1);
+    await page.locator('#selmap').selectOption('L_CT');
+    await overlaysPainted('overlays resume after the regional map');
+    switched = await switchState();
+    assert.deepEqual(switched.rows, overlayIds.map(() => [true, false])); assert.equal(switched.controls, 1);
+    await page.getByRole('checkbox', { name: 'Slope angle', exact: true }).uncheck();
+    await wait(() => Object.values(mapsPlaceholder._layers).filter(layer => layer.options?.bpbOverlay && layer._tiles).length === 2, 'toggling still works after the switches');
+    await page.getByRole('checkbox', { name: 'Slope angle', exact: true }).check();
+    await overlaysPainted('re-enabled slope paints after the switches');
+    await page.getByRole('checkbox', { name: 'Slope angle', exact: true }).uncheck();
+    await page.getByRole('checkbox', { name: 'Public lands', exact: true }).uncheck();
+    await page.getByRole('checkbox', { name: 'Sentinel-2 (experimental)', exact: true }).uncheck();
+    cases.push('native basemap picker keeps Sentinel, slope and land through Leaflet, Google, replaced and regional maps; held state explained; one control');
     await page.goto(`${origin}/Peak.aspx?pid=2296&layersFixture=1`);
     await page.getByRole('button', { name: /^Overlays/ }).click();
     const slopeMap = page.frames().find(frame => frame.url().includes('MasterMap.aspx'))!;

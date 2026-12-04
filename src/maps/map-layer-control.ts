@@ -71,6 +71,8 @@ export function createMapLayerControl({ document: doc, onToggle = () => {}, onOp
     const id = `bpb-layers-${Math.random().toString(36).slice(2)}`;
     panel.id = id; trigger.setAttribute('aria-controls', id);
     const rows = new Map<string, Row>(), details = new Map<string, Detail>();
+    // Basemap-level reason no overlay can draw, above the rows it disables.
+    const note = node('p', 'bpb-layers-note'); note.hidden = true; note.id = `${id}-note`; panel.append(note);
     const well = node('div', 'bpb-layers-details'); well.hidden = true;
     well.id = `${id}-details`;
     const live = node('span', 'bpb-layers-live'); live.setAttribute('role', 'status'); live.setAttribute('aria-live', 'polite');
@@ -79,7 +81,7 @@ export function createMapLayerControl({ document: doc, onToggle = () => {}, onOp
     let open = false, expanded: string | null = null, rect: {left: number; top: number; bottom: number; width: number; height: number} | null = null;
     let model: LayerControlModel = {}, disposed = false, cooldownTimer: number | undefined;
     const unregister = registerLayerInspection(doc, { at(point) {
-        if (!rect || element.hidden || !element.isConnected || point.x + win.scrollX < rect.left
+        if (!rect || model.blocked || element.hidden || !element.isConnected || point.x + win.scrollX < rect.left
             || point.x + win.scrollX > rect.left + rect.width || point.y + win.scrollY < rect.top || point.y + win.scrollY > rect.bottom) return null;
         return { state: Schema.mapOverlayState(model.state), landTypes: Schema.mapLandTypes(model.landTypes),
             statuses: model.statuses || {}, zoom: model.zoom ?? 0, coverage: model.coverage || {} };
@@ -229,27 +231,32 @@ export function createMapLayerControl({ document: doc, onToggle = () => {}, onOp
         const landEntries = model.statuses?.land?.legendEntries;
         const hasLandTypes = landTypes.length > 0 && (!Array.isArray(landEntries) || landEntries.some(entry => landTypes.includes(entry.value || '')));
         const needsZoom = (key: string) => typeof model.zoom === 'number' && mapLayerNeedsZoom(key, model.zoom);
-        const active = Schema.MAP_OVERLAY_IDS.filter(key => state[key].enabled && model.coverage?.[key] !== false);
+        const blocked = model.blocked || '';
+        note.textContent = blocked; note.hidden = !blocked;
+        const active = blocked ? [] : Schema.MAP_OVERLAY_IDS.filter(key => state[key].enabled && model.coverage?.[key] !== false);
         const failed = active.some(key => (key !== 'land' || hasLandTypes) && !needsZoom(key) && (key === 'snotel' || state[key].opacity > 0) && model.statuses?.[key]?.error && !model.statuses[key].permission);
         indicator.dataset.kind = failed ? 'error' : active.length ? 'active' : 'off';
-        trigger.setAttribute('aria-label', `Overlays${active.length ? `, ${active.length} active` : ''}${failed ? ', overlay unavailable' : ''}`);
+        trigger.setAttribute('aria-label', `Overlays${blocked ? ', unavailable on this basemap' : active.length ? `, ${active.length} active` : ''}${failed ? ', overlay unavailable' : ''}`);
         for (const key of Schema.MAP_OVERLAY_IDS) {
             const row = rows.get(key)!, detail = details.get(key)!, current = state[key], status = model.statuses?.[key] || {};
             const unavailable = model.coverage?.[key] === false;
+            // Held, not cleared: the user's choice returns with a supported basemap.
+            const held = !unavailable && !!blocked;
             const noTypes = key === 'land' && !hasLandTypes;
-            const shown = !unavailable && current.enabled && !noTypes && (key === 'snotel' || current.opacity > 0);
+            const shown = !unavailable && !held && current.enabled && !noTypes && (key === 'snotel' || current.opacity > 0);
             const zoomedOut = shown && needsZoom(key);
-            const kind = unavailable ? 'coverage' : !shown ? '' : zoomedOut ? 'zoom' : status.pending ? 'loading' : status.saved ? 'saved' : status.overflow ? 'zoom' : status.permission ? 'permission' : status.error ? 'error' : status.uncovered ? 'coverage' : '';
+            const kind = unavailable ? 'coverage' : held ? 'basemap' : !shown ? '' : zoomedOut ? 'zoom' : status.pending ? 'loading' : status.saved ? 'saved' : status.overflow ? 'zoom' : status.permission ? 'permission' : status.error ? 'error' : status.uncovered ? 'coverage' : '';
             const cooldown = (status.retryAt || 0) > Date.now();
             const summary = kind === 'loading' ? status.permission ? 'Waiting' : 'Loading'
                 : kind === 'saved' ? 'Refresh failed' : kind === 'zoom' ? 'Zoom in' : kind === 'permission' ? status.partial ? 'Partly loaded' : 'Needs access'
-                    : kind === 'coverage' ? 'No coverage' : kind === 'error' ? cooldown ? 'Service busy' : status.captureError ? 'Search failed' : status.partial ? 'Partly loaded' : 'Couldn’t load' : '';
+                    : kind === 'coverage' ? 'No coverage' : kind === 'basemap' ? 'Not on this map' : kind === 'error' ? cooldown ? 'Service busy' : status.captureError ? 'Search failed' : status.partial ? 'Partly loaded' : 'Couldn’t load' : '';
             const heldRecovery = shown && !zoomedOut && detail.recovering && doc.activeElement === detail.retry && !status.permission;
             const recovered = heldRecovery && !status.pending && !status.error;
             row.row.hidden = !!model.available && !model.available.includes(key);
             row.row.dataset.unavailable = String(unavailable);
-            if (unavailable && [row.checkbox, detail.slider, detail.capture].some(item => item === doc.activeElement)) row.disclosure.focus({ preventScroll: true });
-            row.checkbox.checked = !unavailable && current.enabled; row.checkbox.disabled = unavailable || status.unavailable === true;
+            if ((unavailable || held) && [row.checkbox, detail.slider, detail.capture].some(item => item === doc.activeElement)) row.disclosure.focus({ preventScroll: true });
+            row.checkbox.checked = !unavailable && current.enabled; row.checkbox.disabled = unavailable || held || status.unavailable === true;
+            if (held) row.checkbox.setAttribute('aria-describedby', note.id); else row.checkbox.removeAttribute('aria-describedby');
             row.disclosure.setAttribute('aria-expanded', String(open && expanded === key));
             row.row.dataset.selected = String(open && expanded === key);
             row.disclosure.setAttribute('aria-label', `Adjust ${NAMES[key]}${['snotel', 'wildfire'].includes(key) ? '' : ` opacity, ${current.opacity} percent`}${summary ? `: ${summary}` : ''}`);
@@ -259,7 +266,7 @@ export function createMapLayerControl({ document: doc, onToggle = () => {}, onOp
             row.spinner.hidden = kind !== 'loading'; row.row.dataset.status = kind;
             detail.detail.hidden = !open || expanded !== key || row.row.hidden;
             if (detail.slider) {
-                detail.slider.value = String(current.opacity); detail.slider.disabled = unavailable || !current.enabled;
+                detail.slider.value = String(current.opacity); detail.slider.disabled = unavailable || held || !current.enabled;
                 detail.slider.setAttribute('aria-valuetext', `${current.opacity} percent opacity`); detail.output!.value = `${current.opacity}%`;
             }
             if (detail.analysis) {
@@ -302,10 +309,10 @@ export function createMapLayerControl({ document: doc, onToggle = () => {}, onOp
                 detail.allTypes!.checked = count > 0 && count === entries.length;
                 detail.allTypes!.indeterminate = count > 0 && count < entries.length;
                 detail.typeCount!.textContent = `${count} of ${entries.length}`;
-                detail.allTypes!.disabled = unavailable || !current.enabled || !entries.length;
+                detail.allTypes!.disabled = unavailable || held || !current.enabled || !entries.length;
                 for (const [value, item] of detail.typeRows) {
                     item.checkbox.checked = landTypes.includes(value);
-                    item.checkbox.disabled = item.only.disabled = unavailable || !current.enabled;
+                    item.checkbox.disabled = item.only.disabled = unavailable || held || !current.enabled;
                 }
             }
             if (legendKey !== detail.legendKey) {
@@ -319,7 +326,7 @@ export function createMapLayerControl({ document: doc, onToggle = () => {}, onOp
                 if (key === 'wildfire') { const link = node('a', '', 'Official NIFC source'); link.href = WILDFIRE_SOURCE; link.target = '_blank'; link.rel = 'noopener noreferrer'; detail.legend.append(link); }
             }
             detail.feedback.dataset.kind = recovered ? 'success' : kind;
-            detail.status.textContent = unavailable ? 'No coverage here.' : !current.enabled ? status.unavailable ? status.message || '' : 'Turn on to show this overlay.'
+            detail.status.textContent = unavailable ? 'No coverage here.' : held ? '' : !current.enabled ? status.unavailable ? status.message || '' : 'Turn on to show this overlay.'
                 : noTypes ? 'Select a land type.' : !shown ? 'Increase opacity to show this overlay.' : zoomedOut ? `Zoom in for ${key === 'wildfire' ? 'reported fires' : key === 'sentinel' ? 'imagery' : key === 'land' ? 'public lands' : key === 'snow' ? 'snow depth' : 'slope shading'}.`
                     : cooldown ? `${status.saved ? 'Showing loaded locations. ' : ''}Service busy. Retry after ${new Date(status.retryAt || 0).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}.` : status.message || (recovered ? 'Overlay refreshed.' : '');
             if (detail.guidance) {
@@ -341,7 +348,7 @@ export function createMapLayerControl({ document: doc, onToggle = () => {}, onOp
                     detail.captureKey = signature;
                     detail.capture.replaceChildren(...captures.map(choice => { const option = node('option', '', choice.label); option.value = choice.id; option.title = choice.title || choice.label; option.setAttribute('aria-label', option.title); return option; }));
                 }
-                detail.capture.value = status.capture || 'latest'; detail.capture.disabled = unavailable || !current.enabled || (status.capturePending ?? status.pending) === true;
+                detail.capture.value = status.capture || 'latest'; detail.capture.disabled = unavailable || held || !current.enabled || (status.capturePending ?? status.pending) === true;
                 detail.capture.title = detail.capture.selectedOptions[0]?.title || '';
             }
             const showRetry = shown && !zoomedOut && (status.retry === true || heldRecovery);
@@ -372,7 +379,7 @@ export function createMapLayerControl({ document: doc, onToggle = () => {}, onOp
         element, trigger,
         render(next: LayerControlModel) {
             model = next;
-            const key = JSON.stringify([Schema.mapOverlayState(model.state), Schema.mapLandTypes(model.landTypes), model.coverage, model.zoom, model.available]);
+            const key = JSON.stringify([Schema.mapOverlayState(model.state), Schema.mapLandTypes(model.landTypes), model.coverage, model.zoom, model.available, model.blocked]);
             if (key !== inspectionKey) { inspectionKey = key; notifyLayerInspection(doc); }
             paint();
         },

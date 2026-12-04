@@ -4,6 +4,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { fixtureDom } from '../helpers/fixture-dom.mts';
+import { waitFor } from '../helpers/fixture-page.mts';
 import { rect } from '../helpers/page-types.mts';
 import { installMapLayers } from '../../src/maps/map-layers.ts';
 
@@ -33,9 +34,10 @@ function setup(terrain = false, { preferences = true } = {}) {
     // Leaflet page globals; the stubs implement only what the owner calls.
     const leafletPage = win as unknown as { mapsPlaceholder?: unknown; L?: unknown };
     leafletPage.mapsPlaceholder = map; win.fetch = async () => { throw new Error('Unexpected provider request'); };
-    leafletPage.L = ({ GridLayer: { extend: () => class {
-        declare id: string;
-        constructor(options: { pane: string }) { this.id = options.pane.replace('bpb-overlay-', ''); }
+    const rasterLayers: { id: string; createTile(coordinates: object, done: () => void): unknown }[] = [];
+    leafletPage.L = ({ GridLayer: { extend: (prototype: { createTile(coordinates: object, done: () => void): unknown }) => class {
+        declare id: string; createTile = prototype.createTile;
+        constructor(options: { pane: string }) { this.id = options.pane.replace('bpb-overlay-', ''); rasterLayers.push(this); }
         on() { return this; } addTo() { return this; }
         setOpacity(opacity: number) { rasterPaints.push([this.id, opacity]); return this; }
     } }, marker: () => ({ bindPopup(content: HTMLElement) { popups.push(content); return this; }, addTo() { return this; } }),
@@ -51,7 +53,7 @@ function setup(terrain = false, { preferences = true } = {}) {
     const request = () => messages.filter(message => message.__bpbMapLayers && message.type === 'stations').at(-1);
     const panStart = () => { for (const handler of events.get('movestart') || []) handler({ target: map }); };
     const pan = () => { for (const handler of events.get('moveend') || []) handler({ target: map }); };
-    return { win, messages, moves, removed, popups, rasterPaints, events, send, toggle, request, pan, panStart,
+    return { win, messages, moves, removed, popups, rasterPaints, rasterLayers, events, send, toggle, request, pan, panStart,
         view(value: number[]) { currentBounds = value; if (terrain) send({ type: 'layerView', bounds: value, zoom: 16 }, '__bpbTerrain'); else pan(); },
         close() { owner!.dispose(); win.close(); } };
 }
@@ -290,5 +292,84 @@ test('native adapter stays up through terrain boot, detaches once 3D covers the 
         assert.equal(env.events.get('moveend')!.size, 1, 'returning to 2D restores exactly one adapter');
         env.send({ type: 'init', dir: 'toCS' }, '__bpbTerrain'); env.send({ type: 'destroy', dir: 'toCS' }, '__bpbTerrain'); env.send({ type: 'loaded' }, '__bpbTerrain');
         assert.equal(env.events.get('moveend')!.size, 1, 'a loaded queued behind a cancel cannot take the map from 2D');
+    } finally { env.close(); }
+});
+
+// Peakbagger MasterMap's page state as its MapChange leaves it: 'GG'/'BB' put a
+// Google or Bing map over the Leaflet one, restacking #map, #gmap and #bmap.
+type NativePage = { maptype?: string; mapsPlaceholder: Record<string, unknown>; L: { CRS?: { EPSG3857: object } } };
+const nativeSwitch = (env: ReturnType<typeof setup>, maptype: string, how: 'picker' | 'restack') => {
+    const page = env.win as unknown as NativePage, doc = env.win.document;
+    page.maptype = maptype;
+    if (how === 'picker') {
+        const picker = doc.getElementById('selmap') || doc.body.appendChild(Object.assign(doc.createElement('select'), { id: 'selmap' }));
+        // vector-map stops the picker's own listeners for its options.
+        picker.addEventListener('change', event => event.stopImmediatePropagation(), { capture: true, once: true });
+        picker.dispatchEvent(new env.win.Event('change', { bubbles: true }));
+    } else doc.getElementById('map')!.style.zIndex = maptype === 'LL' ? '3' : '2';
+};
+// The owner reconciles one task after MapChange; observer records arrive in a microtask.
+const nativeSettled = async (env: ReturnType<typeof setup>) => { await Promise.resolve(); await new Promise<void>(resolve => { env.win.setTimeout(resolve, 0); }); };
+const rows = (doc: Document) => ['slope', 'sentinel', 'snotel'].map(id => {
+    const row = doc.querySelector<HTMLElement>(`[data-layer="${id}"]`)!, checkbox = row.querySelector('input')!;
+    return { id, checked: checkbox.checked, disabled: checkbox.disabled, status: row.dataset.status };
+});
+
+for (const how of ['picker', 'restack'] as const) test(`Google or Bing basemaps hold overlays instead of drawing them unseen (${how})`, async () => {
+    const env = setup(), doc = env.win.document, page = env.win as unknown as NativePage;
+    page.maptype = 'LL';
+    try {
+        for (const id of ['slope', 'land']) doc.querySelector<HTMLInputElement>(`[data-layer="${id}"] input`)!.click();
+        env.toggle(); env.send({ type: 'stations', requestId: env.request()!.requestId, stations: [station] });
+        assert.equal(env.popups.length, 1, 'SNOTEL markers draw on the Leaflet basemap');
+        env.removed.length = 0; env.messages.length = 0;
+        nativeSwitch(env, 'GG', how); await nativeSettled(env);
+        assert.deepEqual(env.removed.map(layer => (layer as { id?: string }).id).filter(Boolean).sort(), ['land', 'slope'], 'slope and land leave the hidden Leaflet map');
+        assert.ok(env.removed.some(layer => !(layer as { id?: string }).id), 'SNOTEL markers leave it too');
+        const note = doc.querySelector<HTMLElement>('.bpb-layers-note')!;
+        assert.equal(note.hidden, false); assert.match(note.textContent!, /Google or Bing/);
+        assert.deepEqual(rows(doc).map(row => [row.id, row.checked, row.disabled, row.status]),
+            [['slope', true, true, 'basemap'], ['sentinel', false, true, 'basemap'], ['snotel', true, true, 'basemap']],
+            'choices stay visible but cannot be changed while no overlay can draw');
+        assert.match(doc.querySelector('.bpb-layers-trigger')!.getAttribute('aria-label')!, /unavailable on this basemap/);
+        nativeSwitch(env, 'BB', how); await nativeSettled(env);
+        assert.equal(note.hidden, false, 'Bing holds overlays too');
+        const painted = env.rasterPaints.length;
+        nativeSwitch(env, 'LL', how); await nativeSettled(env);
+        assert.equal(note.hidden, true);
+        assert.deepEqual([...new Set(env.rasterPaints.slice(painted).map(([id]) => id))].sort(), ['land', 'slope'], 'overlays resume on the Leaflet basemap');
+        assert.deepEqual(rows(doc).map(row => [row.id, row.checked, row.disabled]), [['slope', true, false], ['sentinel', false, false], ['snotel', true, false]]);
+    } finally { env.close(); }
+});
+
+test('a regional basemap that replaces the map rebinds overlays to the new map and holds them off its projection', async () => {
+    const env = setup(), doc = env.win.document, page = env.win as unknown as NativePage;
+    const mercator = {}; page.L.CRS = { EPSG3857: mercator }; page.maptype = 'LL';
+    const original = page.mapsPlaceholder;
+    try {
+        doc.querySelector<HTMLInputElement>('[data-layer="slope"] input')!.click();
+        assert.equal(original.__bpbOverlayOwner, env.win);
+        // A slope tile still loading when the map goes: cancelling it repaints the panel.
+        env.rasterLayers.find(layer => layer.id === 'slope')!.createTile({ x: 21000, y: 46000, z: 17 }, () => {});
+        // `map.off(); map.remove()` strips 'unload' first; discovery reports the removal.
+        // A removed Leaflet map has no panes left to measure.
+        const getBounds = original.getBounds;
+        original.getBounds = () => { throw new TypeError("Cannot read properties of undefined (reading '_leaflet_pos')"); };
+        env.win.dispatchEvent(new env.win.CustomEvent('bpb-map-removed', { detail: { map: original } }));
+        assert.equal(env.events.get('moveend')!.size, 0, 'the removed map is released');
+        const replacement = (crs: object) => { const map: typeof original = { ...original, getBounds, options: { crs } }; delete map.__bpbOverlayOwner; delete map.__bpbOverlayRemoved; return map; };
+        const regional = replacement({});
+        page.mapsPlaceholder = regional;
+        await waitFor({ window: env.win }, () => regional.__bpbOverlayOwner === env.win, 2000);
+        assert.equal(env.events.get('moveend')!.size, 1, 'exactly one adapter follows the replacement map');
+        const note = doc.querySelector<HTMLElement>('.bpb-layers-note')!;
+        assert.equal(note.hidden, false); assert.match(note.textContent!, /regional basemap/);
+        assert.equal(doc.querySelectorAll('.bpb-map-layers').length, 1);
+        env.win.dispatchEvent(new env.win.CustomEvent('bpb-map-removed', { detail: { map: regional } }));
+        const standard = replacement(mercator);
+        page.mapsPlaceholder = standard; const painted = env.rasterPaints.length;
+        await waitFor({ window: env.win }, () => standard.__bpbOverlayOwner === env.win, 2000);
+        assert.equal(note.hidden, true);
+        assert.deepEqual([...new Set(env.rasterPaints.slice(painted).map(([id]) => id))], ['slope'], 'the chosen overlay returns on the standard map');
     } finally { env.close(); }
 });

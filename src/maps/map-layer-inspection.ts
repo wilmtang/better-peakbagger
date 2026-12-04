@@ -27,6 +27,8 @@ export interface LayerStatus {
 export interface LayerControlModel {
     state?: unknown; landTypes?: unknown; statuses?: Record<string, LayerStatus>;
     zoom?: number; coverage?: Record<string, boolean>; theme?: string; available?: string[];
+    // Why no overlay can draw on the current basemap; the user's choices are kept.
+    blocked?: string;
 }
 export interface LayerInspectionContext {
     state: ReturnType<typeof Schema.mapOverlayState>; landTypes: string[];
