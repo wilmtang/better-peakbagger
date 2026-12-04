@@ -586,6 +586,78 @@ test('a late, reloaded, or replaced MasterMap frame rebinds every Full Screen fe
     dom.window.close();
 });
 
+test('Full Screen styling and 3D routes follow a map Peakbagger replaces inside its frame', async () => {
+    // Leaving Google or Bing, or entering or leaving a regional basemap, runs
+    // `lmap.off(); lmap.remove(); LeafletInit()` inside the same MasterMap
+    // frame. No frame lifecycle event fires; map discovery announces the
+    // removal and the new map on that frame's window instead.
+    const dom = new FixtureDom('<!doctype html><body></body>', {
+        url: 'https://www.peakbagger.com/Map/BigMap.aspx?t=A&d=2414&gt=rc',
+        runScripts: 'outside-only',
+    });
+    const win = dom.window as unknown as BigMapWindow;
+    const messages: MapMessage[] = [];
+    win.chrome = makeChromeStub({ bpbSettings: { mapRouteWidth: 8, enable3dMap: true } });
+    (win as unknown as { postMessage: (message: MapMessage) => void }).postMessage = message => {
+        messages.push(structuredClone(message));
+        win.queueMicrotask(() => win.dispatchEvent(new win.MessageEvent('message', {
+            source: win as unknown as Window, origin: win.location.origin, data: message,
+        })));
+    };
+    const iframe = win.document.createElement('iframe');
+    iframe.id = 'if';
+    const loaded = new Promise<void>(resolve => iframe.addEventListener('load', () => resolve(), { once: true }));
+    iframe.src = 'MasterMap.aspx?cy=44.16&cx=-121.76&z=14&t=A&d=2414&hj=0';
+    win.document.body.append(iframe);
+    await loaded;
+    const mapWin = iframe.contentWindow as unknown as BigMapWindow & { CustomEvent: typeof CustomEvent };
+    const leaflet = makeLeaflet(mapWin);
+    const firstRoute = new leaflet.Polyline(
+        [{ lat: 44.15, lng: -121.78 }, { lat: 44.16, lng: -121.76 }], { color: '#d9483b', weight: 2 });
+    const first = new leaflet.MapStub([firstRoute]);
+    mapWin.mapsPlaceholder = first;
+    const casingsOf = (map: MapStubInstance) => map.layers.filter((layer): layer is PolylineStub =>
+        layer instanceof leaflet.Polyline && layer.options.interactive === false);
+
+    win.eval(bridgeBundle);
+    win.eval(mainBundle);
+    await waitFor(dom, () => firstRoute.options.weight === 8);
+    assert.equal(casingsOf(first).length, 1);
+
+    // Peakbagger strips every listener, removes the map (and with it every
+    // layer), then builds a fresh map on the same frame window.
+    first.events = {};
+    first.layers.slice().forEach(layer => { (layer as { _map: unknown })._map = null; });
+    first.layers = [];
+    mapWin.dispatchEvent(new mapWin.CustomEvent('bpb-map-removed', { detail: { map: first } }));
+    const nextRoute = new leaflet.Polyline(
+        [{ lat: 44.21, lng: -121.68 }, { lat: 44.22, lng: -121.67 }], { color: '#d9483b', weight: 2 });
+    const next = new leaflet.MapStub([]);
+    mapWin.mapsPlaceholder = next;
+    mapWin.dispatchEvent(new mapWin.CustomEvent('bpb-map-ready', { detail: { map: next } }));
+    // LeafletInit adds the track after the map itself exists.
+    next.addLayer(nextRoute);
+
+    await waitFor(dom, () => nextRoute.options.weight === 8 && casingsOf(next).length === 1, 2000).catch(() => {});
+    assert.equal(nextRoute.options.weight, 8, 'the replacement map’s track is widened');
+    assert.equal(casingsOf(next).length, 1, 'the replacement map’s track gains one casing');
+    assert.equal(casingsOf(first).length, 0, 'nothing is drawn onto the removed map');
+
+    const toggle = win.document.getElementById('bpb-terrain-toggle');
+    await waitFor(dom, () => toggle?.disabled === false, 2000).catch(() => {});
+    assert.equal(toggle?.disabled, false, '3D stays available for the replacement map’s track');
+    toggle.click();
+    await waitFor(dom, () => messages.some(message => message.__bpbTerrain === true && message.type === 'init'), 2000)
+        .catch(() => {});
+    const init = messages.find(message => message.__bpbTerrain === true && message.type === 'init');
+    assert.deepEqual(init?.routeSegments, [[[44.21, -121.68], [44.22, -121.67]]],
+        '3D reads the route from the replacement map');
+
+    win.dispatchEvent(new win.Event('pagehide'));
+    await new Promise(resolve => win.setTimeout(resolve, 0));
+    dom.window.close();
+});
+
 test('Full Screen peak maps offer route-free 3D terrain without styling native lines', async () => {
     const fixture = await loadBigMap({
         type: 'P',
