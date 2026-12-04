@@ -28,7 +28,7 @@ import { createPlaceSearch } from './place-search.ts';
 import { createPlaceSearchQuota } from './place-search-online.ts';
 import { createFocusTargets } from './peak-map-focus.ts';
 import { deviceTimeZone, initialStart, type MapStart } from './peak-map-start.ts';
-import { createStartLocation } from './peak-map-location.ts';
+import { createStartLocation, type LocationState } from './peak-map-location.ts';
 import startZones from './peak-start-zones.json' with { type: 'json' };
 import PeakMapPage from './PeakMapPage.svelte';
 
@@ -46,7 +46,7 @@ const state: PeakMapState = {
     pin: null, place: null, nearbyPeak: null,
     inspecting: false, inspection: null, weatherPoint: null, weatherLimited: false, status: 'loading', peaks: EMPTY_PEAKS, total: 0, catalogDate: null,
     selected: null, choices: EMPTY_PEAKS,
-    liveVisible: false, livePending: false, liveLimited: false, liveState: 'idle',
+    liveVisible: false, livePending: false, liveLimited: false, liveState: 'idle', locateNotice: false,
 };
 const elevation = createElevationClient({ document });
 const focus = createFocusTargets();
@@ -230,6 +230,7 @@ function closePoint({ restore = false, repaint = true } = {}) {
 
 function inspect(point: InspectionPoint, source: HTMLElement) {
     if (!renderer || state.webgl !== 'ready' || lifecycle.state !== 'active') return;
+    dropLocate();
     const returnTo = state.inspecting && invoker ? invoker : source;
     closePoint({ repaint: false }); invoker = returnTo;
     const context = inspectionContext(document, point);
@@ -269,6 +270,7 @@ function selectPeak(id: number) {
     if (state.status !== 'ready') return;
     const peak = state.peaks.find(candidate => candidate.id === id);
     if (!peak) return;
+    dropLocate();
     closePoint({ repaint: false }); state.weatherPoint = null; state.selected = peak; state.mapOnly = false;
     state.place = null; state.nearbyPeak = null; renderer?.namedPlace(mapSelection());
     overlays?.subjectChanged();
@@ -281,6 +283,7 @@ function focusGraphicsRecovery() {
 
 function stopGraphics(kind: 'lost' | 'error') {
     if (!renderer || lifecycle.state !== 'active') return;
+    dropLocate();
     live.forget();
     const lostRenderer = renderer, lostOverlays = overlays;
     recoveryCamera = lostRenderer.camera();
@@ -351,7 +354,7 @@ function startMap() {
             onStartupError: () => stopGraphics('error'),
             onMoving(zoom, layout) {
                 if (layout) return;
-                userCamera = true;
+                userCamera = true; dropLocate();
                 cameraMoving = true; live.cancel();
                 state.nearbyPeak = null;
                 clearTimeout(settleTimer); renderedBounds = ''; closePoint();
@@ -387,7 +390,7 @@ function startMap() {
                 const candidates = state.peaks.filter(peak => ids.includes(peak.id));
                 if (candidates.length === 1) selectPeak(candidates[0].id);
                 else if (candidates.length) {
-                    closePoint({ repaint: false }); invoker = renderer?.canvas ?? null; state.choices = candidates; state.choicePoint = point; state.pointAnchor = point; render();
+                    dropLocate(); closePoint({ repaint: false }); invoker = renderer?.canvas ?? null; state.choices = candidates; state.choicePoint = point; state.pointAnchor = point; render();
                 }
             },
             keepPointVisible: () => focus.shown('searchPanel') ? null : state.inspection?.point ?? state.choicePoint ?? null,
@@ -408,15 +411,16 @@ function onLoad(event: MouseEvent) {
     startMap(); loadCatalog();
 }
 
-// Use my location only changes the start before Load map; the map never
-// moves on its own afterwards.
+// Use my location only changes the start before Load map. After it, only a
+// Go to my location click moves the map (see locateChanged).
 const startLocation = createStartLocation({
     geolocation: navigator.geolocation,
     permissions: navigator.permissions,
     onChange(next, start) {
+        if (state.authorized) { locateChanged(next, start); return; }
         // Load map and suspension cancel a pending read; this guard keeps the
         // card from claiming a start that can no longer apply.
-        if (start && (state.authorized || lifecycle.state !== 'active')) return;
+        if (start && lifecycle.state !== 'active') return;
         // A fix or a block removes the button, so focus would fall to the page:
         // hand it to Load map unless the user has already moved on.
         const active = document.activeElement;
@@ -436,6 +440,32 @@ function applyLocationStart(start: MapStart) {
     state.start = start.point; state.startSource = start.source; state.startName = start.name;
     state.pin = null; state.place = null; state.selected = null; state.nearbyPeak = null;
     userCamera = false; centerSelectionOnReady = false;
+}
+
+// Go to my location on the loaded map: the same single coarse read, and the
+// camera moves only when a click asked for it. Moving the map, choosing a
+// search result or a summit, inspecting a point, losing graphics or leaving
+// the page drops a pending read.
+function locateChanged(next: LocationState, start: MapStart | null) {
+    state.location = next;
+    if (start && renderer && state.webgl === 'ready' && lifecycle.state === 'active') {
+        renderer.center(start.point);
+        // The jump above counts as a move; show the result after it.
+        state.locateNotice = true;
+    }
+    render();
+}
+
+function onLocate(event: MouseEvent) {
+    if (!event.isTrusted || !renderer || state.webgl !== 'ready' || lifecycle.state !== 'active') return;
+    state.locateNotice = true;
+    startLocation.request();
+    render();
+}
+
+function dropLocate() {
+    startLocation.cancel();
+    state.locateNotice = false;
 }
 
 function onUseLocation(event: MouseEvent) {
@@ -507,6 +537,7 @@ function openNamedPlace(place: NamedPlace, peak: MapPeak | null) {
 }
 
 function chooseSearchHit(hit: PlaceHit) {
+    if (state.authorized) dropLocate();
     if (hit.kind === 'coordinate') goToCoordinate(hit.point);
     else openNamedPlace(hit, validPoint(hit.point.lat, hit.point.lon) ? selectedSearchPeak(hit) : null);
 }
@@ -572,6 +603,7 @@ const controls: MapControlActions = {
         finally { state.terrainSaving = false; render(); }
     },
     north() { if (state.webgl === 'ready') renderer?.north(); },
+    locate: onLocate,
     customHost(target) { customHost = target; },
     overlaysOpen(open) { overlays?.setOpen(open); },
     layer(id, enabled) { overlays?.select(id, enabled); },
@@ -664,7 +696,7 @@ document.addEventListener('pointerdown', dismissOutside, true);
 document.addEventListener('focusin', dismissOutside);
 
 function suspend() {
-    startLocation.cancel(); closePoint(); clearTimeout(settleTimer); live.suspend(); cancelAnimationFrame(bearingFrame); bearingFrame = 0;
+    dropLocate(); closePoint(); clearTimeout(settleTimer); live.suspend(); cancelAnimationFrame(bearingFrame); bearingFrame = 0;
     search.suspend(); search.disable(); searchRead?.abort(); searchRead = null;
     dataRead?.abort(); dataRead = null; dataPromise = null;
     weatherCooldown.suspend(); overlays?.suspend();

@@ -132,6 +132,13 @@ export function createPeakMapRenderer(options: RendererOptions) {
         markers.summit.setLngLat([peak.longitude, peak.latitude]);
         if (!label.isConnected) markers.summit.addTo(map);
     };
+    let levelling = false;
+    /** Centres on a point by the shorter way round, at least at the dot threshold. */
+    const centerOn = (point: MapPoint) => {
+        const currentLongitude = map.getCenter().lng;
+        map.jumpTo({ center: [currentLongitude + normalizeLongitude(point.lon - currentLongitude), point.lat],
+            zoom: Math.max(map.getZoom(), PEAK_MAP_ZOOM), ...levelling ? { bearing: 0, pitch: 0 } : {} });
+    };
     const camera = (): PeakMapCamera => {
         const bounds = map.getBounds(), center = map.getCenter();
         return { center: { lat: center.lat, lon: normalizeLongitude(center.lng) }, zoom: map.getZoom(), bounds: {
@@ -252,11 +259,7 @@ export function createPeakMapRenderer(options: RendererOptions) {
         namedPlace(place: NamedMapSelection | null, focus = false) {
             named = place;
             paintPeaks();
-            if (place && focus && ready && active) {
-                const currentLongitude = map.getCenter().lng;
-                map.jumpTo({ center: [currentLongitude + normalizeLongitude(place.point.lon - currentLongitude), place.point.lat],
-                    zoom: Math.max(map.getZoom(), PEAK_MAP_ZOOM) });
-            }
+            if (place && focus && ready && active) centerOn(place.point);
         },
         markPoint(point: InspectionPoint | null) {
             markers.inspection.remove();
@@ -268,7 +271,14 @@ export function createPeakMapRenderer(options: RendererOptions) {
         },
         zoom(delta: number) { map.jumpTo({ zoom: map.getZoom() + delta }); },
         zoomToPeaks() { map.jumpTo({ zoom: Math.max(map.getZoom(), PEAK_MAP_ZOOM) }); },
-        north() { map.easeTo({ bearing: 0, pitch: 0, duration: matchMedia('(prefers-reduced-motion: reduce)').matches ? 0 : 600 }); },
+        center: centerOn,
+        north() {
+            // A jump would freeze this ease partway; centerOn finishes the levelling instead.
+            // Listen only after easeTo: stopping an earlier movement fires its own moveend.
+            map.easeTo({ bearing: 0, pitch: 0, duration: matchMedia('(prefers-reduced-motion: reduce)').matches ? 0 : 600 });
+            levelling = map.isMoving();
+            if (levelling) map.once('moveend', () => { levelling = false; });
+        },
         suspend() {
             active = false; startup.clear(); search.cancel(); map.stop(); basemaps.suspend(); terrain.reset();
         },

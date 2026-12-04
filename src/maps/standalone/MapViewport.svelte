@@ -30,6 +30,10 @@
         return model.start.lat === lat && normalizeLongitude(model.start.lon) === lon ? peak?.name ?? place.name : null;
     });
     const initialBase = $derived(startingPeakBasemap(model.settings));
+    const locateMessage: Record<PeakMapState['location'], string> = {
+        unsupported: '', idle: '', locating: 'Finding your location…', located: 'Map centred near your location',
+        denied: 'Location is blocked for this page', refused: 'Location wasn’t allowed', failed: 'Couldn’t get your location',
+    };
     const locationMessage: Record<PeakMapState['location'], string> = {
         unsupported: '', idle: '', locating: 'Finding your location…', located: 'Starting near your location',
         denied: 'Location is blocked for this page', refused: 'Location wasn’t allowed', failed: 'Couldn’t get your location',
@@ -105,6 +109,8 @@
     <MapControls state={model} {actions} {tools} {terrainBlocked} />
     {#if model.webgl === 'ready'}
         <div class="map-feedback">
+            <!-- Always present, so screen readers announce each locate result; empty, it takes no space. -->
+            <p class="map-notice map-locate-status" role="status">{model.locateNotice ? locateMessage[model.location] : ''}</p>
             {#if model.terrain === 'loading' || model.terrain === 'unavailable'}
                 <p class="map-notice" role="status">{model.terrain === 'loading' ? 'Loading 3D terrain…' : terrainBlocked ? 'Terrain service is busy. Try again later.' : '3D terrain unavailable.'}</p>
             {/if}

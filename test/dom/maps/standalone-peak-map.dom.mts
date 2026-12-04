@@ -248,6 +248,11 @@ const realLocation: DomCase = {
 };
 
 // Stubbed geolocation and permission, to hold a read open and order its answer.
+// A location callback runs synchronously inside the stub, and the page renders
+// within a frame: two frames later, anything the callback would change has.
+const afterRender = (page: DomContext['page']) => page.evaluate(() => new Promise(resolve =>
+    requestAnimationFrame(() => requestAnimationFrame(resolve))));
+
 const stubLocation = (context: DomContext, initial: PermissionState | null, available = true) => context.page.addInitScript(
     ([permission, supported]) => {
         const calls: { success: PositionCallback; failure: PositionErrorCallback }[] = [];
@@ -279,7 +284,7 @@ const locationTiming: DomCase = {
         const heading = page.locator('.map-start-card h2');
         const use = page.getByRole('button', { name: 'Use my location' });
         const calls = () => page.evaluate(() => window.bpbLocation.calls());
-        await page.waitForTimeout(100);
+        await afterRender(page);
         assert.equal(await calls(), 0, 'a granted permission alone never reads location');
 
         await use.click();
@@ -323,7 +328,7 @@ const locationTiming: DomCase = {
         await field.fill('46.86, -121.75');
         await page.getByRole('option', { name: /^Go to coordinates/ }).click();
         await page.evaluate(([lat, lon]) => window.bpbLocation.resolve(3, lat!, lon!), [elbert.latitude, elbert.longitude]);
-        await page.waitForTimeout(100);
+        await afterRender(page);
         assert.equal(await heading.textContent(), 'Custom starting point');
         assert.equal(await page.getByText('Couldn’t get your location').count() + await page.getByText('Starting near your location').count(), 0);
         assert.deepEqual(await loadMapBox(context), before);
@@ -340,6 +345,67 @@ const locationTiming: DomCase = {
         await page.locator('button[data-peak-id="2296"]').waitFor();
         assert.equal(await page.locator('button[data-peak-id="5736"]').count(), 0);
         assert.deepEqual(requests, []);
+    },
+};
+
+// Go to my location on the loaded map moves the camera only for its own click.
+const locateOnMap: DomCase = {
+    name: 'go to my location moves the loaded map only for its click and drops a read on a move or a summit pick',
+    viewport: { width: 1280, height: 800 },
+    async run(context) {
+        const { page } = context;
+        await prepare(context, true);
+        await stubLocation(context, 'granted');
+        await context.open('/dist/map/peak-map.html');
+        await page.getByRole('button', { name: 'Load map' }).click();
+        const rainier = page.locator('button[data-peak-id="2296"]'), elbertPeak = page.locator('button[data-peak-id="5736"]');
+        await rainier.waitFor();
+        const locate = page.getByRole('button', { name: 'Go to my location' });
+        const status = page.locator('.map-locate-status');
+        const calls = () => page.evaluate(() => window.bpbLocation.calls());
+        assert.equal(await calls(), 0, 'loading the map reads no location');
+        assert.equal(await status.textContent(), '');
+
+        await locate.click();
+        await page.getByText('Finding your location…').waitFor();
+        assert.equal(await locate.getAttribute('aria-disabled'), 'true');
+        await locate.click({ force: true });
+        assert.equal(await calls(), 1, 'a click while locating starts nothing');
+        await page.evaluate(([lat, lon]) => window.bpbLocation.resolve(0, lat!, lon!), [elbert.latitude, elbert.longitude]);
+        await page.getByText('Map centred near your location').waitFor();
+        await elbertPeak.waitFor();
+        assert.equal(await rainier.count(), 0);
+        assert.ok(await locate.evaluate(node => node === document.activeElement), 'focus stays on the control');
+
+        // Moving the map clears the result and drops a read still pending.
+        await page.getByRole('button', { name: 'Zoom out' }).click();
+        await waitForCondition(async () => await status.textContent() === '', { description: 'status cleared by a move' });
+        await page.getByRole('button', { name: 'Zoom in' }).click();
+        await locate.click();
+        await page.getByRole('button', { name: 'Zoom out' }).click();
+        await page.evaluate(() => window.bpbLocation.resolve(1, 46.85, -121.76));
+        await afterRender(page);
+        assert.equal(await status.textContent(), '');
+        assert.equal(await page.getByText('Zoom in to see mapped peaks.', { exact: true }).count(), 1, 'the dropped fix did not move the map');
+        assert.equal(await locate.getAttribute('aria-disabled'), 'false');
+
+        // Picking a summit is a newer choice: a read still pending is dropped.
+        await page.getByRole('button', { name: 'Zoom in' }).click();
+        await locate.click();
+        await elbertPeak.click();
+        await page.evaluate(() => window.bpbLocation.resolve(2, 46.85, -121.76));
+        await afterRender(page);
+        assert.equal(await status.textContent(), '');
+        assert.equal(await rainier.count(), 0, 'the dropped fix did not move the map');
+
+        await locate.click();
+        await page.evaluate(() => window.bpbLocation.reject(3, 3));
+        await page.getByText('Couldn’t get your location').waitFor();
+        await page.evaluate(() => window.bpbLocation.permission('denied'));
+        assert.equal(await locate.getAttribute('aria-disabled'), 'true');
+        await locate.click({ force: true });
+        await page.getByText('Location is blocked for this page').waitFor();
+        assert.equal(await calls(), 4, 'a blocked control starts no read');
     },
 };
 
@@ -363,7 +429,7 @@ const locationBlocked: DomCase = {
         await waitForCondition(() => page.evaluate(() => document.activeElement?.textContent === 'Load map'),
             { description: 'focus on Load map when a block removes the focused button' });
         await page.evaluate(() => window.bpbLocation.resolve(0, 39.1, -106.4));
-        await page.waitForTimeout(100);
+        await afterRender(page);
         assert.equal(await page.locator('.map-start-card h2').textContent(), 'Mount Rainier', 'a block drops the pending read');
         assert.deepEqual(await loadMapBox(context), before);
     },
@@ -380,6 +446,48 @@ const locationUnsupported: DomCase = {
         await page.getByRole('button', { name: 'Load map' }).waitFor();
         assert.equal(await page.getByRole('button', { name: 'Use my location' }).count(), 0);
         assert.equal(await page.locator('.map-start-location, .map-start-status').count(), 0);
+        await page.getByRole('button', { name: 'Load map' }).click();
+        await page.getByRole('button', { name: 'Zoom in' }).waitFor();
+        assert.equal(await page.getByRole('button', { name: 'Go to my location' }).count(), 0);
+    },
+};
+
+const locateOnHardware: DomCase = {
+    name: 'go to my location centres the hardware map on the coarse cell and finishes a reset north',
+    viewport: { width: 1280, height: 800 },
+    async run(context) {
+        const { page } = context;
+        await prepare(context);
+        await page.context().grantPermissions(['geolocation'], { origin: 'https://www.peakbagger.com' });
+        await page.context().setGeolocation(elbert);
+        await page.route('https://tiles.mapterhorn.com/**', route => {
+            const tile = /\/(\d+)\/(\d+)\/(\d+)\.webp$/.exec(new URL(route.request().url()).pathname);
+            return tile ? route.fulfill({ headers: { 'access-control-allow-origin': '*' }, contentType: 'image/webp',
+                body: syntheticDemWebp(+tile[1], +tile[2], +tile[3]) }).catch(() => {}) : route.fulfill({ status: 404, body: '' });
+        });
+        await context.open('/dist/map/peak-map.html');
+        await page.getByRole('button', { name: 'Load map' }).click();
+        await page.locator('.map-peak-dot[data-peak-id="2296"]').waitFor();
+        const locate = page.getByRole('button', { name: 'Go to my location' });
+        await locate.click();
+        await page.getByText('Map centred near your location').waitFor();
+        await page.locator('.map-peak-dot[data-peak-id="5736"]').waitFor();
+        assert.equal(await page.locator('.map-peak-dot[data-peak-id="2296"]').count(), 0);
+
+        // A fix that lands during Reset north's ease finishes the levelling
+        // instead of freezing the map partway round.
+        await page.getByRole('button', { name: 'Show 3D terrain' }).click();
+        await page.getByRole('dialog', { name: 'Turn on 3D maps?' }).getByRole('button', { name: 'Enable and open 3D' }).click();
+        await page.getByRole('button', { name: 'Switch to 2D' }).waitFor();
+        const needle = () => page.locator('.map-compass-needle').evaluate(node => (node as SVGElement).style.transform);
+        await page.locator('canvas.maplibregl-canvas').press('Shift+ArrowRight');
+        await page.locator('canvas.maplibregl-canvas').press('Shift+ArrowRight');
+        await waitForCondition(async () => await needle() !== 'rotate(0deg)', { description: 'the map turns' });
+        await page.getByRole('button', { name: 'Reset north' }).click();
+        await locate.click();
+        await waitForCondition(async () => await page.getByText('Map centred near your location').count() === 1, { description: 'a second fix' });
+        await afterRender(page);
+        assert.equal(await needle(), 'rotate(0deg)', 'the map faces north after the jump');
     },
 };
 
@@ -826,7 +934,7 @@ const outdoorSearchCases = [coldPlaceSearch, onlinePlaceSearch('desktop'), onlin
 
 export const standaloneGpuSuite = defineDomSuite({
     name: 'standalone peak map GPU',
-    cases: atDefaultStart([pointForecast(false), webGlDenial, liveSupplement(false), liveSupplement(true), liveSupplement(true, true), ...outdoorSearchCases, {
+    cases: atDefaultStart([pointForecast(false), locateOnHardware, webGlDenial, liveSupplement(false), liveSupplement(true), liveSupplement(true, true), ...outdoorSearchCases, {
         name: 'native overlay choices, exact search inspections and coverage reset',
         viewport: { width: 1280, height: 800 },
         async run(context) {
@@ -1576,7 +1684,7 @@ export const standaloneGpuSuite = defineDomSuite({
 export default defineDomSuite({ name: 'standalone peak map', cases: [
     ...atDefaultStart([pointForecast(true), webGlDenial, expiringLiveReply]),
     ...atDefaultStart([startCardFits(false), startCardFits(true)]),
-    ...atDefaultStart([realLocation, locationTiming, locationBlocked, locationUnsupported]),
+    ...atDefaultStart([realLocation, locationTiming, locationBlocked, locationUnsupported, locateOnMap]),
     zoneStartCase('America/Denver', 'Mount Elbert', 5736),
     zoneStartCase('Europe/Ljubljana', 'Triglav', 10160),
     // Firefox's automation refuses link names such as Asia/Katmandu as an

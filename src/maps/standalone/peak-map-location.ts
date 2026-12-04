@@ -2,8 +2,8 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 // The only code that touches navigator.geolocation and the geolocation
-// permission. It reads location once per Use my location click, never on its
-// own (even when permission is already granted), and hands the page only the
+// permission. It reads location once per Use my location or Go to my location
+// click, never on its own (even when permission is already granted), and hands the page only the
 // coarsened cell: accuracy, altitude, heading, speed and time are dropped here.
 
 import { locationStart, type MapStart } from './peak-map-start.ts';
@@ -70,7 +70,7 @@ export function createStartLocation({ geolocation, permissions, onChange }: Star
             }
             return true;
         },
-        /** Drops a pending read (Load map, suspension); an applied fix stays. */
+        /** Drops a pending read (Load map, a map move or other choice, graphics loss, suspension); an applied fix stays. */
         cancel() {
             token++;
             if (state === 'locating') set('idle');

@@ -82,8 +82,9 @@ permission to read device location. It covers:
 - viewed-area tile coordinates sent to Mapterhorn, Maptoolkit, or a selected
   compatible map provider when 3D is used;
 - the standalone map's starting view, sent to the selected map provider and
-  Peakbagger after **Load map**; after **Use my location**, that view centres on
-  the device's position snapped to a cell about 11 km across;
+  Peakbagger after **Load map**, and the view after **Go to my location**; after
+  either location button, that view centres on the device's position snapped to
+  a cell about 11 km across;
 - clicked-area tile coordinates sent to Mapterhorn after an explicit map
   right-click for the approximate elevation readout, plus that selected point
   sent to applicable visible snow/slope/land providers for their readings;
@@ -667,7 +668,8 @@ the time zone locally; it is looked up in a table bundled with the extension and
 is not stored or sent.
 
 The map reads the device location only when you click **Use my location** on the
-start card, once per click, and only to choose where the map starts. It never
+start card or **Go to my location** on the loaded map, once per click, and only
+to choose where the map starts or to centre it. It never
 reads location on its own, even after you have allowed it. Your browser asks
 for permission unless you have already allowed it, and determines the position itself, which may
 involve its own location service. The page immediately snaps the position to the
@@ -675,8 +677,11 @@ centre of a cell about 11 km across and discards everything else (accuracy,
 altitude, heading, speed and time). The cell is not stored, shown or sent on its
 own. After **Load map**, the starting view, whichever start it came from, reaches
 the tile provider and Peakbagger like any other view; a location start places
-you only within that cell. A position that arrives after **Load map** or after
-you choose another start is discarded. Revoke the permission in your browser's
+you only within that cell. **Go to my location** centres the loaded map on the
+cell, with no marker, and the view it shows reaches the tile provider and
+Peakbagger the same way. A position that arrives after **Load map** (for the
+start card), after you choose another start, place or summit, after you move or
+inspect the map, or after the map closes or you leave the page is discarded. Revoke the permission in your browser's
 location permissions. Chrome lists the extension by name under Settings →
 Privacy and security → Site settings → Location. In Firefox, open the
 permissions icon in the map tab's address bar and remove **Access your

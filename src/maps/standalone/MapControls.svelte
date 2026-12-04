@@ -60,6 +60,15 @@
             <path d="M12 2 17 13 12 11 7 13Z" fill="#dd4f4f"/><path d="M12 22 7 11 12 13 17 11Z" fill="currentColor"/>
         </svg>
     </button>
+    {#if state.location !== 'unsupported'}
+        <button type="button" class="map-button icon-button map-locate" aria-label="Go to my location" title="Go to my location"
+            aria-disabled={state.location === 'locating' || state.location === 'denied'} onclick={actions.locate}>
+            <!-- A navigation arrow: the crosshair belongs to Inspect point. -->
+            <svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round">
+                <path d="M20 4 4 11l7 2 2 7Z"/>
+            </svg>
+        </button>
+    {/if}
     <button type="button" class="map-button icon-button" aria-label="Zoom in" onclick={() => actions.zoom(1)}>+</button>
     <button type="button" class="map-button icon-button" aria-label="Zoom out" onclick={() => actions.zoom(-1)}>−</button>
 </div>

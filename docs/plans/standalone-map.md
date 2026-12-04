@@ -59,8 +59,9 @@ work; feature follow-ups stay in this plan.
   - [Privacy and disclosures](#privacy-and-disclosures)
   - [Starting location phases](#starting-location-phases)
   - [Phase 0 results (2026-12-02)](#phase-0-results-2026-12-02)
-  - [Phase 1 results (2026-12-03)](#phase-1-results-2026-12-03)
-  - [Phase 2 results (2026-12-03)](#phase-2-results-2026-12-03)
+  - [Starting location Phase 1 results](#starting-location-phase-1-results)
+  - [Starting location Phase 2 results](#starting-location-phase-2-results)
+  - [Starting location Locate results](#starting-location-locate-results)
   - [Starting location verification](#starting-location-verification)
   - [Starting location owner decisions](#starting-location-owner-decisions)
 
@@ -1712,7 +1713,8 @@ incorporated below). Phase 0's probes ran 2026-12-02 (Chrome) and 2026-12-03
 (Firefox): both browsers show their ordinary location prompt to the
 extension's tab page without a manifest permission. Phase 1 (time-zone start)
 and Phase 2 (location start) are implemented and reviewed (2026-12-03); see
-their results below. Phase 3 follow-ups remain.
+their results below. Of the Phase 3 follow-ups, the **Locate** control is
+done; a remembered last view and Mount Fuji remain.
 
 ### Starting location goal
 
@@ -1791,7 +1793,7 @@ bundled catalog.
   - The review measured the first draft's rule (150 km, 300 m): 106 of 312
     `zone1970` zones got a pick, and many picks sat right at the cutoff.
   - Phase 1 measured the final rule; see
-    [Phase 1 results](#phase-1-results-2026-12-03).
+    [Phase 1 results](#starting-location-phase-1-results).
 - Each entry carries `[catalogId, name, lat, lon]`, so the start card names the
   summit without loading the catalog.
 - The table bundles into the page script, so the start is known before the
@@ -1903,7 +1905,7 @@ location start does not change search results.
   - `coarsenFix(lat, lon)` and `locationStart(lat, lon)`, which adds the
     source `location` (Phase 2).
   - No `resolveStart`: Phase 2 enforces the precedence where starts change
-    instead (see [Phase 2 results](#phase-2-results-2026-12-03)). Recovery
+    instead (see [Phase 2 results](#starting-location-phase-2-results)). Recovery
     needs no source: the saved camera already wins.
 - [`peak-map-location.ts`](../../src/maps/standalone/peak-map-location.ts) is
   the only code that touches `navigator.permissions` and
@@ -1963,15 +1965,16 @@ location start does not change search results.
    - the card heading.
 
    It ships on its own. Its only privacy-text change is the on-device note.
-   **Done 2026-12-03**; see [Phase 1 results](#phase-1-results-2026-12-03).
+   **Done 2026-12-03**; see [Phase 1 results](#starting-location-phase-1-results).
 2. **Location start.** This phase covers `peak-map-location.ts`, the card
    states and `PRIVACY.md`. Both browsers prompt from the tab page, so one web
    permission path serves both, with no manifest change. **Done 2026-12-03**;
-   see [Phase 2 results](#phase-2-results-2026-12-03).
+   see [Phase 2 results](#starting-location-phase-2-results).
 3. **Follow-ups:**
    - a **Locate** control in `MapControls.svelte` for use after load, which
      moves the camera only on request and keeps the same coarsening unless the
-     owner chooses precise location;
+     owner chooses precise location. **Done 2026-12-03** as **Go to my
+     location**; see [Locate results](#starting-location-locate-results);
    - a remembered last view (see the owner decisions below);
    - adding Mount Fuji to the catalog.
 
@@ -2093,7 +2096,7 @@ always in the active tab.
   used an emulated or fixed position, so none touched that setting or read a
   real location.
 
-### Phase 1 results (2026-12-03)
+### Starting location Phase 1 results
 
 The rule (200 km, at least 1,000 m of prominence, highest prominence, then
 elevation, then the lower catalog ID) gives:
@@ -2127,7 +2130,7 @@ zone cases launch with `America/Denver`, `Europe/Ljubljana` and
 override, so links are covered by unit tests and by Chrome, whose Intl reports
 ICU's legacy `Asia/Katmandu` for Kathmandu.
 
-### Phase 2 results (2026-12-03)
+### Starting location Phase 2 results
 
 **Behavior as built.**
 
@@ -2205,6 +2208,47 @@ ICU's legacy `Asia/Katmandu` for Kathmandu.
 - Before release, recheck the Chrome Web Store privacy-practices location
   answer against the new `PRIVACY.md` text.
 
+### Starting location Locate results
+
+**Go to my location** (2026-12-03), the Phase 3 **Locate** control:
+
+- **Where.** A 44 px button in the map's navigation column, between **3D** and
+  **Zoom in**, with a navigation-arrow icon (the crosshair already means
+  **Inspect point**). It is hidden without `navigator.geolocation`, and
+  `aria-disabled` while locating or blocked.
+- **Read.** The same `createStartLocation` controller as the start card: one
+  coarse read per click, coarsened to the same ~11 km cell. Precise location
+  was not added.
+- **Move.** On a fix, the camera jumps to the cell centre (the shorter way
+  round the antimeridian) at no less than the dot threshold. No marker is
+  drawn. Nothing else moves the camera: any user move of the map, a search
+  choice, a summit pick, an inspected point, lost graphics or suspension drops
+  a pending read and clears the result. A fix that lands during **Reset
+  north**'s ease also levels the map, since a jump stops the ease.
+- **Feedback.** One persistent `role="status"` notice in the map's feedback
+  area: **Finding your location…**, **Map centred near your location**, or the
+  same refusal, failure and block texts as the card. It clears on the next
+  map move. Empty, it is visually hidden but stays in the accessibility tree.
+  Focus stays on the button.
+- **Layout.** With four controls, the column needs about 285 px beside the top
+  bar and credits, so the container query that lays them out in one row now
+  triggers below 295 px instead of 245 px. Measured at a 296 px map, the
+  column clears the top bar by 26 px with one line of credits: a second
+  credit line still fits, a third would touch it. Narrow widths stack the
+  page and keep the one-row layout.
+
+**Checks.** DOM tier, Chrome and Firefox: the fixture renderer with a stubbed
+`navigator.geolocation` (no read on **Load map**, a forced click while
+locating, the fix moving the map to the Mount Elbert cell, a move clearing the
+result, a pending read dropped by a move or a summit pick, failure, a block
+disabling the control, no control without geolocation) and the hardware
+renderer with the real API granted through Playwright (the Mount Elbert dot
+appears, Mount Rainier's leaves; a fix landing during **Reset north**'s ease
+finishes the levelling instead of freezing the map partway round, which a
+plain jump did).
+Screenshots on the hardware renderer at 1280×800, 390×790 dark, 900×330 and
+900×290.
+
 ### Starting location verification
 
 - **Unit tests:**
@@ -2247,4 +2291,4 @@ ICU's legacy `Asia/Katmandu` for Kathmandu.
 | Permission route | Use the ordinary web prompt from the tab page in both browsers; Phase 0 confirmed it. Do not add the required `geolocation` permission: its install warning, and the update that disables the extension until users re-approve it, cost more than the start is worth. Do not use Firefox's optional permission either: Chrome cannot match it, and it adds a second prompt. |
 | Coarsening | A cell about 11 km across. Precise location adds nothing for a start view and lets Peakbagger infer more. |
 | Remember the last view | Not now. It would persist a map location that the privacy text says stays in the tab. Revisit it as an opt-in, device-local setting if users ask. |
-| Pick rule | **Decided 2026-12-03:** 200 km and 1,000 m of prominence, plus reviewed overrides. Phase 1 measured 141 of 418 zones; the owner accepted the Los Angeles pick and the borderline picks in the [Phase 1 results](#phase-1-results-2026-12-03) as generated. |
+| Pick rule | **Decided 2026-12-03:** 200 km and 1,000 m of prominence, plus reviewed overrides. Phase 1 measured 141 of 418 zones; the owner accepted the Los Angeles pick and the borderline picks in the [Phase 1 results](#starting-location-phase-1-results) as generated. |

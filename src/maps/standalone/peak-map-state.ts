@@ -39,7 +39,7 @@ export interface PeakMapState {
     startSource: StartSource;
     /** The heading of the start card for a zone, default or location start. */
     startName: string;
-    /** Use my location on the start card. */
+    /** One location reader for Use my location on the start card and Go to my location on the map. */
     location: LocationState;
     pin: MapPoint | null;
     place: NamedPlace | null;
@@ -58,6 +58,8 @@ export interface PeakMapState {
     livePending: boolean;
     liveLimited: boolean;
     liveState: 'idle' | 'ready' | 'verify' | 'unavailable' | 'limited';
+    /** Go to my location was used on the loaded map; its result shows until the map moves. */
+    locateNotice: boolean;
     choicePoint?: InspectionPoint;
     pointAnchor?: { x: number; y: number };
 }
@@ -76,6 +78,7 @@ export interface MapControlActions {
     consentTerrain(event: MouseEvent): void;
     dismissTerrainConsent(): void;
     north(): void;
+    locate(event: MouseEvent): void;
     customHost(host: HTMLElement): void;
     overlaysOpen(open: boolean): void;
     layer(id: string, enabled: boolean): void;
