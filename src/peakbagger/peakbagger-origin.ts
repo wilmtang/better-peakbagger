@@ -54,6 +54,15 @@ export const isPeakbaggerUrl = (value: unknown): boolean => httpsPeakbaggerHost(
 // their own page, identity, and feature gates.
 export const isPeakbaggerSenderUrl = (value: unknown): boolean => httpsPeakbaggerHost(value);
 
+// "Is this runtime.MessageSender one of our content scripts on Peakbagger?"
+// Chrome reports url 'about:blank' for an iframe whose document reused its
+// initial empty window, as Peakbagger's embedded MasterMap does; the
+// browser-asserted origin still names the document. Our content scripts never
+// run in about:blank frames, and path checks on that url still fail closed.
+export const isPeakbaggerContentSender = (sender: { tab?: unknown; url?: string; origin?: string } | null | undefined): boolean =>
+    !!sender?.tab && (isPeakbaggerSenderUrl(sender.url)
+        || sender.url === 'about:blank' && isPeakbaggerPageOrigin(sender.origin));
+
 // "Is this postMessage MessageEvent.origin a Peakbagger page?"
 // Exact hosts and https only, like the fetch boundary. A non-default port is
 // allowed because the browser verifiers serve their fixtures from an ephemeral

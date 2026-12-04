@@ -99,6 +99,8 @@ export function createCustomOverlayControl({
     let native: { win: CustomRendererWindow; map: CustomRendererMap } | null = null;
     let terrain = false;
     let active = true;
+    // The native basemap cannot show overlays: keep selections, draw nothing.
+    let held = false;
     let registryVersion = 0;
     let libraryGeneration: number | null = null;
     let previewId: string | null = null;
@@ -333,6 +335,7 @@ export function createCustomOverlayControl({
             row.name.textContent = source.name;
             row.checkbox.setAttribute('aria-label', source.name);
             row.checkbox.checked = enabled;
+            row.checkbox.disabled = row.slider.disabled = held;
             row.slider.value = String(preferences[source.id] ?? source.appearance.opacity);
             row.slider.setAttribute('aria-label', `${source.name} opacity`);
             row.output.value = row.amount.textContent = `${row.slider.value}%`;
@@ -360,6 +363,12 @@ export function createCustomOverlayControl({
                 row.spinner.hidden = true;
                 row.state.textContent = 'Zoom in';
             }
+            if (held) {
+                row.value.hidden = true;
+                row.spinner.hidden = true;
+                row.state.textContent = 'Not on this map';
+                row.heading.dataset.status = '';
+            }
             row.state.hidden = !row.state.textContent;
             row.attribution.textContent = [{ raster: 'Raster tiles', mvt: 'Vector tiles', geojson: 'GeoJSON' }[source.kind], source.attribution.text]
                 .filter(Boolean).join(' · ');
@@ -374,7 +383,9 @@ export function createCustomOverlayControl({
                                 ? 'Showing enlarged tiles from a lower zoom level. Zoom out for the source’s original detail.'
                                 : status.pending ? 'Loading map tiles…' : status.message || 'Loading status appears here.'
                 : 'Enable to load this source.';
-            row.retry.setAttribute('aria-disabled', String(!enabled || Boolean(status.pending) || (status.retryAt ?? 0) > Date.now()));
+            if (held) row.message.textContent = 'Choose another basemap to show this overlay.';
+            row.retry.hidden = held;
+            row.retry.setAttribute('aria-disabled', String(held || !enabled || Boolean(status.pending) || (status.retryAt ?? 0) > Date.now()));
             row.retry.dataset.bpbCustomRefresh = source.privateRequests ? source.id : '';
             row.retry.dataset.revision = String(source.revision);
             row.retry.dataset.mapId = mapId;
@@ -610,7 +621,9 @@ export function createCustomOverlayControl({
         },
         bind(owner: CustomRendererWindow, map: CustomRendererMap): void {
             engine?.dispose();
+            engine = null;
             native = { win: owner, map };
+            if (held) { paint(); return; }
             engine = createCustomRenderer({
                 win: owner,
                 map,
@@ -620,6 +633,21 @@ export function createCustomOverlayControl({
                 requestWindow: win,
             } as CustomRendererOptions);
             publish();
+            paint();
+        },
+        // While the native basemap cannot show overlays, keep selections but
+        // render nothing. The owner binds the map again when it is released.
+        hold(value: boolean): void {
+            if (held === value) return;
+            held = value;
+            if (value) {
+                refreshes.clear();
+                for (const row of rows.values()) row.intent = crypto.randomUUID();
+                engine?.dispose();
+                engine = null;
+                cancelParsers();
+                cancelTasks();
+            }
             paint();
         },
         suspend(): void {

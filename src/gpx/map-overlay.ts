@@ -102,6 +102,10 @@ export const createMapOverlay = <TSettings extends MapOverlaySettings = MapOverl
     let routeOverlay: { map: OverlayMap; layers: OverlayLayer[] } | null = null;
     let boundMapLayerSelect: HTMLSelectElement | null = null;
     let mapLayerChangeHandler: (() => void) | null = null;
+    // Leaving Google, Bing or a regional basemap makes Peakbagger replace its
+    // Leaflet map, and the route with it. Discovery announces the new map.
+    let boundMapWindow: Window | null = null;
+    const mapReady = () => scheduleRouteOverlay();
     const findMapIframe = () => frameLifecycle?.current() || null;
 
     const removeOverlayLayers = (map: OverlayMap | null | undefined, layers: OverlayLayer[]) => {
@@ -163,6 +167,9 @@ export const createMapOverlay = <TSettings extends MapOverlaySettings = MapOverl
                 setSettings({ mapLastLayer: select.value });
             };
             select.addEventListener('change', mapLayerChangeHandler);
+            try { boundMapWindow?.removeEventListener('bpb-map-ready', mapReady); } catch (e) { /* old frame discarded */ }
+            boundMapWindow = select.ownerDocument.defaultView;
+            boundMapWindow?.addEventListener('bpb-map-ready', mapReady);
         }
 
         const settings = getSettings();
@@ -249,6 +256,8 @@ export const createMapOverlay = <TSettings extends MapOverlaySettings = MapOverl
         }
         boundMapLayerSelect = null;
         mapLayerChangeHandler = null;
+        try { boundMapWindow?.removeEventListener('bpb-map-ready', mapReady); } catch (e) { /* old frame discarded */ }
+        boundMapWindow = null;
     };
 
     function handleFrameChange() {

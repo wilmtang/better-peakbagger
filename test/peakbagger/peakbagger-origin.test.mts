@@ -9,6 +9,7 @@ import {
     isPeakbaggerUrl,
     isPeakbaggerSenderUrl,
     isPeakbaggerPageOrigin,
+    isPeakbaggerContentSender,
 } from '../../src/peakbagger/peakbagger-origin.ts';
 
 import { runtimeSources } from '../helpers/runtime-sources.mts';
@@ -32,6 +33,18 @@ test('the sender check matches the manifest-authorized https hosts exactly', () 
         'a suffix look-alike host is not Peakbagger');
     assert.equal(isPeakbaggerSenderUrl('https://notpeakbagger.com/'), false);
     assert.equal(isPeakbaggerSenderUrl(undefined), false);
+});
+
+test('an embedded Peakbagger map Chrome reports as about:blank is still a Peakbagger sender', () => {
+    const tab = { id: 7 };
+    // Chrome's MessageSender for the MasterMap iframe on Peak, ascent and BigMap pages.
+    assert.equal(isPeakbaggerContentSender({ tab, url: 'about:blank', origin: 'https://www.peakbagger.com' }), true);
+    assert.equal(isPeakbaggerContentSender({ tab, url: 'https://peakbagger.com/map/MasterMap.aspx' }), true, 'Firefox gives no origin');
+    assert.equal(isPeakbaggerContentSender({ tab, url: 'about:blank', origin: 'https://example.test' }), false);
+    assert.equal(isPeakbaggerContentSender({ tab, url: 'about:blank' }), false, 'no origin, no trust');
+    assert.equal(isPeakbaggerContentSender({ tab, url: 'https://example.test/', origin: 'https://www.peakbagger.com' }), false,
+        'a real url is never overridden by origin');
+    assert.equal(isPeakbaggerContentSender({ url: 'about:blank', origin: 'https://www.peakbagger.com' }), false, 'extension pages have no tab');
 });
 
 test('the postMessage origin check is https-only and rejects anything carrying a path', () => {

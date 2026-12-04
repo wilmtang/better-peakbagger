@@ -919,12 +919,57 @@ try {
         await page.evaluate(() => (mapsPlaceholder.remove as () => void)());
         await page.waitForFunction(() => !document.querySelector<FixtureElement>('.bpb-vector-slot iframe'));
         assert.equal(await page.locator('#selmap').evaluate(element => element.style.minWidth), '', 'Map teardown restores the native picker sizing');
+        // Peakbagger stacks Google over its Leaflet map; Maptoolkit draws in
+        // Leaflet, so choosing it must first bring the last Leaflet basemap back.
+        await open();
+        type NativeSwitch = { maptype?: string; MapChange?: (code: string) => void; nativeMapChanges: string[] };
+        await page.evaluate(() => {
+            const native = window as unknown as NativeSwitch; native.maptype = 'LL'; native.nativeMapChanges = [];
+            // As MasterMap.aspx: leaving Google strips the Leaflet map's listeners,
+            // removes it and builds a new one in the same container.
+            native.MapChange = code => {
+                native.nativeMapChanges.push(code);
+                if (code.startsWith('G_')) { native.maptype = 'GG'; return; }
+                if (native.maptype !== 'LL') {
+                    const leaflet = window as unknown as { L: { map(id: string, options: object): FixtureMap; tileLayer(url: string): { addTo(map: FixtureMap): unknown } }; mapsPlaceholder: FixtureMap; nativeTiles: unknown };
+                    const center = mapsPlaceholder.getCenter(), zoom = mapsPlaceholder.getZoom();
+                    (mapsPlaceholder.off as () => void)(); (mapsPlaceholder.remove as () => void)();
+                    leaflet.mapsPlaceholder = leaflet.L.map('map', { zoomControl: false }); leaflet.mapsPlaceholder.setView([center.lat, center.lng], zoom);
+                    leaflet.nativeTiles = leaflet.L.tileLayer('/vector-native/{z}/{x}/{y}.png').addTo(leaflet.mapsPlaceholder);
+                }
+                native.maptype = 'LL';
+            };
+            (window as unknown as { replacedMap: unknown }).replacedMap = mapsPlaceholder;
+            (document.getElementById('selmap') as unknown as HTMLSelectElement).add(new Option('Google Satellite', 'G_SA'));
+        });
+        await page.locator('#selmap').selectOption('G_SA'); await page.evaluate(() => (window as unknown as NativeSwitch).MapChange!('G_SA'));
+        // One trusted choice, as a click on the option: typing the whole name
+        // would re-select Maptoolkit on the replacement map and hide a lost choice.
+        await page.locator('#selmap').focus(); await page.keyboard.press('M'); await ready();
+        assert.deepEqual(await page.evaluate(() => [(window as unknown as NativeSwitch).nativeMapChanges, (window as unknown as NativeSwitch).maptype]), [['G_SA', 'L_FIX'], 'LL'],
+            'Maptoolkit over Google restores the last Leaflet basemap before drawing');
+        assert.equal(await page.evaluate(() => (window as unknown as { replacedMap: unknown }).replacedMap !== mapsPlaceholder
+            && !!mapsPlaceholder.getContainer().querySelector('.bpb-vector-slot')), true, 'Maptoolkit draws on the replacement Leaflet map');
+        assert.equal(await page.locator('#selmap').inputValue(), basemap.code);
+        assert.equal(await page.locator('#selmap option[value="' + basemap.code + '"]').count(), 1, 'one Maptoolkit choice after the map is replaced');
+        await chooseNative(); await page.waitForFunction(() => !document.querySelector<FixtureElement>('.bpb-vector-slot'));
+        assert.equal(await page.evaluate(() => mapsPlaceholder.hasLayer(nativeTiles)), true, 'leaving Maptoolkit restores the replacement map’s native basemap');
+        if (!firefoxMode) {
+            // Peak, ascent and Full Screen pages embed MasterMap in an iframe, whose
+            // runtime messages Chrome reports from 'about:blank'.
+            await page.goto(`${origin}/map/BigMap.aspx?t=P`);
+            const embedded = await waitForCondition(() => page.frames().find(item => item.url().includes('MasterMap.aspx')), { description: 'embedded MasterMap frame' });
+            await embedded.locator(`#selmap option[value="${basemap.code}"]`).waitFor({ state: 'attached' });
+            await page.bringToFront(); await embedded.locator('#selmap').focus(); await page.keyboard.press('M');
+            await embedded.waitForFunction(() => document.querySelector<FixtureElement>('.bpb-vector-slot')?.style.opacity === '1');
+            assert.equal(await embedded.locator('.bpb-vector-status').evaluate(element => (element as HTMLElement).hidden), true, 'embedded Maptoolkit loads without an error');
+        }
         const cameraCases = await verifyCameraAlignment();
         const recoveryCases = await verifyProviderRecovery();
         const cooldownCases = await verifyProviderCooldown();
         assert.deepEqual(errors, []);
         summary = { verification: '2d-vector-map', hidden: true, browser: context.browser()!.version(), renderer, provider: basemap.provider,
-            cases: cases + 3 + cameraCases + recoveryCases + cooldownCases, viewports: '1280/375 × 800, light/dark, 200% CSS zoom', realExtension: !firefoxMode,
+            cases: cases + (firefoxMode ? 4 : 5) + cameraCases + recoveryCases + cooldownCases, viewports: '1280/375 × 800, light/dark, 200% CSS zoom', realExtension: !firefoxMode,
             syntheticProvider: true, loadingSuccessErrorRetryCancellation: true, stableGeometry: true, nativeMarkerInteraction: true };
     }
 } catch (error) {

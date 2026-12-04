@@ -7,6 +7,7 @@ import { createPageBCTileFetch } from './bc-land-client.ts';
 import { OVERLAY_ATTRIBUTION, OVERLAY_MIN_ZOOM, type OverlayTile } from './map-overlay-providers.ts';
 import { SNOW_DEPTH_MAX_ZOOM } from './snow-depth.ts';
 import { SENTINEL_ATTRIBUTION } from './sentinel-core.ts';
+import { creditLeafletLayer, type CreditedMap } from './leaflet-credit.ts';
 import { snotelSymbol, snotelPopup, updateSnotelPopupAction } from '../snow/snotel-map-marker.ts';
 import type { SnotelMapStation } from '../snow/snotel-map-data.ts';
 
@@ -20,6 +21,7 @@ export interface LeafletOverlayState {
 
 interface LeafletGridLayer {
     on(type: 'tileunload', listener: (event: { tile: HTMLCanvasElement }) => void): unknown;
+    on(type: 'add' | 'remove', listener: () => void): unknown;
     setOpacity(value: number): LeafletGridLayer;
     addTo(map: LeafletOverlayMap): unknown;
 }
@@ -32,10 +34,11 @@ interface LeafletMarker {
     bindPopup(content: HTMLElement, options: { maxWidth: number }): { addTo(group: LeafletLayerGroup): unknown };
 }
 
-export interface LeafletOverlayMap {
+export interface LeafletOverlayMap extends CreditedMap {
     getPane(name: string): HTMLElement | undefined;
     createPane(name: string): HTMLElement;
     removeLayer(layer: unknown): unknown;
+    hasLayer?(layer: unknown): boolean;
 }
 
 export interface LeafletOverlayWindow {
@@ -115,6 +118,13 @@ export function createLeafletOverlays({ win, map, onError, onActivity, bridgeWin
         const layer = layers.get(id); if (layer) { map.removeLayer(layer); layers.delete(id); }
         tiles.cancel(id);
     };
+    // A layer someone else took off the map is gone, not merely hidden:
+    // updating its opacity would leave an overlay that is on but never drawn.
+    const mounted = (id: string) => {
+        const layer = layers.get(id);
+        if (layer && map.hasLayer && !map.hasLayer(layer)) { remove(id); return undefined; }
+        return layer;
+    };
     const add = (id: string): LeafletGridLayer => {
         const pane = `bpb-overlay-${id}`;
         if (!map.getPane(pane)) { map.createPane(pane); map.getPane(pane)!.style.cssText = `z-index:${z[id]};pointer-events:none`; }
@@ -126,8 +136,9 @@ export function createLeafletOverlays({ win, map, onError, onActivity, bridgeWin
             },
         });
         const layer = new Grid({ pane, tileSize: 256, minZoom: OVERLAY_MIN_ZOOM, maxNativeZoom: id === 'sentinel' ? 14 : id === 'snow' ? SNOW_DEPTH_MAX_ZOOM : 15,
-            maxZoom: 24, keepBuffer: 1, updateWhenIdle: true, bpbOverlay: true,
-            attribution: id === 'sentinel' ? SENTINEL_ATTRIBUTION : OVERLAY_ATTRIBUTION[id as keyof typeof OVERLAY_ATTRIBUTION] });
+            maxZoom: 24, keepBuffer: 1, updateWhenIdle: true, bpbOverlay: true });
+        // No Leaflet attribution: the native basemap switch removes attributed layers.
+        creditLeafletLayer(layer, map, id === 'sentinel' ? SENTINEL_ATTRIBUTION : OVERLAY_ATTRIBUTION[id as keyof typeof OVERLAY_ATTRIBUTION]);
         layer.on('tileunload', event => {
             controllers.get(event.tile)?.abort(); controllers.delete(event.tile);
             const record = records.get(event.tile); records.delete(event.tile);
@@ -158,15 +169,15 @@ export function createLeafletOverlays({ win, map, onError, onActivity, bridgeWin
                 if (tiles.setLandTypes(state.landTypes)) remove(id);
             }
             if (!state.enabled || state.opacity === 0 || id === 'land' && state.landTypes?.length === 0) { remove(id); return; }
-            if ((state.retryAt ?? 0) > Date.now() && !layers.has(id) && !(id === 'land' && Object.keys(state.providerCooldowns || {}).length)) return;
+            if ((state.retryAt ?? 0) > Date.now() && !mounted(id) && !(id === 'land' && Object.keys(state.providerCooldowns || {}).length)) return;
             if (id === 'sentinel' && !hasScenes) return; // Wait for a validated capture.
-            (layers.get(id) || add(id)).setOpacity(state.opacity / 100);
+            (mounted(id) || add(id)).setOpacity(state.opacity / 100);
         },
         scenes(next: unknown, opacity: number) {
             const list = Array.isArray(next) ? next as OverlayScene[] : [];
             hasScenes = list.length > 0; states.set('sentinel', { enabled: hasScenes, opacity }); tiles.setScenes(list);
             if (!hasScenes || opacity === 0) { remove('sentinel'); return; }
-            const layer = layers.get('sentinel');
+            const layer = mounted('sentinel');
             // Panning can change the selected pass's scene mosaic. Keep the
             // loaded canvases attached until each replacement paints in place.
             if (layer) for (const record of records.values()) if (record.id === 'sentinel') draw(record);
@@ -179,7 +190,7 @@ export function createLeafletOverlays({ win, map, onError, onActivity, bridgeWin
             if (!state?.enabled || state.opacity === 0 || (state.retryAt ?? 0) > Date.now()
                 || id === 'land' && state.landTypes?.length === 0 || id === 'sentinel' && !hasScenes) return;
             if (!tiles.retry(id)) return;
-            if (!layers.has(id)) { add(id).setOpacity(state.opacity / 100); return; }
+            if (!mounted(id)) { add(id).setOpacity(state.opacity / 100); return; }
             const visible = [...records.values()].filter(record => record.id === id);
             const failed = visible.filter(record => record.failed);
             // Retry only holes. An explicit Reload refreshes in place, leaving

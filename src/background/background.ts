@@ -61,6 +61,7 @@ import {
     PEAKBAGGER_ORIGIN,
     PEAKBAGGER_HOSTS,
     isPeakbaggerSenderUrl,
+    isPeakbaggerContentSender,
     isPeakbaggerUrl,
 } from '../peakbagger/peakbagger-origin.ts';
 import { fetchPeakbaggerResource } from '../peakbagger/peakbagger-request.ts';
@@ -3599,8 +3600,7 @@ type DraftMap = Record<string, DraftRecord>;
         await reconcileCapturePayloads();
     };
 
-    const isPeakbaggerSender = (sender: Sender | null | undefined) =>
-        !!(sender && sender.tab && sender.url && isPeakbaggerSenderUrl(sender.url));
+    const isPeakbaggerSender = (sender: Sender | null | undefined) => isPeakbaggerContentSender(sender);
 
     const isClimbListSender = (sender: Sender) => {
         if (!isPeakbaggerSender(sender)) return false;
