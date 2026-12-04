@@ -70,6 +70,13 @@ interface FavoritesBackupResponse extends RuntimeMessageResponse {
 interface FavoritesRestoreResponse extends RuntimeMessageResponse {
     ok?: boolean;
     content?: unknown;
+    scope?: unknown;
+}
+
+// The GitHub text a restore read and the connection it was read through.
+interface RestoreSource {
+    content: string;
+    scope: unknown;
 }
 
 interface FavoritesMutateResponse extends RuntimeMessageResponse {
@@ -85,6 +92,7 @@ interface FavoritesMutateResponse extends RuntimeMessageResponse {
 interface PendingRestore {
     replacement: FavoriteClimbersList;
     repo: string;
+    source: RestoreSource;
     favoritesSignature: string;
 }
 
@@ -212,7 +220,12 @@ export const initFavoritesBackup = ({
         return true;
     };
 
-    const showConfirmation = (replacement: FavoriteClimbersList, repo: string, { focus = true }: { focus?: boolean } = {}): void => {
+    const showConfirmation = (
+        replacement: FavoriteClimbersList,
+        repo: string,
+        source: RestoreSource,
+        { focus = true }: { focus?: boolean } = {},
+    ): void => {
         const { added, removed } = F.membershipChanges(favorites.entries, replacement.entries);
         const addedNoun = added === 1 ? 'favorite' : 'favorites';
         const removedNoun = removed === 1 ? 'favorite' : 'favorites';
@@ -221,7 +234,7 @@ export const initFavoritesBackup = ({
             `${added} ${addedNoun} will be added. ${removed} custom ${removedNoun} will be removed.`;
         confirmationSummaryEl.textContent =
             ` The list will match the backup from ${repo}. You can undo for 6 seconds after replacement.`;
-        pending = { replacement: F.cleanFavorites(replacement), repo, favoritesSignature: signatureOf() };
+        pending = { replacement: F.cleanFavorites(replacement), repo, source, favoritesSignature: signatureOf() };
         confirmationEl.hidden = false;
         if (focus) cancelEl.focus();
     };
@@ -328,7 +341,9 @@ export const initFavoritesBackup = ({
             flash('This favorites backup is not valid or uses a newer format.', { error: true });
             return;
         }
-        showConfirmation(parsed.favorites, githubRepoName(), { focus: document.activeElement === restoreEl });
+        showConfirmation(parsed.favorites, githubRepoName(), {
+            content: response.content as string, scope: response.scope,
+        }, { focus: document.activeElement === restoreEl });
     });
 
     const readFavorites = async (): Promise<void> => {
@@ -338,7 +353,7 @@ export const initFavoritesBackup = ({
             renderGithub();
             // A list edit that lands under an open confirmation refreshes its
             // numbers rather than acting on a stale diff.
-            if (pending && !pendingBusy) showConfirmation(pending.replacement, pending.repo, { focus: false });
+            if (pending && !pendingBusy) showConfirmation(pending.replacement, pending.repo, pending.source, { focus: false });
         } catch { /* the list page surfaces its own read failure */ }
     };
 
@@ -354,10 +369,10 @@ export const initFavoritesBackup = ({
     confirmEl.addEventListener('click', () => {
         if (!pending || pendingBusy) return;
         if (pending.favoritesSignature !== signatureOf()) {
-            showConfirmation(pending.replacement, pending.repo);
+            showConfirmation(pending.replacement, pending.repo, pending.source);
             return;
         }
-        const { replacement, repo, favoritesSignature } = pending;
+        const { replacement, repo, source, favoritesSignature } = pending;
         setConfirmBusy(true);
         void beginReplacement(replacement, favoritesSignature)
             .then(changed => {
@@ -367,6 +382,10 @@ export const initFavoritesBackup = ({
                 if (changed) {
                     dismissConfirmation({ restoreFocus: confirmationEl.contains(document.activeElement) });
                     flash(`Favorites restored from ${repo}`);
+                    // The list now matches GitHub's copy, so a review flag
+                    // raised by an earlier automatic backup no longer applies.
+                    // A failure leaves the flag until the next backup.
+                    void send({ type: 'GITHUB_FAVORITES_RESTORED', ...source });
                 }
             })
             .finally(() => setConfirmBusy(false));

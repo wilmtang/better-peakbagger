@@ -1509,11 +1509,52 @@ export function createGithubRoutes({
             stateTail = operation.catch(() => {});
             return operation;
         };
-        const markSynced = (signature: string, access: ConnectedGithubSuccess) => updateState(async () => {
-            const current = await connectedGithubClient();
-            if (current.error || connectionScope(current) !== connectionScope(access)) return null;
-            return { signature, scope: connectionScope(access), syncedAt: new Date().toISOString() };
-        });
+        // Resolves false when the connection changed first and nothing was
+        // recorded, so a caller can tell an adopted baseline from a dropped one.
+        const markSynced = async (signature: string, access: ConnectedGithubSuccess): Promise<boolean> => {
+            let written = false;
+            await updateState(async () => {
+                const current = await connectedGithubClient();
+                if (current.error || connectionScope(current) !== connectionScope(access)) return null;
+                written = true;
+                return { signature, scope: connectionScope(access), syncedAt: new Date().toISOString() };
+            });
+            return written;
+        };
+
+        // Null for text that is not a valid backup of this path.
+        const remoteSignature = (text: string): string | null => {
+            if (path === Transfer.BACKUP_PATH) {
+                const parsed = Transfer.parse(text);
+                return parsed.ok ? Transfer.signature(parsed.settings, parsed.customLayers) : null;
+            }
+            const parsed = Favorites.parseBackup(text);
+            return parsed.ok ? Favorites.backupSignature(parsed.favorites) : null;
+        };
+
+        // Once a page has applied a restored backup, the text it read is this
+        // device's agreed baseline. The read's connection scope must still be
+        // current, so a repository switch or reconnect while the confirmation
+        // was open cannot vouch for a different repository. With
+        // requireLocalMatch the local copy must equal the restored text, as
+        // an immediate backup would have found.
+        const adoptRestored = async (
+            access: ConnectedGithubSuccess,
+            { text, scope, requireLocalMatch = false }: { text: unknown; scope: unknown; requireLocalMatch?: boolean },
+        ): Promise<{ ok: true } | { ok: false; error: { code: string; message: string } }> => {
+            const signature = typeof text === 'string' ? remoteSignature(text) : null;
+            if (!signature) {
+                return { ok: false, error: { code: 'backup-invalid', message: 'The restored backup is invalid.' } };
+            }
+            const changed = { ok: false as const, error: {
+                code: 'connection-changed', message: 'The GitHub connection changed after the backup was read.',
+            } };
+            if (scope !== connectionScope(access)) return changed;
+            if (requireLocalMatch && (await build()).signature !== signature) {
+                return { ok: false, error: { code: 'local-changed', message: 'Local data changed after the restore.' } };
+            }
+            return (await markSynced(signature, access)) ? { ok: true } : changed;
+        };
 
         const put = async (
             access: ConnectedGithubSuccess,
@@ -1531,25 +1572,17 @@ export function createGithubRoutes({
                     await queuedGithubAccess(scope);
                     if (automatic && !(await enabled())) throw new GithubAccessError({ code: 'disabled' });
                     if (remoteText === undefined) return; // pre-ref ownership check
-                    let remoteSignature: string | null = null;
-                    if (remoteText !== null) {
-                        const parsed = path === Transfer.BACKUP_PATH
-                            ? Transfer.parse(remoteText)
-                            : Favorites.parseBackup(remoteText);
-                        if (!parsed.ok) {
-                            throw new GithubAccessError({
-                                code: 'backup-invalid',
-                                message: 'The existing backup is invalid or newer. It was not replaced.',
-                            });
-                        }
-                        remoteSignature = 'settings' in parsed
-                            ? Transfer.signature(parsed.settings, parsed.customLayers)
-                            : Favorites.backupSignature(parsed.favorites);
+                    const remote = remoteText === null ? null : remoteSignature(remoteText);
+                    if (remoteText !== null && remote === null) {
+                        throw new GithubAccessError({
+                            code: 'backup-invalid',
+                            message: 'The existing backup is invalid or newer. It was not replaced.',
+                        });
                     }
                     guardRootBackup({
                         path,
                         localSignature: signature,
-                        remoteSignature,
+                        remoteSignature: remote,
                         scope,
                         baseline: await readState(),
                         review,
@@ -1623,7 +1656,7 @@ export function createGithubRoutes({
             }
         };
 
-        return { schedule, fire, markSynced, startWatchdog, put };
+        return { schedule, fire, markSynced, adoptRestored, startWatchdog, put };
     };
 
     const buildSettingsBackup = async () => {
@@ -1700,27 +1733,42 @@ export function createGithubRoutes({
         const access = await connectedGithubClient();
         if (access.error) return { ok: false, error: access.error };
         try {
-            return { ok: true, content: await access.client.readRootFile(Transfer.BACKUP_PATH) };
+            return {
+                ok: true,
+                content: await access.client.readRootFile(Transfer.BACKUP_PATH),
+                scope: connectionScope(access),
+            };
         } catch (error) {
             return { ok: false, error: GithubErrors.publicError(error, 'The settings backup could not be read.') };
         }
     };
 
-    // Once the options page has applied a restored backup, that GitHub copy is
-    // this device's agreed baseline: the next backup may replace it without a
-    // review even when the restored local copy cannot match it exactly. The
-    // signature describes the text that was read, so a newer remote edit made
-    // after that read still needs review.
-    const settingsRestored = async (message: GithubRoutesMessage = {}) => {
-        const access = await connectedGithubClient();
-        if (access.error) return { ok: false, error: access.error };
-        const parsed = typeof message.content === 'string' ? Transfer.parse(message.content) : null;
-        if (!parsed?.ok) {
-            return { ok: false, error: { code: 'backup-invalid', message: 'The restored backup is invalid.' } };
+    // After a page applies a restored backup, adopt the text it read as the
+    // baseline. Settings adopt it even when the restored local copy cannot
+    // match it exactly (a partial or older backup), so the next backup needs
+    // no review; a remote edit made after that read still does. Favorites
+    // restore exactly, so they adopt only a matching list, which clears a
+    // stale review flag without trusting a list edited since.
+    const restoredRoute = (
+        autoBackup: typeof settingsAutoBackup,
+        { requireLocalMatch, fallback }: { requireLocalMatch: boolean; fallback: string },
+    ) => async (message: GithubRoutesMessage = {}) => {
+        try {
+            const access = await connectedGithubClient();
+            if (access.error) return { ok: false, error: access.error };
+            return await autoBackup.adoptRestored(access, {
+                text: message.content, scope: message.scope, requireLocalMatch,
+            });
+        } catch (error) {
+            return { ok: false, error: writeError(error, fallback) };
         }
-        await settingsAutoBackup.markSynced(Transfer.signature(parsed.settings, parsed.customLayers), access);
-        return { ok: true };
     };
+    const settingsRestored = restoredRoute(settingsAutoBackup, {
+        requireLocalMatch: false, fallback: 'The restored settings backup could not be recorded.',
+    });
+    const favoritesRestored = restoredRoute(favoritesAutoBackup, {
+        requireLocalMatch: true, fallback: 'The restored favorites backup could not be recorded.',
+    });
 
     // The worker owns serialization for both manual and automatic backups; the
     // options page still owns restore validation and reversible replacement.
@@ -1751,7 +1799,11 @@ export function createGithubRoutes({
         const access = await connectedGithubClient();
         if (access.error) return { ok: false, error: access.error };
         try {
-            return { ok: true, content: await access.client.readRootFile(FAVORITE_CLIMBERS_BACKUP_PATH) };
+            return {
+                ok: true,
+                content: await access.client.readRootFile(FAVORITE_CLIMBERS_BACKUP_PATH),
+                scope: connectionScope(access),
+            };
         } catch (error) {
             return { ok: false, error: GithubErrors.publicError(error, 'The favorites backup could not be read.') };
         }
@@ -2391,6 +2443,7 @@ export function createGithubRoutes({
         GITHUB_IGNORED_LIST: extensionPage(ignoredListAction, climberPages),
         GITHUB_FAVORITES_BACKUP: extensionPage(message => backupFavorites(message), climberPages),
         GITHUB_FAVORITES_RESTORE: extensionPage(() => restoreFavorites(), climberPages),
+        GITHUB_FAVORITES_RESTORED: extensionPage(message => favoritesRestored(message), climberPages),
         GITHUB_SETTINGS_BACKUP: extensionPage(message => backupSettings(message)),
         GITHUB_SETTINGS_RESTORE: extensionPage(() => restoreSettings()),
         GITHUB_SETTINGS_RESTORED: extensionPage(message => settingsRestored(message)),

@@ -72,8 +72,10 @@ test('settings GitHub controls back up, confirm restore, and persist automatic b
                 };
                 if (message.type === 'GITHUB_SETTINGS_RESTORE') reply = {
                     ok: true,
-                    content: settingsTransfer.serialize(restored)
+                    content: settingsTransfer.serialize(restored),
+                    scope: 'fixture-scope',
                 };
+                if (message.type === 'GITHUB_SETTINGS_RESTORED') reply = { ok: true };
                 if (typeof callback === 'function') Promise.resolve().then(() => callback(reply));
                 return Promise.resolve(reply);
             };
@@ -113,7 +115,8 @@ test('settings GitHub controls back up, confirm restore, and persist automatic b
     assert.deepEqual(messages.find(message => message.type === 'GITHUB_SETTINGS_RESTORED'), {
         type: 'GITHUB_SETTINGS_RESTORED',
         content: settingsTransfer.serialize(restored),
-    }, 'an applied restore must adopt the exact GitHub text as the backup baseline');
+        scope: 'fixture-scope',
+    }, 'an applied restore must adopt the exact GitHub text and connection it read');
     assert.equal(dom.window.document.activeElement, el(dom, 'settings-backup-github-restore'));
     await waitFor(dom, () => /Newer changes need backup/.test(el(dom, 'settings-backup-github-status').textContent));
     assert.equal(el(dom, 'settings-backup-github-status').querySelector('a'), null,
@@ -123,6 +126,33 @@ test('settings GitHub controls back up, confirm restore, and persist automatic b
     auto.checked = true;
     auto.dispatchEvent(new dom.window.Event('change'));
     await waitFor(dom, () => dom.chrome._localStore.bpbDeviceSettings.settings.autoSettingsBackup === true);
+});
+
+test('a settings restore that cannot become the backup baseline says the next backup will ask', async () => {
+    const status = { connected: true, hasToken: true, repo: { owner: 'ada', name: 'peaks', fullName: 'ada/peaks' } };
+    const content = settingsTransfer.serialize(settingsTransfer.buildPayload({ theme: 'light', units: 'metric' }));
+    const dom = await loadOptions({ theme: 'dark' }, {
+        prepareChrome: (chrome: ChromeStub) => {
+            chrome.permissions = { request: async () => true, contains: async () => true, remove: async () => true };
+            chrome.runtime.sendMessage = (message: StubMessage) => {
+                if (message.type === 'GITHUB_AUTH_STATUS') return Promise.resolve(status);
+                if (message.type === 'GITHUB_SETTINGS_RESTORE') return Promise.resolve({ ok: true, content, scope: 'read-scope' });
+                if (message.type === 'GITHUB_SETTINGS_RESTORED') {
+                    return Promise.resolve({ ok: false, error: { code: 'connection-changed' } });
+                }
+                return Promise.resolve({});
+            };
+        },
+    });
+    await waitFor(dom, () => !el(dom, 'settings-backup-github-restore').disabled
+        && !el(dom, 'settings-backup-github-actions').hidden);
+    el(dom, 'settings-backup-github-restore').click();
+    await waitFor(dom, () => el(dom, 'settings-backup-confirmation').hidden === false);
+    el(dom, 'settings-backup-confirm').click();
+    await waitFor(dom, () => el(dom, 'settings-backup-confirmation').hidden);
+    assert.equal(dom.chrome._store.bpbSettings.theme, 'light', 'the restore itself still applies');
+    assert.equal(el(dom, 'status').textContent,
+        'Settings restored from ada/peaks. Back up now will ask before replacing GitHub’s copy.');
 });
 
 test('settings backup reports in-row progress before its persistent success state', async () => {

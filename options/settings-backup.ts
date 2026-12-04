@@ -23,7 +23,13 @@ interface PendingImport {
     fileContent: string | null;
     includesGithubConnection: boolean;
     requestsGarminAccess: boolean;
-    githubRestoreContent: string | null;
+    githubRestore: GithubRestoreSource | null;
+}
+
+// The GitHub text a restore read and the connection it was read through.
+interface GithubRestoreSource {
+    content: string;
+    scope: unknown;
 }
 
 interface ShowConfirmationOptions {
@@ -34,7 +40,7 @@ interface ShowConfirmationOptions {
     requestsGarminAccess?: boolean;
     customLayerCount?: number | null;
     includesPrivateMaps?: boolean;
-    githubRestoreContent?: string | null;
+    githubRestore?: GithubRestoreSource | null;
 }
 
 interface SettingsGithubStatus extends RepoStatus {
@@ -81,6 +87,7 @@ interface SettingsGithubBackupResponse extends RuntimeMessageResponse {
 
 interface SettingsGithubRestoreResponse extends RuntimeMessageResponse {
     content?: string | null;
+    scope?: unknown;
 }
 
 export interface SettingsBackupOptions {
@@ -190,7 +197,7 @@ export function initSettingsBackup({
             requestsGarminAccess = false,
             customLayerCount = null,
             includesPrivateMaps = false,
-            githubRestoreContent = null,
+            githubRestore = null,
         }: ShowConfirmationOptions = {},
     ): void => {
         pendingImport = {
@@ -200,7 +207,7 @@ export function initSettingsBackup({
             fileContent,
             includesGithubConnection,
             requestsGarminAccess,
-            githubRestoreContent,
+            githubRestore,
         };
         const restoring = returnFocus === githubRestoreEl;
         confirmationActionEl.textContent = restoring ? 'Restore' : 'Import';
@@ -344,12 +351,14 @@ export function initSettingsBackup({
             }
             // The restored GitHub copy is now this device's baseline, so the
             // next backup replaces it without asking for a review. A failure
-            // here leaves the restore applied and only keeps that review.
-            if (pending.githubRestoreContent != null) {
-                await send({ type: 'GITHUB_SETTINGS_RESTORED', content: pending.githubRestoreContent });
-            }
+            // leaves the restore applied and only keeps that review, so say so.
+            const adopted = pending.githubRestore
+                ? (await send({ type: 'GITHUB_SETTINGS_RESTORED', ...pending.githubRestore }))?.ok === true
+                : true;
             hideConfirmation();
-            flash(pending.successMessage);
+            flash(adopted
+                ? pending.successMessage
+                : `${pending.successMessage}. Back up now will ask before replacing GitHub’s copy.`);
         } catch {
             // Keep the parsed import in memory so a transient storage failure
             // can be retried without making the user select/download it again.
@@ -476,7 +485,7 @@ export function initSettingsBackup({
             `Settings restored from ${repoName()}`,
             githubRestoreEl,
             {
-                githubRestoreContent: response.content,
+                githubRestore: { content: response.content, scope: response.scope },
                 ...(parsed.customLayers ? {
                     fileContent: Transfer.serialize(Transfer.buildPayload(parsed.settings, { customLayers: parsed.customLayers })),
                     customLayerCount: parsed.customLayers.sources.length,

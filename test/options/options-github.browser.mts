@@ -93,6 +93,11 @@ test('expired manager snapshot cannot delete a newer editor save', async () => {
 test('connected GitHub actions work with ascent and TR backup off and restore with Undo', async () => {
     const original = { cid: 900002, name: 'Original Favorite', addedAt: 10, source: 'manual' };
     const restored = { cid: 900003, name: 'Restored Favorite', addedAt: 20, source: 'buddy' };
+    const restoreContent = JSON.stringify({
+        schemaVersion: 1,
+        exportedAt: '2026-07-21T12:00:00.000Z',
+        entries: [restored],
+    });
     const messages: StubMessage[] = [];
     const status = {
         enabled: true, connected: true, hasToken: true,
@@ -116,12 +121,10 @@ test('connected GitHub actions work with ascent and TR backup off and restore wi
                 };
                 if (message.type === 'GITHUB_FAVORITES_RESTORE') reply = {
                     ok: true,
-                    content: JSON.stringify({
-                        schemaVersion: 1,
-                        exportedAt: '2026-07-21T12:00:00.000Z',
-                        entries: [restored],
-                    }),
+                    content: restoreContent,
+                    scope: 'fixture-scope',
                 };
+                if (message.type === 'GITHUB_FAVORITES_RESTORED') reply = { ok: true };
                 if (typeof callback === 'function') Promise.resolve().then(() => callback(reply));
                 return Promise.resolve(reply);
             };
@@ -178,6 +181,10 @@ test('connected GitHub actions work with ascent and TR backup off and restore wi
         && el(dom, 'favorites-restore-undo').hidden === false);
     assert.equal(el(dom, 'favorites-restore-undo').hidden, false);
     assert.match(el(dom, 'favorites-restore-undo').textContent, /restored from GitHub/);
+    await waitFor(dom, () => messages.some(message => message.type === 'GITHUB_FAVORITES_RESTORED'));
+    assert.deepEqual(messages.find(message => message.type === 'GITHUB_FAVORITES_RESTORED'), {
+        type: 'GITHUB_FAVORITES_RESTORED', content: restoreContent, scope: 'fixture-scope',
+    }, 'an applied restore must clear a stale review for the exact text and connection it read');
     assert.match(el(dom, 'favorites-github-status').textContent, /Newer changes need backup/,
         'the prior commit result must not imply that a changed local list is current');
     assert.equal(el(dom, 'favorites-github-status').querySelector('a'), null);

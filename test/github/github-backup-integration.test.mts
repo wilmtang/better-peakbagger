@@ -2795,6 +2795,15 @@ test('automatic backup preserves another device and stale replacement reviews ca
     assert.equal(backend.state.commits, 1, 'an established device also preserves subsequent remote edits');
 });
 
+// Serves restore reads (the contents API) from the persistent root-file view.
+const servingContents = (backend: ReturnType<typeof rootDataBackend>): GithubEndpoint => (method, path, body) => {
+    const match = method === 'GET' ? /^\/repos\/me\/[^/]+\/contents\/([^?]+)/.exec(path) : null;
+    if (!match) return backend.handler(method, path, body);
+    const text = backend.state.contents[decodeURIComponent(match[1]!)];
+    return text === undefined ? respond(404, { message: 'Not Found' })
+        : respond(200, { type: 'file', encoding: 'base64', content: Buffer.from(text).toString('base64') });
+};
+
 test('restoring the GitHub settings backup adopts it, so the next backup needs no review', async () => {
     const backend = rootDataBackend();
     // An older or partial backup: restoring it cannot make every local value
@@ -2802,16 +2811,21 @@ test('restoring the GitHub settings backup adopts it, so the next backup needs n
     const remote = Transfer.serialize(Transfer.buildPayload({ theme: 'light' }));
     backend.state.contents['settings.json'] = remote;
     const worker = createWorker({ settings: { autoSettingsBackup: true, theme: 'dark', units: 'metric' },
-        auth: AUTH, github: backend.handler });
+        auth: AUTH, github: servingContents(backend) });
     worker.fireAlarm('bpb-settings-backup');
     await waitFor(() => worker.local.bpbSettingsBackupState?.needsReview);
 
+    const restore = await worker.send({ type: 'GITHUB_SETTINGS_RESTORE' }, EXTENSION_SENDER);
+    assert.equal(restore.content, remote);
+    assert.equal(typeof restore.scope, 'string');
     // The options page applied the restored file it read from GitHub.
     worker.sync.bpbSettings.theme = 'light';
-    assert.equal((await worker.send({ type: 'GITHUB_SETTINGS_RESTORED', content: remote }, PEAK_SENDER)).error, 'forbidden');
+    const restored = { type: 'GITHUB_SETTINGS_RESTORED', content: restore.content, scope: restore.scope };
+    assert.equal((await worker.send(restored, PEAK_SENDER)).error, 'forbidden');
     assert.equal(worker.local.bpbSettingsBackupState?.needsReview, true);
-    const adopted = await worker.send({ type: 'GITHUB_SETTINGS_RESTORED', content: remote }, EXTENSION_SENDER);
-    assert.equal(adopted.ok, true);
+    assert.equal(errorCode(await worker.send({ ...restored, scope: undefined }, EXTENSION_SENDER)), 'connection-changed');
+    assert.equal(worker.local.bpbSettingsBackupState?.needsReview, true);
+    assert.equal((await worker.send(restored, EXTENSION_SENDER)).ok, true);
     assert.equal(worker.local.bpbSettingsBackupState?.needsReview, undefined,
         'the restored device must stop reporting that GitHub has a different backup');
 
@@ -2825,12 +2839,76 @@ test('a restore adopted from a stale read still protects a newer GitHub backup',
     const backend = rootDataBackend();
     const remote = Transfer.serialize(Transfer.buildPayload({ theme: 'light' }));
     backend.state.contents['settings.json'] = remote;
-    const worker = createWorker({ settings: { theme: 'dark' }, auth: AUTH, github: backend.handler });
+    const worker = createWorker({ settings: { theme: 'dark' }, auth: AUTH, github: servingContents(backend) });
+    const restore = await worker.send({ type: 'GITHUB_SETTINGS_RESTORE' }, EXTENSION_SENDER);
     const newer = Transfer.serialize(Transfer.buildPayload({ theme: 'light', units: 'metric' }));
     backend.state.contents['settings.json'] = newer;
-    assert.equal((await worker.send({ type: 'GITHUB_SETTINGS_RESTORED', content: remote }, EXTENSION_SENDER)).ok, true);
+    assert.equal((await worker.send({ type: 'GITHUB_SETTINGS_RESTORED', content: restore.content, scope: restore.scope },
+        EXTENSION_SENDER)).ok, true);
     assert.equal(errorCode(await worker.send({ type: 'GITHUB_SETTINGS_BACKUP' }, EXTENSION_SENDER)), 'backup-review');
     assert.equal(backend.state.contents['settings.json'], newer);
-    assert.equal(errorCode(await worker.send({ type: 'GITHUB_SETTINGS_RESTORED', content: '{}' }, EXTENSION_SENDER)),
-        'backup-invalid');
+    assert.equal(errorCode(await worker.send({ type: 'GITHUB_SETTINGS_RESTORED', content: '{}', scope: restore.scope },
+        EXTENSION_SENDER)), 'backup-invalid');
+});
+
+test('a settings restore read from another repository cannot vouch for the current one', async () => {
+    const backend = rootDataBackend();
+    const remote = Transfer.serialize(Transfer.buildPayload({ theme: 'light' }));
+    backend.state.contents['settings.json'] = remote;
+    const worker = createWorker({ settings: { autoSettingsBackup: true, theme: 'dark' }, auth: AUTH,
+        github: servingContents(backend) });
+    worker.fireAlarm('bpb-settings-backup');
+    await waitFor(() => worker.local.bpbSettingsBackupState?.needsReview);
+    const restore = await worker.send({ type: 'GITHUB_SETTINGS_RESTORE' }, EXTENSION_SENDER);
+    // The user switched repositories while the restore confirmation was open.
+    worker.local.bpbGithubAuth = { ...AUTH, repo: { ...AUTH.repo, name: 'replacement' } };
+    worker.local.bpbGithubAuthEpoch = 1;
+    const adopted = await worker.send({ type: 'GITHUB_SETTINGS_RESTORED', content: restore.content, scope: restore.scope },
+        EXTENSION_SENDER);
+    assert.equal(errorCode(adopted), 'connection-changed');
+    assert.equal(worker.local.bpbSettingsBackupState?.needsReview, true,
+        'another repository must keep reporting its different backup');
+});
+
+test('recording a restored settings baseline answers storage failures in the route contract', async () => {
+    const backend = rootDataBackend();
+    backend.state.contents['settings.json'] = Transfer.serialize(Transfer.buildPayload({ theme: 'light' }));
+    let failWrites = false;
+    const worker = createWorker({ settings: { theme: 'dark' }, auth: AUTH, github: servingContents(backend),
+        localSetHook: async patch => {
+            if (failWrites && 'bpbSettingsBackupState' in patch) throw new Error('quota exceeded');
+        } });
+    const restore = await worker.send({ type: 'GITHUB_SETTINGS_RESTORE' }, EXTENSION_SENDER);
+    failWrites = true;
+    const adopted = await worker.send({ type: 'GITHUB_SETTINGS_RESTORED', content: restore.content, scope: restore.scope },
+        EXTENSION_SENDER);
+    assert.equal(adopted.ok, false);
+    assert.equal(typeof errorCode(adopted), 'string');
+});
+
+test('a favorites restore clears a stale review flag only while the list still matches GitHub', async () => {
+    const backend = rootDataBackend();
+    const remoteList = { schemaVersion: 1, entries: [{ cid: 7, name: 'Seven', addedAt: 10, source: 'manual' }] };
+    const remote = Favorites.serializeBackup(Favorites.buildBackupPayload(remoteList, { exportedAt: '2026-10-23T12:00:00Z' }));
+    backend.state.contents['favorite-climbers.json'] = remote;
+    const worker = createWorker({ settings: { autoFavoritesBackup: true }, github: servingContents(backend), local: {
+        bpbGithubAuth: structuredClone(AUTH),
+        [Favorites.FAVORITES_KEY]: { schemaVersion: 1, entries: [{ cid: 8, name: 'Eight', addedAt: 11, source: 'manual' }] },
+    } });
+    worker.fireAlarm('bpb-favorites-backup');
+    await waitFor(() => worker.local.bpbFavoritesBackupState?.needsReview);
+    const restore = await worker.send({ type: 'GITHUB_FAVORITES_RESTORE' }, EXTENSION_SENDER);
+    const restored = { type: 'GITHUB_FAVORITES_RESTORED', content: restore.content, scope: restore.scope };
+
+    assert.equal(errorCode(await worker.send(restored, EXTENSION_SENDER)), 'local-changed',
+        'a list that does not match GitHub must keep its review');
+    assert.equal(worker.local.bpbFavoritesBackupState?.needsReview, true);
+
+    // Applying the parsed backup is exactly what the restore confirmation does.
+    const parsed = Favorites.parseBackup(remote);
+    assert.ok(parsed.ok);
+    worker.local[Favorites.FAVORITES_KEY] = structuredClone(parsed.favorites);
+    assert.equal((await worker.send(restored, EXTENSION_SENDER)).ok, true);
+    assert.equal(worker.local.bpbFavoritesBackupState?.needsReview, undefined);
+    assert.equal(backend.state.commits, 0);
 });
