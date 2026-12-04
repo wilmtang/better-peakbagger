@@ -954,12 +954,22 @@ try {
         assert.equal(await page.locator('#selmap option[value="' + basemap.code + '"]').count(), 1, 'one Maptoolkit choice after the map is replaced');
         await chooseNative(); await page.waitForFunction(() => !document.querySelector<FixtureElement>('.bpb-vector-slot'));
         assert.equal(await page.evaluate(() => mapsPlaceholder.hasLayer(nativeTiles)), true, 'leaving Maptoolkit restores the replacement map’s native basemap');
+        if (!firefoxMode) {
+            // Peak, ascent and Full Screen pages embed MasterMap in an iframe, whose
+            // runtime messages Chrome reports from 'about:blank'.
+            await page.goto(`${origin}/map/BigMap.aspx?t=P`);
+            const embedded = await waitForCondition(() => page.frames().find(item => item.url().includes('MasterMap.aspx')), { description: 'embedded MasterMap frame' });
+            await embedded.locator(`#selmap option[value="${basemap.code}"]`).waitFor({ state: 'attached' });
+            await page.bringToFront(); await embedded.locator('#selmap').focus(); await page.keyboard.press('M');
+            await embedded.waitForFunction(() => document.querySelector<FixtureElement>('.bpb-vector-slot')?.style.opacity === '1');
+            assert.equal(await embedded.locator('.bpb-vector-status').evaluate(element => (element as HTMLElement).hidden), true, 'embedded Maptoolkit loads without an error');
+        }
         const cameraCases = await verifyCameraAlignment();
         const recoveryCases = await verifyProviderRecovery();
         const cooldownCases = await verifyProviderCooldown();
         assert.deepEqual(errors, []);
         summary = { verification: '2d-vector-map', hidden: true, browser: context.browser()!.version(), renderer, provider: basemap.provider,
-            cases: cases + 4 + cameraCases + recoveryCases + cooldownCases, viewports: '1280/375 × 800, light/dark, 200% CSS zoom', realExtension: !firefoxMode,
+            cases: cases + (firefoxMode ? 4 : 5) + cameraCases + recoveryCases + cooldownCases, viewports: '1280/375 × 800, light/dark, 200% CSS zoom', realExtension: !firefoxMode,
             syntheticProvider: true, loadingSuccessErrorRetryCancellation: true, stableGeometry: true, nativeMarkerInteraction: true };
     }
 } catch (error) {
