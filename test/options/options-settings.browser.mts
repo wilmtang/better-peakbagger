@@ -110,6 +110,10 @@ test('settings GitHub controls back up, confirm restore, and persist automatic b
     await waitFor(dom, () => dom.chrome._store.bpbSettings.theme === 'light');
     await waitFor(dom, () => el(dom, 'settings-backup-confirmation').hidden);
     assert.equal(dom.chrome._store.bpbSettings.units, 'metric');
+    assert.deepEqual(messages.find(message => message.type === 'GITHUB_SETTINGS_RESTORED'), {
+        type: 'GITHUB_SETTINGS_RESTORED',
+        content: settingsTransfer.serialize(restored),
+    }, 'an applied restore must adopt the exact GitHub text as the backup baseline');
     assert.equal(dom.window.document.activeElement, el(dom, 'settings-backup-github-restore'));
     await waitFor(dom, () => /Newer changes need backup/.test(el(dom, 'settings-backup-github-status').textContent));
     assert.equal(el(dom, 'settings-backup-github-status').querySelector('a'), null,

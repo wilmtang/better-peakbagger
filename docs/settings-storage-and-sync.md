@@ -277,6 +277,9 @@ now compares the remote file with the current local signature and this device's
 last acknowledged baseline. A first-seen different file or a changed remote file
 pauses for explicit replacement review. Automatic work records a review-needed
 state. Malformed/newer remote files cannot be overwritten as if they were empty.
+Applying a settings restore acknowledges the restored text as the baseline, so
+the next backup replaces it without review even when the restored local copy
+cannot match it exactly; a remote change made after that read still pauses.
 
 Review is bound to the exact local/remote signatures and connection. The queue
 rereads the relevant remote file on Git ref conflict retries and rechecks

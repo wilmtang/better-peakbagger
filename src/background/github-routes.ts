@@ -1706,6 +1706,22 @@ export function createGithubRoutes({
         }
     };
 
+    // Once the options page has applied a restored backup, that GitHub copy is
+    // this device's agreed baseline: the next backup may replace it without a
+    // review even when the restored local copy cannot match it exactly. The
+    // signature describes the text that was read, so a newer remote edit made
+    // after that read still needs review.
+    const settingsRestored = async (message: GithubRoutesMessage = {}) => {
+        const access = await connectedGithubClient();
+        if (access.error) return { ok: false, error: access.error };
+        const parsed = typeof message.content === 'string' ? Transfer.parse(message.content) : null;
+        if (!parsed?.ok) {
+            return { ok: false, error: { code: 'backup-invalid', message: 'The restored backup is invalid.' } };
+        }
+        await settingsAutoBackup.markSynced(Transfer.signature(parsed.settings, parsed.customLayers), access);
+        return { ok: true };
+    };
+
     // The worker owns serialization for both manual and automatic backups; the
     // options page still owns restore validation and reversible replacement.
     const backupFavorites = async (message: GithubRoutesMessage = {}) => {
@@ -2377,6 +2393,7 @@ export function createGithubRoutes({
         GITHUB_FAVORITES_RESTORE: extensionPage(() => restoreFavorites(), climberPages),
         GITHUB_SETTINGS_BACKUP: extensionPage(message => backupSettings(message)),
         GITHUB_SETTINGS_RESTORE: extensionPage(() => restoreSettings()),
+        GITHUB_SETTINGS_RESTORED: extensionPage(message => settingsRestored(message)),
         GITHUB_PHOTOS_STATUS: extensionPage((message, sender) => photoBackupStatus(message, sender), photoPages),
         GITHUB_PHOTOS_BACKUP: extensionPage((_message, sender) => backupPhotoLibrary({ sender }), photoPages),
         GITHUB_PHOTOS_RESTORE_PREVIEW: extensionPage((message, sender) => previewPhotoLibraryRestore(message, sender), photoPages),

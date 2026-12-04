@@ -23,6 +23,7 @@ interface PendingImport {
     fileContent: string | null;
     includesGithubConnection: boolean;
     requestsGarminAccess: boolean;
+    githubRestoreContent: string | null;
 }
 
 interface ShowConfirmationOptions {
@@ -33,6 +34,7 @@ interface ShowConfirmationOptions {
     requestsGarminAccess?: boolean;
     customLayerCount?: number | null;
     includesPrivateMaps?: boolean;
+    githubRestoreContent?: string | null;
 }
 
 interface SettingsGithubStatus extends RepoStatus {
@@ -188,6 +190,7 @@ export function initSettingsBackup({
             requestsGarminAccess = false,
             customLayerCount = null,
             includesPrivateMaps = false,
+            githubRestoreContent = null,
         }: ShowConfirmationOptions = {},
     ): void => {
         pendingImport = {
@@ -197,6 +200,7 @@ export function initSettingsBackup({
             fileContent,
             includesGithubConnection,
             requestsGarminAccess,
+            githubRestoreContent,
         };
         const restoring = returnFocus === githubRestoreEl;
         confirmationActionEl.textContent = restoring ? 'Restore' : 'Import';
@@ -338,6 +342,12 @@ export function initSettingsBackup({
             } else {
                 await save(pending.settings as SettingsPatch);
             }
+            // The restored GitHub copy is now this device's baseline, so the
+            // next backup replaces it without asking for a review. A failure
+            // here leaves the restore applied and only keeps that review.
+            if (pending.githubRestoreContent != null) {
+                await send({ type: 'GITHUB_SETTINGS_RESTORED', content: pending.githubRestoreContent });
+            }
             hideConfirmation();
             flash(pending.successMessage);
         } catch {
@@ -465,10 +475,13 @@ export function initSettingsBackup({
             parsed.settings,
             `Settings restored from ${repoName()}`,
             githubRestoreEl,
-            parsed.customLayers ? {
-                fileContent: Transfer.serialize(Transfer.buildPayload(parsed.settings, { customLayers: parsed.customLayers })),
-                customLayerCount: parsed.customLayers.sources.length,
-            } : {},
+            {
+                githubRestoreContent: response.content,
+                ...(parsed.customLayers ? {
+                    fileContent: Transfer.serialize(Transfer.buildPayload(parsed.settings, { customLayers: parsed.customLayers })),
+                    customLayerCount: parsed.customLayers.sources.length,
+                } : {}),
+            },
         );
     }));
 

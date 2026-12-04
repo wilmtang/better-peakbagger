@@ -2794,3 +2794,43 @@ test('automatic backup preserves another device and stale replacement reviews ca
     assert.equal(backend.state.contents['settings.json'], original);
     assert.equal(backend.state.commits, 1, 'an established device also preserves subsequent remote edits');
 });
+
+test('restoring the GitHub settings backup adopts it, so the next backup needs no review', async () => {
+    const backend = rootDataBackend();
+    // An older or partial backup: restoring it cannot make every local value
+    // match, so the restored device's copy still differs from GitHub's.
+    const remote = Transfer.serialize(Transfer.buildPayload({ theme: 'light' }));
+    backend.state.contents['settings.json'] = remote;
+    const worker = createWorker({ settings: { autoSettingsBackup: true, theme: 'dark', units: 'metric' },
+        auth: AUTH, github: backend.handler });
+    worker.fireAlarm('bpb-settings-backup');
+    await waitFor(() => worker.local.bpbSettingsBackupState?.needsReview);
+
+    // The options page applied the restored file it read from GitHub.
+    worker.sync.bpbSettings.theme = 'light';
+    assert.equal((await worker.send({ type: 'GITHUB_SETTINGS_RESTORED', content: remote }, PEAK_SENDER)).error, 'forbidden');
+    assert.equal(worker.local.bpbSettingsBackupState?.needsReview, true);
+    const adopted = await worker.send({ type: 'GITHUB_SETTINGS_RESTORED', content: remote }, EXTENSION_SENDER);
+    assert.equal(adopted.ok, true);
+    assert.equal(worker.local.bpbSettingsBackupState?.needsReview, undefined,
+        'the restored device must stop reporting that GitHub has a different backup');
+
+    const backup = await worker.send({ type: 'GITHUB_SETTINGS_BACKUP' }, EXTENSION_SENDER);
+    assert.equal(backup.ok, true, 'backing up right after a restore must not ask to replace what was restored');
+    assert.equal(backend.state.commits, 1);
+    assert.equal(JSON.parse(backend.state.contents['settings.json']).settings.units, 'metric');
+});
+
+test('a restore adopted from a stale read still protects a newer GitHub backup', async () => {
+    const backend = rootDataBackend();
+    const remote = Transfer.serialize(Transfer.buildPayload({ theme: 'light' }));
+    backend.state.contents['settings.json'] = remote;
+    const worker = createWorker({ settings: { theme: 'dark' }, auth: AUTH, github: backend.handler });
+    const newer = Transfer.serialize(Transfer.buildPayload({ theme: 'light', units: 'metric' }));
+    backend.state.contents['settings.json'] = newer;
+    assert.equal((await worker.send({ type: 'GITHUB_SETTINGS_RESTORED', content: remote }, EXTENSION_SENDER)).ok, true);
+    assert.equal(errorCode(await worker.send({ type: 'GITHUB_SETTINGS_BACKUP' }, EXTENSION_SENDER)), 'backup-review');
+    assert.equal(backend.state.contents['settings.json'], newer);
+    assert.equal(errorCode(await worker.send({ type: 'GITHUB_SETTINGS_RESTORED', content: '{}' }, EXTENSION_SENDER)),
+        'backup-invalid');
+});

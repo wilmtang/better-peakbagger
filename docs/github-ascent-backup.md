@@ -591,6 +591,7 @@ disclosure.
 | `GITHUB_FAVORITES_RESTORE` | Extension options page | Extension origin; auth/repo; fixed `favorite-climbers.json` path | File text or `null`, never token |
 | `GITHUB_SETTINGS_BACKUP` | Extension options page | Extension origin; auth/repo; worker reads settings through the shared schema and exports known keys only; fixed `settings.json` path | Commit metadata, never token |
 | `GITHUB_SETTINGS_RESTORE` | Extension options page | Extension origin; auth/repo; fixed `settings.json` path | File text or `null`, never token |
+| `GITHUB_SETTINGS_RESTORED` | Extension options page | Extension origin; auth/repo; strict parse of the restored `settings.json` text after the page applied it | Records that text's signature as the backup baseline and clears review; success/error only |
 | `SETTINGS_FILE_EXPORT` | Exact packaged Settings page | Exact extension protocol/host/path; authoritative settings/API-key reads; GitHub auth is read only when the message carries the explicit opt-in | JSON file text; contains the token only for that opted-in manual download |
 | `SETTINGS_FILE_IMPORT` | Exact packaged Settings page | Exact extension protocol/host/path; strict schema and credential parsing; included GitHub token/repository and the authenticated account are validated live before transactional replacement | Success/error only; imported token is not echoed |
 | `GITHUB_PHOTOS_STATUS` | Exact packaged photo page | Extension origin/path; current repository and setting | Connection, automatic toggle, and matching backup state; never token or secret |
