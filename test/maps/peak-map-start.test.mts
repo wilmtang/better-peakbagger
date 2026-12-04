@@ -19,6 +19,7 @@ const point = { lat: 46.378333, lon: 13.836667 };
 test('the time zone or its link picks the bundled start summit', () => {
     assert.deepEqual(zoneStart('Europe/Ljubljana', startZones), { point, source: 'zone', name: 'Triglav' });
     assert.equal(zoneStart('America/Denver', startZones)?.name, 'Mount Elbert');
+    assert.equal(zoneStart('Asia/Tokyo', startZones)?.name, 'Mount Fuji');
     assert.equal(zoneStart('Asia/Katmandu', startZones)?.name, 'Mount Everest', 'a legacy link resolves to its zone');
     assert.equal(zoneStart('US/Mountain', startZones)?.name, 'Mount Elbert');
     assert.equal(zoneStart('Europe/Oslo', startZones), null, 'a zone with no summit inside the radius has no entry');

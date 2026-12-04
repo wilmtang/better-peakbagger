@@ -74,6 +74,7 @@ test('the shipped snapshot finds distant, accented, localized, numeric and missp
         ['Tahoma', 'Mount Rainier'], ['雷尼爾山', 'Mount Rainier'], ['珠穆朗玛峰', 'Mount Everest'], ['सगरमाथा', 'Mount Everest'],
         ['K2', 'K2'], ['Aconcagua', 'Aconcagua'], ['Aoraki', 'Aoraki / Mount Cook'], ['Djebel Chelia', 'Djebel Chélia'],
         ['Mont Blanc', 'Mont Blanc'], ['Denali', 'Denali'], ['13,762', 'Peak 13,762'], ['Peak 13,762', 'Peak 13,762'], ['Bainier', 'Mount Rainier'], ['Rainer', 'Mount Rainier'],
+        ['Mount Fuji', 'Mount Fuji'], ['富士山', 'Mount Fuji'], ['Fujiyama', 'Mount Fuji'],
     ];
     for (const [name, expected] of samples) {
         const shown = lookup({ name }, null, null).slice(0, 5).map(hit => hit.name);

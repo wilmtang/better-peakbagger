@@ -27,10 +27,16 @@ test('refresh rejects ambiguous IDs and Earth coordinates and keeps optional qua
         exportRow(6, '6', 1, '', 0, 0).replace('Point(', '<http://www.wikidata.org/entity/Q111> Point('),
         exportRow(7, '7', 2, '', 0, 0),
         exportRow(7, '8', 2, '', 0, 0),
+        // Two items share an ID: dropped unless the ID pins one of them.
+        exportRow(9, '9', 3, '', 0, 0),
+        exportRow(10, '9', 3, '', 0, 0),
+        exportRow(11397889, '10882', 4, '', 0, 0),
+        exportRow(39231, '10882', 4, '3776', 11573, 17),
     ].join('\n'), '2026-11-29');
     assert.deepEqual(result.peaks, [
         [-4, 'Q4', 'Peak', 51, -179, 30.48, null, true],
         [2296, 'Q1', 'Peak', 51, 178, null, null, false],
+        [10882, 'Q39231', 'Peak', 51, 4, 3776, null, false],
     ]);
     assert.throws(() => buildPeakCatalog(header + '\ntruncated', '2026-11-29'), /Incomplete/);
     assert.throws(() => buildPeakCatalog(header, '2026-02-31'), /date/);
@@ -58,7 +64,8 @@ test('viewport retains the most prominent mapped peaks when capped', () => {
 test('checked-in catalog maps known IDs and contains worldwide peaks', async () => {
     const catalog = readPeakCatalog(JSON.parse(await readFile(new URL('../../src/maps/standalone/peak-catalog.json', import.meta.url), 'utf8')));
     assert.ok(catalog.size >= 5000);
-    for (const [id, item, latitude, longitude] of [[2296, 'Q194057', 46.8517, -121.7603], [10640, 'Q513', 27.9881, 86.925]] as const) {
+    for (const [id, item, latitude, longitude] of [[2296, 'Q194057', 46.8517, -121.7603], [10640, 'Q513', 27.9881, 86.925],
+        [10882, 'Q39231', 35.3606, 138.7275]] as const) {
         const rows = catalog.inView({ west: longitude - .02, east: longitude + .02, south: latitude - .02, north: latitude + .02 });
         assert.equal(rows?.peaks.find(peak => peak.id === id)?.item, item);
     }

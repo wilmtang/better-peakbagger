@@ -14,6 +14,14 @@ const QUERY = `SELECT ?item ?peak ?point ?label ?height ?heightUnit ?country ?pr
   OPTIONAL { ?item wdt:P17 ?country }
   OPTIONAL { ?item p:P2660 [ a wikibase:BestRank ; psv:P2660 [ wikibase:quantityAmount ?prominence ; wikibase:quantityUnit ?prominenceUnit ] ] }
 }`;
+// Peakbagger IDs that Wikidata gives to more than one item, mapped to the item
+// the catalog keeps. Unlisted shared IDs are dropped as ambiguous. Every entry
+// needs a reason.
+export const SHARED_ID_ITEMS: ReadonlyMap<number, string> = new Map([
+    // Mount Fuji and its summit, Kengamine Peak (Q11397889, 15 m away), share
+    // 10882; the mountain carries the name and the elevation.
+    [10882, 'Q39231'],
+]);
 const HEADER = '?item\t?peak\t?point\t?label\t?height\t?heightUnit\t?country\t?prominence\t?prominenceUnit';
 const WKT = /^"Point\((-?\d+(?:\.\d+)?) (-?\d+(?:\.\d+)?)\)"\^\^<http:\/\/www\.opengis\.net\/ont\/geosparql#wktLiteral>$/;
 const entity = (value: string) => /^<http:\/\/www\.wikidata\.org\/entity\/(Q[1-9]\d{0,11})>$/.exec(value)?.[1] ?? '';
@@ -66,7 +74,9 @@ export function buildPeakCatalog(tsv: string, date: string) {
     const peaks: CatalogRow[] = [];
     for (const [item, group] of groups) {
         const id = single(group.ids), coord = single(group.coordinates), name = single(group.names);
-        if (id === null || owners.get(id)?.size !== 1 || !coord || !name) continue;
+        if (id === null || !coord || !name) continue;
+        const owner = owners.get(id)!;
+        if (owner.size !== 1 && !(SHARED_ID_ITEMS.get(id) === item)) continue;
         const [latitude, longitude] = coord.split(',').map(Number);
         const height = single(group.heights), prominence = single(group.prominences);
         const row = readCatalogRow([id, item, name, latitude, round(longitude, 1e6),

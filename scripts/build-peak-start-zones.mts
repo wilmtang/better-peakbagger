@@ -20,6 +20,9 @@ export const START_OVERRIDES: Readonly<Record<string, number | null>> = {
     // Wikidata gives Tre Cime di Lavaredo (Italy, 181 km away) a prominence equal
     // to its 2,999 m height, so it outranks Triglav, 64 km from Ljubljana.
     'Europe/Ljubljana': 10160,
+    // Wikidata records no prominence for Mount Fuji (100 km from Tokyo), so
+    // the rule cannot see it and picks Mount Kita, 136 km away.
+    'Asia/Tokyo': 10882,
 };
 
 export interface TzCity { zone: string; lat: number; lon: number }

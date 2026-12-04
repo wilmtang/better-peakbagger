@@ -1687,6 +1687,7 @@ export default defineDomSuite({ name: 'standalone peak map', cases: [
     ...atDefaultStart([realLocation, locationTiming, locationBlocked, locationUnsupported, locateOnMap]),
     zoneStartCase('America/Denver', 'Mount Elbert', 5736),
     zoneStartCase('Europe/Ljubljana', 'Triglav', 10160),
+    zoneStartCase('Asia/Tokyo', 'Mount Fuji', 10882),
     // Firefox's automation refuses link names such as Asia/Katmandu as an
     // override, so pass the canonical zone. Chrome's Intl still reports ICU's
     // legacy Asia/Katmandu for it, which exercises the link table.

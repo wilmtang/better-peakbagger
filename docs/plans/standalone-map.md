@@ -62,6 +62,7 @@ work; feature follow-ups stay in this plan.
   - [Starting location Phase 1 results](#starting-location-phase-1-results)
   - [Starting location Phase 2 results](#starting-location-phase-2-results)
   - [Starting location Locate results](#starting-location-locate-results)
+  - [Starting location Mount Fuji results](#starting-location-mount-fuji-results)
   - [Starting location verification](#starting-location-verification)
   - [Starting location owner decisions](#starting-location-owner-decisions)
 
@@ -1714,7 +1715,7 @@ incorporated below). Phase 0's probes ran 2026-12-02 (Chrome) and 2026-12-03
 extension's tab page without a manifest permission. Phase 1 (time-zone start)
 and Phase 2 (location start) are implemented and reviewed (2026-12-03); see
 their results below. Of the Phase 3 follow-ups, the **Locate** control is
-done; a remembered last view and Mount Fuji remain.
+done, and so is Mount Fuji; a remembered last view remains.
 
 ### Starting location goal
 
@@ -1821,8 +1822,8 @@ highest summit *inside* each zone's raster area gave more coverage in the
 review's measurement (213 zones), and it keeps Mount Rainier for Los Angeles.
 It was set aside because of its coarse borders (Kebnekaise lands in
 `Europe/Oslo`) and its picks in remote or disputed areas (Kolkata → Namcha
-Barwa). Mount Fuji is missing from the bundled catalog, so Tokyo gets Mount
-Kita. That is a catalog follow-up, not a start-table rule.
+Barwa). Mount Fuji was missing from the bundled catalog, so Tokyo got Mount
+Kita; see [Mount Fuji results](#starting-location-mount-fuji-results).
 
 ### With location: your area
 
@@ -1976,7 +1977,8 @@ location start does not change search results.
      owner chooses precise location. **Done 2026-12-03** as **Go to my
      location**; see [Locate results](#starting-location-locate-results);
    - a remembered last view (see the owner decisions below);
-   - adding Mount Fuji to the catalog.
+   - adding Mount Fuji to the catalog. **Done 2026-12-03**; see
+     [Mount Fuji results](#starting-location-mount-fuji-results).
 
 ### Phase 0 results (2026-12-02)
 
@@ -2248,6 +2250,46 @@ finishes the levelling instead of freezing the map partway round, which a
 plain jump did).
 Screenshots on the hardware renderer at 1280×800, 390×790 dark, 900×330 and
 900×290.
+
+### Starting location Mount Fuji results
+
+**Why it was missing** (checked 2026-12-03). Wikidata gives Peakbagger ID
+10882 to two items: Mount Fuji (Q39231) and its summit, Kengamine Peak
+(Q11397889, 15 m away). `refresh-peak-catalog.mts` drops an ID that more than
+one item claims, so neither reached the catalog.
+
+**Change:**
+
+- **Catalog builder.** `SHARED_ID_ITEMS` pins a shared ID to one item, with a
+  reason per entry; other shared IDs are still dropped. 10882 keeps Mount Fuji
+  (Q39231), which carries the name and the search aliases.
+- **Bundled data.** Mount Fuji's catalog row and search row (Fujiyama, 富士山,
+  Fuji-san and 21 more aliases) were built by the refresh scripts' own
+  builders from a 2026-12-03 query of that one item and inserted in ID order.
+  The rest of both files stays at the 2026-11-29 snapshot; the next full
+  refresh produces the same row from the pin.
+- **Start table.** Wikidata records no prominence for Q39231, so the 1,000 m
+  rule cannot see it. A reviewed override, `Asia/Tokyo` → 10882, replaces
+  Mount Kita (136 km from Tokyo's zone.tab point) with Mount Fuji (98 km). No
+  other zone changed.
+
+**Data notes.** Q39231's height is 3,777.24 m in Wikidata; the surveyed
+figure is 3,776.24 m, and the summit item says 3,776 m. The catalog keeps
+Wikidata's value; correcting it upstream fixes the next refresh.
+
+**Shared IDs elsewhere.** On 2026-12-03, 58 Peakbagger IDs had more than one
+Wikidata item with coordinates. Most are a mountain and its highest summit, and
+some are well known: Kilimanjaro and Uhuru Peak, Mount Kenya and Batian,
+Marmolada and Punta Penia, Stromboli, and Jade Dragon Snow Mountain. All are
+still dropped. Each pin needs a review of which item's name, coordinates and
+height to keep.
+
+**Checks.** Unit tests: the builder keeps a pinned shared ID and drops an
+unpinned one; the checked-in catalog maps 10882 to Q39231; the shipped search
+finds Mount Fuji by "Mount Fuji", 富士山 and Fujiyama; `Asia/Tokyo` starts at
+Mount Fuji; the committed start table is a fresh build. DOM tier, Chrome and
+Firefox: the `Asia/Tokyo` time zone opens the start card and the map at Mount
+Fuji.
 
 ### Starting location verification
 
