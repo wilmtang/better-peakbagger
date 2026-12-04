@@ -85,6 +85,13 @@ import { pageLifecycle as PageLifecycle } from '../ui/page-lifecycle.ts';
     let mapResizeObserver: PageOwned = null;
     let mapGeneration = 0;
     let retryTimer: PageOwned = null;
+    // Peakbagger swaps basemaps with `map.off(); map.remove(); LeafletInit()`
+    // inside the same window, which strips our layer listeners and fires no
+    // frame event. Map discovery announces both halves on the map's window.
+    // `mapsPlaceholder` still names the removed map until LeafletInit returns,
+    // so a removed map must never be bound again.
+    const removedMaps = new WeakSet<object>();
+    let mapEventWin: PageOwned = null;
 
     // Peakbagger colors each group-map track to tell climbers apart. Read that
     // native color as #rrggbb so the 3D view can keep tracks distinct; #rgb and
@@ -268,7 +275,7 @@ import { pageLifecycle as PageLifecycle } from '../ui/page-lifecycle.ts';
             if (!L || typeof L.Map !== 'function') continue;
             for (const map of [win.mapsPlaceholder, win.map]) {
                 if (map && typeof map.eachLayer === 'function' && typeof map.on === 'function'
-                    && map instanceof L.Map) return { win, map };
+                    && map instanceof L.Map && !removedMaps.has(map)) return { win, map };
             }
         }
         return null;
@@ -303,6 +310,7 @@ import { pageLifecycle as PageLifecycle } from '../ui/page-lifecycle.ts';
             };
             activeMap.on('layeradd', activeMapHandlers.layeradd);
             activeMap.on('layerremove', activeMapHandlers.layerremove);
+            watchMapReplacement(activeMapWin);
         }
         applyAllStyles();
         updateTerrainToggle();
@@ -785,7 +793,44 @@ import { pageLifecycle as PageLifecycle } from '../ui/page-lifecycle.ts';
         }, BIND_RETRY_MS);
     };
 
+    // Let go of the removed map at once, then poll until `mapsPlaceholder`
+    // names its replacement; the ready event usually rebinds sooner.
+    const mapRemoved = (event: Event) => {
+        const map = (event as CustomEvent).detail?.map;
+        if (!map || typeof map !== 'object') return;
+        removedMaps.add(map);
+        if (map !== activeMap) return;
+        releaseActiveMap();
+        scheduleTerrainToggle();
+        startBinding();
+    };
+    const mapReady = (event: Event) => {
+        const map = (event as CustomEvent).detail?.map;
+        if (!map || map === activeMap || removedMaps.has(map)) return;
+        if (bindMap()) stopBinding();
+    };
+    const unwatchMapReplacement = () => {
+        if (!mapEventWin) return;
+        try {
+            mapEventWin.removeEventListener('bpb-map-removed', mapRemoved);
+            mapEventWin.removeEventListener('bpb-map-ready', mapReady);
+        } catch (error) { /* The old frame window may already be discarded. */ }
+        mapEventWin = null;
+    };
+    const watchMapReplacement = (win: PageOwned) => {
+        if (win === mapEventWin) return;
+        unwatchMapReplacement();
+        try {
+            win.addEventListener('bpb-map-removed', mapRemoved);
+            win.addEventListener('bpb-map-ready', mapReady);
+            mapEventWin = win;
+        } catch (error) { /* A frame that refuses listeners stays on the frame lifecycle. */ }
+    };
+
     const resetFrameState = () => {
+        // A reloaded frame keeps its WindowProxy but drops listeners added to
+        // the old document's window, so always re-add them on the next bind.
+        unwatchMapReplacement();
         stopBinding();
         terrainConsentPending = false;
         terrainPrefetchAt = 0;
@@ -818,6 +863,7 @@ import { pageLifecycle as PageLifecycle } from '../ui/page-lifecycle.ts';
             window.removeEventListener('scroll', repositionTerrain, true);
             stopBinding();
             if (terrainCoordinator?.isOpen()) terrainCoordinator.reset();
+            unwatchMapReplacement();
             releaseActiveMap();
             frameLifecycle.dispose();
         },
