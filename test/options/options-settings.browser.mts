@@ -128,7 +128,7 @@ test('settings GitHub controls back up, confirm restore, and persist automatic b
     await waitFor(dom, () => dom.chrome._localStore.bpbDeviceSettings.settings.autoSettingsBackup === true);
 });
 
-test('a settings restore that cannot become the backup baseline says the next backup will ask', async () => {
+test('a settings restore that cannot become the backup baseline says the next backup may ask', async () => {
     const status = { connected: true, hasToken: true, repo: { owner: 'ada', name: 'peaks', fullName: 'ada/peaks' } };
     const content = settingsTransfer.serialize(settingsTransfer.buildPayload({ theme: 'light', units: 'metric' }));
     const dom = await loadOptions({ theme: 'dark' }, {
@@ -152,7 +152,7 @@ test('a settings restore that cannot become the backup baseline says the next ba
     await waitFor(dom, () => el(dom, 'settings-backup-confirmation').hidden);
     assert.equal(dom.chrome._store.bpbSettings.theme, 'light', 'the restore itself still applies');
     assert.equal(el(dom, 'status').textContent,
-        'Settings restored from ada/peaks. Back up now will ask before replacing GitHub’s copy.');
+        'Settings restored from ada/peaks. Back up now may ask before replacing GitHub’s copy.');
 });
 
 test('settings backup reports in-row progress before its persistent success state', async () => {

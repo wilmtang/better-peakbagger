@@ -358,7 +358,7 @@ export function initSettingsBackup({
             hideConfirmation();
             flash(adopted
                 ? pending.successMessage
-                : `${pending.successMessage}. Back up now will ask before replacing GitHub’s copy.`);
+                : `${pending.successMessage}. Back up now may ask before replacing GitHub’s copy.`);
         } catch {
             // Keep the parsed import in memory so a transient storage failure
             // can be retried without making the user select/download it again.

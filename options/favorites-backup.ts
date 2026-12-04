@@ -254,7 +254,13 @@ export const initFavoritesBackup = ({
         return response;
     };
 
-    const beginReplacement = async (next: FavoriteClimbersList, expectedSignature: string): Promise<boolean> => {
+    // onKept runs once the Undo window closes with the replacement still in
+    // place; an Undo or a later replacement cancels it.
+    const beginReplacement = async (
+        next: FavoriteClimbersList,
+        expectedSignature: string,
+        onKept: () => void = () => {},
+    ): Promise<boolean> => {
         const superseded = pendingUndo;
         const record: PendingUndo = { snapshot: favorites, timer: undefined, appliedSignature: undefined };
         try {
@@ -269,7 +275,10 @@ export const initFavoritesBackup = ({
         }
         if (superseded) globalThis.clearTimeout(superseded.timer);
         record.timer = globalThis.setTimeout(() => {
-            if (pendingUndo === record) pendingUndo = null;
+            if (pendingUndo === record) {
+                pendingUndo = null;
+                onKept();
+            }
             renderUndo();
         }, UNDO_MS);
         pendingUndo = record;
@@ -374,7 +383,11 @@ export const initFavoritesBackup = ({
         }
         const { replacement, repo, source, favoritesSignature } = pending;
         setConfirmBusy(true);
-        void beginReplacement(replacement, favoritesSignature)
+        // Adopt GitHub's copy only once the restore is kept. Adopting it while
+        // Undo is still possible would let an undone list replace GitHub's
+        // copy without review. The worker also refuses a list edited since.
+        const adopt = () => { void send({ type: 'GITHUB_FAVORITES_RESTORED', ...source }); };
+        void beginReplacement(replacement, favoritesSignature, adopt)
             .then(changed => {
                 // Clear busy before moving focus: a disabled button cannot hold
                 // it, so on a failed write the retry target would be skipped.
@@ -382,10 +395,6 @@ export const initFavoritesBackup = ({
                 if (changed) {
                     dismissConfirmation({ restoreFocus: confirmationEl.contains(document.activeElement) });
                     flash(`Favorites restored from ${repo}`);
-                    // The list now matches GitHub's copy, so a review flag
-                    // raised by an earlier automatic backup no longer applies.
-                    // A failure leaves the flag until the next backup.
-                    void send({ type: 'GITHUB_FAVORITES_RESTORED', ...source });
                 }
             })
             .finally(() => setConfirmBusy(false));

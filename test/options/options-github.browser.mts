@@ -90,6 +90,32 @@ test('expired manager snapshot cannot delete a newer editor save', async () => {
     assert.equal(chrome._localStore[key].deletedGeneration, undefined);
 });
 
+// Holds the favorites restore's 6-second Undo window so a test can close it
+// on demand; clearTimeout (Undo, or a newer replacement) still cancels it.
+const holdUndoWindows = () => {
+    const pending = new Map<number, () => void>();
+    return {
+        prepareWindow: (window: Window & typeof globalThis) => {
+            const { setTimeout: set, clearTimeout: clear } = window;
+            window.setTimeout = ((handler: () => void, ms?: number, ...rest: unknown[]) => {
+                if (ms !== 6000) return set(handler, ms, ...rest);
+                const id = set(() => {}, 2 ** 31 - 1);
+                pending.set(id, handler);
+                return id;
+            }) as typeof window.setTimeout;
+            window.clearTimeout = ((id?: number) => {
+                if (id !== undefined) pending.delete(id);
+                clear(id);
+            }) as typeof window.clearTimeout;
+        },
+        closeAll: () => {
+            const handlers = [...pending.values()];
+            pending.clear();
+            handlers.forEach(handler => handler());
+        },
+    };
+};
+
 test('connected GitHub actions work with ascent and TR backup off and restore with Undo', async () => {
     const original = { cid: 900002, name: 'Original Favorite', addedAt: 10, source: 'manual' };
     const restored = { cid: 900003, name: 'Restored Favorite', addedAt: 20, source: 'buddy' };
@@ -103,8 +129,10 @@ test('connected GitHub actions work with ascent and TR backup off and restore wi
         enabled: true, connected: true, hasToken: true,
         repo: { owner: 'ada', name: 'peaks', fullName: 'ada/peaks' },
     };
+    const undoWindows = holdUndoWindows();
     const dom = await loadOptions({ favoritesSource: 'custom', enableGithubBackup: false, autoFavoritesBackup: false }, {
         local: { [favoriteKey]: favoriteStore([original]) },
+        prepareWindow: undoWindows.prepareWindow,
         prepareChrome: (chrome: ChromeStub) => {
             chrome.permissions = { request: async () => true, contains: async () => true, remove: async () => true };
             chrome.runtime.sendMessage = (message: StubMessage, callback?: unknown) => {
@@ -181,16 +209,31 @@ test('connected GitHub actions work with ascent and TR backup off and restore wi
         && el(dom, 'favorites-restore-undo').hidden === false);
     assert.equal(el(dom, 'favorites-restore-undo').hidden, false);
     assert.match(el(dom, 'favorites-restore-undo').textContent, /restored from GitHub/);
-    await waitFor(dom, () => messages.some(message => message.type === 'GITHUB_FAVORITES_RESTORED'));
-    assert.deepEqual(messages.find(message => message.type === 'GITHUB_FAVORITES_RESTORED'), {
-        type: 'GITHUB_FAVORITES_RESTORED', content: restoreContent, scope: 'fixture-scope',
-    }, 'an applied restore must clear a stale review for the exact text and connection it read');
     assert.match(el(dom, 'favorites-github-status').textContent, /Newer changes need backup/,
         'the prior commit result must not imply that a changed local list is current');
     assert.equal(el(dom, 'favorites-github-status').querySelector('a'), null);
 
     el(dom, 'favorites-restore-undo-button').click();
     await waitFor(dom, () => dom.chrome._localStore[favoriteKey]?.entries?.[0]?.cid === original.cid);
+    undoWindows.closeAll();
+    await new Promise(resolve => dom.window.setTimeout(resolve, 20));
+    assert.equal(messages.some(message => message.type === 'GITHUB_FAVORITES_RESTORED'), false,
+        'an undone restore must not adopt GitHub\'s copy, or the undone list could replace it without review');
+
+    // A restore that is kept through the Undo window adopts GitHub's copy.
+    el(dom, 'favorites-restore').click();
+    await waitFor(dom, () => el(dom, 'favorites-restore-confirmation').hidden === false);
+    el(dom, 'favorites-restore-confirm').click();
+    await waitFor(dom, () => dom.chrome._localStore[favoriteKey]?.entries?.[0]?.cid === restored.cid
+        && el(dom, 'favorites-restore-undo').hidden === false);
+    assert.equal(messages.some(message => message.type === 'GITHUB_FAVORITES_RESTORED'), false,
+        'adoption waits until Undo is no longer possible');
+    undoWindows.closeAll();
+    await waitFor(dom, () => messages.some(message => message.type === 'GITHUB_FAVORITES_RESTORED'));
+    assert.deepEqual(messages.find(message => message.type === 'GITHUB_FAVORITES_RESTORED'), {
+        type: 'GITHUB_FAVORITES_RESTORED', content: restoreContent, scope: 'fixture-scope',
+    }, 'a kept restore clears a stale review for the exact text and connection it read');
+    assert.equal(el(dom, 'favorites-restore-undo').hidden, true);
 });
 
 test('a failed favorites restore retries the reviewed backup without downloading it again', async () => {

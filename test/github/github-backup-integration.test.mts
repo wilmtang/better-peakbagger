@@ -2860,12 +2860,15 @@ test('a settings restore read from another repository cannot vouch for the curre
     worker.fireAlarm('bpb-settings-backup');
     await waitFor(() => worker.local.bpbSettingsBackupState?.needsReview);
     const restore = await worker.send({ type: 'GITHUB_SETTINGS_RESTORE' }, EXTENSION_SENDER);
+    const restored = { type: 'GITHUB_SETTINGS_RESTORED', content: restore.content, scope: restore.scope };
+    // A reconnect to the same repository while the confirmation was open.
+    worker.local.bpbGithubAuthEpoch = 1;
+    assert.equal(errorCode(await worker.send(restored, EXTENSION_SENDER)), 'connection-changed');
+    assert.equal(worker.local.bpbSettingsBackupState?.needsReview, true);
     // The user switched repositories while the restore confirmation was open.
     worker.local.bpbGithubAuth = { ...AUTH, repo: { ...AUTH.repo, name: 'replacement' } };
-    worker.local.bpbGithubAuthEpoch = 1;
-    const adopted = await worker.send({ type: 'GITHUB_SETTINGS_RESTORED', content: restore.content, scope: restore.scope },
-        EXTENSION_SENDER);
-    assert.equal(errorCode(adopted), 'connection-changed');
+    worker.local.bpbGithubAuthEpoch = 2;
+    assert.equal(errorCode(await worker.send(restored, EXTENSION_SENDER)), 'connection-changed');
     assert.equal(worker.local.bpbSettingsBackupState?.needsReview, true,
         'another repository must keep reporting its different backup');
 });
@@ -2882,8 +2885,9 @@ test('recording a restored settings baseline answers storage failures in the rou
     failWrites = true;
     const adopted = await worker.send({ type: 'GITHUB_SETTINGS_RESTORED', content: restore.content, scope: restore.scope },
         EXTENSION_SENDER);
-    assert.equal(adopted.ok, false);
+    assert.equal(adopted.ok, false, 'a storage failure answers { ok: false } instead of rejecting the route');
     assert.equal(typeof errorCode(adopted), 'string');
+    assert.equal(worker.local.bpbSettingsBackupState, undefined, 'no baseline was recorded');
 });
 
 test('a favorites restore clears a stale review flag only while the list still matches GitHub', async () => {
@@ -2899,6 +2903,8 @@ test('a favorites restore clears a stale review flag only while the list still m
     await waitFor(() => worker.local.bpbFavoritesBackupState?.needsReview);
     const restore = await worker.send({ type: 'GITHUB_FAVORITES_RESTORE' }, EXTENSION_SENDER);
     const restored = { type: 'GITHUB_FAVORITES_RESTORED', content: restore.content, scope: restore.scope };
+    assert.equal((await worker.send(restored, PEAK_SENDER)).error, 'forbidden');
+    assert.equal(errorCode(await worker.send({ ...restored, scope: undefined }, EXTENSION_SENDER)), 'connection-changed');
 
     assert.equal(errorCode(await worker.send(restored, EXTENSION_SENDER)), 'local-changed',
         'a list that does not match GitHub must keep its review');
