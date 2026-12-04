@@ -266,3 +266,21 @@ test('overlays survive Peakbagger’s native basemap switch and still credit the
     } finally { owner.dispose(); }
     assert.equal(credits.size, 0, 'disposal withdraws every overlay credit');
 });
+
+test('an overlay someone else took off the map is drawn again on the next update', async t => {
+    stubImageBitmap(t, async () => ({ width: 256, height: 256, close() {} }));
+    const { Layer, map, layers } = leafletLikeMap();
+    const document = { createElement: () => ({ getContext: () => ({ clearRect() {}, drawImage() {} }) }) };
+    const win = { document, addEventListener() {}, removeEventListener() {},
+        fetch: async () => new Response(new Uint8Array([1]), { headers: { 'content-type': 'image/png' } }), L: { GridLayer: gridLayer(Layer) } };
+    const owner = createLeafletOverlays({ win: overlayWindow(win), map: overlayMap(map) });
+    try {
+        owner.set('slope', { enabled: true, opacity: 60 });
+        owner.scenes([{ id: 'scene_new', bounds: [-122, 46, -121, 47] }], 60);
+        for (const layer of [...layers]) map.removeLayer(layer);
+        owner.set('slope', { enabled: true, opacity: 40 });
+        owner.scenes([{ id: 'scene_new', bounds: [-122, 46, -121, 47] }], 60);
+        assert.deepEqual([...layers].map(layer => [layer.options.pane, layer.options.opacity]).sort(),
+            [['bpb-overlay-sentinel', .6], ['bpb-overlay-slope', .4]], 'detached overlays are mounted again, not merely restyled');
+    } finally { owner.dispose(); }
+});
