@@ -3813,10 +3813,13 @@ type DraftMap = Record<string, DraftRecord>;
         await ensurePeakbaggerRequestsAllowed();
         // Like acquirePeakbaggerPage: sleeping tabs cannot run the page helper,
         // and trying one costs a failed injection. Try the tab in view first.
-        const candidates = (await ext.tabs.query({})).filter(tab => canonicalPeakbaggerTab(tab) && (tabId === null || tab.id === tabId)
+        const open = (await ext.tabs.query({})).filter(tab => tabId === null || tab.id === tabId);
+        const candidates = open.filter(tab => canonicalPeakbaggerTab(tab)
             && !tab.discarded && !(tab as Tab & { frozen?: boolean }).frozen && tab.status !== 'unloaded')
             .sort((left, right) => Number(right.active === true) - Number(left.active === true));
-        let failure: unknown;
+        // Why no tab could be used, most specific first, so the inbox can say
+        // what to do instead of a generic "open Peakbagger".
+        let failure: unknown, reason: 'peakbagger-climber' | 'peakbagger-signed-out' | null = null;
         for (const tab of candidates) {
             const candidateTabId = tab.id as number;
             try {
@@ -3826,12 +3829,18 @@ type DraftMap = Record<string, DraftRecord>;
                 );
                 const cid = await peakbaggerLogin({ request, signal });
                 if (cid && (!expectedCid || String(cid) === String(expectedCid))) return { cid, request, tabId: candidateTabId };
+                if (cid) reason = 'peakbagger-climber';
+                else reason ||= 'peakbagger-signed-out';
             } catch (error) {
                 failure = error;
                 if (['cloudflare', 'rate-limit'].includes((error as WorkerError).code as string)) throw error;
             }
         }
-        throw failure || new GarminError('peakbagger');
+        if (reason) throw new GarminError(reason);
+        if (failure) throw failure;
+        // Summit lookup runs through the www page helper only (see the
+        // peakbagger-host refusal for ascent forms); a bare-host tab cannot serve it.
+        throw new GarminError(open.some(tab => isPeakbaggerUrl(tab.url) && !canonicalPeakbaggerTab(tab)) ? 'peakbagger-host' : 'peakbagger');
     };
     const garminImports = createGarminImports({
         ext, settings: Settings, binding: garminBinding,
@@ -4170,9 +4179,19 @@ type DraftMap = Record<string, DraftRecord>;
     const resumeGarminOnVisit = async (tabId: number) => {
         if (!globalThis.indexedDB) return;
         const tab = await ext.tabs.get(tabId);
-        if (!tab.active || tab.status !== 'complete' || !canonicalPeakbaggerTab(tab)) return;
-        await garminImports.peakbaggerVisited(tabId);
+        if (!tab.active || tab.status !== 'complete' || !isPeakbaggerUrl(tab.url)) return;
+        // A bare-host page cannot run the check itself: resume through any www
+        // tab, or record that Peakbagger must be opened on www.
+        await garminImports.peakbaggerVisited(canonicalPeakbaggerTab(tab) ? tabId : null);
     };
+    // Returning to a window whose Peakbagger tab is already in view is a visit too.
+    ext.windows?.onFocusChanged?.addListener(windowId => {
+        if (!(windowId >= 0)) return; // WINDOW_ID_NONE: focus left the browser
+        runDetachedCleanup('Garmin queue on Peakbagger window focus', async () => {
+            const tab = (await ext.tabs.query({ active: true, windowId })).find(candidate => candidate.active);
+            if (tab && Number.isInteger(tab.id)) await resumeGarminOnVisit(tab.id as number);
+        });
+    });
     ext.tabs.onActivated?.addListener(({ tabId }) => {
         runDetachedCleanup('Garmin queue on Peakbagger visit', () => resumeGarminOnVisit(tabId));
         rememberRecentHelperEvent(recentHelperActivations, tabId, true);

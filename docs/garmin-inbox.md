@@ -63,13 +63,22 @@ types automatically; choose **Check full history** to find older activities now.
 
 Garmin discovery continues on your chosen schedule. New activities wait locally
 if Peakbagger is closed, signed out, rate limited or asking for a human check.
-The inbox shows how many activities are waiting for peak checks; the info button
-beside **Open Peakbagger to resume** gives the short reason. Open a
-Peakbagger tab and complete any check or sign-in: returning to a loaded
-Peakbagger page resumes the queue automatically, including in Manual only mode.
+The inbox shows how many activities are waiting for peak checks, and its status
+line names what Peakbagger needs: a sign-in, the climber this inbox uses, the
+`www.peakbagger.com` address (peak checks cannot run from `peakbagger.com`), a
+human check, or a cooldown. The info button beside **Open Peakbagger to resume**
+explains why a Peakbagger tab must be open. Open a Peakbagger tab and complete
+any check or sign-in: returning to a loaded Peakbagger page, or to a window
+showing one, resumes the queue automatically, including in Manual only mode.
 This prepares activities already discovered; it does not scan Garmin history.
-Rate-limit cooldowns still apply. No tabs open automatically and ready drafts
-are not prepared again.
+A rate-limit cooldown resumes on its own when it ends if a Peakbagger tab is
+open. No tabs open automatically and ready drafts are not prepared again.
+
+A peak check that runs out of time is retried at once by **Check now**, or by a
+Peakbagger visit after ten minutes, then after an hour; after a third timeout it
+waits for **Refresh from Garmin** in its review. A route Peakbagger can never
+check (too large, too many waypoints) says so and is not retried until Refresh,
+or until a waypoint setting changes.
 
 ## Review and recover
 

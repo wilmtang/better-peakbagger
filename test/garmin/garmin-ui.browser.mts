@@ -165,6 +165,20 @@ test('inbox identifies queued activities and preserves them during a human check
     } finally { dom.window.close(); }
 });
 
+test('inbox names what Peakbagger needs before peak checks can resume', async () => {
+    for (const [code, expected] of [['peakbagger-host', /www\.peakbagger\.com/], ['peakbagger-signed-out', /Sign in to Peakbagger/],
+        ['peakbagger-climber', /different climber/]] as const) {
+        const dom = fixtureDom(inboxHtml, { url: 'https://www.peakbagger.com/options/inbox.html', runScripts: 'outside-only' });
+        dom.window.chrome = { runtime: { sendMessage: async () => ({ ok: true, configured: true, enabled: true,
+            queued: 1, peakbaggerBlocked: { code }, history: [], items: [{ id: '1', phase: 'waiting', summary: { date: '2026-10-23', type: 'hiking' } }] }) },
+        storage: { local: { get: async () => ({}) }, sync: { get: async () => ({}) }, onChanged: { addListener() {}, removeListener() {} } } };
+        try {
+            dom.window.eval(inboxSource); await tick();
+            assert.match(dom.window.document.querySelector('#inbox-status').textContent, expected, code);
+        } finally { dom.window.close(); }
+    }
+});
+
 test('a bookmarked inbox stays hidden while disabled and does not poll its data', async () => {
     const dom = fixtureDom(inboxHtml, { url: 'https://www.peakbagger.com/options/inbox.html', runScripts: 'outside-only' });
     let messages = 0;

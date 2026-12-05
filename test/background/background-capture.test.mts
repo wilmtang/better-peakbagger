@@ -21,7 +21,7 @@ const workerBundle = await fs.readFile(new URL('../../dist/background.js', impor
 type Values = Record<string, unknown>;
 type Message = Values & { type: string };
 type Sender = Values & { url?: string; tab?: { id: number; windowId?: number } };
-type Tab = { id: number; url?: string; pendingUrl?: string; windowId?: number; active?: boolean; status?: string };
+type Tab = { id: number; url?: string; pendingUrl?: string; windowId?: number; active?: boolean; status?: string; discarded?: boolean };
 type TabCreation = { url: string; windowId?: number; active?: boolean };
 type TabPatch = Partial<Tab>;
 type Badge = { tabId?: number; text?: string; color?: string | number[] };
@@ -197,6 +197,7 @@ const createHarness = ({ peakXml = null, captureResult = null, ownershipResult =
     const tabRemoved = event<TabRemoveListener>();
     const tabUpdated = event<TabUpdateListener>();
     const tabActivated = event<TabActivateListener>();
+    const windowFocused = event<(windowId: number) => void>();
     const alarmEvent = event<AlarmListener>();
     const grouped: ({ tabIds: number[] })[] = [];
     const groupUpdates: ([number, Values])[] = [];
@@ -550,6 +551,7 @@ const createHarness = ({ peakXml = null, captureResult = null, ownershipResult =
                 windowUpdates.push([windowId, structuredClone(patch)]);
                 return { id: windowId, ...structuredClone(patch) };
             },
+            onFocusChanged: windowFocused,
         },
         permissions: { contains: async () => true },
         alarms: { create: () => {}, clear: async () => {}, onAlarm: alarmEvent }
@@ -629,7 +631,7 @@ const createHarness = ({ peakXml = null, captureResult = null, ownershipResult =
         payloadSetCalls: () => payloadSetCalls,
         payloadRemoveCalls: () => payloadRemoveCalls,
         sessionSetPatches,
-        loggedErrors, loggedDiagnostics, faults, tabRemoved, tabUpdated, tabActivated, alarmEvent,
+        loggedErrors, loggedDiagnostics, faults, tabRemoved, tabUpdated, tabActivated, windowFocused, alarmEvent,
     };
 };
 
@@ -4524,6 +4526,61 @@ test('a completed active Peakbagger visit wakes the durable Garmin queue without
     assert.equal(h.tabs.size, beforeTabs, 'resuming must reuse the visited page');
     assert.equal(h.windowCreates.length, 0);
     await store.close();
+});
+
+test('a bare-host Peakbagger visit or a focused Peakbagger window wakes the Garmin queue', async () => {
+    for (const trigger of ['bare-host', 'window-focus'] as const) {
+        const database = new IDBFactory();
+        const h = createHarness({ garminDatabase: database });
+        const store = createGarminStore<GarminImportState>(database);
+        await store.mutate(state => {
+            state.connection = { owner: '1234', cid: '77', key: 'fictional-key-for-queue-test', enabled: true };
+            state.peakbaggerBlocked = { code: 'peakbagger', retryAt: 0 };
+            state.items['123'] = { id: '123', phase: 'waiting', summary: { type: 'hiking' } } as GarminItem;
+        });
+        const tab = { id: 42, windowId: 3, active: true, status: 'complete',
+            url: trigger === 'bare-host' ? 'https://peakbagger.com/Default.aspx' : 'https://www.peakbagger.com/Default.aspx' };
+        h.tabs.set(tab.id, tab);
+        if (trigger === 'bare-host') h.tabActivated.listeners[0]({ tabId: 42 });
+        else {
+            h.windowFocused.listeners[0](-1);
+            await new Promise(resolve => setTimeout(resolve, 10));
+            assert.equal(h.fetchCalls.filter(url => url.includes('personal.connectapi')).length, 0, 'focus leaving the browser is not a visit');
+            h.windowFocused.listeners[0](3);
+        }
+        await waitForCondition(() => h.fetchCalls.some(url => url.includes('personal.connectapi')));
+        assert.equal(h.windowCreates.length, 0, trigger);
+        await store.close();
+    }
+});
+
+test('Garmin binding says why no open Peakbagger tab could check peaks', async () => {
+    const cases = [
+        { reason: 'peakbagger-host', url: 'https://peakbagger.com/Default.aspx' },
+        { reason: 'peakbagger', discarded: true },
+        { reason: 'peakbagger-climber', loginHtml: '<div>Logged in: Someone Else | <a href="climber/climber.aspx?cid=88">My Home Page</a></div>' },
+        { reason: 'peakbagger-signed-out', loginHtml: '<form><input id="PasswordText"><input id="LoginButton"></form>' },
+    ];
+    for (const { reason, url, loginHtml, discarded } of cases as { reason: string; url?: string; loginHtml?: string; discarded?: boolean }[]) {
+        const database = new IDBFactory();
+        const tabs = new Map<number, Tab>([
+            // A sleeping www tab is not a reason to ask for www.
+            [5, { id: 5, windowId: 9, url: url || 'https://www.peakbagger.com/Default.aspx', active: true, status: 'complete', discarded: !!discarded }],
+            [9, { id: 9, windowId: 9, url: 'chrome-extension://test-extension/options/inbox.html', active: false, status: 'complete' }],
+        ]);
+        const h = createHarness({ garminDatabase: database, browserTabs: tabs, ...(loginHtml ? { loginHtml } : {}) });
+        const store = createGarminStore<GarminImportState>(database);
+        await store.mutate(state => {
+            state.connection = { owner: '1234', cid: '77', key: 'fictional-key-for-binding-test', enabled: true };
+            state.items['123'] = { id: '123', cid: '77', owner: '1234', saved: [], phase: 'ready',
+                analysis: { matches: [{ id: 7, name: 'Test Peak', classification: 'strong' }], route: [], waypoints: [] } } as unknown as GarminItem;
+        });
+        const reply = await h.send({ type: 'GARMIN_OPEN_DRAFTS', id: '123', tabId: 9, selectedIds: [7] },
+            { tab: { id: 9 }, url: 'chrome-extension://test-extension/options/inbox.html' });
+        assert.equal(reply.ok, false, reason);
+        assert.equal(reply.error.code, reason);
+        await store.close();
+    }
 });
 
 const garminInboxHarness = async () => {

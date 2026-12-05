@@ -278,9 +278,14 @@ async function refresh(initial = false) {
     // off the info button before the button is hidden.
     if (!queued) { if (document.activeElement === $('#inbox-why-peakbagger')) $('#inbox-check').focus(); setWhyPeakbagger(false); }
     $('#inbox-resume-peaks').hidden = !queued; $('#inbox-resume').hidden = !queued;
-    const peakbaggerMessage = current.peakbaggerBlocked?.code === 'cloudflare'
-        ? 'Peakbagger needs a human check. Your activities are queued safely.'
-        : current.peakbaggerBlocked?.code === 'rate-limit' ? 'Peakbagger asked us to wait. Your activities are queued safely.' : null;
+    // Name what Peakbagger needs; the generic block keeps the queue line's hint.
+    const peakbaggerMessage = ({
+        cloudflare: 'Peakbagger needs a human check. Your activities are queued safely.',
+        'rate-limit': 'Peakbagger asked us to wait. Your activities are queued safely.',
+        'peakbagger-host': 'Peak checks need www.peakbagger.com. Open Peakbagger there to resume.',
+        'peakbagger-signed-out': 'Sign in to Peakbagger to resume peak checks.',
+        'peakbagger-climber': 'Peakbagger is signed in as a different climber. Sign in as the climber this inbox uses to resume.',
+    } as Record<string, string>)[current.peakbaggerBlocked?.code as string] ?? null;
     if (!statusError) $('#inbox-status').textContent = dismissal?.text || current.error?.message || peakbaggerMessage || (current.checking ? 'Checking Garmin… Your drafts remain ready to review.'
         : current.lastCheck ? `Last checked ${new Date(current.lastCheck).toLocaleString()}${current.historyIncomplete ? ' · History check in progress' : ''}` : current.enabled ? 'Ready to check Garmin.' : 'Connect Garmin in Settings.');
     $('#inbox-update-key').hidden = !current.error || !['key-rejected', 'permission'].includes(current.error.code as string);

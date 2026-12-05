@@ -566,3 +566,200 @@ test('matching Garmin subjects preserve known ownership on empty accounts and re
         assert.equal((await h.store.read()).connection?.key, 'replacement-key');
     } finally { await h.store.close(); }
 });
+
+const captureFailure = (code: string) => Object.assign(new Error(code), { code });
+
+test('a timed-out summit lookup retries on Check now at once and on a visit after a short wait', async () => {
+    let now = Date.now(), failing = true;
+    const h = await setup({ clock: () => now, prefs: { garminCheckHours: 0 }, prepare: async () => {
+        if (failing) throw captureFailure('capture-timeout');
+        return { analysis: { matches: [match] } };
+    } });
+    try {
+        await h.imports.check();
+        const failed = (await h.store.read()).items['12'];
+        assert.equal(failed.phase, 'error');
+        assert.match(String(failed.error), /Check now/);
+        assert.equal((await h.imports.snapshot()).queued, 1, 'a timeout still waits for a peak check');
+        failing = false;
+        await h.imports.peakbaggerVisited(42);
+        assert.equal((await h.store.read()).items['12'].phase, 'error', 'a visit right after the timeout does not retry it');
+        assert.equal((await send(h.imports, { type: 'GARMIN_CHECK' }, sender)).ok, true);
+        await h.imports.check();
+        assert.equal((await h.store.read()).items['12'].phase, 'ready', 'Check now retries the timed-out lookup');
+
+        failing = true;
+        await h.store.mutate(state => { Object.assign(state.items['12'], { phase: 'waiting', analysis: null, retryAt: 0 }); });
+        await h.imports.peakbaggerVisited(42);
+        assert.equal((await h.store.read()).items['12'].phase, 'error');
+        failing = false; now += 10 * 60000 + 1;
+        await h.imports.peakbaggerVisited(42);
+        assert.equal((await h.store.read()).items['12'].phase, 'ready', 'a later visit retries the timed-out lookup');
+    } finally { await h.store.close(); }
+});
+
+test('a route Peakbagger can never check is not retried or counted as waiting until Refresh', async () => {
+    let failing = true;
+    const h = await setup({ prefs: { garminCheckHours: 0 }, prepare: async () => {
+        h.counts.preparations++;
+        if (failing) throw captureFailure('gpx-too-large');
+        return { analysis: { matches: [match] } };
+    } });
+    try {
+        await h.imports.check();
+        const failed = (await h.store.read()).items['12'];
+        assert.equal(failed.phase, 'error'); assert.equal(failed.permanent, true);
+        assert.match(String(failed.error), /^This GPX is too large\. /);
+        assert.doesNotMatch(String(failed.error), /Open Peakbagger/);
+        assert.equal((await h.imports.snapshot()).queued, 0);
+        const attempts = h.counts.preparations;
+        await send(h.imports, { type: 'GARMIN_CHECK' }, sender); await h.imports.check();
+        await h.imports.peakbaggerVisited(42);
+        assert.equal(h.counts.preparations, attempts, 'neither Check now nor a visit repeats a permanent failure');
+        failing = false;
+        assert.equal((await send(h.imports, { type: 'GARMIN_RETRY', id: '12' }, sender)).ok, true);
+        await h.imports.check();
+        const refreshed = (await h.store.read()).items['12'];
+        assert.equal(refreshed.phase, 'ready'); assert.equal(refreshed.permanent, undefined);
+    } finally { await h.store.close(); }
+});
+
+test('the reason Peakbagger could not be used is kept for the inbox', async () => {
+    for (const code of ['peakbagger-host', 'peakbagger-signed-out', 'peakbagger-climber']) {
+        const h = await setup({ binding: async () => { throw new GarminError(code); } });
+        try {
+            await h.imports.check();
+            assert.equal((await h.store.read()).peakbaggerBlocked?.code, code);
+        } finally { await h.store.close(); }
+    }
+    const h = await setup({ binding: async () => { throw captureFailure('peakbagger-page-connect-failed'); } });
+    try {
+        await h.imports.check();
+        assert.equal((await h.store.read()).peakbaggerBlocked?.code, 'peakbagger', 'other failures keep the generic block');
+    } finally { await h.store.close(); }
+});
+
+test('a visit arriving during a visit runs once more instead of being merged', async () => {
+    const entered = deferred<void>(), release = deferred<void>();
+    let bindings = 0;
+    const h = await setup({ binding: async (_cid, options) => {
+        bindings++;
+        if (bindings === 1) throw new GarminError('peakbagger-signed-out');
+        if (bindings === 2) { entered.resolve(); await release.promise; throw captureFailure('peakbagger-page-connect-failed'); }
+        assert.equal(options.tabId, 43, 'the later visit names its own tab');
+        return { cid: '456' };
+    } });
+    try {
+        await h.imports.check();
+        const first = h.imports.peakbaggerVisited(42);
+        await entered.promise;
+        const second = h.imports.peakbaggerVisited(43);
+        release.resolve(); await Promise.all([first, second]);
+        assert.equal(bindings, 3);
+        assert.equal((await h.store.read()).items['12'].phase, 'ready');
+        assert.equal((await h.store.read()).peakbaggerBlocked, null);
+    } finally { release.resolve(); await h.store.close(); }
+});
+
+test('a Peakbagger cooldown resumes peak checks on its own once it ends', async () => {
+    let now = Date.now(), limited = true;
+    const h = await setup({ clock: () => now, prefs: { garminCheckHours: 0 }, binding: async () => {
+        if (limited) throw Object.assign(new Error('limited'), { code: 'rate-limit', retryAt: now + 5 * 60000 });
+        return { cid: '456' };
+    } });
+    try {
+        await h.imports.check();
+        const retryAt = required((await h.store.read()).peakbaggerBlocked).retryAt;
+        assert.equal(h.alarms.get('bpb-garmin-check')?.when, retryAt, 'Manual only mode still wakes when the cooldown ends');
+        limited = false; now = retryAt + 1;
+        await h.imports.check(false, true);
+        assert.equal((await h.store.read()).items['12'].phase, 'ready');
+        assert.equal(h.alarms.size, 0);
+    } finally { await h.store.close(); }
+});
+
+test('a visit that reaches Garmin clears an earlier Garmin outage', async () => {
+    const h = await setup({ binding: async () => { throw new GarminError('peakbagger'); } });
+    try {
+        await h.imports.check();
+        await h.store.mutate(state => { state.error = { code: 'offline', message: new GarminError('offline').message }; });
+        await h.imports.peakbaggerVisited(42);
+        assert.equal((await h.store.read()).error, null);
+        await h.store.mutate(state => { state.error = { code: 'capacity', message: 'full' }; });
+        await h.imports.peakbaggerVisited(42);
+        assert.equal((await h.store.read()).error?.code, 'capacity', 'a visit does not clear errors it did not resolve');
+    } finally { await h.store.close(); }
+});
+
+test('repeated summit lookup timeouts back off and then wait for Refresh', async () => {
+    let now = Date.now();
+    const h = await setup({ clock: () => now, prefs: { garminCheckHours: 0 }, prepare: async () => {
+        h.counts.preparations++; throw captureFailure('capture-timeout');
+    } });
+    try {
+        await h.imports.check();
+        assert.equal(required((await h.store.read()).items['12'].retryAt) - now, 10 * 60000);
+        now += 10 * 60000 + 1; await h.imports.peakbaggerVisited(42);
+        assert.equal(required((await h.store.read()).items['12'].retryAt) - now, 3600000, 'the second timeout waits an hour');
+        now += 3600000 + 1; await h.imports.peakbaggerVisited(42);
+        const stopped = (await h.store.read()).items['12'];
+        assert.equal(stopped.permanent, true);
+        assert.match(String(stopped.error), /Refresh from Garmin/);
+        const attempts = h.counts.preparations;
+        now += 86400000; await h.imports.peakbaggerVisited(42); await send(h.imports, { type: 'GARMIN_CHECK' }, sender); await h.imports.check();
+        assert.equal(h.counts.preparations, attempts, 'a route that keeps timing out is not retried automatically');
+        await send(h.imports, { type: 'GARMIN_RETRY', id: '12' }, sender); await h.imports.check();
+        assert.equal(required((await h.store.read()).items['12'].retryAt) - now, 10 * 60000, 'Refresh starts the backoff again');
+    } finally { await h.store.close(); }
+});
+
+test('a cooldown that has passed does not keep the alarm firing every minute', async () => {
+    let now = Date.now(), owners = 0;
+    const h = await setup({ clock: () => now, prefs: { garminCheckHours: 0 }, api: { owner: async () => {
+        if (++owners > 1) throw new GarminError('offline'); return '123';
+    } } });
+    try {
+        await h.store.mutate(state => {
+            state.items['12'] = { id: '12', owner: '123', cid: '456', phase: 'waiting', saved: [], summary: { type: 'hiking' } } as InboxItem;
+            state.peakbaggerBlocked = { code: 'rate-limit', retryAt: now + 60000 };
+        });
+        await h.imports.reconcile();
+        assert.equal(h.alarms.get('bpb-garmin-check')?.when, now + 60000);
+        now += 60001;
+        await h.imports.check(false, true);
+        assert.equal(h.alarms.size, 0, 'Manual only mode waits for a visit once the cooldown alarm has run');
+    } finally { await h.store.close(); }
+});
+
+test('Check now queued behind a check keeps its Garmin listing when a visit queues after it', async () => {
+    const started = deferred<void>(), hold = deferred<void>();
+    let lists = 0;
+    const h = await setup({ api: { list: async () => {
+        if (++lists === 1) { started.resolve(); await hold.promise; }
+        return [];
+    } } });
+    try {
+        const first = h.imports.check(); await started.promise;
+        const manual = send(h.imports, { type: 'GARMIN_CHECK' }, sender);
+        await manual;
+        const visit = h.imports.check(false, false, { prepareOnly: true, resume: true, tabId: 42 });
+        hold.resolve(); await Promise.all([first, visit]);
+        assert(lists >= 3, `the queued Check now must still list Garmin (lists: ${lists})`);
+    } finally { hold.resolve(); await h.store.close(); }
+});
+
+test('changing waypoint retention lets a route that was too large be checked again', async () => {
+    const h = await setup({ prefs: { garminCheckHours: 0 } });
+    try {
+        await h.store.mutate(state => {
+            state.items['12'] = { id: '12', owner: '123', cid: '456', phase: 'error', saved: [], permanent: true, retryAt: Date.now() + 3600000,
+                summary: { type: 'hiking' } } as InboxItem;
+        });
+        await h.imports.settingsChanged();
+        h.prefs.retainWaypoints = !h.prefs.retainWaypoints;
+        await h.imports.settingsChanged();
+        assert.equal((await h.store.read()).items['12'].permanent, undefined);
+        await h.imports.peakbaggerVisited(42);
+        assert.equal((await h.store.read()).items['12'].phase, 'ready');
+    } finally { await h.store.close(); }
+});

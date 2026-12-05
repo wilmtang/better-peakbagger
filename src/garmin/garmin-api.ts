@@ -21,6 +21,9 @@ export class GarminError extends Error {
             cancelled: 'Garmin checking was cancelled.',
             capacity: 'Your activity inbox is full. Review or remove activities to make room.',
             peakbagger: 'Open Peakbagger, sign in to your selected climber, then try again.',
+            'peakbagger-host': 'Peak checks need www.peakbagger.com. Open Peakbagger there, then try again.',
+            'peakbagger-signed-out': 'Sign in to Peakbagger, then try again.',
+            'peakbagger-climber': 'Peakbagger is signed in as a different climber. Sign in as the climber this inbox uses, then try again.',
             handoff: 'Review the previous draft forms and saved ascents before continuing. Your activity stays in the inbox.',
             duplicate: 'This activity is already in your import history. Review it in the activity inbox.',
         } as Record<string, string>)[code] || 'Garmin could not be checked. Try again.');

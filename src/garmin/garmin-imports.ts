@@ -7,6 +7,7 @@ import { decodeGarminRecording } from './fit-activity.ts';
 import { createPackagedPageMatcher } from '../background/sender-policy.ts';
 import { settingsSchema as Schema } from '../settings/settings-schema.ts';
 import { publicErrors as PublicErrors } from '../background/public-errors.ts';
+import { captureErrorPolicy } from '../capture/capture-error-policy.ts';
 
 type GarminExt = typeof chrome;
 type GarminPreferences = typeof Schema.DEFAULTS;
@@ -21,6 +22,11 @@ interface GarminItem {
     summary: { id?: string; name?: string; date?: string; type?: string; owner?: string | null; localStart?: string; utcStart?: string };
     analysis?: RouteAnalysis | null; error?: string | null; handoff?: { jobId?: string; tabId?: number; phase?: string } | null;
     revision?: number; retryAt?: number; undoUntil?: number; previousPhase?: string;
+    // A peak check that would fail the same way every time (an oversized route).
+    // Only Refresh from Garmin tries it again.
+    permanent?: boolean;
+    // Summit lookups for this activity that ran out of time in a row.
+    timeouts?: number;
 }
 interface GarminReceipt {
     owner?: string | null; cid?: string | null; date?: string; dismissed?: boolean; complete?: boolean;
@@ -56,7 +62,7 @@ interface GarminService {
     recording(id: string, owner?: string | null): Promise<ArrayBuffer>;
 }
 interface BindingContext { cid: string; [key: string]: unknown }
-interface CheckOptions { prepareOnly?: boolean; resume?: boolean; tabId?: number | null }
+interface CheckOptions { prepareOnly?: boolean; resume?: boolean; tabId?: number | null; manual?: boolean }
 interface GarminMessage { type: string; id: string; key: string; full?: boolean; deleteData?: boolean; tabId?: number; selectedIds?: unknown[]; includeTimestampsOnce?: boolean }
 interface CaptureJob { id: string; activityId: string; cid: string; selectedIds: (string | number)[] }
 interface GarminImportDependencies {
@@ -69,6 +75,13 @@ interface GarminImportDependencies {
     clock?: () => number; date?: () => string;
 }
 const failureCode = (error: unknown) => (error as { code?: string } | null)?.code;
+// Why peak checks are paused, as the inbox explains it. Anything else is the
+// generic "open Peakbagger" block.
+const PEAKBAGGER_BLOCKS = ['cloudflare', 'rate-limit', 'peakbagger-host', 'peakbagger-signed-out', 'peakbagger-climber'];
+// A summit lookup that ran out of time may succeed on a less busy try: retry
+// after 10 minutes, then an hour, then stop until Refresh, so a route that
+// always times out does not keep loading Peakbagger.
+const TIMEOUT_RETRY_MS = [10 * 60000, 3600000];
 
 export const GARMIN_ALARM = 'bpb-garmin-check';
 // The stored "walking" preference remains compatible with existing installations.
@@ -94,13 +107,18 @@ export function createGarminImports({ ext, settings, store: durableStore = creat
     const trusted = createPackagedPageMatcher(ext, ['options/options.html', 'options/inbox.html']);
     const popup = createPackagedPageMatcher(ext, ['popup/popup.html']);
     let visiting: Promise<void> | null = null; let running: Promise<void> | null = null; let queuedFull: Promise<void> | null = null;
-    let queuedResume: Promise<void> | null = null; let controller: AbortController | null = null; let opening: Promise<{ ok: boolean; tabId?: number }> | null = null;
+    let queuedResume: Promise<void> | null = null; let queuedResumeOptions: CheckOptions = {}; let controller: AbortController | null = null; let opening: Promise<{ ok: boolean; tabId?: number }> | null = null;
     let client: GarminService | null = null; let clientEpoch = -1;
     let publicCache: { revision: number; items: unknown[]; history: { id: string; complete: boolean; dismissed: boolean; date: string; undoUntil: number }[] } | null = null;
     let connectionAttempt: AbortController | null = null;
     const mutateEpoch = <Result>(epoch: number, mutate: (state: GarminState) => Result) => store.mutate(state => {
         if (state.epoch !== epoch) throw new GarminError('cancelled'); return mutate(state);
     });
+    // An item a check may prepare: queued, or a failed check whose retry is due.
+    // Check now (manual) retries a failed check at once; a permanent failure
+    // waits for Refresh from Garmin.
+    const preparable = (item: GarminItem, manual = false) => !item.handoff && ['waiting', 'error'].includes(item.phase)
+        && !item.permanent && (!(item.retryAt! > clock()) || (manual && item.phase === 'error'));
     const api = (state: GarminState) => {
         if (clientEpoch !== state.epoch) { client = clientFactory({ key: state.connection!.key, signal: controller?.signal }); clientEpoch = state.epoch; }
         return client!;
@@ -120,9 +138,16 @@ export function createGarminImports({ ext, settings, store: durableStore = creat
         if (!prefs.enableGarminInbox || !state.connection?.key || state.error?.code === 'key-rejected' || !await permission()
             || (state.error?.code === 'capacity' && !state.preparePending)) return;
         const continuing = state.scan || (state.preparePending && !state.peakbaggerBlocked);
-        if (!continuing && !prefs.garminCheckHours) return;
-        const due = continuing ? Math.max(clock() + 60000, state.retryAt || 0) : Math.max(clock() + 60000, state.lastCheck + prefs.garminCheckHours * 3600000, state.retryAt || 0);
-        await ext.alarms.create(GARMIN_ALARM, { when: due });
+        // A Peakbagger cooldown ends on its own: resume then, through an open
+        // Peakbagger tab, rather than waiting for the next visit.
+        // Only while the cooldown is still running: once it has passed, the alarm
+        // at its end has had its turn and the normal schedule or a visit resumes.
+        const cooldown = (state.peakbaggerBlocked?.retryAt || 0) > clock() && Object.values(state.items).some(item => preparable(item))
+            ? Math.max(clock() + 60000, state.peakbaggerBlocked!.retryAt, state.retryAt || 0) : Infinity;
+        if (!continuing && !prefs.garminCheckHours && cooldown === Infinity) return;
+        const scheduled = continuing ? Math.max(clock() + 60000, state.retryAt || 0)
+            : prefs.garminCheckHours ? Math.max(clock() + 60000, state.lastCheck + prefs.garminCheckHours * 3600000, state.retryAt || 0) : Infinity;
+        await ext.alarms.create(GARMIN_ALARM, { when: Math.min(scheduled, cooldown) });
     };
     const settingsChanged = async () => {
         const prefs = await settings.requireCurrent();
@@ -134,6 +159,10 @@ export function createGarminImports({ ext, settings, store: durableStore = creat
                 current.epoch++;
                 current.featureEnabled = prefs.enableGarminInbox;
                 if (current.scope !== scope) { current.lastFull = 0; current.scan = null; }
+                // Dropping waypoints can make a route with too many of them checkable.
+                if (current.privacy !== JSON.stringify([prefs.removeGpxTimestamps, prefs.retainWaypoints])) {
+                    for (const item of Object.values(current.items)) if (item.permanent) { delete item.permanent; item.retryAt = 0; }
+                }
                 current.scope = scope; current.privacy = JSON.stringify([prefs.removeGpxTimestamps, prefs.retainWaypoints]);
                 for (const item of Object.values(current.items)) {
                     if (!item.analysis) continue;
@@ -246,7 +275,7 @@ export function createGarminImports({ ext, settings, store: durableStore = creat
             nextCheck: prefs.garminCheckHours ? Math.max(meta.retryAt || 0, meta.lastCheck + prefs.garminCheckHours * 3600000) : null,
             manual: prefs.garminCheckHours === 0, ...(includeItems ? { items: publicCache!.items, history: publicCache!.history.map(item => ({ ...item, undoAvailable: item.undoUntil > clock() })) } : {}) };
     };
-    const runCheck = async (full: boolean, continuation = false, { prepareOnly = false, resume = false, tabId = null }: CheckOptions = {}) => {
+    const runCheck = async (full: boolean, continuation = false, { prepareOnly = false, resume = false, tabId = null, manual = false }: CheckOptions = {}) => {
         controller = new AbortController(); clientEpoch = -1;
         let state = await store.read();
         if (Object.values(state.items).some(undoExpired)) {
@@ -263,6 +292,13 @@ export function createGarminImports({ ext, settings, store: durableStore = creat
         if (!connection.owner && account.owner) {
             connection.owner = account.owner;
             await mutateEpoch(epoch, current => { current.connection!.owner = account.owner; });
+        }
+        // Garmin answered, so an earlier outage no longer applies. Discovery
+        // clears it after listing; a visit that only prepares must too, or the
+        // stale error keeps hiding the peak-check status.
+        const transient = ['offline', 'response', 'rate'];
+        if (prepareOnly && transient.includes(state.error?.code as string)) {
+            await mutateEpoch(epoch, current => { if (transient.includes(current.error?.code as string)) current.error = null; });
         }
         const fullScan = full || !!state.scan?.full || clock() - state.lastFull >= 7 * DAY;
         const scope = JSON.stringify([prefs.garminHistoryStart, prefs.garminRecentDays, prefs.garminActivityTypes]);
@@ -309,16 +345,19 @@ export function createGarminImports({ ext, settings, store: durableStore = creat
             await mutateEpoch(epoch, current => { current.scan = scan; });
         }
         const queuedState = await store.read();
-        if (queuedState.peakbaggerBlocked && (!resume || queuedState.peakbaggerBlocked.retryAt > clock())) return;
+        // A block that needs the user (sign-in, human check) waits for a visit or
+        // Check now; a cooldown also lifts on its own once it has passed.
+        const blocked = queuedState.peakbaggerBlocked;
+        if (blocked && (blocked.retryAt > clock() || (!resume && !blocked.retryAt))) return;
         if (queuedState.error?.code === 'capacity' && queuedState.error.storage) {
             await mutateEpoch(epoch, next => { next.preparePending = false; }); return;
         }
-        const items = Object.values(queuedState.items).filter(item => !item.handoff && ['waiting', 'error'].includes(item.phase) && !(item.retryAt! > clock())).slice(0, 3);
+        const items = Object.values(queuedState.items).filter(item => preparable(item, manual)).slice(0, 3);
         if (!items.length) { await mutateEpoch(epoch, next => { next.preparePending = false; }); return; }
         const pausePeaks = async (error: unknown) => {
             if (controller!.signal.aborted) throw error;
             await mutateEpoch(epoch, next => {
-                next.peakbaggerBlocked = { code: failureCode(error) === 'cloudflare' ? 'cloudflare' : failureCode(error) === 'rate-limit' ? 'rate-limit' : 'peakbagger',
+                next.peakbaggerBlocked = { code: PEAKBAGGER_BLOCKS.includes(failureCode(error) as string) ? failureCode(error) as string : 'peakbagger',
                     retryAt: Number.isFinite((error as GarminError).retryAt) ? (error as GarminError).retryAt : 0 };
                 next.preparePending = false;
             });
@@ -352,7 +391,7 @@ export function createGarminImports({ ext, settings, store: durableStore = creat
                     if (!current.items[item.id] || current.items[item.id].handoff
                         || current.items[item.id].phase === 'dismissed'
                         || (current.items[item.id].revision || 0) !== (item.revision || 0)) return;
-                    const next = { ...current.items[item.id], ...result, phase: result.phase || 'ready', error: null };
+                    const next = { ...current.items[item.id], ...result, phase: result.phase || 'ready', error: null, timeouts: 0 };
                     const size = new TextEncoder().encode(JSON.stringify({ ...current.items, [item.id]: next })).length;
                     if (size > 20 * 1024 * 1024) {
                         // Record the stop in this write: a thrown error would leave
@@ -370,15 +409,26 @@ export function createGarminImports({ ext, settings, store: durableStore = creat
                 if (stage === 'prepare' && (['cloudflare', 'rate-limit', 'network', 'server'].includes(failureCode(error) as string) || failureCode(error)?.startsWith('peakbagger-'))) {
                     await pausePeaks(error); return;
                 }
+                // Say what will help: a route Peakbagger can never check is not
+                // retried, and a timeout is retried soon and by Check now.
+                const code = failureCode(error);
+                const policy = captureErrorPolicy(code);
+                const timeout = stage === 'prepare' && code === 'capture-timeout';
+                const timeouts = timeout ? (item.timeouts || 0) + 1 : 0;
+                const exhausted = timeouts > TIMEOUT_RETRY_MS.length;
+                const permanent = exhausted || (stage === 'prepare' && !timeout && typeof code === 'string' && code !== 'capture-failed' && policy.retry === 'never');
                 await mutateEpoch(epoch, current => {
                     if (current.items[item.id] && !current.items[item.id].handoff
                         && current.items[item.id].phase !== 'dismissed'
                         && (current.items[item.id].revision || 0) === (item.revision || 0)) Object.assign(current.items[item.id], {
                         phase: stage === 'decode' ? 'unsupported' : 'error',
                         error: stage === 'decode' ? 'This recording is damaged or unsupported. Open Garmin and use its GPX export.'
-                            : stage === 'prepare' ? 'Could not finish finding peaks. Open Peakbagger and check again.'
-                                : 'This recording could not be downloaded. Check Garmin and try again.',
-                        retryAt: clock() + 3600000 });
+                            : exhausted ? 'Summit lookup keeps taking too long. Select Refresh from Garmin to try again.'
+                                : permanent ? `${policy.title}. This activity can’t be checked for peaks.`
+                                    : timeout ? 'Summit lookup took too long. Select Check now to try again.'
+                                        : stage === 'prepare' ? 'Could not finish finding peaks. Select Check now to try again.'
+                                            : 'This recording could not be downloaded. Check Garmin and try again.',
+                        retryAt: clock() + (timeout && !exhausted ? TIMEOUT_RETRY_MS[timeouts - 1] : 3600000), permanent, timeouts });
                 });
             }
         }
@@ -387,7 +437,14 @@ export function createGarminImports({ ext, settings, store: durableStore = creat
     const check = (full = false, continuation = false, options: CheckOptions = {}): Promise<void> => {
         if (running) {
             if (full) return queuedFull ||= running.then(() => { queuedFull = null; return check(true, false, options); });
-            if (options.resume) return queuedResume ||= running.then(() => { queuedResume = null; return check(false, continuation, options); });
+            // The latest caller's options win: a later visit names the tab in view,
+            // and Check now must not be downgraded to a background resume.
+            if (options.resume) {
+                const earlier = queuedResume ? queuedResumeOptions : null;
+                queuedResumeOptions = { ...options, manual: !!options.manual || !!earlier?.manual,
+                    prepareOnly: !!options.prepareOnly && (!earlier || !!earlier.prepareOnly) };
+                return queuedResume ||= running.then(() => { queuedResume = null; return check(false, continuation, queuedResumeOptions); });
+            }
             return running;
         }
         running = runCheck(full, continuation, options).catch(async error => {
@@ -398,22 +455,29 @@ export function createGarminImports({ ext, settings, store: durableStore = creat
         return running;
     };
     // Visits only prepare durable items; they never widen or rescan Garmin history.
+    // A visit that arrives while one is running (a reload after signing in, say)
+    // runs once more afterwards instead of merging into the earlier attempt.
+    let revisit: { tabId: number | null } | null = null;
+    const visitOnce = async (tabId: number | null) => {
+        let previous = Infinity;
+        for (;;) {
+            if (!(await settings.requireCurrent()).enableGarminInbox) return;
+            const state = await store.read();
+            const count = Object.values(state.items).filter(item => preparable(item)).length;
+            if (!state.connection?.key || !count || count >= previous
+                || (state.peakbaggerBlocked?.retryAt ?? 0) > clock() || state.error?.code === 'key-rejected') return;
+            previous = count;
+            await check(false, false, { prepareOnly: true, resume: true, tabId });
+            if ((await store.read()).peakbaggerBlocked) return;
+        }
+    };
     const peakbaggerVisited = (tabId?: number | null) => {
-        if (visiting) return visiting;
+        if (visiting) { revisit = { tabId: tabId ?? null }; return visiting; }
         visiting = (async () => {
             await running;
-            let previous = Infinity;
-            for (;;) {
-                if (!(await settings.requireCurrent()).enableGarminInbox) return;
-                const state = await store.read();
-                const count = Object.values(state.items).filter(item => !item.handoff && ['waiting', 'error'].includes(item.phase) && !(item.retryAt! > clock())).length;
-                if (!state.connection?.key || !count || count >= previous
-                    || (state.peakbaggerBlocked?.retryAt ?? 0) > clock() || state.error?.code === 'key-rejected') return;
-                previous = count;
-                await check(false, false, { prepareOnly: true, resume: true, tabId });
-                if ((await store.read()).peakbaggerBlocked) return;
-            }
-        })().finally(() => { visiting = null; });
+            let next: { tabId: number | null } | null = { tabId: tabId ?? null };
+            while (next) { revisit = null; await visitOnce(next.tabId); next = revisit; }
+        })().finally(() => { visiting = null; revisit = null; });
         return visiting;
     };
     const openInbox = (): Promise<{ ok: boolean; tabId?: number }> => {
@@ -443,7 +507,7 @@ export function createGarminImports({ ext, settings, store: durableStore = creat
             await mutateEpoch(current.epoch, state => { if (state.error?.code === 'permission') state.error = null; });
             await reconcile(); return { ok: true, ...await snapshot() };
         },
-        GARMIN_CHECK: async message => { void check(message.full === true, false, { resume: true }); return { ok: true }; },
+        GARMIN_CHECK: async message => { void check(message.full === true, false, { resume: true, manual: true }); return { ok: true }; },
         GARMIN_DISMISS: async message => {
             await store.mutate(state => { const item = state.items[message.id]; if (!item || item.phase === 'dismissed') return;
                 if (item.handoff) throw new GarminError('handoff');
@@ -471,7 +535,7 @@ export function createGarminImports({ ext, settings, store: durableStore = creat
         GARMIN_RETRY: async message => {
             await store.mutate(state => { const item = state.items[message.id];
                 if (item?.handoff) throw new GarminError('handoff');
-                if (item && item.phase !== 'dismissed') { item.revision = (item.revision || 0) + 1; item.phase = 'waiting'; item.retryAt = 0; } });
+                if (item && item.phase !== 'dismissed') { item.revision = (item.revision || 0) + 1; item.phase = 'waiting'; item.retryAt = 0; delete item.permanent; delete item.timeouts; } });
             void check(false, false, { resume: true }); return { ok: true };
         },
         GARMIN_OPEN_DRAFTS: (message, sender) => openDrafts(message, sender),
