@@ -70,7 +70,7 @@
     "globals": "^17.14.0",
     "jiti": "2.7.0",
     "jszip": "^3.10.2",
-    "maplibre-gl": "^6.19.0",
+    "maplibre-gl": "^6.20.0",
     "marked": "^18.3.0",
     "pbf": "5.1.2",
     "playwright": "^1.65.1",
