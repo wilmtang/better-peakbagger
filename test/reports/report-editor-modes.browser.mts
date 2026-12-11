@@ -109,6 +109,7 @@ test('Markdown retains list continuation, undo, and context-aware URL paste', as
     for (const [source, from, to, expected] of [
         ['route', 0, 5, '[route](https://example.com/)'],
         ['`route`', 1, 6, '`https://example.com/`'],
+        ['```\nroute\n```', 4, 9, '```\nhttps://example.com/\n```'],
         ['<span>route</span>', 6, 11, '<span>https://example.com/</span>'],
     ] as [string, number, number, string][]) {
         typeMarkdown(dom, source);
