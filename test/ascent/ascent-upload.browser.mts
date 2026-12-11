@@ -136,6 +136,148 @@ test('Attach GPX preserves the original file and current ascent without processi
     }
 });
 
+// Both segment endpoints, the bend, and the elevation extremes have distinct
+// source ids so the assertions check which points actually reach Preview.
+const manualTrack = (count: number) => {
+    const points = Array.from({ length: count }, (_, i) =>
+        `<g:trkpt lat="${i === 700 ? 48 : 47}" lon="${-122 + i / 100000}"><g:ele>${i === 801 ? 800 : i === 821 ? 10 : 100}</g:ele>`
+        + `<g:time>2026-07-01T15:00:00Z</g:time><g:extensions><x:id>${i}</x:id></g:extensions></g:trkpt>`);
+    return '<g:gpx xmlns:g="http://www.topografix.com/GPX/1/1" xmlns:x="urn:device">'
+        + '<g:wpt lat="47" lon="-122"><g:name>Camp</g:name><g:desc>Keep this waypoint</g:desc></g:wpt>'
+        + '<g:rte><g:rtept lat="47" lon="-122"/></g:rte><g:trk><g:name>Morning</g:name><g:trkseg>'
+        + points.slice(0, 1500).join('') + '</g:trkseg></g:trk><g:trk><g:name>Evening</g:name><g:trkseg>'
+        + points.slice(1500).join('') + '</g:trkseg></g:trk></g:gpx>';
+};
+
+const noSummits: Responder = message => message.type === 'GPX_PROCESS_START'
+    ? { phase: 'no-matches' } : { action: 'ignore' };
+
+test('manual attachment reduces the native Preview to 3,000 points while preserving source GPX details', async () => {
+    const dom = await loadEditor({ url: 'https://www.peakbagger.com/climber/ascentedit.aspx?aid=123', respond: noSummits });
+    try {
+        const input = await chooseGpx(dom, { content: manualTrack(3200) });
+        const { document } = dom.window;
+        await waitFor(dom, () => document.querySelector('.bpb-attach-gpx-button'));
+        const previews: File[] = [];
+        document.getElementById('GPXPreview').addEventListener('click', event => {
+            event.preventDefault();
+            previews.push(input.files![0]!);
+        });
+        document.querySelector('.bpb-attach-gpx-button').click();
+        await waitFor(dom, () => previews.length);
+        assert.equal(previews.length, 1);
+        const file = previews[0]!;
+        assert.equal(file.name, 'walk.gpx');
+        const xml = new DOMParser().parseFromString(await file.text(), 'application/xml');
+        const nodes = (name: string) => [...xml.getElementsByTagNameNS('*', name)];
+        assert.equal(nodes('trkpt').length + nodes('wpt').length, 3000);
+        assert.deepEqual(nodes('name').map(node => node.textContent), ['Camp', 'Morning', 'Evening']);
+        assert.equal(nodes('desc')[0]?.textContent, 'Keep this waypoint');
+        assert.equal(nodes('rtept').length, 1);
+        const segments = nodes('trkseg').map(node => [...node.getElementsByTagNameNS('urn:device', 'id')].map(id => Number(id.textContent)));
+        assert.deepEqual(segments.map(ids => [ids[0], ids.at(-1)]), [[0, 1499], [1500, 3199]]);
+        for (const anchor of [700, 801, 821]) assert.ok(segments[0]!.includes(anchor));
+        assert.equal(nodes('time').length, 2999);
+    } finally { dom.window.close(); }
+});
+
+test('a dropped file keeps all source points for Process and the point cap for either timestamp choice', async () => {
+    const dom = await loadEditor({ settings: { removeGpxTimestamps: true }, respond: noSummits });
+    try {
+        const { document } = dom.window;
+        const file = new dom.window.File([manualTrack(3100)], 'dropped.gpx');
+        document.body.dispatchEvent(transferEvent(dom.window, 'drop', fileTransfer([file])));
+        await waitFor(dom, () => processButton(dom));
+        const attached = () => document.getElementById('GPXUpload').files![0]!.text();
+        let text = await attached();
+        assert.equal((text.match(/<g:trkpt /g) || []).length, 2999);
+        assert.doesNotMatch(text, /<g:time>/);
+        const choice = document.getElementById('bpb-include-timestamps-once');
+        choice.click();
+        await waitFor(dom, () => choice.getAttribute('aria-disabled') === 'false');
+        text = await attached();
+        assert.equal((text.match(/<g:time>/g) || []).length, 2999);
+        processButton(dom).click();
+        await waitFor(dom, () => dom.messages.some(message => message.type === 'GPX_PROCESS_START'));
+        const start = dom.messages.find(message => message.type === 'GPX_PROCESS_START')!;
+        assert.equal((start.segments as unknown[][]).flat().length, 3100);
+        assert.equal(start.includeTimestampsOnce, true);
+    } finally { dom.window.close(); }
+});
+
+test('exactly 3,000 points keep the original file, including route points and extensions', async () => {
+    const dom = await loadEditor({ respond: noSummits });
+    try {
+        const file = new dom.window.File([manualTrack(2999)], 'boundary.gpx');
+        dom.window.document.body.dispatchEvent(transferEvent(dom.window, 'drop', fileTransfer([file])));
+        await waitFor(dom, () => processButton(dom));
+        assert.equal(dom.window.document.getElementById('GPXUpload').files![0], file);
+    } finally { dom.window.close(); }
+});
+
+test('manual reduction preserves waypoint names in a UTF-16 export', async () => {
+    const dom = await loadEditor({ respond: noSummits });
+    try {
+        const xml = '\uFEFF' + manualTrack(3001).replace('>Camp<', '>营地<');
+        const units = Uint16Array.from(xml, char => char.charCodeAt(0));
+        const file = new dom.window.File([units], 'unicode.gpx');
+        dom.window.document.body.dispatchEvent(transferEvent(dom.window, 'drop', fileTransfer([file])));
+        await waitFor(dom, () => processButton(dom));
+        const prepared = await dom.window.document.getElementById('GPXUpload').files![0]!.text();
+        assert.match(prepared, /<g:name>营地<\/g:name>/);
+        assert.equal((prepared.match(/<g:trkpt /g) || []).length, 2999);
+    } finally { dom.window.close(); }
+});
+
+test('waypoints that leave too little room for a track allow Process from the source without a native attachment', async () => {
+    const dom = await loadEditor({ settings: { retainWaypoints: false }, respond: noSummits });
+    try {
+        const content = GPX.replace('<trk>', '<wpt lat="47" lon="-122"/>'.repeat(2999) + '<trk>');
+        const input = await chooseGpx(dom, { content });
+        await waitFor(dom, () => uploadStatus(dom));
+        assert.match(uploadStatus(dom).textContent ?? '', /remove some waypoints or split/i);
+        assert.equal(input.files!.length, 0);
+        assert.equal(dom.window.document.querySelector('.bpb-attach-gpx-button'), null);
+        dom.window.dispatchEvent(new dom.window.PageTransitionEvent('pagehide', { persisted: true }));
+        dom.window.dispatchEvent(new dom.window.PageTransitionEvent('pageshow', { persisted: true }));
+        await waitFor(dom, () => processButton(dom)?.textContent?.includes('Process') && !input.disabled);
+        processButton(dom).click();
+        await waitFor(dom, () => dom.messages.some(message => message.type === 'GPX_PROCESS_START'));
+        const start = dom.messages.find(message => message.type === 'GPX_PROCESS_START')!;
+        assert.equal((start.segments as unknown[][]).flat().length, 2);
+        assert.equal((start.waypoints as unknown[]).length, 0);
+        await waitFor(dom, () => dom.window.document.querySelector('.bpb-process-retry'));
+        dom.window.document.querySelector('.bpb-process-retry').click();
+        await waitFor(dom, () => dom.messages.filter(message => message.type === 'GPX_PROCESS_START').length === 2);
+        assert.equal(input.files!.length, 0);
+    } finally { dom.window.close(); }
+});
+
+test('Remove during attachment preparation excludes the source from its native postback', async () => {
+    const dom = await loadEditor({ respond: noSummits });
+    try {
+        const { document } = dom.window;
+        const input = document.getElementById('GPXUpload');
+        const file = new dom.window.File([manualTrack(3100)], 'pending.gpx');
+        const bytes = await file.arrayBuffer();
+        let finishRead: ((buffer: ArrayBuffer) => void) | undefined;
+        file.arrayBuffer = () => new Promise(resolve => { finishRead = resolve; });
+        document.body.dispatchEvent(transferEvent(dom.window, 'drop', fileTransfer([file])));
+        await waitFor(dom, () => finishRead);
+        assert.equal(input.disabled, true);
+        let postedFile: FormDataEntryValue | null = null;
+        document.getElementById('GPXRemove').addEventListener('click', event => {
+            event.preventDefault();
+            postedFile = new dom.window.FormData(input.form!).get('GPXUpload');
+        });
+        document.getElementById('GPXRemove').click();
+        assert.equal((postedFile as File | null)?.name, '');
+        assert.equal(input.files!.length, 0);
+        assert.equal(document.querySelector('.bpb-attach-gpx-button'), null);
+        finishRead!(bytes);
+    } finally { dom.window.close(); }
+});
+
 const localToday = () => {
     const now = new Date();
     const pad = (value: number) => String(value).padStart(2, '0');
@@ -623,6 +765,11 @@ test('file selection sends only an opaque nonce and fails closed with a dead wor
     };
     const nativeStream = dom.window.Blob.prototype.stream;
     const nativeText = dom.window.Blob.prototype.text;
+    const nativeBuffer = dom.window.Blob.prototype.arrayBuffer;
+    dom.window.Blob.prototype.arrayBuffer = function (this: Blob) {
+        reads++;
+        return nativeBuffer.call(this);
+    };
     dom.window.Blob.prototype.stream = function (this: Blob) {
         reads++;
         return nativeStream.call(this);
@@ -797,6 +944,11 @@ test('local upload fails before reading the file when capture settings are unava
     let fileReads = 0;
     const nativeStream = dom.window.Blob.prototype.stream;
     const nativeText = dom.window.Blob.prototype.text;
+    const nativeBuffer = dom.window.Blob.prototype.arrayBuffer;
+    dom.window.Blob.prototype.arrayBuffer = function (this: Blob) {
+        fileReads++;
+        return nativeBuffer.call(this);
+    };
     dom.window.Blob.prototype.stream = function (this: Blob) {
         fileReads++;
         return nativeStream.call(this);
@@ -820,15 +972,18 @@ test('local upload rejects an oversized file before reading or messaging the wor
     const dom = await loadEditor({
         respond: message => message.type === 'DRAFT_READY' ? { action: 'ignore' } : null,
     });
-    const input = await chooseGpx(dom, { size: MAX_GPX_BYTES + 1 });
     let read = false;
-    const oversized = input.files![0]!;
-    Object.defineProperty(oversized, 'stream', { value: undefined, configurable: true });
-    oversized.text = async () => { read = true; return GPX; };
-
-    processButton(dom).click();
+    const file = new dom.window.File([GPX], 'oversized.gpx');
+    Object.defineProperties(file, {
+        size: { value: MAX_GPX_BYTES + 1 },
+        arrayBuffer: { value: async () => { read = true; throw new Error('unexpected file read'); } },
+        stream: { value: undefined },
+        text: { value: async () => { read = true; return GPX; } },
+    });
+    dom.window.document.body.dispatchEvent(transferEvent(dom.window, 'drop', fileTransfer([file])));
     await waitFor(dom, () => /too large to process safely/.test(uploadStatus(dom)?.textContent || ''));
 
+    assert.equal(dom.window.document.getElementById('GPXUpload').files!.length, 0);
     assert.equal(read, false);
     assert.equal(dom.messages.some(message => message.type === 'GPX_PROCESS_START'), false);
     assert.match(uploadStatus(dom).textContent ?? '', /64 MiB.*100,000 track points/);

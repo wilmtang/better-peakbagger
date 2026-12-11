@@ -20,21 +20,22 @@ export default defineDomSuite({
         name: 'local timestamp projection covers metadata, waypoint, route, track and prefixed time elements',
         async run(context) {
             const modulePath = await openSourceModule(context, {
-                source: new URL('../../src/gpx/gpx-timestamps.ts', import.meta.url),
+                source: new URL('../../src/gpx/gpx-attachment.ts', import.meta.url),
                 pagePath: '/fixture/gpx-timestamps.html',
                 html: '<!doctype html><title>GPX timestamp fixture</title>',
             });
             const { output, failures } = await context.page.evaluate(async ({ url, xml, malformed }) => {
-                const { removeGpxTimestamps } = await import(url) as typeof import('../../src/gpx/gpx-timestamps.ts');
-                const projected = removeGpxTimestamps(xml);
-                const rejections = malformed.map(item => {
+                const { prepareGpxAttachment } = await import(url) as typeof import('../../src/gpx/gpx-attachment.ts');
+                const prepare = (text: string) => prepareGpxAttachment(new File([text], 'track.gpx'), { removeTimestamps: true });
+                const projected = await (await prepare(xml)).text();
+                const rejections = await Promise.all(malformed.map(async item => {
                     try {
-                        removeGpxTimestamps(item);
+                        await prepare(item);
                         return null;
                     } catch (error) {
                         return error instanceof Error ? error.message : String(error);
                     }
-                });
+                }));
                 return { output: projected, failures: rejections };
             }, { url: modulePath, xml: source, malformed: invalid });
 

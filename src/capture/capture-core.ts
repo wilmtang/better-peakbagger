@@ -1067,7 +1067,7 @@ const intervalCandidateAsync = async (
     return { segmentIndex, startIndex, endIndex, index: bestIndex, errorM };
 };
 
-const reduceTrackAsync = async (
+export const reduceTrackAsync = async (
     segments: readonly TrackSegment[],
     matches?: readonly { encounter: Pick<PeakEncounter, 'segmentIndex' | 'edgeIndex'> }[] | null,
     limit: number = MAX_UPLOAD_POINTS,

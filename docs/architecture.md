@@ -515,13 +515,18 @@ event offers **Attach GPX** (the native Preview path with the chosen file)
 and, on new-ascent forms, **Process**. Existing `aid` forms offer attachment
 only; the worker also refuses summit processing on edits. The draft filler's
 synthetic file change is ignored so it cannot recursively process its own
-cleaned upload. The original disk file is never changed. The Options-only
-`removeGpxTimestamps` preference projects a local file through
-`src/gpx/gpx-timestamps.ts` before any native upload, including direct Save.
+cleaned upload. The original disk file is never changed.
+`src/gpx/gpx-attachment.ts` prepares the file before native Preview or direct
+Save. Over the combined 3,000-point limit, it reserves all waypoints and uses
+the capture reducer to select track points without a summit lookup. Removing
+only the unselected point elements preserves track boundaries and the original
+metadata on retained points. The `removeGpxTimestamps` preference strips
+timestamps from the upload copy.
 Preparation excludes the original input from form submission and blocks Preview
 and Save until replacement completes; invalid XML/read/replacement failures
 clear the native upload. A checkbox scoped to that file can restore timestamps.
-Processing retains the original page-owned file for date/time derivation.
+Processing retains the full-resolution page-owned file for summit matching
+and date/time derivation.
 
 The page sends only an opaque page-session id, monotonically increasing
 selection generation, and random selection nonce before analysis starts. File

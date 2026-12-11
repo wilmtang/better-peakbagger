@@ -20,7 +20,7 @@ import {
     MAX_GPX_TEXT_CHARS,
     gpxLimitMessage,
 } from '../capture/capture-resource-limits.ts';
-import { removeGpxTimestamps } from '../gpx/gpx-timestamps.ts';
+import { AttachmentReductionError, prepareGpxAttachment } from '../gpx/gpx-attachment.ts';
 import { gpxParse } from '../gpx/gpx-parse.ts';
 import { gpxMetrics as Metrics } from '../gpx/gpx-metrics.ts';
 import { boundedText as BoundedText } from '../net/bounded-text.ts';
@@ -46,7 +46,7 @@ interface ProcessReply {
 interface ApplyReply { ok?: boolean; error?: { message?: string }; tabIds?: number[]; groupWarning?: unknown }
 interface FileIdentity { name: string; size: number; lastModified: number; type: string }
 interface PreparedSelection {
-    file: File; attachedFile: File; identity: FileIdentity; nonce: string; generation: number; includeTimestampsOnce: boolean;
+    file: File; attachedFile: File | null; identity: FileIdentity; nonce: string; generation: number; includeTimestampsOnce: boolean;
 }
 type StableText = ReturnType<typeof createStableText>;
 type DisplayUnits = Parameters<typeof Units.formatDistance>[1];
@@ -191,6 +191,8 @@ type CodedError = Error & { code?: string; settingsUnavailable?: boolean };
         timestampChoice.append(includeTimestamps, timestampLabel);
         uploadCell?.insertBefore(timestampChoice, document.getElementById('bpb-capture-hint'));
         let timestampSourceFile: File | null = null;
+        // null is a prepared Process-only selection with an empty native field.
+        let preparedNativeFile: File | null | undefined;
         let preparingFile = false;
         // The latch belongs to the preparation that set it, not to the request
         // token: restoring the native controls advances the token without
@@ -318,7 +320,7 @@ type CodedError = Error & { code?: string; settingsUnavailable?: boolean };
         };
 
         const restoreNative = ({ reason = null, retry = false }: { reason?: string | null; retry?: boolean } = {}) => {
-            const file = nativeGpxFile();
+            const source = sourceForNativeFile();
             requestToken++;
             const generation = ++selectionGeneration;
             selectedFile = null;
@@ -328,7 +330,7 @@ type CodedError = Error & { code?: string; settingsUnavailable?: boolean };
                 ...selectionMessage(generation, newSelectionNonce()),
                 ...(reason ? { reason } : {}),
             }).then(result => {
-                if (!retry || !result?.ok || result.preserved || generation !== selectionGeneration || nativeGpxFile() !== file || !file) return;
+                if (!retry || !result?.ok || result.preserved || generation !== selectionGeneration || !source || sourceForNativeFile() !== source) return;
                 retryProcessButton = document.createElement('button');
                 retryProcessButton.type = 'button'; retryProcessButton.className = 'bpb-attach-gpx-button bpb-process-retry';
                 retryProcessButton.textContent = 'Process again';
@@ -336,7 +338,8 @@ type CodedError = Error & { code?: string; settingsUnavailable?: boolean };
                 retryButton.addEventListener('click', async () => {
                     if (retryButton.getAttribute('aria-disabled') === 'true') return;
                     retryButton.setAttribute('aria-disabled', 'true');
-                    await handleFileChange(timestampSourceFile || file, { keepTimestampChoice: true });
+                    if (sourceForNativeFile() !== source) return;
+                    await handleFileChange(source, { keepTimestampChoice: true });
                     if (!selectedFile || !button || nativeGpxFile() !== selectedFile.attachedFile) return;
                     button.focus({ preventScroll: true });
                     void processFile();
@@ -355,9 +358,10 @@ type CodedError = Error & { code?: string; settingsUnavailable?: boolean };
             const file = upload.files && upload.files[0];
             return file && /\.gpx$/i.test(file.name || '') ? file : null;
         };
+        const sourceForNativeFile = () => (upload.files?.[0] ?? null) === preparedNativeFile
+            ? timestampSourceFile : nativeGpxFile();
         const currentGpxFile = () => {
-            const file = nativeGpxFile();
-            if (!file || !selectedFile || file !== selectedFile.attachedFile
+            if (!selectedFile || (upload.files?.[0] ?? null) !== selectedFile.attachedFile
                 || !sameFileIdentity(fileIdentity(selectedFile.file), selectedFile.identity)) return null;
             return selectedFile.file;
         };
@@ -386,10 +390,10 @@ type CodedError = Error & { code?: string; settingsUnavailable?: boolean };
             }
         };
 
-        const showProcessButton = ({ attachmentOnly = false } = {}) => {
+        const showProcessButton = ({ attachmentOnly = false, canAttach = true } = {}) => {
             clearStatus();
             removeCard();
-            if (!attachButton) {
+            if (canAttach && !attachButton) {
                 attachButton = document.createElement('button');
                 attachButton.type = 'button';
                 attachButton.className = 'bpb-attach-gpx-button';
@@ -766,27 +770,36 @@ type CodedError = Error & { code?: string; settingsUnavailable?: boolean };
                 }
                 if (token !== requestToken) return;
                 timestampChoice.hidden = !settings.removeGpxTimestamps || !file || !/\.gpx$/i.test(file.name || '');
+                if (!file || !/\.gpx$/i.test(file.name || '')) return;
                 const includeTimestampsOnce = settings.removeGpxTimestamps && includeTimestamps.checked;
-                let attachedFile = file as File;
-                if (file && /\.gpx$/i.test(file.name || '') && settings.removeGpxTimestamps && !includeTimestampsOnce) {
-                    const text = await deadline.run(BoundedText.readBoundedBlobText(file, {
-                        maxBytes: MAX_GPX_BYTES, maxChars: MAX_GPX_TEXT_CHARS, label: 'GPX file', signal: undefined,
+                let attachedFile: File | null;
+                let attachmentError: string | null = null;
+                try {
+                    attachedFile = await deadline.run(prepareGpxAttachment(file, {
+                        removeTimestamps: settings.removeGpxTimestamps && !includeTimestampsOnce,
+                        signal: deadline.signal,
+                        isCurrent: () => token === requestToken,
                     }));
-                    attachedFile = new File([removeGpxTimestamps(text)], file.name, {
-                        type: file.type || 'application/gpx+xml', lastModified: file.lastModified,
-                    });
+                } catch (error) {
+                    if (!(error instanceof AttachmentReductionError)) throw error;
+                    // Process can still analyze the full source, for example when
+                    // capture settings omit waypoints that a native attachment must keep.
+                    attachedFile = null;
+                    attachmentError = error.message;
                 }
                 if (token !== requestToken) return;
-                // Replaces the native upload too: Attach GPX and direct Save must
-                // not accidentally send the original timestamps.
-                if (file && /\.gpx$/i.test(file.name || '') && attachedFile !== nativeGpxFile()) {
+                if (!attachedFile) {
+                    upload.value = '';
+                    resetNativeUi();
+                } else if (attachedFile !== nativeGpxFile()) {
                     const transfer = new DataTransfer();
-                    if (attachedFile) transfer.items.add(attachedFile);
+                    transfer.items.add(attachedFile);
                     upload.files = transfer.files;
                 }
-                if (!file || !/\.gpx$/i.test(file.name || '')) return;
+                preparedNativeFile = attachedFile;
                 selectedFile = { file, attachedFile, identity, nonce, generation, includeTimestampsOnce: !!includeTimestampsOnce };
-                showProcessButton({ attachmentOnly: invalidated.preserved === true });
+                showProcessButton({ attachmentOnly: invalidated.preserved === true, canAttach: !!attachedFile });
+                if (attachmentError) showStatus('error', attachmentError);
             } catch (caught) {
                 const error = caught as CodedError;
                 if (token !== requestToken) return;
@@ -794,10 +807,11 @@ type CodedError = Error & { code?: string; settingsUnavailable?: boolean };
                 // the unprocessed original while timestamp removal is selected.
                 upload.value = '';
                 timestampSourceFile = null;
+                preparedNativeFile = undefined;
                 timestampChoice.hidden = true;
                 resetNativeUi();
-                showStatus('error', error.settingsUnavailable ? error.message
-                    : BoundedText.isLimitError(error) ? gpxLimitMessage()
+                showStatus('error', error.settingsUnavailable || error.code === 'gpx-encoding' ? error.message
+                    : BoundedText.isLimitError(error) || error.code === 'gpx-too-large' ? gpxLimitMessage()
                         : 'The selected GPX could not be prepared safely. Choose the file again to retry.');
             } finally {
                 deadline.clear();
@@ -923,7 +937,9 @@ type CodedError = Error & { code?: string; settingsUnavailable?: boolean };
         window.addEventListener('dragend', resetDropCue);
         window.addEventListener('drop', resetDropCue);
         document.getElementById('GPXRemove')?.addEventListener('click', () => {
+            upload.value = '';
             timestampSourceFile = null;
+            preparedNativeFile = undefined;
             timestampChoice.hidden = true;
             includeTimestamps.checked = false;
             preparingFile = false;
@@ -938,7 +954,7 @@ type CodedError = Error & { code?: string; settingsUnavailable?: boolean };
         const unsubscribeSettings = Settings.subscribe((settings: { removeGpxTimestamps?: boolean }) => {
             const turnedOn = settings.removeGpxTimestamps === true && removeTimestamps === false;
             removeTimestamps = settings.removeGpxTimestamps === true;
-            if (turnedOn && timestampSourceFile && nativeGpxFile()) void handleFileChange(timestampSourceFile);
+            if (turnedOn && timestampSourceFile && sourceForNativeFile() === timestampSourceFile) void handleFileChange(timestampSourceFile);
         });
         void Settings.requireCurrent().then(settings => {
             removeTimestamps ??= settings.removeGpxTimestamps === true;
@@ -957,8 +973,8 @@ type CodedError = Error & { code?: string; settingsUnavailable?: boolean };
                 }).catch(() => {});
             },
             onResume: () => {
-                const file = nativeGpxFile();
-                if (file) void handleFileChange(timestampSourceFile || file);
+                const file = sourceForNativeFile();
+                if (file) void handleFileChange(file);
                 else restoreNative();
             },
             onDispose: () => {

@@ -139,6 +139,10 @@ find summits along the track, and prepare a multi-peak trip. Keep waypoint names
 and coordinates if you choose, and fit large tracks to Peakbagger's point limit.
 Your original file stays on your device. Every draft is yours to review and Save.
 
+On a new or existing ascent, **Attach GPX** also fits large tracks to
+Peakbagger’s 3,000-point limit. Choose a file or drop it on the page. All
+waypoints count toward the limit and stay in the attachment.
+
 To leave recorded times out of uploads, enable **Remove GPX timestamps**
 in Settings → Capture & reports → GPX capture. Dates and calculated durations
 still fill normally, and you can include timestamps for an individual capture
