@@ -37,8 +37,9 @@ test('Svelte components and rune modules in runtime roots lint as TypeScript', a
     assert.deepEqual(await lint('options/probe-legacy.js', "import Panel from './Panel.svelte';\nexport default Panel;\n"),
         ['no-restricted-imports:1'], 'legacy runtime JavaScript is held to the same boundary');
     assert.deepEqual(await lint('src/ui/svelte-island.ts', "import { createIslandProps } from './svelte-island-props.svelte.ts';\nexport default createIslandProps;\n"), []);
-    const sveltePluginRules = (await eslint.calculateConfigForFile(path.join(root, 'scripts/example.mts'))).rules;
-    assert.equal(Object.keys(sveltePluginRules ?? {}).some(rule => rule.startsWith('svelte/')), false, 'Svelte rules stay on Svelte files');
+    const scriptConfig = await eslint.calculateConfigForFile(path.join(root, 'scripts/example.mts'));
+    assert.ok(scriptConfig, 'Node scripts must have lint configuration');
+    assert.equal(Object.keys(scriptConfig.rules ?? {}).some(rule => rule.startsWith('svelte/')), false, 'Svelte rules stay on Svelte files');
     assert.deepEqual(await lint('src/ui/probe-any.svelte',
         '<script lang="ts">\n    export const value: any = 1;\n</script>\n'), ['@typescript-eslint/no-explicit-any:2']);
 });
