@@ -72,6 +72,8 @@ html[data-bpb-theme='dark'] .map-viewport { --map-ground: #354b3e; }
 .map-start {
     position: absolute; inset: 0; display: grid; justify-items: center; align-content: start;
     padding: clamp(16px, min(max(60px, 12cqh), 100cqh - 300px), 120px) 16px 16px; overflow: auto;
+    /* Leave room for the focus outline when an action is scrolled into view. */
+    scroll-padding-block: 6px;
 }
 .map-start-card {
     width: min(100%, 360px); padding: 22px; border-radius: 12px;

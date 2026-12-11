@@ -162,6 +162,8 @@ const startCardFits = (enlarged: boolean): DomCase => ({
         await context.open('/dist/map/peak-map.html');
         if (enlarged) await page.evaluate(() => { document.documentElement.style.fontSize = '200%'; });
         const load = page.getByRole('button', { name: 'Load map' });
+        // Keep the 2 px focus outline and its 2 px offset inside the scroller.
+        const focusInset = enlarged ? 4 : 0;
         const inside = async (stage: string) => {
             // At 200% text the card can outgrow the shrunk map area; the
             // overlay scrolls, so Load map must still be reachable there.
@@ -170,8 +172,15 @@ const startCardFits = (enlarged: boolean): DomCase => ({
                 const area = document.getElementById('bpb-map-viewport')!.getBoundingClientRect();
                 const box = button.getBoundingClientRect();
                 const visible = button.closest('.map-start')!.getBoundingClientRect();
-                return box.top >= Math.max(area.top, visible.top) && box.bottom <= Math.min(area.bottom, visible.bottom) && box.height > 0;
-            }, enlarged), { description: `Load map inside the map area ${stage}` });
+                return {
+                    topInset: box.top - Math.max(area.top, visible.top),
+                    bottomInset: Math.min(area.bottom, visible.bottom) - box.bottom,
+                    height: box.height,
+                };
+            }, enlarged), {
+                description: `Load map inside the map area ${stage}`,
+                isReady: ({ topInset, bottomInset, height }) => height > 0 && topInset >= focusInset && bottomInset >= focusInset,
+            });
         };
         await inside('before a search');
         await page.getByRole('button', { name: 'Search places or coordinates' }).click();
