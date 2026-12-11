@@ -189,11 +189,14 @@ test('watch mode publishes transitive component and rune edits, keeps the last g
 
         const errorCount = errors.length;
         await writeFile(componentFile, component('component-v2').replace('{tally.count}', '{tally.count'));
-        await pollUntil(async () => ({ ok: errors.length > errorCount, value: true, live: errors }), 'the component syntax error to fail the rebuild');
+        await pollUntil(async () => {
+            const diagnostics = errors.slice(errorCount);
+            const componentFailure = diagnostics.some(message => message.startsWith('Rebuild failed:') && /Panel\.svelte/.test(message));
+            return { ok: componentFailure, value: true, live: diagnostics };
+        }, 'the failed rebuild to name Panel.svelte');
         const failed = await live();
         assert.equal(failed.token, afterChild.token, 'a failed component generation does not advance the reload token');
         assert.equal(failed.bundle, afterChild.bundle, 'a failed component generation keeps the published bundle');
-        assert.ok(errors.slice(errorCount).some(line => /Panel\.svelte/.test(line)), 'the failure names the component');
 
         await writeFile(componentFile, component('component-v3'));
         await published(afterChild, 'component-v3', 'child-v2', 'rune-v2');
