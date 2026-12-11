@@ -134,8 +134,9 @@ try {
         const [, z, x, y] = match.map(Number), scale = 2 ** z;
         const features = geographicPoints.flatMap(([lat, lon]) => {
             const worldX = (lon + 180) / 360 * scale, worldY = (1 - Math.asinh(Math.tan(lat * Math.PI / 180)) / Math.PI) / 2 * scale;
-            return Math.floor(worldX) === x && Math.floor(worldY) === y
-                ? [{ type: 1, geometry: [[Math.round((worldX - x) * 4096), Math.round((worldY - y) * 4096)]], tags: {} }] : [];
+            if (Math.floor(worldX) !== x || Math.floor(worldY) !== y) return [];
+            const point: [number, number] = [Math.round((worldX - x) * 4096), Math.round((worldY - y) * 4096)];
+            return [{ type: 1 as const, geometry: [point], tags: {} }];
         });
         return Buffer.from(fromGeojsonVt({ land: { features: [{ type: 3, geometry: [[[0, 0], [4096, 0], [4096, 4096], [0, 4096], [0, 0]]], tags: {} }] }, probes: { features } }, { version: 2, extent: 4096 }));
     };
