@@ -60,10 +60,10 @@ test('TypeScript lint covers every runtime root and Node tooling with typed rule
     for (const directory of [...AUTHORED_SOURCE_ROOTS, 'scripts', 'test/project']) {
         const file = path.join(root, directory, directory === 'scripts' ? 'example.mts' : 'example.ts');
         const config = await eslint.calculateConfigForFile(file);
-        assert.ok(config, file);
-        assert.equal(config.rules['no-undef'][0], 0, file);
-        assert.equal(config.rules['@typescript-eslint/no-unused-vars'][0], 2, file);
-        assert.equal(config.rules['@typescript-eslint/no-shadow'][0], 2, file);
+        assert.ok(config?.rules, `${file} must have lint rules`);
+        assert.equal(config.rules['no-undef']?.[0], 0, file);
+        assert.equal(config.rules['@typescript-eslint/no-unused-vars']?.[0], 2, file);
+        assert.equal(config.rules['@typescript-eslint/no-shadow']?.[0], 2, file);
     }
     const [result] = await eslint.lintText('const unused: number = 1;\nexport {};\n',
         { filePath: path.join(root, 'src/ui/example.ts') });

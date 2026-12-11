@@ -18,7 +18,7 @@ import { EditorState } from '@codemirror/state';
 import { EditorView, keymap, placeholder } from '@codemirror/view';
 import { defaultKeymap, history, historyKeymap } from '@codemirror/commands';
 import { markdownLanguage, markdownKeymap, pasteURLAsLink } from '@codemirror/lang-markdown';
-import { syntaxHighlighting, HighlightStyle, syntaxTree } from '@codemirror/language';
+import { ensureSyntaxTree, syntaxHighlighting, HighlightStyle, syntaxTree } from '@codemirror/language';
 import { tags } from '@lezer/highlight';
 
 const mdHighlight = HighlightStyle.define([
@@ -34,6 +34,30 @@ const mdHighlight = HighlightStyle.define([
     { tag: tags.processingInstruction, class: 'bpb-md-marker' },
     { tag: tags.contentSeparator, class: 'bpb-md-marker' }
 ]);
+
+const literalUrlPaste = EditorView.domEventHandlers({
+    paste(event, view) {
+        const { state } = view;
+        const { from, to, empty } = state.selection.main;
+        const text = event.clipboardData?.getData('text/plain');
+        if (empty || !text || !/^(?:https?:\/\/|mailto:|xmpp:|www\.)/.test(text)) return false;
+
+        // CodeMirror's link handler also accepts selections inside inline code.
+        // Keep code, HTML blocks, and selections touching HTML tags literal.
+        const tree = ensureSyntaxTree(state, to, 50);
+        let literal = !tree;
+        tree?.iterate({
+            from, to,
+            enter(node) {
+                if (/^(?:InlineCode|FencedCode|CodeBlock|HTMLTag|HTMLBlock)$/.test(node.name)) literal = true;
+                return !literal;
+            },
+        });
+        if (!literal) return false;
+        view.dispatch({ ...state.replaceSelection(text), userEvent: 'input.paste', scrollIntoView: true });
+        return true;
+    },
+});
 
 interface MarkdownEditorOptions { parent: HTMLElement; placeholder: string; ariaLabel: string; onDocChanged: () => void; instagram?: boolean }
 
@@ -57,6 +81,7 @@ export const createMarkdownEditor = ({ parent, placeholder: placeholderText, ari
             // Full HTML authoring also pulls in JavaScript/CSS parsers. This
             // source pane needs GFM; report-markup owns supported HTML conversion.
             markdownLanguage,
+            literalUrlPaste,
             pasteURLAsLink,
             syntaxHighlighting(mdHighlight),
             // markdownKeymap first so Enter continues lists/quotes before the
