@@ -8,6 +8,7 @@ import { mkdir, readFile } from 'node:fs/promises';
 import path from 'node:path';
 import { firefox, type BrowserContext, type Page } from 'playwright';
 import { units } from '../src/ui/units.ts';
+import { assertFirefoxLaunchAllowed } from './browser-launch-guard.mts';
 import { createBrowserFixtureServer, withOfflineFixturePage } from './browser-verification-fixtures.mts';
 import { createResourceStack } from './resource-stack.mts';
 import { createVerificationRoot, launchVerificationChrome, PEAKBAGGER_HOST_RULE } from './verification-launch.mts';
@@ -38,6 +39,7 @@ try {
         }).then(handle => handle.jsonValue());
         await settingsPage.goto(`chrome-extension://${record.id}/options/options.html`);
     } else {
+        assertFirefoxLaunchAllowed();
         const browser = await firefox.launch({ headless: true,
             firefoxUserPrefs: { 'network.dns.localDomains': 'www.peakbagger.com' } });
         resources.defer('profile units Firefox', () => browser.close());

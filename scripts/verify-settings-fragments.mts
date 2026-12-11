@@ -5,6 +5,7 @@
 import assert from 'node:assert/strict';
 import { mkdir, writeFile } from 'node:fs/promises';
 import path from 'node:path';
+import { assertFirefoxLaunchAllowed } from './browser-launch-guard.mts';
 import { createResourceStack } from './resource-stack.mts';
 import { prepareFirefoxSource } from './run-firefox.mts';
 import { quitFirefoxDriver, stopOwnedFirefoxProcesses } from './firefox-verifier-processes.mts';
@@ -70,6 +71,7 @@ try {
         const profile = path.join(root, 'profile'); await mkdir(profile);
         const options = new firefox.Options().addArguments('-headless', '-no-remote').setProfile(profile);
         if (process.env.FIREFOX_BIN) options.setBinary(process.env.FIREFOX_BIN);
+        assertFirefoxLaunchAllowed();
         const driver = await new Builder().forBrowser('firefox').setFirefoxOptions(options)
             .setFirefoxService(new firefox.ServiceBuilder().addArguments('--allow-system-access', `--profile-root=${root}`)).build() as FirefoxDriver;
         resources.defer('settings fragment Firefox driver', () => quitFirefoxDriver(driver, root));

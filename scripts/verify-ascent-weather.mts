@@ -7,6 +7,7 @@ import assert from 'node:assert/strict';
 import { mkdir, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
+import { assertFirefoxLaunchAllowed } from './browser-launch-guard.mts';
 import { createBrowserFixtureServer, waitForCondition as untypedWaitForCondition, webdriverScript } from './browser-verification-fixtures.mts';
 import { createResourceStack } from './resource-stack.mts';
 import { prepareFirefoxSource } from './run-firefox.mts';
@@ -213,6 +214,7 @@ async function runWeatherVerification() {
             }
             if (process.env.FIREFOX_BIN) options.setBinary(process.env.FIREFOX_BIN);
             const service = new firefox.ServiceBuilder().addArguments('--allow-system-access', `--profile-root=${temporaryRoot}`);
+            assertFirefoxLaunchAllowed();
             const driver = await new Builder().forBrowser('firefox').setFirefoxOptions(options).setFirefoxService(service).build() as FirefoxDriver;
             resources.defer('weather Firefox driver', () => quitFirefoxDriver(driver, temporaryRoot));
             failureEvidence.driver = driver;

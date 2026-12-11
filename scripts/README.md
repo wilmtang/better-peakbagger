@@ -78,6 +78,7 @@ independent of the existing targets.
 - [browser-verification-evidence.mts](browser-verification-evidence.mts)
 - [browser-verification-fixtures.mts](browser-verification-fixtures.mts)
 - [browser-verification-png.mts](browser-verification-png.mts)
+- [browser-launch-guard.mts](browser-launch-guard.mts) — Blocks Firefox and Chrome on macOS when the launch process is sandboxed or cannot verify its sandbox status.
 - [chrome-launch-guard.mts](chrome-launch-guard.mts)
 - [firefox-content-viewport.mts](firefox-content-viewport.mts)
 - [firefox-verifier-processes.mts](firefox-verifier-processes.mts)

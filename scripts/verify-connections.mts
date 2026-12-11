@@ -9,6 +9,7 @@ import { createServer } from 'node:https';
 import type { AddressInfo } from 'node:net';
 import { chromium, firefox, type Browser, type Dialog } from 'playwright';
 import { assertChromeLaunchAllowed } from './chrome-launch-guard.mts';
+import { assertFirefoxLaunchAllowed } from './browser-launch-guard.mts';
 import { createFixtureCertificate, resolveFixtureFile, sendFixtureFile } from './browser-verification-fixtures.mts';
 import { settingsSchema as Schema } from '../src/settings/settings-schema.ts';
 
@@ -80,7 +81,8 @@ try {
     await new Promise<void>(resolve => server.listen(0, '127.0.0.1', resolve));
     const origin = `https://www.peakbagger.com:${(server.address() as AddressInfo).port}`;
     for (const name of ['chromium', 'firefox'] as const) {
-        assertChromeLaunchAllowed();
+        if (name === 'chromium') assertChromeLaunchAllowed();
+        else assertFirefoxLaunchAllowed();
         const browser = name === 'chromium'
             ? await chromium.launch({
                 channel: 'chromium',

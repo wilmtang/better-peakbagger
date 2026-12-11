@@ -9,6 +9,7 @@ import path from 'node:path';
 import { createBrowserFixtureServer, projectRoot, waitForCondition as untypedWaitForCondition, webdriverScript } from './browser-verification-fixtures.mts';
 import { createResourceStack } from './resource-stack.mts';
 import { assertChromeLaunchAllowed } from './chrome-launch-guard.mts';
+import { assertFirefoxLaunchAllowed } from './browser-launch-guard.mts';
 import { prepareFirefoxSource } from './run-firefox.mts';
 import { quitFirefoxDriver, stopOwnedFirefoxProcesses } from './firefox-verifier-processes.mts';
 import { createVerificationRoot } from './verification-launch.mts';
@@ -52,6 +53,7 @@ try {
         options.enableBidi(); options.setAcceptInsecureCerts(true);
         if (process.env.FIREFOX_BIN) options.setBinary(process.env.FIREFOX_BIN);
         const service = new firefox.ServiceBuilder().addArguments('--allow-system-access', `--profile-root=${profile}`);
+        assertFirefoxLaunchAllowed();
         const driver = await new Builder().forBrowser('firefox').setFirefoxOptions(options).setFirefoxService(service).build() as FirefoxDriver;
         resources.defer('inline Buddy Firefox driver', () => quitFirefoxDriver(driver, profile));
         await driver.manage().setTimeouts({ pageLoad: 20_000, script: 15_000 });

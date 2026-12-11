@@ -13,6 +13,7 @@ import { tmpdir } from 'node:os';
 import { fileURLToPath } from 'node:url';
 import path from 'node:path';
 
+import { assertFirefoxLaunchAllowed } from './browser-launch-guard.mts';
 import { createFirefoxManifest, type ExtensionManifest } from './build-firefox-package.mts';
 import { publishBuildTree, RELOAD_SIGNAL, type PublishBuildTreeOptions } from './build-publication.mts';
 
@@ -212,6 +213,7 @@ export async function prepareFirefoxSource({
 }
 
 async function main(): Promise<void> {
+    assertFirefoxLaunchAllowed();
     const { sourceDir, cleanup } = await prepareFirefoxSource();
     const executable = process.platform === 'win32' ? 'web-ext.cmd' : 'web-ext';
     const child = spawn(

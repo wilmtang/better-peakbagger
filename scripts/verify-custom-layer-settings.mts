@@ -5,6 +5,7 @@
 import assert from 'node:assert/strict';
 import { mkdir, writeFile } from 'node:fs/promises';
 import path from 'node:path';
+import { assertFirefoxLaunchAllowed } from './browser-launch-guard.mts';
 import { createResourceStack } from './resource-stack.mts';
 import { prepareFirefoxSource } from './run-firefox.mts';
 import { quitFirefoxDriver, stopOwnedFirefoxProcesses } from './firefox-verifier-processes.mts';
@@ -44,6 +45,7 @@ try {
         const { Builder, By, Key } = await import('selenium-webdriver'), firefox = (await import('selenium-webdriver/firefox.js')).default;
         const prepared = await prepareFirefoxSource({ temporaryRoot: root, distDir: path.resolve('dist') });resources.defer('Settings source', () => prepared.cleanup());resources.defer('Settings processes', () => stopOwnedFirefoxProcesses(root));
         const profile = path.join(root, 'profile');await mkdir(profile);
+        assertFirefoxLaunchAllowed();
         const driver = await new Builder().forBrowser('firefox').setFirefoxOptions(new firefox.Options().addArguments('-headless', '-no-remote').setProfile(profile))
             .setFirefoxService(new firefox.ServiceBuilder().addArguments('--allow-system-access', `--profile-root=${root}`)).build() as FirefoxDriver;resources.defer('Settings Firefox', () => quitFirefoxDriver(driver, root));
         const addon = await driver.installAddon(prepared.sourceDir, true);await driver.setContext(firefox.Context.CHROME);

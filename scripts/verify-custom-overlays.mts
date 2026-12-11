@@ -11,6 +11,7 @@ import type { AddressInfo } from 'node:net';
 import type { Locator, Page } from 'playwright';
 import { fromGeojsonVt } from '@maplibre/vt-pbf';
 import type { Driver as FirefoxDriver } from 'selenium-webdriver/firefox.js';
+import { assertFirefoxLaunchAllowed } from './browser-launch-guard.mts';
 import { createBrowserFixtureServer, createFixtureCertificate, waitForCondition, patchVerificationSettings } from './browser-verification-fixtures.mts';
 import { createVerificationRoot, launchVerificationChrome, PEAKBAGGER_HOST_RULE } from './verification-launch.mts';
 import { createResourceStack, listenServer, closeServer } from './resource-stack.mts';
@@ -418,6 +419,7 @@ async function verifyFirefox({ temporaryRoot, origin, providerOrigin, setPng, de
         .setPreference('network.dns.localDomains', 'www.peakbagger.com,peakbagger.com,tiles.example.com').setPreference('network.proxy.type', 0)
         .setPreference('webgl.sanitize-unmasked-renderer', false).setPreference('webgl.disable-angle', false);
     if (process.env.FIREFOX_BIN) options.setBinary(process.env.FIREFOX_BIN);
+    assertFirefoxLaunchAllowed();
     const driver = await new Builder().forBrowser('firefox').setFirefoxOptions(options)
         .setFirefoxService(new firefox.ServiceBuilder().addArguments('--allow-system-access', `--profile-root=${temporaryRoot}`)).build() as FirefoxDriver;
     resources.defer('custom Firefox driver', () => quitFirefoxDriver(driver, temporaryRoot));

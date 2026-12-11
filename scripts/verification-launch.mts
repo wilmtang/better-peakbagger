@@ -14,6 +14,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { chromium, firefox, type BrowserContext } from 'playwright';
 import { assertChromeLaunchAllowed } from './chrome-launch-guard.mts';
+import { assertFirefoxLaunchAllowed } from './browser-launch-guard.mts';
 
 export interface DeferringResources { defer(label: string, finalizer: () => unknown): void }
 export type PersistentLaunchOptions = NonNullable<Parameters<typeof chromium.launchPersistentContext>[1]>;
@@ -79,6 +80,7 @@ export function firefoxLaunchOptions({ localDomains = [PEAKBAGGER_HOST], firefox
 
 /** Launches hidden Playwright Firefox and defers closing it. */
 export async function launchVerificationFirefox(resources: DeferringResources, label: string, profile: string, launch: FirefoxLaunch = {}): Promise<BrowserContext> {
+    assertFirefoxLaunchAllowed();
     const context = await firefox.launchPersistentContext(profile, firefoxLaunchOptions(launch));
     resources.defer(label, () => context.close());
     return context;

@@ -12,6 +12,7 @@ import path from 'node:path';
 import { chromium, firefox, type BrowserType, type Page } from 'playwright';
 import { createBrowserFixtureServer, projectRoot } from './browser-verification-fixtures.mts';
 import { assertChromeLaunchAllowed } from './chrome-launch-guard.mts';
+import { assertFirefoxLaunchAllowed } from './browser-launch-guard.mts';
 import { createResourceStack } from './resource-stack.mts';
 import { darkCss } from '../src/theme/site-dark-css.ts';
 
@@ -123,6 +124,7 @@ try {
     if (output) await mkdir(output, { recursive: true });
     for (const [name, type] of browsers) {
         if (name === 'chrome') assertChromeLaunchAllowed();
+        else assertFirefoxLaunchAllowed();
         const browser = await type.launch({ headless: true, ...(name === 'chrome'
             ? { channel: 'chromium', args: [...fixture.chromeTrustArgs, '--host-resolver-rules=MAP www.peakbagger.com 127.0.0.1'] }
             : { firefoxUserPrefs: { 'network.dns.localDomains': 'www.peakbagger.com' } }) });

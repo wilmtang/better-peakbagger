@@ -8,6 +8,7 @@ import fs from 'node:fs/promises';
 import { chromium, firefox, type Browser, type BrowserType, type LaunchOptions, type Page } from 'playwright';
 import { MAX_GPX_TRACK_POINTS } from '../src/capture/capture-resource-limits.ts';
 import { assertChromeLaunchAllowed } from './chrome-launch-guard.mts';
+import { assertFirefoxLaunchAllowed } from './browser-launch-guard.mts';
 
 interface PerformanceCase {
     points: number;
@@ -90,6 +91,7 @@ const verifyBrowser = async ({ name, engine, launch }: BrowserTarget) => {
     let browser: Browser | null = null;
     try {
         if (engine === chromium) assertChromeLaunchAllowed();
+        else assertFirefoxLaunchAllowed();
         browser = await engine.launch({ headless: true, ...launch });
         const page = await browser.newPage({ viewport: VIEWPORT });
         await page.route('**/*', route => route.abort());

@@ -4,6 +4,7 @@
 import assert from 'node:assert/strict';
 import { readFile, writeFile, mkdir } from 'node:fs/promises';
 import path from 'node:path';
+import { assertFirefoxLaunchAllowed } from './browser-launch-guard.mts';
 import { createBrowserFixtureServer, waitForCondition as untypedWaitForCondition, webdriverScript } from './browser-verification-fixtures.mts';
 import { createResourceStack } from './resource-stack.mts';
 import { quitFirefoxDriver, stopOwnedFirefoxProcesses } from './firefox-verifier-processes.mts';
@@ -104,6 +105,7 @@ try {
             .setPreference('network.dns.localDomains', 'www.peakbagger.com,peakbagger.com');
         options.enableBidi(); options.setAcceptInsecureCerts(true);
         const service = new firefox.ServiceBuilder().addArguments(`--profile-root=${temporaryRoot}`);
+        assertFirefoxLaunchAllowed();
         const driver = await new Builder().forBrowser('firefox').setFirefoxOptions(options).setFirefoxService(service).build() as FirefoxDriver;
         resources.defer('cloud Firefox', () => quitFirefoxDriver(driver, temporaryRoot));
         evaluate = (fn, value) => driver.executeScript(webdriverScript(fn, value)) as Promise<never>;

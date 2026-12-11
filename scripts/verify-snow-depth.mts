@@ -7,6 +7,7 @@ import { createServer } from 'node:https';
 import type { AddressInfo } from 'node:net';
 import { mkdir, cp, readFile, writeFile } from 'node:fs/promises';
 import path from 'node:path';
+import { assertFirefoxLaunchAllowed } from './browser-launch-guard.mts';
 import { createFixtureCertificate, createBrowserFixtureServer, waitForCondition as untypedWaitForCondition } from './browser-verification-fixtures.mts';
 import { createResourceStack, listenServer, closeServer } from './resource-stack.mts';
 import { snowMapDocument, snowMapDem } from './verify-snow-map-fixture.mts';
@@ -111,6 +112,7 @@ try {
             .setPreference('webgl.sanitize-unmasked-renderer', false).setPreference('webgl.disable-angle', false);
         options.enableBidi(); options.setAcceptInsecureCerts(true);
         if (process.env.FIREFOX_BIN) options.setBinary(process.env.FIREFOX_BIN);
+        assertFirefoxLaunchAllowed();
         const driver = await new Builder().forBrowser('firefox').setFirefoxOptions(options)
             .setFirefoxService(new firefox.ServiceBuilder().addArguments('--allow-system-access', `--profile-root=${temporaryRoot}`)).build() as FirefoxDriver;
         resources.defer('snow Firefox driver', () => quitFirefoxDriver(driver, temporaryRoot));

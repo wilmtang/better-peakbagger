@@ -24,6 +24,7 @@ import { build, type Plugin } from 'esbuild';
 import { chromium, firefox, type Browser, type BrowserContext, type ElementHandle, type Page } from 'playwright';
 import { fixtureContentType, projectRoot } from './browser-verification-fixtures.mts';
 import { assertChromeLaunchAllowed } from './chrome-launch-guard.mts';
+import { assertFirefoxLaunchAllowed } from './browser-launch-guard.mts';
 import { createResourceStack } from './resource-stack.mts';
 import { DOM_BROWSER_CLEANUP_MS, openDomTestPage, type DomEngine, type DomSelection } from './dom-tier.mts';
 import type { TrustedAction } from '../test/helpers/fixture-dom.mts';
@@ -384,6 +385,7 @@ export async function runBrowserTests(selection: DomSelection, report: (record: 
     try {
         for (const engine of selection.engines as DomEngine[]) {
             if (engine === 'chrome') assertChromeLaunchAllowed();
+            else assertFirefoxLaunchAllowed();
             const browser = await (engine === 'chrome'
                 ? chromium.launch({ channel: 'chromium', headless: true })
                 : firefox.launch({ headless: true }));

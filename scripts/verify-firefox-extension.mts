@@ -11,6 +11,7 @@ import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { assertFirefoxLaunchAllowed } from './browser-launch-guard.mts';
 import { waitForImageDownload } from './image-download-completion.mts';
 
 import { Builder, By, Key, until } from 'selenium-webdriver';
@@ -81,6 +82,7 @@ const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const firefoxSunTheme = process.env.BPB_VERIFY_FIREFOX_SUN_THEME === 'light' ? 'light' : 'dark';
 
 async function startFirefoxDriver(options: firefox.Options, profileRoot: string) {
+    assertFirefoxLaunchAllowed();
     for (let attempt = 1; attempt <= 2; attempt++) {
         const service = new firefox.ServiceBuilder().addArguments(
             '--allow-system-access',

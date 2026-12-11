@@ -9,8 +9,10 @@ test('Chrome preflight refuses macOS Seatbelt before starting a browser', () => 
     assert.throws(() => assertChromeLaunchAllowed({ platform: 'darwin', environment: { CODEX_SANDBOX: 'seatbelt' } }),
         (error: Error & { code?: string }) => error.code === 'BPB_CHROME_SANDBOX' && /outside that sandbox/.test(error.message));
     for (const [platform, environment] of [['darwin', {}], ['linux', { CODEX_SANDBOX: 'seatbelt' }], ['win32', {}]] as const) {
-        assert.doesNotThrow(() => assertChromeLaunchAllowed({ platform, environment }));
+        assert.doesNotThrow(() => assertChromeLaunchAllowed({ platform, environment, canRunMacOSLogHelp: () => true }));
     }
+    assert.throws(() => assertChromeLaunchAllowed({ platform: 'darwin', environment: {}, canRunMacOSLogHelp: () => false }),
+        { code: 'BPB_CHROME_SANDBOX' });
 });
 
 test('direct fixture Chrome launches isolate profiles and avoid the login keychain', async () => {

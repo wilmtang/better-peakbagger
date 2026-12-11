@@ -26,6 +26,7 @@ import {
     listenServer,
 } from './resource-stack.mts';
 import { assertChromeLaunchAllowed } from './chrome-launch-guard.mts';
+import { assertFirefoxLaunchAllowed } from './browser-launch-guard.mts';
 
 const FIXTURE_HOST = 'www.peakbagger.com';
 const VIEWPORT = { width: 1000, height: 760 };
@@ -186,6 +187,7 @@ const runCase = async (context: BrowserContext, origin: string, urls: string[]) 
 
 const verifyBrowser = async ({ name, browserType, launchOptions, origin }: { name: string; browserType: BrowserType; launchOptions: object; origin: string }) => {
     if (browserType === chromium) assertChromeLaunchAllowed();
+    else assertFirefoxLaunchAllowed();
     const browser = await browserType.launch(launchOptions);
     try {
         const context = await browser.newContext({ viewport: VIEWPORT, ignoreHTTPSErrors: true });

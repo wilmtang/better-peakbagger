@@ -33,12 +33,12 @@ Better Peakbagger module uses a global as an internal dependency.
   below, after the privacy scan.
 - For Chrome verification: `npx playwright install chromium` (Chrome for
   Testing — stable Chrome refuses `--load-extension`).
-  On macOS, run browser checks outside Codex's Seatbelt sandbox through its
-  approved execution path. Headless Chrome still registers with macOS and can
-  abort during a sandboxed launch, causing a visible system crash dialog.
-  Repository verifiers use `scripts/chrome-launch-guard.mts` to stop that
-  launch before Chrome starts. Keep test profiles isolated and Chrome hidden;
-  do not disable the system's crash reporting.
+- On macOS, run browser checks outside Codex's Seatbelt sandbox through its
+  approved execution path. Headless Firefox and Chrome still register with
+  macOS and can abort during a sandboxed launch, causing a visible crash
+  dialog. The launch guards check the effective sandbox even when the
+  environment omits `CODEX_SANDBOX`. Keep browsers hidden, isolate test
+  profiles, and leave macOS crash reporting enabled.
 - For Firefox verification: Firefox Stable and `geckodriver` on `PATH`.
   `npx playwright install firefox` additionally installs the isolated Firefox
   build used by the GPU terrain check. On macOS this check selects ANGLE Metal

@@ -11,6 +11,7 @@ import { mkdir, readFile } from 'node:fs/promises';
 import path from 'node:path';
 import { firefox } from 'playwright';
 import type { BrowserContext, Page } from 'playwright';
+import { assertFirefoxLaunchAllowed } from './browser-launch-guard.mts';
 import { createBrowserFixtureServer } from './browser-verification-fixtures.mts';
 import { createResourceStack } from './resource-stack.mts';
 import { createVerificationRoot, launchVerificationChrome, PEAKBAGGER_HOST_RULE } from './verification-launch.mts';
@@ -57,6 +58,7 @@ try {
             assert.equal((draft as { text: string }).text, 'Private ascent draft must stay separate');
         });
     } else {
+        assertFirefoxLaunchAllowed();
         const browser = await firefox.launch({ headless: true,
             firefoxUserPrefs: { 'network.dns.localDomains': 'www.peakbagger.com' } });
         resources.defer('profile editor Firefox', () => browser.close());

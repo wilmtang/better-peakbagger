@@ -12,6 +12,7 @@ import { chromium, firefox } from 'playwright';
 import type { AddressInfo } from 'node:net';
 import type { Browser } from 'playwright';
 import { assertChromeLaunchAllowed } from '../../../../scripts/chrome-launch-guard.mts';
+import { assertFirefoxLaunchAllowed } from '../../../../scripts/browser-launch-guard.mts';
 import { createFixtureCertificate } from '../../../../scripts/browser-verification-fixtures.mts';
 import { fixtures, matches, type FitPoint } from './fixtures.mts';
 import { summarize } from './projection.mts';
@@ -71,6 +72,7 @@ const browsers: Browser[] = [];
 try {
     await new Promise<void>((resolve, reject) => { server.once('error', reject); server.listen(0, '127.0.0.1', () => resolve()); });
     for (const name of ['chromium', 'firefox'] as const) {
+        if (name === 'firefox') assertFirefoxLaunchAllowed();
         const browser = name === 'chromium'
             ? await chromium.launch({ channel: 'chromium', headless: true,
                 ignoreDefaultArgs: ['--enable-unsafe-swiftshader'],

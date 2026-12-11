@@ -14,6 +14,7 @@ import { chromium, firefox } from 'playwright';
 import { createFixtureCertificate, waitForCondition } from './browser-verification-fixtures.mts';
 import { createResourceStack } from './resource-stack.mts';
 import { assertChromeLaunchAllowed } from './chrome-launch-guard.mts';
+import { assertFirefoxLaunchAllowed } from './browser-launch-guard.mts';
 
 interface RecoveryProbe {
     ready: number;
@@ -75,6 +76,7 @@ try {
     resources.defer('draft fixture server', () => new Promise<void>((resolve, reject) => server.close(error => error ? reject(error) : resolve())));
     await new Promise<void>(resolve => server.listen(0, '127.0.0.1', resolve));
     if (browserName === 'chrome') assertChromeLaunchAllowed();
+    else assertFirefoxLaunchAllowed();
     const browser = browserName === 'chrome'
         ? await chromium.launch({
             channel: 'chromium',

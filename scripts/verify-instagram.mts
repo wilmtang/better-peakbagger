@@ -9,6 +9,7 @@ import { createServer as httpsServer } from 'node:https';
 import { createServer as httpServer, type ServerResponse } from 'node:http';
 import { connect, type AddressInfo, type Socket } from 'node:net';
 import { fileURLToPath } from 'node:url';
+import { assertFirefoxLaunchAllowed } from './browser-launch-guard.mts';
 import { projectRoot, createFixtureCertificate, waitForCondition as untypedWaitForCondition } from './browser-verification-fixtures.mts';
 import { createResourceStack, listenServer, closeServer } from './resource-stack.mts';
 import { prepareFirefoxSource } from './run-firefox.mts';
@@ -238,6 +239,7 @@ export async function verifyInstagram(kind: string,{live=false,screenshots,displ
                 .setPreference('network.proxy.no_proxies_on','www.peakbagger.com,127.0.0.1,localhost');
             options.enableBidi();options.setAcceptInsecureCerts(true);
             if(process.env.FIREFOX_BIN)options.setBinary(process.env.FIREFOX_BIN);
+            assertFirefoxLaunchAllowed();
             const driver=await new Builder().forBrowser('firefox').setFirefoxOptions(options).setFirefoxService(new firefox.ServiceBuilder().addArguments('--allow-system-access',`--profile-root=${root}`)).build() as FirefoxDriver;
             resources.defer('Instagram Firefox driver',()=>quitFirefoxDriver(driver,root));const addon=await driver.installAddon(prepared.sourceDir,true);
             await driver.setContext(firefox.Context.CHROME);

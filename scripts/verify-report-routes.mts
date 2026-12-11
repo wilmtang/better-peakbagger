@@ -6,6 +6,7 @@ import { readFile, writeFile, mkdir } from 'node:fs/promises';
 import { createServer } from 'node:https';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { assertFirefoxLaunchAllowed } from './browser-launch-guard.mts';
 import type { ReportRule } from './generate-report-protection.mts';
 import { Builder } from 'selenium-webdriver';
 import { By, Key } from 'selenium-webdriver';
@@ -120,6 +121,7 @@ try {
       // source disclosure makes a short page scroll. Override only this profile.
       options.setPreference('ui.useOverlayScrollbars', 0);
       if (process.env.FIREFOX_BIN) options.setBinary(process.env.FIREFOX_BIN);
+      assertFirefoxLaunchAllowed();
       const driver = await new Builder().forBrowser('firefox').setFirefoxOptions(options)
           .setFirefoxService(new firefox.ServiceBuilder().addArguments('--allow-system-access', `--profile-root=${temporaryRoot}`)).build() as firefox.Driver;
       owned.defer('audit Firefox driver', () => quitFirefoxDriver(driver, temporaryRoot));

@@ -24,6 +24,7 @@ import { chromium, firefox, type Browser, type BrowserContext, type Page, type R
 import { retainBrowserFailure, watchFixtureRequests } from './browser-verification-evidence.mts';
 import { fixtureContentType, fixtureHost, projectRoot } from './browser-verification-fixtures.mts';
 import { assertChromeLaunchAllowed } from './chrome-launch-guard.mts';
+import { assertFirefoxLaunchAllowed } from './browser-launch-guard.mts';
 import { createResourceStack, settleWithTimeout } from './resource-stack.mts';
 
 export const DOM_ORIGIN = `https://${fixtureHost}`;
@@ -257,11 +258,20 @@ const createContext = async (browser: Browser, engine: DomEngine, item: DomCase,
     return { context, domContext, pageErrors, unexpected, requests };
 };
 
+function launchDomFirefox(): Promise<Browser> {
+    assertFirefoxLaunchAllowed();
+    return firefox.launch({ headless: true });
+}
+
 export async function runDomTier(
     args: readonly string[],
     suites?: readonly (DomSuite & { file?: string })[],
     report: (record: Record<string, unknown>) => void = record => console.log(JSON.stringify(record)),
-    { allowEmpty = false, hardwareWebGL = false }: { allowEmpty?: boolean; hardwareWebGL?: boolean } = {},
+    { allowEmpty = false, hardwareWebGL = false, launchFirefox = launchDomFirefox }: {
+        allowEmpty?: boolean;
+        hardwareWebGL?: boolean;
+        launchFirefox?: () => Promise<Browser>;
+    } = {},
 ): Promise<number> {
     const selection = domSelection(args);
     const loaded = suites ?? await loadDomSuites();
@@ -284,7 +294,7 @@ export async function runDomTier(
             const browser = await (engine === 'chrome'
                 ? chromium.launch({ channel: 'chromium', headless: true,
                     ...(hardwareWebGL ? { ignoreDefaultArgs: ['--enable-unsafe-swiftshader'] } : {}) })
-                : firefox.launch({ headless: true }));
+                : launchFirefox());
             resources.defer(`${engine} DOM tier browser`, () => browser.close(), { timeoutMs: DOM_BROWSER_CLEANUP_MS });
             for (const { item, label } of selected) {
                 const startedAt = performance.now();

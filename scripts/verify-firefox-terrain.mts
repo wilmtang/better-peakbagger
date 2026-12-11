@@ -10,6 +10,7 @@ import { mkdir } from 'node:fs/promises';
 
 import { firefox } from 'playwright';
 import type { Locator, Page } from 'playwright';
+import { assertFirefoxLaunchAllowed } from './browser-launch-guard.mts';
 import { installTerrainLifecycleProbe, readTerrainReadiness } from './terrain-readiness-diagnostics.mts';
 import { waitForPeakPopupSnapshot } from './verify-terrain-popup.mts';
 import { verifyTerrainCredits, verifyTerrainProviderRecovery, verifyTerrainVectorPending } from './verify-terrain-provider-ui.mts';
@@ -172,6 +173,7 @@ async function main() {
         await listenServer(server, 0, '127.0.0.1');
         const port = (server.address() as { port: number }).port;
 
+        assertFirefoxLaunchAllowed();
         const browser = await firefox.launch({
             headless: true,
             firefoxUserPrefs: {

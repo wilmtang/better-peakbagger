@@ -7,6 +7,7 @@ import path from 'node:path';
 import { createServer } from 'node:https';
 import type { AddressInfo } from 'node:net';
 import { fileURLToPath } from 'node:url';
+import { assertFirefoxLaunchAllowed } from './browser-launch-guard.mts';
 import { createFixtureCertificate, projectRoot, waitForCondition as untypedWaitForCondition } from './browser-verification-fixtures.mts';
 import { createResourceStack, listenServer, closeServer } from './resource-stack.mts';
 import { prepareFirefoxSource } from './run-firefox.mts';
@@ -72,6 +73,7 @@ export async function verifyReportSecurity(kind: string, { baseline = false } = 
                 .setPreference('network.dns.localDomains','www.peakbagger.com,www.instagram.com');
             options.setAcceptInsecureCerts(true);
             if(process.env.FIREFOX_BIN)options.setBinary(process.env.FIREFOX_BIN);
+            assertFirefoxLaunchAllowed();
             const driver=await new Builder().forBrowser('firefox').setFirefoxOptions(options).setFirefoxService(new firefox.ServiceBuilder().addArguments('--allow-system-access',`--profile-root=${root}`)).build() as FirefoxDriver;
             resources.defer('security Firefox driver',()=>quitFirefoxDriver(driver,root));await driver.installAddon(prepared.sourceDir,true);
             navigate=url=>driver.get(url);evaluate=fn=>driver.executeScript(`return (${fn})();`) as Promise<never>;click=selector=>driver.findElement(By.css(selector)).click();version=(await driver.getCapabilities()).getBrowserVersion() as string;

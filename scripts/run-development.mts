@@ -7,6 +7,7 @@ import path from 'node:path';
 import { distDir, root } from './build-config.mts';
 import { watchAll, type WatchHandle } from './build.mts';
 import { assertChromeLaunchAllowed } from './chrome-launch-guard.mts';
+import { assertFirefoxLaunchAllowed } from './browser-launch-guard.mts';
 
 export function webExtArguments(
     browser: string | undefined,
@@ -53,6 +54,7 @@ export async function runDevelopment(
         const reloadFile = path.join(controlDir, 'generation');
         const args = webExtArguments(browser, firefoxSourceDir ?? distDir, reloadFile, passthrough);
         if (browser === 'chromium') assertChromeLaunchAllowed();
+        else assertFirefoxLaunchAllowed();
         watcher = await watchAll({ reloadFile, firefoxSourceDir });
 
         const executable = process.platform === 'win32' ? 'web-ext.cmd' : 'web-ext';

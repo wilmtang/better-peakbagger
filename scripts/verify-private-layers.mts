@@ -8,6 +8,7 @@ import path from 'node:path';
 import { createServer } from 'node:https';
 import type { AddressInfo } from 'node:net';
 import type { Page } from 'playwright';
+import { assertFirefoxLaunchAllowed } from './browser-launch-guard.mts';
 import { createBrowserFixtureServer, createFixtureCertificate, waitForCondition as untypedWaitForCondition } from './browser-verification-fixtures.mts';
 import { createResourceStack, listenServer, closeServer } from './resource-stack.mts';
 import { snowMapDocument, snowMapDem } from './verify-snow-map-fixture.mts';
@@ -118,6 +119,7 @@ try {
         const configuration = new firefox.Options().addArguments('-headless', '-no-remote').setProfile(profile)
             .setPreference('network.dns.localDomains', 'www.peakbagger.com,tiles.example.com').setPreference('webgl.sanitize-unmasked-renderer', false);
         configuration.enableBidi(); configuration.setAcceptInsecureCerts(true);
+        assertFirefoxLaunchAllowed();
         const driver = await new Builder().forBrowser('firefox').setFirefoxOptions(configuration).setFirefoxService(new firefox.ServiceBuilder().addArguments('--allow-system-access', `--profile-root=${root}`)).build() as FirefoxDriver;resources.defer('private Firefox', () => quitFirefoxDriver(driver, root));
         const addon = await driver.installAddon(prepared.sourceDir, true);await driver.setContext(firefox.Context.CHROME);
         extensionUrl = (await driver.executeScript<string>('return WebExtensionPolicy.getByID(arguments[0]).getURL("");', addon)).replace(/\/$/, '');await driver.setContext(firefox.Context.CONTENT);

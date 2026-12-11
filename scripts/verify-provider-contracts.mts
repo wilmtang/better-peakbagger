@@ -10,6 +10,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs/promises';
 import { chromium, firefox, type Browser, type BrowserType, type LaunchOptions, type Route } from 'playwright';
 import { assertChromeLaunchAllowed } from './chrome-launch-guard.mts';
+import { assertFirefoxLaunchAllowed } from './browser-launch-guard.mts';
 
 type RouteResponse = Parameters<Route['fulfill']>[0];
 
@@ -147,6 +148,7 @@ const verifyBrowser = async ({ name, engine, launch }: BrowserTarget) => {
     let browser: Browser | null = null;
     try {
         if (engine === chromium) assertChromeLaunchAllowed();
+        else assertFirefoxLaunchAllowed();
         browser = await engine.launch({ headless: true, ...launch });
         const ownershipCases: { name: string; outcome: string | undefined; elapsedMs: number }[] = [];
         const cases: OwnershipCase[] = [

@@ -14,6 +14,7 @@ import { pathToFileURL } from 'node:url';
 import { chromium, firefox, type BrowserContext, type Page } from 'playwright';
 import { createBrowserFixtureServer as untypedCreateBrowserFixtureServer, projectRoot } from './browser-verification-fixtures.mts';
 import { assertChromeLaunchAllowed } from './chrome-launch-guard.mts';
+import { assertFirefoxLaunchAllowed } from './browser-launch-guard.mts';
 import { createResourceStack } from './resource-stack.mts';
 import { darkCss } from '../src/theme/site-dark-css.ts';
 import { auditedClimberAssets } from './climber-regression-baseline.mts';
@@ -1110,6 +1111,7 @@ async function run() {
         for (const [name, engine] of [['chrome', chromium], ['firefox', firefox]] as const) {
             if (checks === 'baseline' && name !== 'chrome') continue;
             if (engine === chromium) assertChromeLaunchAllowed();
+            else assertFirefoxLaunchAllowed();
             const browser = await engine.launch({
                 headless: true,
                 ...(engine === chromium

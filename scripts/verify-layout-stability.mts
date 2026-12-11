@@ -12,6 +12,7 @@ import { layoutVerificationPlan } from './layout-verification-plan.mts';
 import { retainBrowserFailure, verificationScreenshots } from './browser-verification-evidence.mts';
 import { createBrowserFixtureServer, fixtureContentType, prepareAscentBackupEditFixture, projectRoot } from './browser-verification-fixtures.mts';
 import { assertChromeLaunchAllowed } from './chrome-launch-guard.mts';
+import { assertFirefoxLaunchAllowed } from './browser-launch-guard.mts';
 import { createResourceStack } from './resource-stack.mts';
 import { gpxPanelCss } from '../src/gpx/gpx-panel-css.ts';
 import { darkCss } from '../src/theme/site-dark-css.ts';
@@ -1537,6 +1538,7 @@ try {
         const selectedCases = plan.cases.filter(value => value.browser === name);
         if (!selectedCases.length) continue;
         if (engine === chromium) assertChromeLaunchAllowed();
+        else assertFirefoxLaunchAllowed();
         const browser = await engine.launch({ headless: true, ...(engine === chromium
             ? { channel: 'chromium', args: [...fixture.chromeTrustArgs, '--host-resolver-rules=MAP www.peakbagger.com 127.0.0.1'] }
             : { firefoxUserPrefs: { 'network.dns.localDomains': 'www.peakbagger.com' } }) });

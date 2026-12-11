@@ -16,6 +16,7 @@ import { createResourceStack } from './resource-stack.mts';
 import { activateToolbarTarget, waitForCondition } from './browser-verification-fixtures.mts';
 import { createVerificationRoot, launchVerificationChrome } from './verification-launch.mts';
 import { assertChromeLaunchAllowed } from './chrome-launch-guard.mts';
+import { assertFirefoxLaunchAllowed } from './browser-launch-guard.mts';
 
 const popupHtml = await fs.readFile(new URL('../dist/popup/popup.html', import.meta.url), 'utf8');
 const panelCss = await fs.readFile(new URL('../dist/css/panel.css', import.meta.url), 'utf8');
@@ -317,6 +318,7 @@ const verifyBrowser = async ({ name, engine, launch }: { name: string; engine: B
     let browser = null;
     try {
         if (engine === chromium) assertChromeLaunchAllowed();
+        else assertFirefoxLaunchAllowed();
         browser = await engine.launch({ headless: true, ...launch });
         const variants: Record<string, unknown[]> = {};
         for (const variant of VARIANTS) {

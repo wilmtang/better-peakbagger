@@ -8,6 +8,7 @@ import path from 'node:path';
 import { createServer } from 'node:https';
 import { createServer as httpServer } from 'node:http';
 import { connect, type AddressInfo, type Socket } from 'node:net';
+import { assertFirefoxLaunchAllowed } from './browser-launch-guard.mts';
 import { createFixtureCertificate, waitForCondition as untypedWaitForCondition } from './browser-verification-fixtures.mts';
 import { createResourceStack, listenServer, closeServer } from './resource-stack.mts';
 import { prepareFirefoxSource } from './run-firefox.mts';
@@ -112,6 +113,7 @@ try {
             .setPreference('network.proxy.ssl', '127.0.0.1').setPreference('network.proxy.ssl_port', proxyPort)
             .setPreference('network.proxy.no_proxies_on', 'www.peakbagger.com,127.0.0.1,localhost');
         options.enableBidi(); options.setAcceptInsecureCerts(true);
+        assertFirefoxLaunchAllowed();
         const driver = await new Builder().forBrowser('firefox').setFirefoxOptions(options)
             .setFirefoxService(new firefox.ServiceBuilder().addArguments('--allow-system-access', `--profile-root=${root}`)).build() as FirefoxDriver;
         resources.defer('onX Firefox', () => quitFirefoxDriver(driver, root));

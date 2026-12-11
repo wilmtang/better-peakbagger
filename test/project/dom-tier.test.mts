@@ -10,7 +10,7 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
 import { fileURLToPath } from 'node:url';
-import { firefox } from 'playwright';
+import { firefox, type Browser } from 'playwright';
 import { domSelection, loadDomSuites, runDomTier } from '../../scripts/dom-tier.mts';
 import { verificationPlan } from '../../scripts/verify.mts';
 
@@ -53,7 +53,7 @@ test('a stalled first page fails the named case and releases the owned browser',
         newPage() { starting(); return page; },
         close() { return page; }, // The protocol can be stuck here too.
     };
-    t.mock.method(firefox, 'launch', async () => ({
+    const launchFirefox = async () => ({
         newContext: async () => context,
         async close() {
             closing = true;
@@ -61,12 +61,13 @@ test('a stalled first page fails the named case and releases the owned browser',
             reaped = true;
             disconnect(new Error('browser closed'));
         },
-    }));
+    }) as unknown as Browser;
     t.mock.timers.enable({ apis: ['setTimeout'] });
     const dist = await mkdtemp(path.join(tmpdir(), 'bpb-dom-startup-'));
     t.after(() => rm(dist, { recursive: true, force: true }));
     await writeFile(path.join(dist, 'manifest.json'), '{}');
-    const run = runDomTier(['firefox', '--dist', dist], [{ name: 'maps', cases: [{ name: 'first page', async run() { ran = true; } }] }]);
+    const run = runDomTier(['firefox', '--dist', dist], [{ name: 'maps', cases: [{ name: 'first page', async run() { ran = true; } }] }],
+        undefined, { launchFirefox });
     // Attach the rejection handler before advancing the watchdog.
     const failure = assert.rejects(run, (error: Error) => {
         assert.match(error.message, /firefox maps: first page.*newPage.*30000 ms/);
@@ -81,6 +82,23 @@ test('a stalled first page fails the named case and releases the owned browser',
     t.mock.timers.tick(31_000);
     await failure;
     assert.equal(ran, false);
+});
+
+test('the sandbox blocks a DOM tier Firefox launch before Playwright is called', { skip: process.platform !== 'darwin' }, async t => {
+    const original = process.env.CODEX_SANDBOX;
+    process.env.CODEX_SANDBOX = 'seatbelt';
+    t.after(() => {
+        if (original === undefined) delete process.env.CODEX_SANDBOX;
+        else process.env.CODEX_SANDBOX = original;
+    });
+    const launch = t.mock.method(firefox, 'launch', async () => { throw new Error('Firefox launch should never be attempted'); });
+    const dist = await mkdtemp(path.join(tmpdir(), 'bpb-dom-sandbox-'));
+    t.after(() => rm(dist, { recursive: true, force: true }));
+    await writeFile(path.join(dist, 'manifest.json'), '{}');
+    await assert.rejects(runDomTier(['firefox', '--dist', dist], [
+        { name: 'fixture', cases: [{ name: 'would launch', async run() {} }] },
+    ]), { code: 'BPB_FIREFOX_SANDBOX' });
+    assert.equal(launch.mock.callCount(), 0);
 });
 
 test('DOM tier discovers nested suites in relative path order and excludes supporting modules', async t => {

@@ -15,6 +15,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { Builder } from 'selenium-webdriver';
 import firefox, { type Driver as FirefoxDriver } from 'selenium-webdriver/firefox.js';
+import { assertFirefoxLaunchAllowed } from './browser-launch-guard.mts';
 import { createFixtureCertificate, verificationViewport } from './browser-verification-fixtures.mts';
 import { createResourceStack, closeServer, listenServer } from './resource-stack.mts';
 import { prepareFirefoxSource } from './run-firefox.mts';
@@ -261,6 +262,7 @@ async function run(browserName: string) {
             options.setAcceptInsecureCerts(true);
             if (process.env.FIREFOX_BIN) options.setBinary(process.env.FIREFOX_BIN);
             const service = new firefox.ServiceBuilder().addArguments('--allow-system-access', `--profile-root=${temporaryRoot}`);
+            assertFirefoxLaunchAllowed();
             const driver = await new Builder().forBrowser('firefox').setFirefoxOptions(options).setFirefoxService(service).build() as FirefoxDriver;
             resources.defer('capture Firefox driver', () => quitFirefoxDriver(driver, temporaryRoot));
             await driver.manage().setTimeouts({ script: 30_000, pageLoad: 20_000 });
