@@ -87,7 +87,7 @@ body.standalone-page .content { height: 100%; }
 .row:first-child { border-top: none; }
 /* Only visible feedback changes the row layout. Reorder announcements are
  * visually hidden and must not turn the stacked editor into two columns. */
-.row:has(> [role="status"]:not(.order-settings-sr)) { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: start; }
+.row:has(> [role="status"]:not(.order-settings-sr)), .climber-list-backup .row { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: start; }
 .row > [role="status"]:not(.order-settings-sr) { grid-column: 1 / -1; max-width: none; overflow-wrap: anywhere; }
 .row:has(.api-key-control) { align-items: flex-start; }
 .viewport-setting-row { align-items: flex-start; }
@@ -598,7 +598,7 @@ button.github-repo:focus-visible { outline: 2px solid var(--accent); outline-off
 }
 
 @media (max-width: 480px) {
-    .row:has(> [role="status"]:not(.order-settings-sr)) { grid-template-columns: minmax(0, 1fr); }
+    .row:has(> [role="status"]:not(.order-settings-sr)), .climber-list-backup .row { grid-template-columns: minmax(0, 1fr); }
     #general-units select { min-width: 0; width: 100%; }
     .unit-custom-count { float: none; display: block; margin: 4px 0 0 17px; }
     .unit-example dl { grid-template-columns: 1fr; }
@@ -645,26 +645,29 @@ button.github-repo:focus-visible { outline: 2px solid var(--accent); outline-off
 .order-settings[data-reordering] .order-grip { cursor: grabbing; }
 .order-settings-sr { position: absolute; width: 1px; height: 1px; margin: -1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 
-#ignored-github { margin-top: 12px; }
+#ignored-github, #climber-lists-sync { margin-top: 12px; }
+#climber-lists-sync-status { min-block-size: 2lh; overflow-wrap: anywhere; }
 .climber-sync-privacy { margin: 10px 2px 0; max-width: 70ch; }
-.ignored-review-content { min-width: 0; flex: 1; }
-.ignored-review-content select { max-width: 100%; }
-.ignored-conflict { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin: 8px 0; overflow-wrap: anywhere; }
-#ignored-github .desc { overflow-wrap: anywhere; }
-#ignored-review { flex-direction: column; align-items: stretch; }
+.climber-review-content { min-width: 0; flex: 1; }
+.climber-review-content select { max-width: 100%; }
+.climber-review-conflict { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin: 8px 0; overflow-wrap: anywhere; }
+.climber-list-backup .desc { overflow-wrap: anywhere; }
+.climber-list-backup .backup-confirmation { flex-direction: column; align-items: stretch; }
 .backup-confirmation.is-review { background: var(--bg); border-color: var(--border); }
 .backup-confirmation.is-review .backup-confirmation-title { color: var(--text); }
-.ignored-review-content label[hidden] { display: none; }
-#ignored-review .backup-actions { justify-content: flex-end; }
-#ignored-restore-undo { margin: 0 18px 16px; }
-.ignored-conflict-version { flex-basis: 100%; }
+.climber-review-content label[hidden] { display: none; }
+.climber-list-backup .backup-confirmation .backup-actions { justify-content: flex-end; }
+/* Undo occupies the existing feedback line. Expiry leaves the following cards in place. */
+.climber-list-feedback { grid-column: 1 / -1; max-width: none; align-content: start; }
+.climber-list-feedback .panel-button { margin-inline-start: 4px; }
+.climber-review-conflict-version { flex-basis: 100%; }
 
 /* Available card width, rather than the window, owns row reflow. Sidebar
  * space and browser zoom can make a card narrow in a wide window. */
 .settings-section .card { container-type: inline-size; }
 @container (max-width: 560px) {
     .row { flex-direction: column; align-items: stretch; }
-    .row:has(> [role="status"]:not(.order-settings-sr)) { grid-template-columns: minmax(0, 1fr); }
+    .row:has(> [role="status"]:not(.order-settings-sr)), .climber-list-backup .row { grid-template-columns: minmax(0, 1fr); }
     .row .desc { max-width: none; }
     .control { width: 100%; }
     select, input[type="number"], #general-units select { min-width: 0; width: 100%; }

@@ -85,18 +85,6 @@ const stale = (favorites: FavoriteClimbersList): FavoritesMutationResult => ({
     signature: F.backupSignature(favorites),
 });
 
-const cleanCompleteFavorites = (value: unknown): FavoriteClimbersList | null => {
-    const cleaned = F.cleanFavorites(value);
-    const item = asRecord(value);
-    return item
-        && item.schemaVersion === F.SCHEMA_VERSION
-        && Array.isArray(item.entries)
-        && item.entries.length <= F.LIMIT
-        && cleaned.entries.length === item.entries.length
-        ? cleaned
-        : null;
-};
-
 const cleanAddedEntry = (value: unknown): FavoriteClimberEntry | null => {
     if (!F.validEntry(value)) return null;
     return F.cleanFavorites({
@@ -125,7 +113,7 @@ export const applyFavoritesMutation = (
 ): FavoritesMutationResult => {
     // Only an absent key means an empty list. Normalizing an unreadable saved
     // value would turn the next ordinary edit into a destructive replacement.
-    const current = stored === undefined ? F.cleanFavorites(stored) : cleanCompleteFavorites(stored);
+    const current = F.readList(stored);
     if (!current) return {
         ok: false,
         error: publicError('storage', 'Favorite climbers are unavailable. Your saved list was kept.'),
@@ -180,7 +168,7 @@ export const applyFavoritesMutation = (
         break;
     }
     case 'replace': {
-        const replacement = cleanCompleteFavorites(rawMutation.favorites);
+        const replacement = rawMutation.favorites === undefined ? null : F.readList(rawMutation.favorites);
         if (!replacement || typeof rawMutation.expectedSignature !== 'string') {
             return invalid(current);
         }
@@ -248,7 +236,14 @@ export const createFavoritesStore = ({ storage, now = Date.now }: FavoritesStore
         });
     };
 
-    return { mutate };
+    const read = async () => {
+        const stored = await storage.get(F.FAVORITES_KEY);
+        const list = F.readList(stored[F.FAVORITES_KEY]);
+        if (!list) throw new Error('Favorite climbers are unavailable. Try again.');
+        return { revision: 0, entries: list.entries };
+    };
+    const assertAllowed = (entries: readonly FavoriteClimberEntry[]) => assertFavoriteMembership(storage, entries);
+    return { run, read, assertAllowed, mutate };
 };
 
 export type FavoritesStore = ReturnType<typeof createFavoritesStore>;

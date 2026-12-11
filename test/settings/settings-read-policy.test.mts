@@ -57,7 +57,7 @@ const AUTHORITATIVE = Object.freeze({
     ],
     'src/background/github-routes.ts': [
         { count: 3, kind: 'preservation', reason: 'keep GitHub writes and coordinated deletion fail closed on unreadable settings' },
-        { count: 4, kind: 'privacy', reason: 'default-on settings, favorites and photo transfer and connection scheduling require authoritative preferences' },
+        { count: 3, kind: 'privacy', reason: 'settings and photo transfer and connection scheduling require authoritative preferences' },
     ],
     'src/background/settings-file-routes.ts': [
         { count: 2, kind: 'preservation', reason: 'export and import complete authoritative settings with API keys' },

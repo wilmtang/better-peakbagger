@@ -68,6 +68,7 @@ export interface BuddyControlCandidate {
 
 const SCHEMA_VERSION = 1 as const;
 const FAVORITES_KEY = 'bpbFavoriteClimbers';
+export const FAVORITES_SYNC_KEY = 'bpbFavoritesSyncState';
 const BUDDY_CACHE_KEY = 'bpbBuddyCache';
 const BUDDY_PAGE_READ_TYPE = 'BUDDY_PAGE_READ';
 const MUTATION_MESSAGE_TYPE = 'FAVORITES_MUTATE';
@@ -143,6 +144,16 @@ const cleanFavorites = (value: unknown): FavoriteClimbersList => {
     };
 };
 
+// A missing storage record is a fresh list. Sync and whole-list replacements
+// must reject malformed/over-capacity input instead of uploading a partial list.
+const readList = (value: unknown): FavoriteClimbersList | null => {
+    if (value === undefined) return emptyFavorites();
+    const item = record(value);
+    if (item?.schemaVersion !== SCHEMA_VERSION || !Array.isArray(item.entries) || item.entries.length > LIMIT) return null;
+    const cleaned = cleanFavorites(item);
+    return cleaned.entries.length === item.entries.length ? cleaned : null;
+};
+
 const buildBackupPayload = <T = string>(favorites: unknown, { exportedAt }: { exportedAt: T }): FavoriteBackupPayload<T> => ({
     schemaVersion: SCHEMA_VERSION,
     exportedAt,
@@ -158,13 +169,8 @@ const parseBackup = (text: string): ParseBackupResult => {
     } catch {
         return { ok: false };
     }
-    const obj = record(parsed);
-    if (!obj || obj.schemaVersion !== SCHEMA_VERSION || !Array.isArray(obj.entries)
-        || obj.entries.length > LIMIT
-        || cleanFavorites(obj).entries.length !== obj.entries.length) {
-        return { ok: false };
-    }
-    return { ok: true, favorites: cleanFavorites(obj) };
+    const favorites = readList(parsed);
+    return favorites ? { ok: true, favorites } : { ok: false };
 };
 
 // cleanEntry() fixes field order, so this is stable across a serialized backup
@@ -442,6 +448,7 @@ export const favoriteClimbers = {
     LIMIT,
     NAME_LIMIT,
     validEntry,
+    readList,
     cleanFavorites,
     buildBackupPayload,
     serializeBackup,

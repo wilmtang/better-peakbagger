@@ -3,7 +3,7 @@
 
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { createSettingsStore, STORAGE_KEY, type SettingsStorageArea } from '../../src/settings/settings.ts';
+import { createSettingsStore, STORAGE_KEY, DEVICE_STORAGE_KEY, type SettingsStorageArea } from '../../src/settings/settings.ts';
 import { settingsSchema as Schema } from '../../src/settings/settings-schema.ts';
 import { settingsTransfer as Transfer } from '../../src/settings/settings-transfer.ts';
 
@@ -46,6 +46,29 @@ test('a settings mutation fails closed when the authoritative read fails', async
         'privacy and preservation callers need the authoritative read failure');
     assert.equal(writes, 0, 'fallback defaults must never become the base of a mutation');
     assert.equal((await store.get()).theme, 'system', 'ordinary reads remain fail-soft');
+});
+
+test('favorites sync migration reads portable settings only for a connected pre-device installation', async () => {
+    const area = makeArea({ [STORAGE_KEY]: { autoFavoritesBackup: true } });
+    const localArea = makeArea();
+    let reads = 0;
+    const get = area.get;
+    area.get = async keys => { reads++; return get(keys); };
+    const store = createSettingsStore({ area, localArea, sendMessage: null });
+    assert.equal(await store.legacyFavoritesBackupEnabled(), false);
+    await localArea.set({ [DEVICE_STORAGE_KEY]: { schemaVersion: 1, settings: { autoFavoritesBackup: true } } });
+    assert.equal(await store.legacyFavoritesBackupEnabled(), true);
+    await localArea.set({ [DEVICE_STORAGE_KEY]: { schemaVersion: 1, settings: { autoFavoritesBackup: false } } });
+    assert.equal(await store.legacyFavoritesBackupEnabled(), false);
+    await localArea.set({ [DEVICE_STORAGE_KEY]: null });
+    await assert.rejects(store.legacyFavoritesBackupEnabled(), /unavailable/);
+    assert.equal(reads, 0);
+    await localArea.remove(DEVICE_STORAGE_KEY);
+    await localArea.set({ bpbGithubAuth: { token: 'existing', repo: { owner: 'me', name: 'backup' } } });
+    assert.equal(await store.legacyFavoritesBackupEnabled(), true);
+    assert.equal(reads, 1);
+    area.get = async () => { throw new Error('unreadable legacy settings'); };
+    await assert.rejects(store.legacyFavoritesBackupEnabled(), /unreadable legacy settings/);
 });
 
 test('a settings mutation propagates storage write failure and its queue recovers', async () => {

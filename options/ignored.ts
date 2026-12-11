@@ -26,7 +26,9 @@ const errorMessage = (failure: unknown): string => {
 export const initIgnored = (api: IgnoredExtensionApi): void => {
     const runtimeApi = api as unknown as IgnoredRuntimeApi;
     const storageApi = api as unknown as IgnoredStorageApi;
-    void runtimeApi.runtime.sendMessage({ type: 'GITHUB_IGNORED_LIST', action: 'check' }).catch(() => {});
+    for (const list of ['favorites', 'ignored']) {
+        void runtimeApi.runtime.sendMessage({ type: 'GITHUB_CLIMBER_LISTS', list, action: 'check' }).catch(() => {});
+    }
     const listEl = document.getElementById('ignored-list');
     if (!listEl) return;
     const el = <T extends HTMLElement = HTMLElement>(id: string): T => document.getElementById(id) as T;

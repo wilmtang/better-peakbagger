@@ -3751,10 +3751,12 @@ type DraftMap = Record<string, DraftRecord>;
         now
     } as unknown as Parameters<typeof createTerrainPrefetch>[0]);
 
+    const favoriteMutations = createFavoritesStore({ storage: ext.storage.local, now } as unknown as Parameters<typeof createFavoritesStore>[0]);
     const ignoredMutations = createIgnoredStore({ storage: ext.storage.local } satisfies Parameters<typeof createIgnoredStore>[0]);
     const githubRoutes = createGithubRoutes({
         customLayers: customOverlays,
         ignoredStore: ignoredMutations,
+        favoritesStore: favoriteMutations,
         ext,
         snapshotKey: SNAPSHOTS_KEY,
         storage,
@@ -3951,7 +3953,6 @@ type DraftMap = Record<string, DraftRecord>;
         garmin: garminImports,
         verifyGithubConnection: githubRoutes.validateImportedConnection,
     } as unknown as Parameters<typeof createSettingsFileRoutes>[0]);
-    const favoriteMutations = createFavoritesStore({ storage: ext.storage.local, now } as unknown as Parameters<typeof createFavoritesStore>[0]);
     const buddyMutations = createBuddyStore({ storage: ext.storage.local, settings: () => Settings.requireCurrent(), now });
     const buddyCache = createBuddyCacheStore({ storage: ext.storage.local, now });
     const {
@@ -4218,14 +4219,8 @@ type DraftMap = Record<string, DraftRecord>;
         }
     });
 
-    // Register synchronously: a storage event can be the event that wakes the
-    // MV3 worker. Only the favorites value is watched, so backup-state writes
-    // cannot trigger themselves.
+    // A storage event can be the event that wakes the MV3 worker.
     ext.storage.onChanged.addListener(githubRoutes.onStorageChanged);
-
-    // The alarm is replaced on each change, producing a durable trailing-edge
-    // debounce. Nudging favorites here makes enabling its toggle create the
-    // first backup; equal signatures make other settings changes free.
     Settings.subscribe(githubRoutes.onSettingsChanged);
     Settings.subscribe(() => { if (globalThis.indexedDB) runDetachedCleanup('Garmin preferences', garminImports.settingsChanged); });
     if (globalThis.indexedDB) runDetachedCleanup('Garmin startup', garminImports.reconcile);
@@ -4241,9 +4236,9 @@ type DraftMap = Record<string, DraftRecord>;
     runDetachedCleanup('automatic backup watchdog startup', () =>
         githubRoutes.startAutomaticBackups());
 
-    runDetachedCleanup('ignored climber transaction recovery', () => githubRoutes.startIgnoredSync());
+    runDetachedCleanup('climber list transaction recovery', () => githubRoutes.startClimberLists());
     ext.runtime.onStartup?.addListener(() => {
-        runDetachedCleanup('ignored climber browser startup', () => githubRoutes.startIgnoredSync({ startup: true }));
+        runDetachedCleanup('climber list browser startup', () => githubRoutes.startClimberLists({ startup: true }));
         runDetachedCleanup('automatic backup browser startup', () => githubRoutes.startAutomaticBackups());
     });
 

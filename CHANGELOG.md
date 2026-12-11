@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- **Sync climber lists across devices.** One switch in **Backup & sync** keeps
+  custom favorites, including imported climbing buddies, and ignored climbers in
+  sync through GitHub. Independent edits merge, and conflicting edits open a
+  review. Upgrading preserves each list’s previous automatic transfer choice.
+
 - **Sun & Moon on every saved ascent.** An ascent without a GPS track now shows
   sunrise, sunset and the Sun and Moon at its summit on the ascent date, below
   the summary. Move the time slider to explore the day, as on a GPX ascent.

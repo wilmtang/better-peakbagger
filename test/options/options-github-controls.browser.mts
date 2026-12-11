@@ -8,12 +8,11 @@ import { loadOptions, el, waitFor, registerCleanup, type OptionsPage } from '../
 import { harness, syncState } from '../helpers/ignored-sync-harness.mts';
 import type { PageChrome } from '../helpers/chrome-stub.mts';
 import type { StubMessage } from '../helpers/page-types.mts';
-import { createClimberListSync } from '../../src/background/climber-list-sync.ts';
+import { climberListsPage } from '../helpers/climber-lists-page.mts';
 
 registerCleanup();
 
 const syncControls = [
-    ['favorites-auto-backup', 'autoFavoritesBackup'],
     ['settings-backup-auto', 'autoSettingsBackup'],
     ['photos-auto-backup', 'autoPhotoLibraryBackup'],
     ['github-delete-backup', 'removeGithubBackupOnDelete'],
@@ -33,10 +32,7 @@ const controlPage = async ({ connected = false, granted = false, settings = {}, 
         photosReply: null as (() => unknown) | null,
         dom: undefined as unknown as OptionsPage,
     });
-    h.engine = createClimberListSync({ ...h.engineOptions,
-        getAccess: async () => h.connected && h.granted ? h.engineOptions.getAccess()
-            : { error: { code: 'not-connected' } },
-    });
+    const lists = climberListsPage(h, { favoritesEnabled: true, access: () => h.connected && h.granted });
     h.dom = await loadOptions({ autoFavoritesBackup: true, autoSettingsBackup: true, autoPhotoLibraryBackup: true, ...settings }, { local: local || h.values, prepareChrome: (chrome: PageChrome) => {
         h.storage.get = chrome.storage.local.get; h.storage.set = chrome.storage.local.set;
         chrome.permissions = { contains: async () => h.granted,
@@ -48,8 +44,7 @@ const controlPage = async ({ connected = false, granted = false, settings = {}, 
             if (message.type === 'GITHUB_AUTH_STATUS' && h.authReply) return h.authReply();
             if (message.type === 'GITHUB_AUTH_STATUS') return { connected: h.connected, hasToken: h.connected,
                 account: { login: 'me' }, repo: h.connected ? { owner: 'me', name: 'backup' } : null };
-            if (message.type === 'GITHUB_IGNORED_LIST') return message.action === 'status'
-                ? h.engine.status() : h.engine.action(message);
+            if (message.type === 'GITHUB_CLIMBER_LISTS') return lists.send(message);
             if (message.type === 'GITHUB_PHOTOS_STATUS' && h.photosReply) return h.photosReply();
             if (message.type === 'GITHUB_PHOTOS_STATUS') return { ok: true,
                 auto: (chrome._localStore.bpbDeviceSettings?.settings as { autoPhotoLibraryBackup?: boolean } | undefined)?.autoPhotoLibraryBackup === true, state: null };
@@ -57,23 +52,19 @@ const controlPage = async ({ connected = false, granted = false, settings = {}, 
             return { ok: true };
         };
     } });
-    await waitFor(h.dom, () => /Connect GitHub|Backs up to/.test(el(h.dom, 'favorites-github-status').textContent)
+    await waitFor(h.dom, () => !/Checking|worker/.test(el(h.dom, 'favorites-github-status').textContent)
         && !/Checking/.test(el(h.dom, 'ignored-github-status').textContent));
     return h;
 };
 
-test('disconnected and permission-denied GitHub controls retain preferences without allowing changes', async () => {
+test('disconnected and permission-denied devices can stop sync while uploads stay unavailable', async () => {
     for (const connected of [false, true]) {
         const h = await controlPage({ connected, settings: { enableGithubBackup: true,
             autoSettingsBackup: true, autoPhotoLibraryBackup: true, autoGithubBackup: true,
             removeGithubBackupOnDelete: true } });
-        for (const id of ['favorites-auto-backup', 'ignored-sync-enable']) {
-            const toggle = el(h.dom, id);
-            assert.equal(toggle.checked, true, `${id} preserves the configured preference`);
-            assert.equal(toggle.disabled, true, `${id} needs both connection and permission`);
-            toggle.click();
-            assert.equal(toggle.checked, true, `${id} cannot silently opt out before setup`);
-        }
+        const toggle = el(h.dom, 'climber-lists-sync-enable');
+        assert.equal(toggle.checked, true, 'disconnection preserves consent');
+        assert.equal(toggle.disabled, false, 'a disconnected device can stop automatic sync locally');
         assert.equal(el(h.dom, 'settings-backup-github-actions').hidden, true);
         assert.equal(el(h.dom, 'photos-github-actions').hidden, true);
         for (const id of ['settings-backup-auto', 'photos-auto-backup']) {
@@ -85,7 +76,9 @@ test('disconnected and permission-denied GitHub controls retain preferences with
         assert.equal(el(h.dom, 'settings-backup-auto').checked, true);
         assert.equal(el(h.dom, 'photos-auto-backup').checked, true);
         assert.equal(h.reads, 0); assert.equal(h.writes, 0);
-        assert.equal(syncState(await h.engine.status()).enabled, true);
+        toggle.click();
+        await waitFor(h.dom, () => toggle.disabled && !toggle.checked);
+        assert.equal(syncState(await h.engine.status()).enabled, false);
     }
 });
 
@@ -102,7 +95,7 @@ test('unrelated host permission changes do not refresh GitHub setup', async () =
 });
 
 type ControlPage = Awaited<ReturnType<typeof controlPage>>;
-const accessSettled = (h: ControlPage, connected: boolean) => ['favorites-auto-backup', 'ignored-sync-enable']
+const accessSettled = (h: ControlPage, connected: boolean) => ['favorites-backup', 'ignored-backup', 'favorites-restore', 'ignored-restore']
     .every(id => el(h.dom, id).disabled === !connected)
     && el(h.dom, 'settings-backup-github-actions').hidden === !connected
     && el(h.dom, 'photos-github-actions').hidden === !connected
@@ -121,8 +114,7 @@ test('host access revocation and regrant refresh every optional GitHub control w
     h.granted = false;
     for (const listener of h.permissionListeners.removed) listener({ origins: ['https://api.github.com/*'] });
     await waitFor(h.dom, () => accessSettled(h, false));
-    assert.equal(el(h.dom, 'favorites-auto-backup').checked, true);
-    assert.equal(el(h.dom, 'ignored-sync-enable').checked, true);
+    assert.equal(el(h.dom, 'climber-lists-sync-enable').checked, true);
     h.granted = true;
     for (const listener of h.permissionListeners.added) listener({ origins: ['https://api.github.com/*'] });
     await waitFor(h.dom, () => accessSettled(h, true));
@@ -152,8 +144,8 @@ test('access notifications during device setup preserve the code until host acce
                 return { phase: 'polling', userCode: 'ABCD-EFGH', expiresIn: 900 };
             }
             if (message.type === 'GITHUB_AUTH_STATE') return { phase: 'polling' };
-            if (message.type === 'GITHUB_IGNORED_LIST') return { ok: true, count: 0,
-                state: { enabled: true, phase: 'idle' } };
+            if (message.type === 'GITHUB_CLIMBER_LISTS') return message.list ? { ok: true, count: 0,
+                state: { enabled: true, phase: 'local' } } : { ok: true, favorites: true, ignored: true };
             return { ok: true };
         };
     } });
@@ -177,7 +169,7 @@ test('older connection replies cannot repaint any section after a newer access r
     const pending: Reply[] = [];
     h.authReply = () => new Promise(resolve => pending.push(resolve));
     await h.dom.chrome.storage.local.set({ bpbGithubAuth: { repo: { owner: 'me', name: 'backup' } } });
-    await waitFor(h.dom, () => pending.length === 5);
+    await waitFor(h.dom, () => pending.length === 4);
     h.authReply = null; h.connected = false;
     await h.dom.chrome.storage.local.set({ bpbGithubAuth: null });
     await waitFor(h.dom, () => accessSettled(h, false));
@@ -191,9 +183,9 @@ test('connection changes from another settings tab preserve climber opt-outs thr
     const h = await controlPage({ connected: true, granted: true,
         settings: { enableGithubBackup: true, autoFavoritesBackup: false,
             autoSettingsBackup: false, autoPhotoLibraryBackup: false } });
-    el(h.dom, 'ignored-sync-enable').click();
-    await waitFor(h.dom, () => !el(h.dom, 'ignored-sync-enable').checked
-        && !el(h.dom, 'ignored-github').hasAttribute('aria-busy'));
+    el(h.dom, 'climber-lists-sync-enable').click();
+    await waitFor(h.dom, () => !el(h.dom, 'climber-lists-sync-enable').checked
+        && !el(h.dom, 'climber-lists-sync').hasAttribute('aria-busy'));
     const reads = h.reads, writes = h.writes;
     h.connected = false;
     await h.dom.chrome.storage.local.set({ bpbGithubAuth: null });
@@ -202,7 +194,7 @@ test('connection changes from another settings tab preserve climber opt-outs thr
     await h.dom.chrome.storage.local.set({ bpbGithubAuth: { repo: { owner: 'me', name: 'backup' } } });
     await waitFor(h.dom, () => accessSettled(h, true));
     for (const [id] of syncControls) assert.equal(el(h.dom, id).checked, false, id);
-    assert.equal(el(h.dom, 'ignored-sync-enable').checked, false);
+    assert.equal(el(h.dom, 'climber-lists-sync-enable').checked, false);
     assert.equal(syncState(await h.engine.status()).enabled, false);
     assert.equal(h.reads, reads); assert.equal(h.writes, writes);
 });
@@ -216,13 +208,13 @@ test('delayed connected replies cannot reopen backup controls after a newer disc
     h.authReply = null; h.connected = false;
     await h.dom.chrome.storage.local.set({ bpbGithubAuth: null });
     await waitFor(h.dom, () => el(h.dom, 'settings-backup-github-actions').hidden
-        && el(h.dom, 'photos-github-actions').hidden && el(h.dom, 'favorites-auto-backup').disabled);
+        && el(h.dom, 'photos-github-actions').hidden && el(h.dom, 'favorites-backup').disabled);
     for (const resolve of pending) resolve({ connected: true, hasToken: true,
         repo: { owner: 'me', name: 'backup' } });
     await nextTask(0);
     assert.equal(el(h.dom, 'settings-backup-github-actions').hidden, true);
     assert.equal(el(h.dom, 'photos-github-actions').hidden, true);
-    assert.equal(el(h.dom, 'favorites-auto-backup').disabled, true);
+    assert.equal(el(h.dom, 'favorites-backup').disabled, true);
 });
 
 test('a photo status snapshot cannot overwrite a newer automatic backup preference', async () => {
@@ -243,8 +235,7 @@ test('a photo status snapshot cannot overwrite a newer automatic backup preferen
 
 test('connected optional GitHub choices toggle both ways and preserve opt-outs on reload', async () => {
     const h = await controlPage({ connected: true, granted: true, settings: { enableGithubBackup: true } });
-    assert.equal(el(h.dom, 'favorites-auto-backup').checked, true);
-    assert.equal(el(h.dom, 'ignored-sync-enable').checked, true);
+    assert.equal(el(h.dom, 'climber-lists-sync-enable').checked, true);
     for (const [id, key] of syncControls) {
         const initial = key !== 'removeGithubBackupOnDelete';
         assert.equal(el(h.dom, id).checked, initial, `${id} has the intended default`);
@@ -255,15 +246,15 @@ test('connected optional GitHub choices toggle both ways and preserve opt-outs o
         }
     }
     for (const next of [false, true, false]) {
-        el(h.dom, 'ignored-sync-enable').click();
-        await waitFor(h.dom, () => !el(h.dom, 'ignored-github').hasAttribute('aria-busy')
-            && el(h.dom, 'ignored-sync-enable').checked === next);
+        el(h.dom, 'climber-lists-sync-enable').click();
+        await waitFor(h.dom, () => !el(h.dom, 'climber-lists-sync').hasAttribute('aria-busy')
+            && el(h.dom, 'climber-lists-sync-enable').checked === next);
         assert.equal(syncState(await h.engine.status()).enabled, next);
     }
     const reload = await controlPage({ connected: true, granted: true,
         settings: h.dom.chrome._store.bpbSettings, local: h.dom.chrome._localStore });
     for (const [id] of syncControls) assert.equal(el(reload.dom, id).checked, false, `${id} retains its opt-out`);
-    assert.equal(el(reload.dom, 'ignored-sync-enable').checked, false);
+    assert.equal(el(reload.dom, 'climber-lists-sync-enable').checked, false);
 });
 
 test('failed writes restore every optional GitHub setting and report the error', async () => {

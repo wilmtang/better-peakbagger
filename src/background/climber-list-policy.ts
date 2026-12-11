@@ -1,6 +1,6 @@
 // Copyright (C) 2026 wilmtang <wilm.tang@outlook.com>
 // SPDX-License-Identifier: AGPL-3.0-or-later
-import { favoriteClimbers as F } from '../favorites/favorite-climbers.ts';
+import { favoriteClimbers as F, FAVORITES_SYNC_KEY } from '../favorites/favorite-climbers.ts';
 import * as I from '../favorites/ignored-climbers.ts';
 import { BUDDY_INTENTS_KEY, readBuddyIntents } from '../favorites/buddy-state.ts';
 
@@ -87,15 +87,12 @@ export const assertIgnoredMembership = async (
     entries: readonly ClimberListMember[],
 ): Promise<void> => {
     if (!entries.length) return;
-    const values = await storage.get([F.FAVORITES_KEY, F.BUDDY_CACHE_KEY, BUDDY_INTENTS_KEY]);
+    const values = await storage.get([F.FAVORITES_KEY, F.BUDDY_CACHE_KEY, BUDDY_INTENTS_KEY, FAVORITES_SYNC_KEY]);
     const intents = readBuddyIntents(values[BUDDY_INTENTS_KEY]);
     const unresolved = entries.filter(entry => intents.some(intent => intent.cid === entry.cid));
     if (unresolved.length) conflict(unresolved, 'Check the pending buddy change before ignoring.');
-    const raw = values[F.FAVORITES_KEY];
-    const rawRecord = isRecord(raw) ? raw : null;
-    const favorites = F.cleanFavorites(raw);
-    if (raw !== undefined && (!rawRecord || rawRecord.schemaVersion !== F.SCHEMA_VERSION
-        || !Array.isArray(rawRecord.entries) || favorites.entries.length !== rawRecord.entries.length)) unavailable();
+    const favorites = F.readList(values[F.FAVORITES_KEY]);
+    if (!favorites) unavailable();
     const rawCache = values[F.BUDDY_CACHE_KEY];
     const rawCacheRecord = isRecord(rawCache) ? rawCache : null;
     const buddies = F.cleanBuddyCache(rawCache);
@@ -110,5 +107,15 @@ export const assertIgnoredMembership = async (
             conflicts.some(entry => buddyIds.has(entry.cid)) && 'your Buddy List'].filter(Boolean).join(' and ');
         conflict(conflicts, `Remove from ${lists} before ignoring.${buddyIds.size
             ? ' Refresh your Buddy List if it changed elsewhere.' : ''}`);
+    }
+    const syncState = values[FAVORITES_SYNC_KEY];
+    const pending = isRecord(syncState) ? syncState.pending : undefined;
+    if (pending) {
+        const reserved = F.readList({ schemaVersion: F.SCHEMA_VERSION, entries: isRecord(pending) ? pending.result : undefined });
+        if (!reserved) unavailable();
+        const reservedIds = new Set(reserved.entries.map(entry => entry.cid));
+        const reservedConflicts = entries.filter(entry => reservedIds.has(entry.cid));
+        if (reservedConflicts.length) conflict(reservedConflicts,
+            'Finish or review the pending favorites sync before ignoring.');
     }
 };

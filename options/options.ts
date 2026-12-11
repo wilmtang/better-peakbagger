@@ -9,8 +9,7 @@ import { terrainCache as TerrainCache } from '../src/terrain/terrain-cache.ts';
 import { panelTheme as Theme } from '../src/theme/panel-theme.ts';
 import { optionsUtils as OptionsUtils } from './options-utils.ts';
 import { initGithubBackup } from './github.ts';
-import { initIgnoredBackup } from './ignored-backup.ts';
-import { initFavoritesBackup } from './favorites-backup.ts';
+import { initClimberListBackup } from './climber-list-backup.ts';
 import { initImgbbKey } from './imgbb.ts';
 import { initOpenMeteoKey } from './open-meteo-key.ts';
 import { initSettingsBackup } from './settings-backup.ts';
@@ -24,8 +23,7 @@ import type { Settings, SettingsPatch } from './settings-patch-route.ts';
 (() => {
     const extensionApi = (typeof browser !== 'undefined' && browser.storage) ? browser : chrome;
     // Variable feedback belongs below controls, including in stacked rows.
-    for (const id of ['terrain-cache-usage', 'settings-backup-github-status', 'favorites-github-status',
-        'ignored-github-status', 'photos-github-status']) {
+    for (const id of ['terrain-cache-usage', 'settings-backup-github-status', 'photos-github-status']) {
         const feedback = document.getElementById(id);
         if (feedback) feedback.closest('.row')?.append(feedback);
     }
@@ -168,7 +166,6 @@ import type { Settings, SettingsPatch } from './settings-patch-route.ts';
         betaLinkEl.checked = settings.betaLink;
         betaSortDateDescEl.checked = settings.betaSortDateDesc;
         orderSettings.populate(settings);
-        favoritesBackup.populate(settings);
         settingsBackup.populate(settings);
         photoBackup.populate(settings);
         githubBackup.populate(settings);
@@ -211,8 +208,7 @@ import type { Settings, SettingsPatch } from './settings-patch-route.ts';
     const githubBackup = initGithubBackup({ extensionApi, flash, save });
     // The custom-list workspace lives on its own page (options/favorites.html);
     // only its GitHub backup stays here, under Backup & sync.
-    initIgnoredBackup({ extensionApi });
-    const favoritesBackup = initFavoritesBackup({ extensionApi, flash, save });
+    initClimberListBackup(extensionApi);
     // Credentials stay out of synced settings. The exact Settings file route
     // supplies the ImgBB and Open-Meteo keys and, after a separate opt-in, the
     // GitHub token only for an explicit manual transfer.

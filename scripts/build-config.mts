@@ -37,7 +37,6 @@ const PAGE_LOCAL_RELATIVE: Record<string, readonly [string, string]> = {
     'options-favorites-page.js': ['options', 'favorites-page.ts'],
     'options-buddy-refresh.js': ['options', 'buddy-refresh.ts'],
     'options-ignored.js': ['options', 'ignored.ts'],
-    'options-favorites-backup.js': ['options', 'favorites-backup.ts'],
     'options-utils.js': ['options', 'options-utils.ts'],
     'popup-main.js': ['popup', 'popup.ts'],
     'photos-main.js': ['photos', 'photos.ts'],
@@ -124,12 +123,11 @@ export const ENTRIES: BundleEntry[] = [
     // The options page keeps its head/tail split: the head bundle applies the
     // theme before first paint, the tail bundle runs the settings UI.
     { out: 'options/drafts-page.js', sources: ['peakbagger/peakbagger-origin.ts', 'reports/report-drafts.ts', 'reports/report-markup.ts', 'options-utils.js', 'options-drafts.js', 'options-drafts-page.js'], page: true },
-    // The custom-list workspace ships as its own page bundle; only its GitHub
-    // backup (options-favorites-backup.js) stays in the options bundle below.
+    // The custom-list workspace ships separately from its backup controls in Settings.
     { out: 'options/favorites-page.js', sources: ['favorites/favorite-climbers.ts', 'peakbagger/peakbagger-origin.ts', 'peakbagger/peakbagger-cloudflare.ts', 'peakbagger/peakbagger-response.ts', 'peakbagger/peakbagger-error.ts', 'peakbagger/peakbagger-request.ts', 'profile/profile-backup-core.ts', 'ui/runtime-message.ts', 'settings/settings-schema.ts', 'settings/settings.ts', 'options-utils.js', 'options-favorites.js', 'options-ignored.js', 'options-favorites-page.js'], page: true },
     { out: 'options/buddy-refresh.js', sources: ['favorites/favorite-climbers.ts', 'peakbagger/peakbagger-origin.ts', 'options-buddy-refresh.js'], page: true },
     { out: 'options/options-head.js', sources: ['settings/settings-schema.ts', 'settings/settings.ts', 'theme/panel-theme.ts'], page: true },
-    { out: 'options/options.js', sources: ['terrain/terrain-cache.ts', 'reports/report-markup.ts', 'reports/report-drafts.ts', 'favorites/favorite-climbers.ts', 'peakbagger/peakbagger-origin.ts', 'peakbagger/peakbagger-cloudflare.ts', 'peakbagger/peakbagger-response.ts', 'peakbagger/peakbagger-error.ts', 'peakbagger/peakbagger-request.ts', 'profile/profile-backup-core.ts', 'ui/dom.ts', 'ui/runtime-message.ts', 'ui/section-nav.ts', 'options-utils.js', 'options-main.js', 'options-favorites-backup.js'], page: true },
+    { out: 'options/options.js', sources: ['terrain/terrain-cache.ts', 'reports/report-markup.ts', 'reports/report-drafts.ts', 'favorites/favorite-climbers.ts', 'peakbagger/peakbagger-origin.ts', 'peakbagger/peakbagger-cloudflare.ts', 'peakbagger/peakbagger-response.ts', 'peakbagger/peakbagger-error.ts', 'peakbagger/peakbagger-request.ts', 'profile/profile-backup-core.ts', 'ui/dom.ts', 'ui/runtime-message.ts', 'ui/section-nav.ts', 'options-utils.js', 'options-main.js'], page: true },
     { out: 'popup/popup-head.js', sources: ['settings/settings-schema.ts', 'settings/settings.ts', 'theme/panel-theme.ts'], page: true },
     { out: 'popup/popup.js', sources: ['capture/provider-url.ts', 'capture/capture-phases.ts', 'capture/capture-error-policy.ts', 'capture/match-confidence.ts', 'peakbagger/peakbagger-origin.ts', 'settings/settings-schema.ts', 'settings/settings.ts', 'ui/units.ts', 'ui/stable-text.ts', 'popup-main.js'], page: true },
     { out: 'photos/photos-head.js', sources: ['settings/settings-schema.ts', 'settings/settings.ts', 'theme/panel-theme.ts'], page: true },

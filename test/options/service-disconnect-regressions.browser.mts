@@ -30,7 +30,7 @@ test('GitHub reflects a connection restored in another settings window', async (
             if (message.type === 'GITHUB_AUTH_DISCONNECT') {
                 connected = false; await chrome.storage.local.set({ bpbGithubAuth: null }); return { connected: false, hasToken: false };
             }
-            if (message.type === 'GITHUB_IGNORED_LIST') return { ok: true, count: 0, state: { enabled: false, phase: 'idle' } };
+            if (message.type === 'GITHUB_CLIMBER_LISTS') return message.list ? { ok: true, count: 0, state: { enabled: false, phase: 'local' } } : { ok: true, favorites: false, ignored: false };
             return { ok: true };
         };
     } });
@@ -54,7 +54,7 @@ test('GitHub credential removal in another window supersedes pending permission 
             if (message.type === 'GITHUB_AUTH_STATUS') return { connected: false, hasToken };
             if (message.type === 'GITHUB_AUTH_BEGIN') { begins++; return { phase: 'polling', userCode: 'ABCD-EFGH', expiresIn: 900 }; }
             if (message.type === 'GITHUB_AUTH_STATE') return { phase: 'polling' };
-            if (message.type === 'GITHUB_IGNORED_LIST') return { ok: true, count: 0, state: { enabled: false, phase: 'idle' } };
+            if (message.type === 'GITHUB_CLIMBER_LISTS') return message.list ? { ok: true, count: 0, state: { enabled: false, phase: 'local' } } : { ok: true, favorites: false, ignored: false };
             return { ok: true };
         };
     } });
@@ -157,7 +157,7 @@ for (const stage of ['permission', 'begin', 'poll']) test(`GitHub disconnect sup
                 if (stage === 'poll' && held) return new Promise(resolve => { release = () => { held = false; resolve({ phase: 'authorized' }); }; });
                 return { phase: 'polling' };
             }
-            if (message.type === 'GITHUB_IGNORED_LIST') return { ok: true, count: 0, state: { enabled: false, phase: 'idle' } };
+            if (message.type === 'GITHUB_CLIMBER_LISTS') return message.list ? { ok: true, count: 0, state: { enabled: false, phase: 'local' } } : { ok: true, favorites: false, ignored: false };
             return { ok: true };
         };
     } });
@@ -190,7 +190,7 @@ test('GitHub disconnect discards a delayed repository-selection success', async 
             if (message.type === 'GITHUB_AUTH_DISCONNECT') {
                 connected = false; await chrome.storage.local.set({ bpbGithubAuth: null }); return status();
             }
-            if (message.type === 'GITHUB_IGNORED_LIST') return { ok: true, count: 0, state: { enabled: false, phase: 'idle' } };
+            if (message.type === 'GITHUB_CLIMBER_LISTS') return message.list ? { ok: true, count: 0, state: { enabled: false, phase: 'local' } } : { ok: true, favorites: false, ignored: false };
             return { ok: true };
         };
     } });

@@ -87,6 +87,19 @@ const resolveApi = (): ExtensionApiLike | null => {
 
 const unavailable = () => new Error('Settings storage is unavailable.');
 
+const installedDeviceSettings = (value: unknown): Record<string, unknown> | null => {
+    if (value === undefined) return null;
+    const installed = value as DeviceSettingsRecord | null;
+    if (installed?.schemaVersion !== 1 || !installed.settings || typeof installed.settings !== 'object'
+        || Array.isArray(installed.settings)) throw unavailable();
+    return installed.settings as Record<string, unknown>;
+};
+
+const hasLegacyGithubConnection = (local: Record<string, unknown>): boolean => {
+    const auth = local.bpbGithubAuth as { token?: unknown; repo?: unknown } | undefined;
+    return Boolean(auth?.token && auth.repo);
+};
+
 // The accessor is injectable so storage-failure and concurrency behavior can
 // be exercised without a browser. get() remains fail-soft: passive rendering
 // and feature gates whose defaults disable the action must survive a temporary
@@ -120,16 +133,11 @@ export const createSettingsStore = ({
             localArea.get([DEVICE_STORAGE_KEY, 'bpbGithubAuth', ...(migratePersonal ? Schema.PERSONAL_KEYS : [])]),
         ]);
         const raw = (synced?.[STORAGE_KEY] as Record<string, unknown> | undefined) || {};
-        const installed = local?.[DEVICE_STORAGE_KEY] as DeviceSettingsRecord | undefined;
-        if (installed !== undefined && (installed?.schemaVersion !== 1 || !installed.settings
-            || typeof installed.settings !== 'object' || Array.isArray(installed.settings))) throw unavailable();
-        const device = installed?.schemaVersion === 1
-            ? (installed.settings as Record<string, unknown>)
-            : null;
+        const installed = local[DEVICE_STORAGE_KEY];
+        const device = installedDeviceSettings(installed);
         // An existing local connection preserves the old installation's choices.
         // A fresh device cannot inherit automatic-transfer consent from sync.
-        const githubAuth = local?.bpbGithubAuth as { token?: unknown; repo?: unknown } | undefined;
-        const connected = !!(githubAuth?.token && githubAuth.repo);
+        const connected = hasLegacyGithubConnection(local);
         const merged: Record<string, unknown> = { ...raw };
         const defaultsRecord = DEFAULTS as Record<string, unknown>;
         for (const key of Schema.DEVICE_KEYS) merged[key] = device
@@ -145,6 +153,16 @@ export const createSettingsStore = ({
         const { current } = await readSnapshot(undefined, includeLegacy);
         firstRead ??= current;
         return current;
+    };
+    // A local consent record is authoritative even without a connection. Only
+    // connected installations that predate device settings need the legacy
+    // sync-storage migration performed by read().
+    const legacyFavoritesBackupEnabled = async (): Promise<boolean> => {
+        if (!localArea) throw unavailable();
+        const local = await localArea.get([DEVICE_STORAGE_KEY, 'bpbGithubAuth']);
+        const device = installedDeviceSettings(local[DEVICE_STORAGE_KEY]);
+        if (device) return clean(device).autoFavoritesBackup;
+        return hasLegacyGithubConnection(local) && (await read()).autoFavoritesBackup;
     };
     const write = async (
         next: SettingsData,
@@ -294,7 +312,7 @@ export const createSettingsStore = ({
         DEFAULTS,
         clean,
         get,
-        requireCurrent: read, preferences,
+        requireCurrent: read, legacyFavoritesBackupEnabled, preferences,
         set,
         applyPatch,
         replaceIfCurrent,

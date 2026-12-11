@@ -467,16 +467,17 @@ test('settings are grouped by the surface they affect', async () => {
     );
     // Favorites backup is a Backup & sync concern, not part of the list editor.
     assert.equal(favorites.querySelector('#favorites-backup'), null);
-    for (const id of ['favorites-github-status', 'favorites-backup', 'favorites-restore', 'favorites-auto-backup']) {
+    for (const id of ['favorites-github-status', 'favorites-backup', 'favorites-restore', 'climber-lists-sync-enable']) {
         assert.ok(github.querySelector(`#github-favorites-backup #${id}`),
             `${id} should belong to Favorite climbers backup`);
     }
-    for (const [cardId, toggleId] of [['favorites-github', 'favorites-auto-backup'], ['ignored-github', 'ignored-sync-enable']]) {
-        const card = el(dom, cardId);
-        assert.equal(card.querySelectorAll('.backup-automatic').length, 1);
-        assert.equal(card.querySelector('.backup-automatic .check input').id, toggleId);
-        assert.match(card.querySelector('.check').textContent, /Back up automatically on this device|Sync ignored climbers from this device/);
-        assert.equal(card.querySelector('button[id$="-restore"]').textContent, 'Restore…');
+    const group = el(dom, 'github-favorites-backup');
+    assert.equal(group.querySelectorAll('input[type="checkbox"]').length, 1);
+    const toggle = el(dom, 'climber-lists-sync-enable');
+    assert.equal(toggle.closest('.card')?.id, 'climber-lists-sync');
+    assert.match(toggle.closest('label')!.textContent, /Sync climber lists from this device/);
+    for (const cardId of ['favorites-github', 'ignored-github']) {
+        assert.equal(el(dom, cardId).querySelector('button[id$="-restore"]').textContent, 'Restore…');
     }
 });
 

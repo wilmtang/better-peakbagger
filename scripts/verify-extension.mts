@@ -104,7 +104,8 @@ declare global {
     var __bpbMaxCardsPerPhoto: number;
     var Chart: { getChart(canvas: unknown): { data: { datasets: { data: { _raw?: unknown }[] }[] }; [member: string]: unknown } };
     var BPBPeakbaggerPage: { accountEvidence(): unknown; request(id: string, url: string, resource: string): unknown };
-    var __bpbIgnoredGithub: { head: number; proposals: Map<string, { path: string; content: string }[]>; commits: Map<string, string>; files: Record<string, string>; race?: boolean };
+    var __bpbIgnoredGithub: { head: number; proposals: Map<string, { path: string; content: string }[]>; commits: Map<string, string>;
+        files: Record<string, string>; race?: boolean; contains: typeof chrome.permissions.contains };
     var __bpbSliderEvents: { input: number; change: number };
     var __bpbForgedAuthorization: Promise<unknown>;
     var __bpbIgnoredOriginalFetch: typeof fetch;
@@ -4432,11 +4433,13 @@ try {
         const manager = await context.newPage();
         await manager.goto(`chrome-extension://${extensionId}/options/options.html`);
         const saved = await manager.evaluate(async () => {
-            const keys = ['bpbIgnoredClimbers', 'bpbIgnoredSyncState'];
+            const keys = ['bpbIgnoredClimbers', 'bpbIgnoredSyncState', 'bpbFavoriteClimbers', 'bpbFavoritesSyncState'];
             const previous = await chrome.storage.local.get<StoredRecords>(keys);
             await chrome.storage.local.remove('bpbIgnoredSyncState');
-            await chrome.storage.local.set({ bpbIgnoredClimbers: { schemaVersion: 1, revision: 1,
-                entries: [{ cid: 900002, name: 'Device climber', addedAt: 1 }] } });
+            await chrome.storage.local.set({
+                bpbIgnoredClimbers: { schemaVersion: 1, revision: 1, entries: [{ cid: 900002, name: 'Device climber', addedAt: 1 }] },
+                bpbFavoriteClimbers: { schemaVersion: 1, entries: [{ cid: 900031, name: 'Device favorite', addedAt: 1, source: 'manual' }] },
+            });
             return { keys, previous };
         });
         await worker.evaluate(() => {
@@ -4444,8 +4447,14 @@ try {
             const backup = (entries: object[]) => JSON.stringify({ kind: 'better-peakbagger-ignored-climbers', schemaVersion: 1,
                 exportedAt: '2026-10-01T12:00:00.000Z', entries });
             const mock: PageResult = (globalThis as PageResult).__bpbIgnoredGithub = { head: 0, proposals: new Map(), commits: new Map(), writes: 0, race: false,
-                files: { 'ignored-climbers.json': backup([entry(900003)]), 'unrelated.txt': 'preserve this file' }, backup, entry };
+                files: { 'ignored-climbers.json': backup([entry(900003)]), 'unrelated.txt': 'preserve this file',
+                    'favorite-climbers.json': JSON.stringify({ schemaVersion: 1, entries: [{ ...entry(900032), source: 'buddy' }] }) }, backup, entry };
             globalThis.__bpbIgnoredOriginalFetch = globalThis.fetch;
+            mock.contains = chrome.permissions.contains;
+            chrome.permissions.contains = (async (details: chrome.permissions.Permissions) =>
+                details.origins?.length === 2 && details.origins.includes('https://github.com/*')
+                    && details.origins.includes('https://api.github.com/*')
+                    ? true : mock.contains.call(chrome.permissions, details)) as typeof chrome.permissions.contains;
             globalThis.fetch = async (raw, init = {}) => {
                 const url = new URL(String(raw));
                 if (url.hostname !== 'api.github.com') return globalThis.__bpbIgnoredOriginalFetch(raw, init);
@@ -4482,6 +4491,7 @@ try {
             };
         });
         const send = (message: object) => manager.evaluate(value => chrome.runtime.sendMessage({ type: 'GITHUB_IGNORED_LIST', ...value }), message);
+        const shared = (message: object) => manager.evaluate(value => chrome.runtime.sendMessage({ type: 'GITHUB_CLIMBER_LISTS', ...value }), message);
         try {
             const prepared = await send({ action: 'setup' });
             check(prepared.ok && prepared.preview?.mergeCount === 2, `real worker sync setup failed: ${JSON.stringify(prepared)}`);
@@ -4500,9 +4510,33 @@ try {
             const remote = await worker.evaluate(() => globalThis.__bpbIgnoredGithub.files);
             check(raced.ok && JSON.stringify(JSON.parse(remote['ignored-climbers.json']).entries.map((entry: { cid: number }) => entry.cid).sort()) === '[900003,900004,900005,900006]'
                 && remote['unrelated.txt'] === 'preserve this file', `real worker ref retry lost membership or unrelated files: ${JSON.stringify(raced)}`);
+            const enabled = await shared({ action: 'enable' });
+            check(enabled.ok && enabled.favorites === true && enabled.ignored === true, 'shared sync did not enable both lists');
+            await shared({ list: 'favorites', action: 'sync' });
+            const readFavoriteIds = () => manager.evaluate(async () => {
+                const { bpbFavoriteClimbers } = await chrome.storage.local.get<StoredRecords>('bpbFavoriteClimbers');
+                return bpbFavoriteClimbers.entries.map(entry => entry.cid).sort();
+            });
+            check(JSON.stringify(await readFavoriteIds()) === '[900031,900032]', 'worker did not apply the remote favorite locally');
+            const firstUpload = await worker.evaluate(() => JSON.parse(globalThis.__bpbIgnoredGithub.files['favorite-climbers.json']).entries);
+            check(JSON.stringify(firstUpload.map((entry: { cid: number }) => entry.cid).sort()) === '[900031,900032]', 'worker omitted the local favorite from GitHub');
+            await worker.evaluate(() => {
+                const mock: PageResult = globalThis.__bpbIgnoredGithub;
+                const remote = JSON.parse(mock.files['favorite-climbers.json']);
+                remote.entries = remote.entries.filter((entry: { cid: number }) => entry.cid !== 900031);
+                mock.files['favorite-climbers.json'] = JSON.stringify(remote);
+                mock.head++;
+            });
+            await shared({ list: 'favorites', action: 'sync' });
+            check(JSON.stringify(await readFavoriteIds()) === '[900032]', 'remote favorite deletion did not reach this device');
         } finally {
-            await send({ action: 'disable' });
-            await worker.evaluate(() => { globalThis.fetch = globalThis.__bpbIgnoredOriginalFetch; delete (globalThis as PageResult).__bpbIgnoredGithub; delete (globalThis as PageResult).__bpbIgnoredOriginalFetch; });
+            await shared({ action: 'disable' });
+            await worker.evaluate(() => {
+                chrome.permissions.contains = globalThis.__bpbIgnoredGithub.contains;
+                globalThis.fetch = globalThis.__bpbIgnoredOriginalFetch;
+                delete (globalThis as PageResult).__bpbIgnoredGithub;
+                delete (globalThis as PageResult).__bpbIgnoredOriginalFetch;
+            });
             await manager.evaluate(async value => { await chrome.storage.local.remove(value.keys); await chrome.storage.local.set(value.previous); }, saved);
             await manager.close();
         }

@@ -162,7 +162,7 @@ try {
                     id: 'fixture',
                     getManifest: () => ({ version: '4.0.2' }),
                     getURL: (file: string) => new URL(`/${file}`, location.origin).href,
-                    sendMessage: async (message: { type: string; patch?: Record<string, unknown> }) => {
+                    sendMessage: async (message: { type: string; list?: string; patch?: Record<string, unknown> }) => {
                         const serviceMap: Record<string, 'garmin' | 'imgbb' | 'github' | undefined> = {
                             GARMIN_DISCONNECT: 'garmin',
                             PHOTO_IMGBB_REMOVE_KEY: 'imgbb',
@@ -196,7 +196,9 @@ try {
                         }
                         if (message.type === 'GITHUB_AUTH_BEGIN') { fixture.githubBegins++; return { phase: 'polling', userCode: 'ABCD-EFGH', expiresIn: 900 }; }
                         if (message.type === 'GITHUB_AUTH_STATE') return { phase: 'polling' };
-                        if (message.type === 'GITHUB_IGNORED_LIST') return { ok: true, count: 0, state: { enabled: false, phase: 'idle' } };
+                        if (message.type === 'GITHUB_CLIMBER_LISTS') return message.list
+                            ? { ok: true, count: 0, state: { enabled: false, phase: 'local' } }
+                            : { ok: true, favorites: false, ignored: false };
                         return { ok: true, count: 0 };
                     },
                 },

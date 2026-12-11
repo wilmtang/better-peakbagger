@@ -13,10 +13,10 @@ interface ActionProbes {
     __openedTabs: string[];
     __hold: string | null;
     __finish: ((response: unknown) => void) | null;
-    __ignoredEnabled?: boolean;
+    __heldMessage: StubMessage;
     chrome: unknown;
 }
-interface StubMessage { type: string; action?: string; [field: string]: unknown }
+interface StubMessage { type: string; action?: string; list?: 'favorites' | 'ignored'; [field: string]: unknown }
 type Box = { x: number; y: number; width: number; height: number };
 type Region = Record<string, Box>;
 interface LayoutVariant { theme: string; width: number; name: string }
@@ -27,6 +27,9 @@ export async function verifySettingsActions(page: Page, origin: string, variant:
     await page.addInitScript(({ theme }) => {
         const settings = { theme, enableGithubBackup: true, enableReportEditor: true };
         const area = { get: async () => ({ bpbSettings: settings, bpbDeviceSettings: { schemaVersion: 1, settings } }), set: async () => {}, remove: async () => {} };
+        const query = new URL(location.href).searchParams;
+        const enabled = { favorites: query.has('mixed'), ignored: false };
+        const reviews: Partial<Record<'favorites' | 'ignored', unknown>> = {};
         const repo = { owner: 'fixture', name: 'backup', fullName: 'fixture/backup' };
         (globalThis as unknown as ActionProbes).__calls = 0;
         (globalThis as unknown as ActionProbes).__openedTabs = [];
@@ -37,15 +40,34 @@ export async function verifySettingsActions(page: Page, origin: string, variant:
             runtime: { id: 'fixture', getManifest: () => ({ version: '4.0.2' }),
                 getURL: (file: string) => new URL(`/dist/${file}`, location.origin).href,
                 sendMessage: async (message: StubMessage) => {
-                    const key = message.type + (message.action ? `:${message.action}` : '');
+                    const key = [message.type, message.list, message.action].filter(Boolean).join(':');
                     if (key === (globalThis as unknown as ActionProbes).__hold) {
+                        (globalThis as unknown as ActionProbes).__heldMessage = message;
                         (globalThis as unknown as ActionProbes).__calls++;
-                        return new Promise(resolve => { (globalThis as unknown as ActionProbes).__finish = (response: unknown) => { (globalThis as unknown as ActionProbes).__finish = null; resolve(response); }; });
+                        return new Promise(resolve => {
+                            (globalThis as unknown as ActionProbes).__finish = response => {
+                                (globalThis as unknown as ActionProbes).__finish = null;
+                                if (message.list) {
+                                    const result = response as { ok?: boolean; preview?: unknown };
+                                    if (result.preview) reviews[message.list] = result.preview;
+                                    else if (result.ok) delete reviews[message.list];
+                                } else if (message.type === 'GITHUB_CLIMBER_LISTS' && (response as { ok?: boolean }).ok) {
+                                    enabled.favorites = enabled.ignored = message.action === 'enable';
+                                }
+                                resolve(response);
+                            };
+                        });
                     }
-                    if (message.type === 'GITHUB_AUTH_STATUS') return { connected: true, hasToken: true, repo, account: { login: 'fixture' } };
-                    if (message.type === 'GITHUB_IGNORED_LIST') {
-                        if (message.action === 'enable' || message.action === 'disable') (globalThis as unknown as ActionProbes).__ignoredEnabled = message.action === 'enable';
-                        return { ok: true, state: { enabled: !!(globalThis as unknown as ActionProbes).__ignoredEnabled, phase: 'idle' }, count: 0 };
+                    if (message.type === 'GITHUB_AUTH_STATUS') return { connected: !query.has('offline'), hasToken: true, repo, account: { login: 'fixture' } };
+                    if (message.type === 'GITHUB_CLIMBER_LISTS') {
+                        if (message.list) {
+                            const preview = reviews[message.list] ?? null;
+                            return { ok: true, state: { enabled: enabled[message.list], phase: preview ? 'review' : 'local' }, count: 0, preview };
+                        }
+                        if (message.action === 'enable' || message.action === 'disable') {
+                            enabled.favorites = enabled.ignored = message.action === 'enable';
+                        }
+                        return { ok: true, ...enabled };
                     }
                     if (message.type === 'GITHUB_PHOTOS_STATUS') return { ok: true, connected: true, repo, state: null };
                     if (message.type === 'PHOTO_IMGBB_STATUS') return { ok: true, configured: true, permissionGranted: true };
@@ -71,7 +93,7 @@ export async function verifySettingsActions(page: Page, origin: string, variant:
             return { x, y, width, height };
         };
         return { row: rect(row), title: rect(row.querySelector('.title')),
-            automatic: rect(row.parentElement?.querySelector('.backup-automatic')),
+            automatic: rect(row.parentElement?.querySelector('.backup-automatic') || document.getElementById('climber-lists-sync')),
             heading: rect(row.closest('.subsection')?.querySelector('h3')) };
     });
     const stableRegion = (before: Region, after: Region, label: string) => {
@@ -87,12 +109,12 @@ export async function verifySettingsActions(page: Page, origin: string, variant:
     const cases = [
         ['#settings-backup-github-backup', 'GITHUB_SETTINGS_BACKUP'],
         ['#settings-backup-github-restore', 'GITHUB_SETTINGS_RESTORE'],
-        ['#favorites-backup', 'GITHUB_FAVORITES_BACKUP'],
-        ['#favorites-restore', 'GITHUB_FAVORITES_RESTORE'],
+        ['#favorites-backup', 'GITHUB_CLIMBER_LISTS:favorites:backup'],
+        ['#favorites-restore', 'GITHUB_CLIMBER_LISTS:favorites:restore'],
         ['#photos-backup', 'GITHUB_PHOTOS_BACKUP'],
         ['#photos-restore', 'GITHUB_PHOTOS_RESTORE_PREVIEW'],
-        ['#ignored-backup', 'GITHUB_IGNORED_LIST:backup'],
-        ['#ignored-restore', 'GITHUB_IGNORED_LIST:restore'],
+        ['#ignored-backup', 'GITHUB_CLIMBER_LISTS:ignored:backup'],
+        ['#ignored-restore', 'GITHUB_CLIMBER_LISTS:ignored:restore'],
         ['#imgbb-key-save', 'PHOTO_IMGBB_SAVE_KEY'],
         ['.github-history button', 'PEAKBAGGER_MY_ASCENTS'],
     ];
@@ -137,19 +159,23 @@ export async function verifySettingsActions(page: Page, origin: string, variant:
                 'backup buttons share their size within 1px browser rounding');
             assert.deepEqual(style, expectedStyle, 'backup buttons share their style');
         }
-        const ignored = page.locator('#ignored-backup');
-        await ignored.scrollIntoViewIfNeeded();
-        const toggleBefore = await ignored.boundingBox();
-        const ignoredBefore = await region('#ignored-backup');
-        await page.locator('#ignored-sync-enable').check();
-        await ignored.filter({ hasText: 'Sync now' }).waitFor();
-        const toggleAfter = await ignored.boundingBox();
-        for (const key of ['x', 'y', 'width', 'height'] as const) assert.ok(Math.abs(toggleAfter![key] - toggleBefore![key]) <= 1,
-            `switching to sync keeps the action ${key} within 1px browser rounding`);
-        stableRegion(ignoredBefore, await region('#ignored-backup'), 'switching to sync');
-        await page.locator('#ignored-sync-enable').uncheck();
-        await ignored.filter({ hasText: 'Back up now' }).waitFor();
-        stableRegion(ignoredBefore, await region('#ignored-backup'), 'switching back to backup');
+        const toggle = page.locator('#climber-lists-sync-enable');
+        await toggle.scrollIntoViewIfNeeded();
+        await toggle.focus();
+        const beforeToggle = await toggle.boundingBox();
+        const beforeRows = await Promise.all(['favorites', 'ignored'].map(list => region(`#${list}-backup`)));
+        const toggleScroll = await page.locator('.content').evaluate(pane => pane.scrollTop);
+        for (const enabled of [true, false]) {
+            await toggle.press('Space');
+            for (const [index, list] of ['favorites', 'ignored'].entries()) {
+                await page.locator(`#${list}-backup`).filter({ hasText: enabled ? 'Sync now' : 'Back up now' }).waitFor();
+                stableRegion(beforeRows[index], await region(`#${list}-backup`), `${list}: toggling shared sync`);
+            }
+            stableRegion({ toggle: beforeToggle! }, { toggle: (await toggle.boundingBox())! }, 'shared sync control');
+            assert.equal(await page.locator('.content').evaluate(pane => pane.scrollTop), toggleScroll);
+            assert.equal(await toggle.isChecked(), enabled);
+            assert.equal(await toggle.evaluate(element => element === document.activeElement), true);
+        }
         for (const [selector, type] of cases) {
             await page.locator('#imgbb-key').fill('0123456789abcdef0123456789abcdef');
             const action = page.locator(selector);
@@ -202,10 +228,8 @@ export async function verifySettingsActions(page: Page, origin: string, variant:
     }
     // First-device replacement is a deliberate disclosure. Once open, its
     // pending/error/retry states must retain geometry, focus and reading position.
-    for (const [selector, type, path] of [
-        ['#settings-backup-github-backup', 'GITHUB_SETTINGS_BACKUP', 'settings.json'],
-        ['#favorites-backup', 'GITHUB_FAVORITES_BACKUP', 'favorite-climbers.json'],
-    ]) {
+    {
+        const selector = '#settings-backup-github-backup', type = 'GITHUB_SETTINGS_BACKUP', path = 'settings.json';
         const action = page.locator(selector);
         await action.scrollIntoViewIfNeeded();
         await page.evaluate(type => { (globalThis as unknown as ActionProbes).__hold = type; (globalThis as unknown as ActionProbes).__finish = null; }, type);
@@ -244,6 +268,8 @@ export async function verifySettingsActions(page: Page, origin: string, variant:
     await page.locator('#imgbb-key-remove').waitFor({ state: 'hidden' });
     await focus('#imgbb-key-save', 'remove key continues at Save');
     const settings = { theme: variant.theme, enableGithubBackup: true, enableReportEditor: true };
+    const same = { added: 0, removed: 0 };
+    const unchanged = { local: same, remote: same };
     const restores = [
         { trigger: '#settings-backup-github-restore', read: 'GITHUB_SETTINGS_RESTORE',
             reply: { ok: true, content: settingsTransfer.serialize(settingsTransfer.buildPayload(settings,
@@ -253,14 +279,13 @@ export async function verifySettingsActions(page: Page, origin: string, variant:
         { trigger: '#photos-restore', read: 'GITHUB_PHOTOS_RESTORE_PREVIEW',
             reply: { ok: true, signature: 'fixture', remotePhotos: 1, remoteTombstones: 0, counts: { update: 1 }, conflicts: [] },
             panel: '#photos-restore-confirmation', confirm: '#photos-restore-confirm', write: 'GITHUB_PHOTOS_RESTORE', result: { ok: true } },
-        { trigger: '#favorites-restore', read: 'GITHUB_FAVORITES_RESTORE',
-            reply: { ok: true, content: JSON.stringify({ schemaVersion: 1, exportedAt: '2026-10-22T12:00:00Z', entries: [] }) },
-            panel: '#favorites-restore-confirmation', confirm: '#favorites-restore-confirm', write: 'FAVORITES_MUTATE',
-            result: { ok: true, favorites: { schemaVersion: 1, entries: [] }, signature: 'fixture' } },
-        { trigger: '#ignored-restore', read: 'GITHUB_IGNORED_LIST:restore',
-            reply: { ok: true, preview: { id: 'fixture', kind: 'restore', local: [], remote: [], base: [], conflicts: [] } },
-            panel: '#ignored-review', confirm: '#ignored-review-confirm', write: 'GITHUB_IGNORED_LIST:confirm',
-            result: { ok: true, state: { enabled: false, phase: 'restored' } } },
+        ...['favorites', 'ignored'].map(list => ({
+            trigger: `#${list}-restore`, read: `GITHUB_CLIMBER_LISTS:${list}:restore`,
+            reply: { ok: true, preview: { id: 'fixture', kind: 'restore', local: [], remote: [], base: [], conflicts: [],
+                impacts: { device: unchanged, github: unchanged, merge: unchanged } } },
+            panel: `#${list}-review`, confirm: `#${list}-review-confirm`, write: `GITHUB_CLIMBER_LISTS:${list}:confirm`,
+            result: { ok: true, state: { enabled: false, phase: 'restored' } },
+        })),
     ];
     for (const item of restores) {
         await page.evaluate(type => { (globalThis as unknown as ActionProbes).__hold = type; (globalThis as unknown as ActionProbes).__finish = null; }, item.read);
@@ -270,7 +295,7 @@ export async function verifySettingsActions(page: Page, origin: string, variant:
         await page.locator(item.panel).waitFor();
         assert.equal(await page.locator(item.confirm).evaluate((button: HTMLElement) => button.classList.contains('danger')), true,
             'every restore confirmation uses the shared destructive action style');
-        if (item.panel === '#ignored-review') assert.equal(await page.locator('#ignored-review-mode').locator('..').isVisible(), false,
+        if (item.panel.endsWith('-review')) assert.equal(await page.locator(`${item.panel}-mode`).locator('..').isVisible(), false,
             'restore must not leave an orphan list-choice prompt');
         await page.locator(item.panel).scrollIntoViewIfNeeded();
         await capture(page, `${variant.name}-${item.panel.slice(1)}-preview`);
@@ -293,5 +318,95 @@ export async function verifySettingsActions(page: Page, origin: string, variant:
             }
         }
     }
+    // A migrated device may have enabled only one list. The mixed state must
+    // describe that list and one keyboard activation must opt in to both.
+    await page.goto(`${origin}/dist/options/options.html?mixed=1#climber-lists-sync`);
+    const toggle = page.locator('#climber-lists-sync-enable');
+    await page.waitForFunction(() => document.querySelector<HTMLInputElement>('#climber-lists-sync-enable')?.indeterminate);
+    await page.locator('#climber-lists-sync-status').filter({ hasText: /only favorites sync/i }).waitFor();
+    await page.locator('#favorites-backup').filter({ hasText: 'Sync now' }).waitFor();
+    await page.locator('#ignored-backup').filter({ hasText: 'Back up now' }).waitFor();
+    await toggle.scrollIntoViewIfNeeded();
+    await toggle.focus();
+    await capture(page, `${variant.name}-climber-lists-mixed`);
+    const sharedRegion = () => toggle.evaluate(element => {
+        const targets = { toggle: element, card: document.getElementById('climber-lists-sync')!,
+            heading: document.getElementById('github-favorites-backup-heading')!, following: document.querySelector('.climber-sync-privacy')! };
+        return Object.fromEntries(Object.entries(targets).map(([key, target]) => {
+            const { x, y, width, height } = target.getBoundingClientRect();
+            return [key, { x, y, width, height }];
+        }));
+    });
+    const mixedRegion = await sharedRegion();
+    const mixedScroll = await page.locator('.content').evaluate(pane => pane.scrollTop);
+    for (const success of [false, true]) {
+        await page.evaluate(() => {
+            const probe = globalThis as unknown as ActionProbes;
+            probe.__hold = 'GITHUB_CLIMBER_LISTS:enable'; probe.__calls = 0;
+        });
+        await toggle.press('Space');
+        await page.waitForFunction(() => typeof (globalThis as unknown as ActionProbes).__finish === 'function');
+        assert.equal(await toggle.getAttribute('aria-disabled'), 'true');
+        await page.keyboard.press('Space');
+        assert.equal(await page.evaluate(() => (globalThis as unknown as ActionProbes).__calls), 1, 'shared setting was changed twice');
+        stableRegion(mixedRegion, await sharedRegion(), 'shared setting pending');
+        await page.evaluate(success => (globalThis as unknown as ActionProbes).__finish!(success
+            ? { ok: true, favorites: true, ignored: true }
+            : { ok: false, error: { message: 'Climber lists are unavailable. Try again.' } }), success);
+        if (!success) {
+            await page.locator('#climber-lists-sync-status').filter({ hasText: 'Climber lists are unavailable.' }).waitFor();
+            assert.equal(await toggle.evaluate((input: HTMLInputElement) => input.indeterminate), true);
+            stableRegion(mixedRegion, await sharedRegion(), 'shared setting error');
+            assert.equal(await toggle.evaluate(input => input === document.activeElement), true);
+        }
+        assert.equal(await page.locator('.content').evaluate(pane => pane.scrollTop), mixedScroll);
+    }
+    await page.locator('#ignored-backup').filter({ hasText: 'Sync now' }).waitFor();
+    assert.equal(await toggle.evaluate((input: HTMLInputElement) => input.checked && !input.indeterminate), true);
+
+    const removedFavorite = { cid: 900021, name: 'Example Climber', source: 'manual', addedAt: 1 };
+    const renamedFavorite = { ...removedFavorite, name: 'Updated favorite name from the other device' };
+    const keepRemoval = { local: same, remote: { added: 0, removed: 1 } };
+    const preview = { id: 'favorite-conflict', kind: 'conflict', base: [removedFavorite], local: [], remote: [renamedFavorite],
+        impacts: { device: keepRemoval, github: { local: { added: 1, removed: 0 }, remote: same }, merge: keepRemoval },
+        conflicts: [{ cid: removedFavorite.cid, base: removedFavorite, device: null, github: renamedFavorite }] };
+    const favoriteAction = page.locator('#favorites-backup');
+    await page.evaluate(() => { (globalThis as unknown as ActionProbes).__hold = 'GITHUB_CLIMBER_LISTS:favorites:sync'; });
+    await favoriteAction.press('Enter');
+    await page.waitForFunction(() => typeof (globalThis as unknown as ActionProbes).__finish === 'function');
+    await page.evaluate(preview => (globalThis as unknown as ActionProbes).__finish!({ ok: true, needsReview: true, preview }), preview);
+    const reviewPanel = page.locator('#favorites-review');
+    await reviewPanel.waitFor();
+    assert.equal(await page.locator('#ignored-review').isVisible(), false);
+    await reviewPanel.getByText('Device: Removed').waitFor();
+    await reviewPanel.getByText(new RegExp(renamedFavorite.name)).first().waitFor();
+    const choice = page.locator('#favorites-review-conflicts select');
+    await choice.selectOption('device');
+    await capture(page, `${variant.name}-favorites-remove-versus-edit`);
+    const confirm = page.locator('#favorites-review-confirm');
+    await confirm.scrollIntoViewIfNeeded();
+    const beforeConfirm = await confirm.boundingBox();
+    await page.evaluate(() => { (globalThis as unknown as ActionProbes).__hold = 'GITHUB_CLIMBER_LISTS:favorites:confirm'; });
+    await confirm.press('Enter');
+    await page.waitForFunction(() => typeof (globalThis as unknown as ActionProbes).__finish === 'function');
+    const message = await page.evaluate(() => (globalThis as unknown as ActionProbes).__heldMessage);
+    assert.deepEqual(message.choices, { [removedFavorite.cid]: 'device' });
+    assert.equal(message.reviewId, preview.id);
+    stableRegion({ confirm: beforeConfirm! }, { confirm: (await confirm.boundingBox())! }, 'favorite conflict confirmation');
+    await page.evaluate(() => (globalThis as unknown as ActionProbes).__finish!({ ok: true, state: { enabled: true, phase: 'synced' } }));
+    await reviewPanel.waitFor({ state: 'hidden' });
+
+    // A mixed device can revoke the remaining opt-in after losing its connection.
+    await page.goto(`${origin}/dist/options/options.html?mixed=1&offline=1#climber-lists-sync`);
+    await page.waitForFunction(() => {
+        const input = document.querySelector<HTMLInputElement>('#climber-lists-sync-enable');
+        return input?.indeterminate && !input.disabled;
+    });
+    await toggle.press('Space');
+    await page.waitForFunction(() => {
+        const input = document.querySelector<HTMLInputElement>('#climber-lists-sync-enable');
+        return input?.disabled && !input.checked && !input.indeterminate;
+    });
+    await page.locator('#favorites-backup').filter({ hasText: 'Back up now' }).waitFor();
     assert.deepEqual(failures, [], 'settings async focus defects');
 }

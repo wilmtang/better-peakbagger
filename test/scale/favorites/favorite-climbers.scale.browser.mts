@@ -67,16 +67,13 @@ test('the favorites page renders the full 1,500-entry custom list; Settings back
                 hasToken: true,
                 repo: { owner: 'scale', name: 'backup', fullName: 'scale/backup' },
             };
-        } else if (message.type === 'GITHUB_FAVORITES_BACKUP') {
-            backupMessage = message;
-            response = {
-                ok: true,
-                result: {
-                    repo: 'scale/backup',
-                    signature: F.backupSignature(favorites),
-                    commitUrl: 'https://github.com/scale/backup/commit/full-list',
-                },
-            };
+        } else if (message.type === 'GITHUB_CLIMBER_LISTS') {
+            if (message.list === 'favorites' && message.action === 'backup') backupMessage = message;
+            const backedUp = Boolean(backupMessage) && message.list === 'favorites';
+            response = message.list
+                ? { ok: true, count: message.list === 'favorites' ? LIMIT : 0, state: {
+                    enabled: false, phase: backedUp ? 'backed-up' : 'local', lastBackup: backedUp ? 1 : null,
+                } } : { ok: true, favorites: false, ignored: false };
         }
         if (typeof callback === 'function') Promise.resolve().then(() => callback(response));
         return Promise.resolve(response);
@@ -132,12 +129,9 @@ test('the favorites page renders the full 1,500-entry custom list; Settings back
     await waitFor(optionsDom, () => !optionsDom.window.document.getElementById('favorites-backup').disabled);
     optionsDom.window.document.getElementById('favorites-backup').click();
     await waitFor(optionsDom, () => backupMessage != null);
-    // Assigned by the stub above, which the compiler cannot see.
-    const sent = backupMessage as StubMessage | null;
-    assert.equal(sent?.type, 'GITHUB_FAVORITES_BACKUP');
-    assert.deepEqual(Object.keys(sent!), ['type'],
+    assert.deepEqual(backupMessage, { type: 'GITHUB_CLIMBER_LISTS', list: 'favorites', action: 'backup' },
         'the Settings page must leave serialization in the extension worker');
-    await waitFor(optionsDom, () => /Favorites backed up ✓/.test(
+    await waitFor(optionsDom, () => /backed up/i.test(
         optionsDom.window.document.getElementById('favorites-github-status').textContent
     ));
 });

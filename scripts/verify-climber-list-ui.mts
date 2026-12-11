@@ -11,7 +11,7 @@ import { createResourceStack } from './resource-stack.mts';
 import { createVerificationRoot, launchVerificationChrome } from './verification-launch.mts';
 
 // Page-world fixture state; callbacks cast in place so the shared program keeps its globals.
-interface IgnoredFixture { count: number; enabled: boolean; phase: string; error: string; hold?: boolean }
+interface IgnoredFixture { count: number; enabled: boolean; phase: string; error: string; hold?: boolean; preview?: unknown }
 interface ClimberProbe { __ignoredFixture: IgnoredFixture; __releaseIgnoredFixture(): void; __releaseListMutation(): void }
 type Field = HTMLInputElement & HTMLDetailsElement;
 const resources = createResourceStack();
@@ -35,16 +35,25 @@ try {
         (globalThis as unknown as ClimberProbe).__ignoredFixture = { count: 1500, enabled: false, phase: 'local', error: '' };
         const original = chrome.runtime.sendMessage.bind(chrome.runtime);
         chrome.permissions.contains = async () => true;
-        chrome.runtime.sendMessage = (async (message: { type: string; action?: string }) => {
+        chrome.runtime.sendMessage = (async (message: { type: string; list?: string; action?: string }) => {
             if (message.type === 'GITHUB_AUTH_STATUS') return { connected: true, repo: { owner: 'example', name: 'backup' } };
-            if (message.type !== 'GITHUB_IGNORED_LIST') return original(message);
+            if (message.type !== 'GITHUB_CLIMBER_LISTS') return original(message);
             const fixture = (globalThis as unknown as ClimberProbe).__ignoredFixture;
-            if (message.action === 'status' || message.action === 'check') return { ok: true, count: fixture.count, state: fixture };
-            if (message.action === 'dismiss') return { ok: true, state: { phase: 'local' } };
+            if (!message.list) return { ok: true, favorites: fixture.enabled, ignored: fixture.enabled };
+            if (message.list === 'favorites') return { ok: true, count: 0, state: { enabled: fixture.enabled, phase: 'local' } };
+            if (message.action === 'status' || message.action === 'check') {
+                return { ok: true, count: fixture.count, state: fixture, preview: fixture.preview ?? null };
+            }
+            if (message.action === 'dismiss') {
+                fixture.phase = 'local';
+                delete fixture.preview;
+                return { ok: true, state: fixture };
+            }
             if (fixture.hold) return new Promise<unknown>(resolve => {
                 (globalThis as unknown as ClimberProbe).__releaseIgnoredFixture = () => resolve({ ok: true, state: { phase: 'backed-up' } });
             });
-            return { ok: true, preview: { id: 'fixture', kind: message.action === 'restore' ? 'restore' : 'setup',
+            fixture.phase = 'review';
+            fixture.preview = { id: 'fixture', kind: message.action === 'restore' ? 'restore' : 'setup',
                 local: Array.from({ length: 1500 }, (_item, index) => ({ cid: index === 1499 ? 900002 : index + 1, name: 'Example', addedAt: 1 })),
                 remote: [{ cid: 900002, name: 'GitHub name', addedAt: 2 }, { cid: 900003, name: 'Remote climber', addedAt: 1 }],
                 conflicts: [{ cid: 900002,
@@ -53,7 +62,8 @@ try {
                 { cid: 900003, device: null, github: { name: 'Remote climber', addedAt: 1759363200000 } }],
                 impacts: { device: { local: { added: 0, removed: 0 }, remote: { added: 1500, removed: 2 } },
                     github: { local: { added: 2, removed: 1500 }, remote: { added: 0, removed: 0 } },
-                    merge: { local: { added: 2, removed: 0 }, remote: { added: 1500, removed: 0 } } } } };
+                    merge: { local: { added: 2, removed: 0 }, remote: { added: 1500, removed: 0 } } } };
+            return { ok: true, preview: fixture.preview };
         }) as typeof chrome.runtime.sendMessage;
     });
     await page.goto(`chrome-extension://${id}/options/options.html#github-favorites-backup`);
@@ -121,7 +131,7 @@ try {
     const before = (await page.locator('#ignored-backup').boundingBox())!;
     await page.locator('#ignored-backup').click();
     await page.waitForFunction(() => (document.getElementById('ignored-github') as Field).getAttribute('aria-busy') === 'true');
-    assert.equal(await page.locator('#ignored-sync-enable').isEnabled(), true, 'busy sync cannot be cancelled');
+    assert.equal(await page.locator('#climber-lists-sync-enable').isEnabled(), true, 'busy sync cannot be cancelled');
     assert.equal((await page.locator('#ignored-backup').boundingBox())!.width, before.width, 'sync busy state changed button width');
     await capture('loading');
     await page.evaluate(() => { (globalThis as unknown as ClimberProbe).__ignoredFixture.phase = 'local'; (globalThis as unknown as ClimberProbe).__releaseIgnoredFixture(); });

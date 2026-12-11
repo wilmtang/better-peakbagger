@@ -32,9 +32,10 @@ deliberately different way to discover whether a GPX exists, but its form
 fields, response validation, GPX body validation, snapshot schema, and GitHub
 writer are shared.
 
-Settings, the custom favorite-climber list, and the photo library are separate
-fixed root-file operations. Each has a manual backup and restore action plus an
-independent device-local automatic backup toggle, off on new installations.
+Settings, the two climber lists, and the photo library use separate root files.
+Each has manual backup and restore actions. Settings and photo metadata have
+automatic backup switches. The two climber lists share a two-way sync switch.
+All automatic transfers start off on new installations.
 Upgrading an existing local connection preserves its previous choices. They share the worker's
 credential gate, write queue, repository marker validation, atomic commit, and
 conflict retry, but never enter an ascent payload or the ascent
@@ -124,7 +125,7 @@ link, which automatically tracks endpoint query changes.
 | `src/photos/photo-backup.ts` | Pure bounded `photo-library.json` serialization, signatures, semantic merge, tombstones, and metadata-only reconstruction | IndexedDB, pixels, credentials, network |
 | `src/photos/photo-store.ts` | Authoritative photo IndexedDB transactions and backup-snapshot reads | GitHub token, network, backup merge policy |
 | `photos/photos.ts` | Photo recovery status, manual actions, automatic toggle, preview copy, and explicit conflict choice | GitHub credentials, repository writes, or claiming pixels were restored |
-| `options/favorites-backup.ts` | Favorites transfer controls, auto toggle, and schema-checked reversible restore | Backup serialization, GitHub credentials, or repository mutation |
+| `options/climber-list-backup.ts` | Per-list transfer and conflict review, guarded Undo, and the shared sync switch | Backup serialization, GitHub credentials, or repository mutation |
 | `options/settings-backup.ts` | File transfer, the explicit sensitive-connection opt-in, GitHub transfer controls, auto toggle, and confirmed settings replacement | Repository mutation or exposing a credential outside the selected manual file operation |
 | `src/background/background.ts` | Sender gates, session-state keys, session-state serialization, cleanup coordination, message routing | Peakbagger DOM parsing or GitHub route implementation |
 | `src/background/github-routes.ts` | Session snapshots, auth lookup, the shared write queue and its commit, root-file serialization, GitHub message handlers, automatic-backup alarms/state | Peakbagger DOM parsing or exposing credentials outside the worker |
@@ -586,10 +587,8 @@ disclosure.
 | `GITHUB_ASCENT_BACKUP_SUMMARY` | Extension options page | Extension origin; auth/repo; marker-validated repository tree | Ascent count only, never folder names or token |
 | `GITHUB_BACKUP_PROFILE_STATUS` | `ClimbListC.aspx` | Peakbagger hostname and exact list pathname | Folder leaves, never token |
 | `GITHUB_BACKUP_PROFILE_BATCH` | `ClimbListC.aspx` | Exact list pathname; active trusted-action session grant; 1–10 entries; each positive `aid` equals snapshot id; no duplicate ids; feature/auth/repo | Batch commit metadata or typed error |
-| `GITHUB_IGNORED_LIST` | Exact packaged Settings or Climber lists page | Extension origin plus exact protocol/host/path; local schema/revision; auth epoch/repo/branch; reviewed remote signature or three-way baseline | Validated snapshots, impact/conflict preview, status and commit metadata; never token |
-| `GITHUB_FAVORITES_BACKUP` | Extension options page | Extension origin; auth/repo; worker reads and cleans `bpbFavoriteClimbers`; fixed `favorite-climbers.json` path | Commit metadata, never token |
-| `GITHUB_FAVORITES_RESTORE` | Extension options page | Extension origin; auth/repo; fixed `favorite-climbers.json` path | File text or `null` and the read's connection scope, never token |
-| `GITHUB_FAVORITES_RESTORED` | Extension options page | Extension origin; auth/repo; the restore read's connection scope is still current; strict parse of the restored text; local list must match it | Records that text's signature as the backup baseline and clears review; success/error only |
+| `GITHUB_CLIMBER_LISTS` | Exact packaged Settings or Climber lists page | Device-local consent, selected list, local schema, connection scope, reviewed signatures and baseline | Shared switch state or per-list status, impact/conflict preview and commit metadata |
+| `GITHUB_IGNORED_LIST` | Same packaged pages | Compatibility route for the ignored list | Per-list result |
 | `GITHUB_SETTINGS_BACKUP` | Extension options page | Extension origin; auth/repo; worker reads settings through the shared schema and exports known keys only; fixed `settings.json` path | Commit metadata, never token |
 | `GITHUB_SETTINGS_RESTORE` | Extension options page | Extension origin; auth/repo; fixed `settings.json` path | File text or `null` and the read's connection scope, never token |
 | `GITHUB_SETTINGS_RESTORED` | Extension options page | Extension origin; auth/repo; the restore read's connection scope is still current; strict parse of the restored `settings.json` text after the page applied it | Records that text's signature as the backup baseline and clears review; success/error only |
@@ -606,8 +605,8 @@ asks for status. The profile worker gate is path-level because batch messages
 are valid only from the owner-list surface. GitHub settings and favorite
 messages are extension-page only; manual file transfer is restricted to the
 exact packaged Settings path. The worker builds the settings and favorites backup files
-from cleaned storage; the options page parses through the same pure module and
-requires confirmation before replacing local state on restore.
+from validated storage. Climber-list restore rereads the reviewed file in the
+worker and checks the local snapshot before applying it.
 
 The photo messages are extension-page only and the worker owns IndexedDB
 serialization. The page never sends API keys, ImgBB delete URLs, or pixel blobs
@@ -622,7 +621,8 @@ reload.
 ```text
 .better-peakbagger.json
 settings.json              # optional fixed root file; manual or automatic
-favorite-climbers.json     # optional fixed root file; manual or automatic
+favorite-climbers.json     # custom favorites, including imported buddies
+ignored-climbers.json      # ignored climbers
 photo-library.json         # optional metadata-only recovery; manual or automatic
 2026-07-12-mount-rainier-a1234567/
   report.md
@@ -664,7 +664,7 @@ rule, so a folder remains when user-added files remain in it.
 
 The file is a complete export of the device-local custom list, capped at 1,500
 entries. Restore rejects an unknown schema, malformed entry, duplicate id, or
-oversized list before changing local storage, then offers a six-second Undo.
+oversized list before changing local storage, then offers guarded Undo.
 Buddy List cache metadata, owner identity, the selected source, the Buddy-removal
 preference, and settings-page search/sort state are never exported or changed by
 restore. A missing file is reported as an empty backup state, not treated as an
@@ -717,23 +717,15 @@ progress; after GitHub accepts the commit, it keeps **Settings backed up ✓** a
 a commit link visible until the backed-up settings change or the repository is
 changed.
 
-### Debounced settings and favorites backup
+### Debounced settings backup
 
-The two automatic root-file writers share one worker helper but remain separate
-device-local preferences, both off on new devices. A settings change replaces
-the `bpb-settings-backup` alarm; a `bpbFavoriteClimbers` change replaces
-`bpb-favorites-backup`. Each named alarm
-fires after one minute, then every 30 minutes, which gives a durable trailing-edge
-debounce and recovers missed notifications across MV3 worker shutdowns. Worker
-startup installs missing watchdogs. The alarm authoritatively rechecks the toggle and device-local GitHub
-connection, builds a cleaned payload, and compares a content-only signature
-against `bpbSettingsBackupState` or `bpbFavoritesBackupState` in
-`storage.local`. An unchanged signature skips the write only within the same
-repository, branch, and authorization epoch. Legacy unscoped stamps cannot skip
-a write. Connection changes schedule enabled backups, and late completions from
-an old connection cannot stamp the replacement as backed up. Manual backup
-records the same scoped signature; timestamps do not defeat the content check.
-Local success/retry updates are serialized to preserve newer bookkeeping.
+A settings change replaces the `bpb-settings-backup` alarm. It fires after one
+minute and every 30 minutes thereafter to recover missed notifications across
+worker shutdowns. The worker rechecks consent and the connection, serializes the
+current settings and compares the content signature with `bpbSettingsBackupState`.
+The signature applies only to its recorded repository, branch and authorization
+epoch. Manual backup records the same scoped signature.
+
 Before a root-file replacement, the writer reads the remote blob from the
 current head. It accepts an absent file with no prior baseline, the current
 local signature, or this connection's last acknowledged remote signature.
@@ -743,7 +735,7 @@ remote file is never treated as absent. Git ref retries reread and revalidate
 the remote blob, and the pre-ref check revalidates connection and automatic
 consent. A reviewed old snapshot cannot overwrite a newer remote file.
 
-Manual settings/favorites replies include the worker's snapshot signature and
+Manual settings backup replies include the worker's snapshot signature and
 repository identity. Settings shows a current-content success and commit link
 only when both still match the displayed state and the queue did not supersede
 that write. A newer local snapshot needs another backup; an acknowledgement
@@ -753,31 +745,28 @@ A failed automatic write records its attempt count and re-arms the same alarm
 after ten minutes, with at most two retry alarms for that change. A new change
 resets the retry budget. The periodic watchdog continues recovery after those
 retries. Automatic failures stay quiet; the manual action is the user-visible
-retry path. Both automatic writers still enter the single write
-queue, so they cannot race ascent, profile, or each other on the mutable branch.
-Because both alarms are armed with the same delay they fire together, and the
-queue merges them into one commit; each writer records only its own signature,
-and a writer whose content was superseded records nothing. Restore is never
-automatic.
+retry path. Settings writes share the repository write queue with other backups.
 
-### `ignored-climbers.json`: transfer and genuine two-way sync
+### Two-way sync for favorites and ignored climbers
 
-[Climber lists](climber-lists.md) uses a separate v1 root file:
-`kind: "better-peakbagger-ignored-climbers"`, `schemaVersion: 1`, ISO `exportedAt`,
+[Climber lists](climber-lists.md) use two separate root files. The ignored
+climbers file contains `kind: "better-peakbagger-ignored-climbers"`,
+`schemaVersion: 1`, ISO `exportedAt`,
 and `entries: [{cid, name, addedAt}]`. The strict parser rejects duplicates,
 invalid positive safe IDs, missing/invalid fields, unknown schema/kind, more than
 1,500 entries, names over 200 characters and content over 2 MiB of UTF-8. Reads
 use bounded raw blobs from one head; writes serialize only these fields.
-`favorite-climbers.json` and its automatic backup retain their existing semantics.
+`favorite-climbers.json` uses the existing favorites format described above.
 
-`GITHUB_IGNORED_LIST` is extension-only **and** restricted to the exact packaged
+`GITHUB_CLIMBER_LISTS` accepts requests only from the packaged
 `options/options.html` or `options/favorites.html` protocol/host/path. Other
-extension pages and Peakbagger senders cannot initiate transfer or sync. Actions
-are status/check, conditional backup, restore preview, setup preview, confirm,
-sync, disable and dismiss. Responses contain validated snapshots, counts and
-commit metadata; credentials remain in the worker.
+extension pages and Peakbagger senders cannot initiate transfer or sync.
+Status, checks, backup, restore, conflict review and sync target one list at a
+time. Shared status, enable and disable manage both lists on this device.
+The worker checks GitHub host access before transfers. Responses contain
+validated snapshots, counts and commit metadata. Credentials stay in the worker.
 
-`src/background/climber-list-sync.ts` owns device-local `bpbIgnoredSyncState`:
+`src/background/climber-list-sync.ts` tracks device-local `bpbFavoritesSyncState` and `bpbIgnoredSyncState`, each with its own
 opt-in, auth epoch + owner/repo/branch scope, common baseline, last success,
 reviewed snapshots, retry time and durable proposal. Missing baseline requires
 setup; failed storage never supplies an empty upload. Manual backup first reviews
@@ -785,13 +774,14 @@ a changed or first-seen remote file. Restore compares the reviewed revision and
 both signatures before replacement and provides guarded Undo. With sync enabled,
 restore/Undo become new local changes against the existing baseline.
 
-Setup defaults to Merge lists, with explicit whole-side choices and scoped
-metadata/removal choices. Subsequent sync is a three-way comparison by ID:
+Setup merges both lists automatically when possible. A conflict or a combined
+list over the limit requires review. Subsequent sync compares each ID to the
+last common version. For each climber,
 unchanged sides yield to changed sides, identical changes converge and absence
 propagates deletions. Concurrent different changes pause before writes or local
 replacement. A missing previously confirmed file requires review rather than
-automatic recreation. Capacity overflow also pauses; no timestamp chooses a
-winner and no baseline is inferred or compacted while offline.
+automatic recreation. Capacity overflow also pauses. When both devices independently add the same
+favorite, the merge resolves metadata deterministically.
 
 Each read/merge/write uses exclusive `writeQueue.run` plus semantic
 `client.updateRootFile`. A non-fast-forward re-runs its callback from a fresh head,
@@ -799,7 +789,7 @@ remote blob and local snapshot. A pre-ref callback rechecks connection and local
 revision. It preserves unrelated tree entries and the existing marker rules.
 A proposal is stored before commit. After confirmation, the worker rebases later
 local edits onto the posted result and atomically stores membership, baseline and
-transaction state in `ignored-store.run`; new edits remain Pending changes.
+transaction state in the shared climber-list mutation queue. New edits remain pending.
 
 Restart recovery reads the remote file. An exact posted result confirms the
 proposal; an unchanged prior file permits another attempt; an uncertain advanced
@@ -992,14 +982,14 @@ For each attempt the client:
 7. creates one commit with the read head as parent; and
 8. updates the branch with `force: false`.
 
-Settings and favorite backups use the same sequence with one root blob entry
-for `settings.json` or `favorite-climbers.json` (and the marker when adopting a
+Settings and climber-list writes use the same sequence with a root blob entry
+for the corresponding file (and the marker when adopting a
 confirmed unmarked repository). They do not use a Contents API update, so they
 have the same compare-and-swap behavior as ascent commits. Settings keeps the
 returned commit URL visible as **View commit** after a successful manual
 transfer. Restore reads the fixed file from the selected branch through
-GitHub's Contents endpoint, validates file/base64/UTF-8 shape in the worker
-client, and leaves payload-schema validation to the options-page owner.
+GitHub's Contents endpoint and validates file/base64/UTF-8 shape in the worker
+client. Each climber list also validates its schema before reconciliation.
 
 Settings export and backup require an authoritative settings snapshot, including
 unmigrated legacy personal preferences; serialized payloads contain only portable keys.
@@ -1023,7 +1013,8 @@ including manual and automatic settings and favorite backups—before they read
 the branch. A separate browser, GitHub web edit, or another integration can
 still race externally.
 
-Root-file writes additionally coalesce. A batch stays open for a short window
+Queued snapshot writes can also coalesce. Climber-list reconciliation is
+exclusive because it must merge both sides again on a branch retry. A batch stays open for a short window
 (250 ms) and for however long an earlier operation is still running, then
 commits every collected file as one tree, one commit, and one ref update.
 Each batch carries the token-free repository/branch and authorization scope
@@ -1210,8 +1201,8 @@ consumes its own snapshot.
 - Concurrent same-identity new-ascent snapshots are isolated by tab.
 - The obsolete one-at-a-time profile worker message has been removed; there are
   exactly three shipped ascent entry points and one profile batch message.
-- Favorite backup/restore is manual-only, extension-page-only, and does not
-  change the ascent entry-point contract.
+- Manual list backup and restore are restricted to packaged extension pages.
+  Device-local list sync works independently of ascent backup.
 
 ## Verification matrix and what it cannot prove
 
@@ -1242,13 +1233,12 @@ in masked fixtures and scripted GitHub backends.
   parent gate forces both subordinate choices off; `autoGithubBackup` is a
   compatibility field derived from `enableGithubBackup`. Neither gates settings or
   favorite transfer.
-- `autoSettingsBackup`, `autoPhotoLibraryBackup` and `autoFavoritesBackup` are
-  independent device-local booleans, off on new devices. Ignored-climber sync
-  also starts off and keeps its consent in local sync state.
-  Without the device-local connection and GitHub host access these choices are
-  inert. Both climber checkboxes show their saved preferences and stay disabled
-  before setup; existing choices survive disconnects and reconnects. Settings
-  files, GitHub restore and browser sync cannot grant consent on a new device.
+- Settings and photo backup each have a device-local switch. Climber lists
+  share another switch. On upgrade, favorites sync adopts this device's
+  previous `autoFavoritesBackup` choice, independently of the existing
+  ignored-climber choice. Different choices appear as a mixed checkbox.
+  Automatic transfer requires a connected repository and host access.
+  Settings files, GitHub restore and browser sync cannot grant consent.
 - Token and chosen repository are local auth state, not sync-schema settings.
 - The options page presents that local auth/repository state as one shared
   GitHub connection used by ascent, settings, favorite, ignored-climber, and

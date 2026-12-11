@@ -114,18 +114,15 @@ async function verifyFeatureSwitches({ evaluate, wait, toggle }: Pick<Navigation
 }
 
 export const readDisconnectedGithubControls = () => {
-    const favorites = document.getElementById('favorites-auto-backup') as HTMLInputElement;
-    const ignored = document.getElementById('ignored-sync-enable') as HTMLInputElement;
+    const sync = document.getElementById('climber-lists-sync-enable') as HTMLInputElement;
     const state = {
-        favorites: { checked: favorites.checked, disabled: favorites.disabled },
-        ignored: { checked: ignored.checked, disabled: ignored.disabled },
+        sync: { checked: sync.checked, mixed: sync.indeterminate, disabled: sync.disabled },
         settingsHidden: document.getElementById('settings-backup-github-actions')!.hidden,
         photosHidden: document.getElementById('photos-github-actions')!.hidden,
         favoritesStatus: document.getElementById('favorites-github-status')!.textContent,
         ignoredStatus: document.getElementById('ignored-github-status')!.textContent,
     };
-    return { ...state, ready: !state.favorites.checked && state.favorites.disabled
-        && !state.ignored.checked && state.ignored.disabled && state.settingsHidden && state.photosHidden
+    return { ...state, ready: !state.sync.checked && !state.sync.mixed && state.sync.disabled && state.settingsHidden && state.photosHidden
         && /Connect GitHub/.test(state.favoritesStatus) && /Connect GitHub/.test(state.ignoredStatus) };
 };
 

@@ -22,10 +22,10 @@ import { deferred } from '../helpers/deferred.mts';
 import { required } from '../helpers/required.mts';
 import { settingsSchema as Schema } from '../../src/settings/settings-schema.ts';
 import { settingsTransfer as Transfer } from '../../src/settings/settings-transfer.ts';
-import { favoriteClimbers as Favorites } from '../../src/favorites/favorite-climbers.ts';
+import { favoriteClimbers as Favorites, type FavoriteClimberEntry, type FavoriteClimbersList } from '../../src/favorites/favorite-climbers.ts';
 import { githubWriteQueue as Queue } from '../../src/github/github-write-queue.ts';
-import { readIgnoredSyncState } from '../../src/background/climber-list-sync.ts';
-import { SYNC_KEY as IGNORED_SYNC_KEY, IGNORED_KEY, serializeBackup as serializeIgnoredBackup,
+import { readIgnoredSyncState, type IgnoredSyncState } from '../../src/background/climber-list-sync.ts';
+import { SYNC_KEY as IGNORED_SYNC_KEY, IGNORED_KEY,
     parseBackup as parseIgnoredBackup } from '../../src/favorites/ignored-climbers.ts';
 
 const workerBundle = await fs.readFile(process.env.BPB_GITHUB_WORKER_BUNDLE || new URL('../../dist/background.js', import.meta.url), 'utf8');
@@ -48,7 +48,8 @@ interface LocalValues extends Values {
     bpbCustomMapOverlayPreferencesV1?: Record<string, number>;
     [IGNORED_SYNC_KEY]?: ReturnType<typeof readIgnoredSyncState>;
     bpbSettingsBackupState?: AutoBackupState;
-    bpbFavoritesBackupState?: AutoBackupState;
+    bpbFavoritesSyncState?: IgnoredSyncState<FavoriteClimberEntry>;
+    bpbFavoriteClimbers?: FavoriteClimbersList;
 }
 interface SessionValues extends Values {
     bpbGithubSnapshots?: Record<string, { generation: string; savedAt: number; snapshot: ReturnType<typeof editSnapshot>['snapshot'] }>;
@@ -80,6 +81,7 @@ interface Reply extends Values {
     account?: Account | null;
     content?: string | null;
     inspection?: { kind?: string };
+    preview?: { id: string; kind: string; remote: FavoriteClimberEntry[] | null; deviceCount: number; githubCount: number };
     folders?: string[];
 }
 const errorCode = (reply: Reply) => typeof reply.error === 'object' ? reply.error?.code : undefined;
@@ -95,13 +97,14 @@ interface WorkerOptions {
     settings?: Partial<SettingsData> & Values;
     auth?: AuthRecord | null;
     github?: GithubEndpoint;
+    githubPermission?: () => boolean;
     session?: SessionValues | null;
     local?: LocalValues | null;
     failLocalGetAfterClear?: boolean;
     localGetHook?: StorageGetHook | null;
     localSetHook?: StorageSetHook | null;
     syncReadFailures?: (Error | null)[];
-    ignoredSync?: boolean | null;
+    migrateFavorites?: boolean;
     fastAscentOperationTimeout?: boolean;
     clockNow?: number | null;
     garminDB?: IDBFactory | null;
@@ -135,16 +138,17 @@ const settleQuietly = () =>
 
 const createWorker = ({ settings = { enableGithubBackup: true }, auth = null, github, session: sharedSession = null,
     local: sharedLocal = null, failLocalGetAfterClear = false, localGetHook = null,
-    localSetHook = null, syncReadFailures = [], ignoredSync = false,
+    localSetHook = null, syncReadFailures = [], migrateFavorites = false, githubPermission = () => true,
     fastAscentOperationTimeout = false, clockNow = null, garminDB = null,
     peakbaggerLoginHtml = '<div>Logged in: Test Climber | <a href="climber/climber.aspx?cid=900001">My Home Page</a></div>' }: WorkerOptions = {}) => {
     const session: SessionValues = sharedSession || {};
     const sync = { bpbSettings: structuredClone(settings) };
     const local: LocalValues = sharedLocal || (auth ? { bpbGithubAuth: structuredClone(auth) } : {});
-    // These worker fixtures isolate ascent/favorites/settings transactions.
-    // Model an existing ignored-list opt-out unless a test requests defaults.
-    if (ignoredSync === false && local[IGNORED_SYNC_KEY] === undefined) {
-        local[IGNORED_SYNC_KEY] = { ...required(readIgnoredSyncState(undefined)), enabled: false };
+    // Isolate unrelated transactions from startup sync. Migration tests start
+    // with the real pre-upgrade state instead of pre-seeding the new preference.
+    local[IGNORED_SYNC_KEY] ??= required(readIgnoredSyncState(undefined));
+    if (!migrateFavorites && !local.bpbFavoritesSyncState) {
+        local.bpbFavoritesSyncState = { ...required(readIgnoredSyncState(undefined)), base: null, pending: null, review: null };
     }
     const area = (values: Values, { failGetAfterClear = false, getHook = null, setHook = null }: {
         failGetAfterClear?: boolean; getHook?: StorageGetHook | null; setHook?: StorageSetHook | null;
@@ -182,6 +186,11 @@ const createWorker = ({ settings = { enableGithubBackup: true }, auth = null, gi
         onAlarm: event<AlarmListener>(),
     };
     const browser = {
+        permissions: {
+            contains: async ({ origins }: { origins?: string[] }) =>
+                origins?.length === 2 && origins.includes('https://github.com/*')
+                && origins.includes('https://api.github.com/*') && githubPermission(),
+        },
         storage: {
             session: area(session),
             sync: syncArea,
@@ -759,220 +768,167 @@ test('the worker serializes competing profile batches before either reads the br
     assert.equal(currentCommit, 'C2');
 });
 
-test('favorites backup and restore stay extension-only, ignore the ascent gate, and keep the token in the worker', async () => {
-    const backend = gitDataBackend();
-    const restoreContent = '{"schemaVersion":1,"exportedAt":"2026-07-21T12:00:00.000Z","entries":[]}\n';
-    const github: GithubEndpoint = (method, path, body) => {
-        if (method === 'GET' && path === '/repos/me/backup/contents/favorite-climbers.json') {
-            return respond(200, {
-                type: 'file', encoding: 'base64', content: Buffer.from(restoreContent).toString('base64'),
-            });
-        }
-        return backend.handler(method, path, body);
-    };
-    const entries = [{
-        cid: 900002, name: 'Favorite Climber', addedAt: 10, source: 'manual',
-    }];
-    const local: LocalValues = {
-        bpbGithubAuth: structuredClone(AUTH),
-        [Favorites.FAVORITES_KEY]: { schemaVersion: Favorites.SCHEMA_VERSION, entries },
-    };
+const favoriteFile = 'favorite-climbers.json';
+const favorite = (cid: number, name = `Climber ${cid}`): FavoriteClimberEntry => ({ cid, name, addedAt: cid, source: 'manual' });
+const favoriteBackup = (entries: FavoriteClimberEntry[]) =>
+    Favorites.serializeBackup(Favorites.buildBackupPayload({ schemaVersion: 1, entries }, { exportedAt: '2026-10-23T12:00:00Z' }));
+const favoritesAction = (action: string, options: Values = {}) => ({ type: 'GITHUB_CLIMBER_LISTS', list: 'favorites', action, ...options });
+const listControls = (action: string) => ({ type: 'GITHUB_CLIMBER_LISTS', action });
+const readFavoriteFile = (backend: ReturnType<typeof rootDataBackend>): FavoriteClimberEntry[] => {
+    const parsed = Favorites.parseBackup(backend.state.contents[favoriteFile]);
+    assert.ok(parsed.ok);
+    return parsed.favorites.entries;
+};
+
+test('favorites backup and restore stay extension-only and independent of the ascent backup gate', async () => {
+    const backend = rootDataBackend();
+    const initial = [favorite(7)];
     const worker = createWorker({
-        settings: { enableGithubBackup: false, autoFavoritesBackup: true },
-        auth: AUTH,
-        local,
-        github,
+        settings: { enableGithubBackup: false }, github: backend.handler,
+        local: { bpbGithubAuth: structuredClone(AUTH), bpbFavoriteClimbers: { schemaVersion: 1, entries: initial } },
     });
+    const backup = await worker.send(favoritesAction('backup'), EXTENSION_SENDER);
+    assert.equal(backup.ok, true, JSON.stringify(backup));
+    assert.deepEqual(readFavoriteFile(backend), initial);
+    assert.deepEqual(worker.local.bpbFavoritesSyncState?.base, initial);
+    assert.equal(backend.state.commits, 1);
+    assert.ok(!JSON.stringify(backup).includes(AUTH.token));
 
-    const backup = await worker.send({ type: 'GITHUB_FAVORITES_BACKUP' }, EXTENSION_SENDER);
-    assert.equal(backup.ok, true);
-    assert.equal(required(backup.result).path, 'favorite-climbers.json');
-    assert.equal(required(backup.result).repo, 'me/backup');
-    assert.equal(required(backup.result).signature, Favorites.backupSignature(local[Favorites.FAVORITES_KEY]));
-    const exported = Favorites.parseBackup(backend.state.contents['favorite-climbers.json']);
-    assert.equal(exported.ok, true);
-    assert.deepEqual(structuredClone(exported.favorites.entries), entries);
-    assert.equal(required(worker.local.bpbFavoritesBackupState).signature, JSON.stringify(entries));
-    assert.equal(required(required(backend.state.tree).tree.find(entry => entry.path === 'favorite-climbers.json')).type, 'blob');
-    assert.equal('token' in backup, false);
-
-    worker.fireAlarm('bpb-favorites-backup');
-    await settleQuietly();
-    assert.equal(backend.state.commits, 1, 'manual backup state must suppress an equal automatic backup');
-
-    const restore = await worker.send({ type: 'GITHUB_FAVORITES_RESTORE' }, EXTENSION_SENDER);
+    backend.state.contents[favoriteFile] = favoriteBackup([]);
+    const restore = await worker.send(favoritesAction('restore'), EXTENSION_SENDER);
     assert.equal(restore.ok, true);
-    assert.equal(restore.content, restoreContent);
-    assert.equal('token' in restore, false);
+    assert.equal(restore.preview?.kind, 'restore');
+    assert.equal(restore.preview?.githubCount, 0);
+    assert.deepEqual(worker.local.bpbFavoriteClimbers?.entries, initial);
+    assert.ok(!JSON.stringify(restore).includes(AUTH.token));
 
-    const forbidden = await worker.send({ type: 'GITHUB_FAVORITES_RESTORE' }, PEAK_SENDER);
-    assert.equal(forbidden.error, 'forbidden');
+    const confirm = favoritesAction('confirm', { reviewId: required(restore.preview).id, mode: 'github' });
+    assert.equal((await worker.send(confirm, PEAK_SENDER)).error, 'forbidden');
+    assert.equal((await worker.send(confirm, EXTENSION_SENDER)).ok, true);
+    assert.deepEqual(worker.local.bpbFavoriteClimbers?.entries, []);
+    assert.equal(backend.state.commits, 1, 'restoring an empty backup writes only to this device');
 });
 
-test('explicit local ignored sync and legacy favorites backup work without the ascent backup gate', async () => {
-    const backend = gitDataBackend();
-    const ignored = (cid: number) => ({ cid, name: `Climber ${cid}`, addedAt: 1 });
-    const favorites = [{ cid: 3, name: 'Buddy', addedAt: 1, source: 'buddy' }];
-    const worker = createWorker({ settings: { enableGithubBackup: false }, auth: AUTH, ignoredSync: null,
-        local: { bpbGithubAuth: structuredClone(AUTH), [IGNORED_SYNC_KEY]: { ...required(readIgnoredSyncState(undefined)), enabled: true },
-            [IGNORED_KEY]: { schemaVersion: 1, revision: 1, entries: [ignored(1)] },
-            [Favorites.FAVORITES_KEY]: { schemaVersion: 1, entries: favorites } },
-        github: (method, path, body) => {
-            if (method === 'GET' && path === '/repos/me/backup/git/trees/T0') return respond(200, { tree: [
-                { path: 'ignored-climbers.json', type: 'blob', mode: '100644', sha: 'ignored-remote' },
-            ] });
-            if (method === 'GET' && path === '/repos/me/backup/git/blobs/ignored-remote') return respond(200, serializeIgnoredBackup([ignored(2)]));
-            return backend.handler(method, path, body);
-        } });
-    await waitFor(() => worker.local[IGNORED_SYNC_KEY]?.phase === 'synced');
-    assert.equal(required(worker.local[IGNORED_SYNC_KEY]).enabled, true);
-    assert.deepEqual(new Set(required(parseIgnoredBackup(backend.state.contents['ignored-climbers.json'])).map(e => e.cid)), new Set([1,2]));
-    worker.fireStorageChange({ bpbGithubAuth: { newValue: structuredClone(AUTH) } }, 'local');
-    await waitFor(() => worker.alarms.created.some(alarm => alarm.name === 'bpb-favorites-backup'));
-    worker.fireAlarm('bpb-favorites-backup');
-    await waitFor(() => worker.local.bpbFavoritesBackupState?.syncedAt);
-    const remoteFavorites = Favorites.parseBackup(backend.state.contents['favorite-climbers.json']);
-    assert.ok(remoteFavorites.ok);
-    assert.deepEqual(remoteFavorites.favorites.entries, favorites);
-});
-
-test('favorites default-on backup fails closed on an unreadable settings gate and retries safely', async () => {
-    const backend = gitDataBackend();
-    const worker = createWorker({ settings: {}, auth: AUTH, github: backend.handler,
-        syncReadFailures: [new Error('favorites gate unavailable')] });
-    worker.fireAlarm('bpb-favorites-backup');
-    await settleQuietly();
-    assert.equal(backend.state.commits, 0);
-    assert.equal(worker.local.bpbFavoritesBackupState, undefined);
-    worker.fireAlarm('bpb-favorites-backup');
-    await waitFor(() => worker.local.bpbFavoritesBackupState?.syncedAt);
-    assert.equal(backend.state.commits, 1);
-});
-
-test('an empty favorite list is a valid worker-built backup', async () => {
-    const backend = gitDataBackend();
-    const worker = createWorker({ auth: AUTH, github: backend.handler });
-    const result = await worker.send({ type: 'GITHUB_FAVORITES_BACKUP' }, EXTENSION_SENDER);
-
-    assert.equal(result.ok, true);
-    const parsed = Favorites.parseBackup(backend.state.contents['favorite-climbers.json']);
-    assert.equal(parsed.ok, true);
-    assert.deepEqual(structuredClone(parsed.favorites.entries), []);
-});
-
-test('enabling or changing favorites schedules one automatic backup and restore does not push', async () => {
-    const backend = gitDataBackend();
-    const entries = [{ cid: 7, name: 'Seven', addedAt: 10, source: 'manual' }];
-    const local: LocalValues = {
-        bpbGithubAuth: structuredClone(AUTH),
-        [Favorites.FAVORITES_KEY]: { schemaVersion: 1, entries },
-    };
-    const worker = createWorker({
-        settings: { autoFavoritesBackup: true }, auth: AUTH, local, github: backend.handler,
-    });
-
-    await waitFor(() => worker.alarms.created.some(alarm => alarm.name === 'bpb-favorites-backup'));
-    const alarmCount = () => worker.alarms.created.filter(alarm => alarm.name === 'bpb-favorites-backup').length;
-    const startupCount = alarmCount();
-
-    worker.fireStorageChange({
-        bpbSettings: { newValue: structuredClone(worker.sync.bpbSettings) },
-    }, 'sync');
-    await waitFor(() => alarmCount() === startupCount + 1);
-
-    worker.fireStorageChange({
-        [Favorites.FAVORITES_KEY]: { newValue: structuredClone(local[Favorites.FAVORITES_KEY]) },
-    }, 'local');
-    await waitFor(() => alarmCount() === startupCount + 2);
-    assert.deepEqual(structuredClone(worker.alarms.created.findLast(
-        alarm => alarm.name === 'bpb-favorites-backup')), {
-        name: 'bpb-favorites-backup', info: { delayInMinutes: 1, periodInMinutes: 30 },
-    });
-
-    worker.fireAlarm('bpb-favorites-backup');
-    await waitFor(() => worker.local.bpbFavoritesBackupState?.syncedAt);
-    assert.equal(backend.state.commits, 1);
-    const committed = Favorites.parseBackup(backend.state.contents['favorite-climbers.json']);
-    assert.equal(committed.ok, true);
-    assert.deepEqual(structuredClone(committed.favorites.entries), entries);
-
-    // Applying the parsed backup is exactly what the options restore path does.
-    worker.local[Favorites.FAVORITES_KEY] = structuredClone(committed.favorites);
-    worker.fireStorageChange({
-        [Favorites.FAVORITES_KEY]: { newValue: structuredClone(committed.favorites) },
-    }, 'local');
-    worker.fireAlarm('bpb-favorites-backup');
-    await settleQuietly();
-    assert.equal(backend.state.commits, 1);
-});
-
-test('favorites auto backup stays inert while off and retries failures only twice', async () => {
-    const favorite = { schemaVersion: 1, entries: [{
-        cid: 7, name: 'Seven', addedAt: 10, source: 'manual',
-    }] };
-    const off = createWorker({
-        settings: { autoFavoritesBackup: false },
-        local: { bpbGithubAuth: structuredClone(AUTH), [Favorites.FAVORITES_KEY]: favorite },
-        github: gitDataBackend().handler,
-    });
-    off.fireStorageChange({ [Favorites.FAVORITES_KEY]: { newValue: favorite } }, 'local');
-    await settleQuietly();
-    off.fireAlarm('bpb-favorites-backup');
-    await settleQuietly();
-    assert.equal(off.local.bpbFavoritesBackupState, undefined, 'a saved opt-out prevents watchdog writes');
-
-    const failing: GithubEndpoint = (method, path) => {
-        if (method === 'GET' && path === '/repos/me/backup') return respond(500, { message: 'Nope' });
-        return null;
-    };
-    const worker = createWorker({
-        settings: { autoFavoritesBackup: true },
-        local: { bpbGithubAuth: structuredClone(AUTH), [Favorites.FAVORITES_KEY]: favorite },
-        github: failing,
-    });
-    for (let attempts = 1; attempts <= 3; attempts++) {
-        worker.fireAlarm('bpb-favorites-backup');
-        await waitFor(() => worker.local.bpbFavoritesBackupState?.attempts === attempts);
+test('upgrade preserves legacy favorites consent and ignored sync independently', async () => {
+    for (const autoFavoritesBackup of [true, false]) {
+        const backend = rootDataBackend();
+        const ignored = { cid: 1, name: 'Ignored', addedAt: 1 };
+        const entries = [{ ...favorite(3), source: 'buddy' as const }];
+        const worker = createWorker({
+            settings: { autoFavoritesBackup, enableGithubBackup: false }, migrateFavorites: true,
+            local: {
+                bpbGithubAuth: structuredClone(AUTH),
+                [IGNORED_SYNC_KEY]: { ...required(readIgnoredSyncState(undefined)), enabled: !autoFavoritesBackup },
+                [IGNORED_KEY]: { schemaVersion: 1, revision: 1, entries: [ignored] },
+                bpbFavoriteClimbers: { schemaVersion: 1, entries },
+            }, github: backend.handler,
+        });
+        const status = await worker.send(listControls('status'), EXTENSION_SENDER);
+        assert.equal(status.favorites, autoFavoritesBackup);
+        assert.equal(status.ignored, !autoFavoritesBackup);
+        if (autoFavoritesBackup) {
+            await waitFor(() => worker.local.bpbFavoritesSyncState?.phase === 'synced');
+            assert.deepEqual(readFavoriteFile(backend), entries);
+            assert.equal(backend.state.contents['ignored-climbers.json'], undefined);
+        } else {
+            await waitFor(() => worker.local[IGNORED_SYNC_KEY]?.phase === 'synced');
+            assert.deepEqual(parseIgnoredBackup(backend.state.contents['ignored-climbers.json']), [ignored]);
+            assert.equal(backend.state.contents[favoriteFile], undefined);
+        }
     }
-    assert.deepEqual(structuredClone(worker.alarms.created.filter(
-        alarm => alarm.name === 'bpb-favorites-backup' && alarm.info?.delayInMinutes === 10
-    )), [
-        { name: 'bpb-favorites-backup', info: { delayInMinutes: 10, periodInMinutes: 30 } },
-        { name: 'bpb-favorites-backup', info: { delayInMinutes: 10, periodInMinutes: 30 } },
-    ]);
-    // The repository read is a GET, so each of the three alarm firings first
-    // rides out the 500 on the transport's own bounded schedule before the
-    // alarm-level retry takes over. Two backoffs per firing, and no more —
-    // an unbounded transport retry would starve the alarm policy above it.
-    assert.deepEqual(worker.transientBackoffs, [400, 1200, 400, 1200, 400, 1200]);
 });
 
-test('favorites restore reports an absent file and ignores the ascent-backup feature gate', async () => {
-    const missing: GithubEndpoint = (method, path) => {
-        if (method === 'GET' && path === '/repos/me/backup') {
-            return respond(200, { default_branch: 'main', archived: false, permissions: { push: true } });
-        }
-        if (method === 'GET' && path === '/repos/me/backup/contents/favorite-climbers.json') {
-            return respond(404, { message: 'Not Found' });
-        }
-        return null;
+test('migration preserves post-backup removals only for the matching legacy file and connection', async () => {
+    const remote = [favorite(11), favorite(3)];
+    const retained = [favorite(11)];
+    const signature = Favorites.backupSignature({ schemaVersion: 1, entries: remote });
+    for (const [epoch, legacySignature, expectRemoval] of [
+        [7, signature, true],
+        [6, signature, false],
+        [7, Favorites.backupSignature({ schemaVersion: 1, entries: retained }), false],
+    ] as const) {
+        const backend = rootDataBackend();
+        backend.state.contents[favoriteFile] = favoriteBackup(remote);
+        const worker = createWorker({
+            settings: { autoFavoritesBackup: true }, migrateFavorites: true,
+            local: {
+                bpbGithubAuth: structuredClone(AUTH), bpbGithubAuthEpoch: 7,
+                bpbFavoritesBackupState: { signature: legacySignature, scope: JSON.stringify([epoch, 'me', 'backup', 'main']) },
+                bpbFavoriteClimbers: { schemaVersion: 1, entries: retained },
+            }, github: backend.handler,
+        });
+        await waitFor(() => worker.local.bpbFavoritesSyncState?.phase === 'synced');
+        const expectedIds = new Set(expectRemoval ? [11] : [3, 11]);
+        assert.deepEqual(new Set(readFavoriteFile(backend).map(entry => entry.cid)), expectedIds);
+        assert.deepEqual(new Set(worker.local.bpbFavoriteClimbers?.entries.map(entry => entry.cid)), expectedIds);
+    }
+});
+
+test('favorites changes travel between devices through the change and periodic alarms', async () => {
+    const backend = rootDataBackend();
+    const first = createWorker({ auth: AUTH, github: backend.handler });
+    const second = createWorker({ auth: AUTH, github: backend.handler });
+    for (const worker of [first, second]) {
+        const enabled = await worker.send(listControls('enable'), EXTENSION_SENDER);
+        assert.equal(enabled.favorites, true);
+        assert.equal(enabled.ignored, true);
+        assert.equal((await worker.send(favoritesAction('sync'), EXTENSION_SENDER)).ok, true);
+    }
+    assert.deepEqual(readFavoriteFile(backend), [], 'an empty list can establish a common baseline');
+    const edits = [favorite(8), favorite(9)];
+    const mutate = async (worker: ReturnType<typeof createWorker>, mutation: Values) => {
+        const result = await worker.send({ type: 'FAVORITES_MUTATE', mutation }, EXTENSION_SENDER);
+        assert.ok(result.ok, JSON.stringify(result));
+        const alarmCount = worker.alarms.created.length;
+        worker.fireStorageChange({ bpbFavoriteClimbers: { newValue: worker.local.bpbFavoriteClimbers } }, 'local');
+        await waitFor(() => worker.alarms.created.slice(alarmCount).some(alarm => alarm.name === 'bpb-favorites-sync-changes'));
+        worker.fireAlarm('bpb-favorites-sync-changes');
+        await waitFor(() => worker.local.bpbFavoritesSyncState?.phase === 'synced');
     };
-    const connected = createWorker({ auth: AUTH, github: missing });
-    const absent = await connected.send({ type: 'GITHUB_FAVORITES_RESTORE' }, EXTENSION_SENDER);
-    assert.equal(absent.ok, true);
-    assert.equal(absent.content, null);
+    for (const entry of edits) await mutate(first, { kind: 'add', entry });
+    second.fireAlarm('bpb-favorites-sync');
+    await waitFor(() => second.local.bpbFavoriteClimbers?.entries.length === 2);
+    await mutate(second, { kind: 'remove', cid: 8 });
+    first.fireAlarm('bpb-favorites-sync');
+    await waitFor(() => first.local.bpbFavoriteClimbers?.entries.length === 1);
+    assert.deepEqual(first.local.bpbFavoriteClimbers?.entries, [favorite(9)]);
+    assert.deepEqual(readFavoriteFile(backend), [favorite(9)]);
 
-    const disabled = createWorker({
-        settings: { enableGithubBackup: false }, auth: AUTH, github: missing,
-    });
-    const independent = await disabled.send({ type: 'GITHUB_FAVORITES_RESTORE' }, EXTENSION_SENDER);
-    assert.equal(independent.ok, true);
-    assert.equal(independent.content, null);
+    const disabled = await second.send(listControls('disable'), EXTENSION_SENDER);
+    assert.equal(disabled.favorites, false);
+    assert.equal(disabled.ignored, false);
+    backend.state.contents[favoriteFile] = favoriteBackup([]);
+    const before = second.githubCalls.length;
+    second.fireAlarm('bpb-favorites-backup');
+    second.fireAlarm('bpb-favorites-sync');
+    await settleQuietly();
+    assert.equal(second.githubCalls.length, before, 'a disabled device ignores queued and retired alarms');
+    assert.deepEqual(second.local.bpbFavoriteClimbers?.entries, [favorite(9)]);
+});
 
-    const disconnected = createWorker({ auth: null, github: missing });
-    assert.equal(errorCode(await disconnected.send({
-        type: 'GITHUB_FAVORITES_RESTORE',
-    }, EXTENSION_SENDER)), 'not-connected');
+test('revoked GitHub host access stops both list alarms and manual transfers but allows opt-out', async () => {
+    let granted = true;
+    const worker = createWorker({ auth: AUTH, github: rootDataBackend().handler, githubPermission: () => granted });
+    assert.equal((await worker.send(listControls('enable'), EXTENSION_SENDER)).ok, true);
+    granted = false;
+    worker.fireAlarm('bpb-favorites-sync');
+    worker.fireAlarm('bpb-ignored-sync');
+    await settleQuietly();
+    assert.equal(errorCode(await worker.send(favoritesAction('restore'), EXTENSION_SENDER)), 'not-connected');
+    assert.equal(errorCode(await worker.send(favoritesAction('sync', { list: 'ignored' }), EXTENSION_SENDER)), 'not-connected');
+    assert.equal((await worker.send(listControls('disable'), EXTENSION_SENDER)).ok, true);
+    assert.equal(errorCode(await worker.send(listControls('enable'), EXTENSION_SENDER)), 'not-connected');
+    assert.equal(worker.githubCalls.length, 0);
+});
+
+test('favorites restore reports a missing backup and requires a connected repository', async () => {
+    const backend = rootDataBackend();
+    const connected = createWorker({ auth: AUTH, settings: { enableGithubBackup: false }, github: backend.handler });
+    assert.equal(errorCode(await connected.send(favoritesAction('restore'), EXTENSION_SENDER)), 'missing');
+    assert.equal(backend.state.commits, 0);
+    const disconnected = createWorker({ github: backend.handler });
+    assert.equal(errorCode(await disconnected.send(favoritesAction('restore'), EXTENSION_SENDER)), 'not-connected');
+    assert.equal(disconnected.githubCalls.length, 0);
 });
 
 test('the built worker keeps credentials out of manual settings files unless explicitly included', async () => {
@@ -1230,16 +1186,13 @@ test('settings auto backup preserves the remote file when its gate-read succeeds
     ]);
 });
 
-test('default-on root backups start without a page notification and recover changed settings after a restart', async () => {
+test('automatic settings backup starts without a page notification and recovers changed settings after a restart', async () => {
     const backend = rootDataBackend();
     const worker = createWorker({ settings: {}, auth: AUTH, github: backend.handler });
-    await waitFor(() => worker.alarms.created.some(alarm => alarm.name === 'bpb-settings-backup')
-        && worker.alarms.created.some(alarm => alarm.name === 'bpb-favorites-backup'));
+    await waitFor(() => worker.alarms.created.some(alarm => alarm.name === 'bpb-settings-backup'));
     worker.fireAlarm('bpb-settings-backup');
-    worker.fireAlarm('bpb-favorites-backup');
-    await waitFor(() => worker.local.bpbSettingsBackupState?.syncedAt && worker.local.bpbFavoritesBackupState?.syncedAt);
+    await waitFor(() => worker.local.bpbSettingsBackupState?.syncedAt);
     assert.ok(backend.state.contents['settings.json']);
-    assert.ok(backend.state.contents['favorite-climbers.json']);
     const restarted = createWorker({ settings: { theme: 'dark' }, local: worker.local, github: backend.handler });
     await waitFor(() => restarted.alarms.created.some(alarm => alarm.name === 'bpb-settings-backup'));
     restarted.fireAlarm('bpb-settings-backup');
@@ -1292,44 +1245,24 @@ test('settings auto backup debounces changes, commits once, and skips an equal s
     assert.equal(backend.state.commits, 1, 'an unchanged signature must not create another commit');
 });
 
-// The settings and favorites automatic backups share one alarm delay, so in
-// practice they always fire together. Two serialized writes produced two full
-// read/commit/update-ref round trips and two commits seconds apart.
-test('settings and favorites automatic backups fired together commit once', async () => {
-    const backend = gitDataBackend();
-    const entries = [{ cid: 7, name: 'Seven', addedAt: 10, source: 'manual' }];
-    const worker = createWorker({
-        settings: { autoSettingsBackup: true, autoFavoritesBackup: true, theme: 'dark' },
-        auth: AUTH,
-        local: {
-            bpbGithubAuth: structuredClone(AUTH),
-            [Favorites.FAVORITES_KEY]: { schemaVersion: 1, entries },
-        },
-        github: backend.handler,
-    });
-
+test('concurrent settings backup and favorites sync keep both root files', async () => {
+    const backend = rootDataBackend();
+    const entries = [favorite(7)];
+    const worker = createWorker({ settings: { autoSettingsBackup: true, theme: 'dark' }, github: backend.handler,
+        local: { bpbGithubAuth: structuredClone(AUTH), bpbFavoriteClimbers: { schemaVersion: 1, entries } } });
+    const enabled = await worker.send(listControls('enable'), EXTENSION_SENDER);
+    assert.equal(enabled.favorites, true);
     worker.fireAlarm('bpb-settings-backup');
-    worker.fireAlarm('bpb-favorites-backup');
-    await waitFor(() => worker.local.bpbSettingsBackupState?.syncedAt
-        && worker.local.bpbFavoritesBackupState?.syncedAt);
-
-    assert.equal(backend.state.commits, 1, 'both automatic backups belong in one commit');
+    worker.fireAlarm('bpb-favorites-sync');
+    await waitFor(() => worker.local.bpbSettingsBackupState?.syncedAt && worker.local.bpbFavoritesSyncState?.phase === 'synced');
     assert.equal(JSON.parse(backend.state.contents['settings.json']).settings.theme, 'dark');
-    const favorites = Favorites.parseBackup(backend.state.contents['favorite-climbers.json']);
-    assert.equal(favorites.ok, true);
-    assert.deepEqual(structuredClone(favorites.favorites.entries), entries);
-    assert.deepEqual(required(backend.state.tree).tree.map(entry => entry.path).sort(),
-        ['.better-peakbagger.json', 'favorite-climbers.json', 'settings.json']);
-
-    // Each writer still records only its own signature as synced.
-    assert.equal(required(worker.local.bpbSettingsBackupState).signature,
-        Transfer.signature(Schema.clean(structuredClone(worker.sync.bpbSettings))));
-    assert.equal(required(worker.local.bpbFavoritesBackupState).signature, JSON.stringify(entries));
-
+    assert.deepEqual(readFavoriteFile(backend), entries);
+    assert.deepEqual(worker.local.bpbFavoritesSyncState?.base, entries);
+    const commits = backend.state.commits;
     worker.fireAlarm('bpb-settings-backup');
-    worker.fireAlarm('bpb-favorites-backup');
+    assert.equal((await worker.send(favoritesAction('sync'), EXTENSION_SENDER)).ok, true);
     await settleQuietly();
-    assert.equal(backend.state.commits, 1, 'unchanged signatures must not create another commit');
+    assert.equal(backend.state.commits, commits, 'unchanged files must not generate another commit');
 });
 
 test('a manual backup that overtakes a queued one still reports the repository state', async () => {
@@ -2686,53 +2619,47 @@ test('an older successful write preserves a same-key replacement made in the sam
 });
 
 
-for (const type of ['GITHUB_SETTINGS_BACKUP', 'GITHUB_FAVORITES_BACKUP']) {
-    test(`${type} cannot switch repositories while its root-file batch waits`, async () => {
-        const backend = gitDataBackend();
-        let reads = 0;
-        const worker = createWorker({ auth: AUTH, github: backend.handler,
-            localGetHook: keys => { if ([keys].flat().includes('bpbGithubAuth')) reads++; } });
-        const pending = worker.send({ type }, EXTENSION_SENDER);
-        await waitFor(() => reads >= 1);
-        worker.local.bpbGithubAuth = { ...AUTH, repo: { ...AUTH.repo, name: 'replacement' } };
-        worker.local.bpbGithubAuthEpoch = 1;
-        const result = await pending;
-        assert.equal(result.ok, false);
-        assert.equal(errorCode(result), 'superseded');
-        assert.equal(worker.githubCalls.length, 0, 'no root-file write may be rebound to the new connection');
-    });
-}
+test('settings backup cannot switch repositories while its root-file batch waits', async () => {
+    const backend = gitDataBackend();
+    let reads = 0;
+    const worker = createWorker({ auth: AUTH, github: backend.handler,
+        localGetHook: keys => { if ([keys].flat().includes('bpbGithubAuth')) reads++; } });
+    const pending = worker.send({ type: 'GITHUB_SETTINGS_BACKUP' }, EXTENSION_SENDER);
+    await waitFor(() => reads >= 1);
+    worker.local.bpbGithubAuth = { ...AUTH, repo: { ...AUTH.repo, name: 'replacement' } };
+    worker.local.bpbGithubAuthEpoch = 1;
+    const result = await pending;
+    assert.equal(result.ok, false);
+    assert.equal(errorCode(result), 'superseded');
+    assert.equal(worker.githubCalls.length, 0, 'no root-file write may be rebound to the new connection');
+});
 
 
-for (const kind of ['Settings', 'Favorites'] as const) {
-    test(`${kind} success signatures are scoped to the repository and authorization lifetime`, async () => {
-        const alarm = `bpb-${kind.toLowerCase()}-backup`;
-        const stateKey = `bpb${kind}BackupState` as const;
-        const backend = gitDataBackend();
-        const settings = { [`auto${kind}Backup`]: true };
-        const worker = createWorker({ settings, auth: AUTH, github: (method, path, body) =>
-            backend.handler(method, path.replace('/repos/me/replacement', '/repos/me/backup'), body) });
-        worker.fireAlarm(alarm);
-        await waitFor(() => worker.local[stateKey]?.scope);
-        const firstScope = required(worker.local[stateKey]?.scope);
-        assert.equal(backend.state.commits, 1);
-        worker.local.bpbGithubAuth = { ...AUTH, repo: { ...AUTH.repo, name: 'replacement' } };
-        worker.local.bpbGithubAuthEpoch = 1;
-        worker.fireStorageChange({ bpbGithubAuth: { newValue: worker.local.bpbGithubAuth } }, 'local');
-        await waitFor(() => worker.alarms.created.some(entry => entry.name === alarm));
-        worker.fireAlarm(alarm);
-        await waitFor(() => worker.local[stateKey]?.scope && worker.local[stateKey]?.scope !== firstScope);
-        assert.equal(backend.state.commits, 2, 'unchanged content must reach a newly selected repository');
-        const replacementScope = required(worker.local[stateKey]?.scope);
-        worker.local.bpbGithubAuthEpoch = 2;
-        worker.fireAlarm(alarm);
-        await waitFor(() => worker.local[stateKey]?.scope && worker.local[stateKey]?.scope !== replacementScope);
-        assert.equal(backend.state.commits, 3, 'reconnecting creates a new authorization lifetime');
-        worker.fireAlarm(alarm);
-        await settleQuietly();
-        assert.equal(backend.state.commits, 3, 'unchanged content in the same destination still skips');
-    });
-}
+test('settings success signatures are scoped to the repository and authorization lifetime', async () => {
+    const backend = gitDataBackend();
+    const settings = { autoSettingsBackup: true };
+    const worker = createWorker({ settings, auth: AUTH, github: (method, path, body) =>
+        backend.handler(method, path.replace('/repos/me/replacement', '/repos/me/backup'), body) });
+    worker.fireAlarm('bpb-settings-backup');
+    await waitFor(() => worker.local.bpbSettingsBackupState?.scope);
+    const firstScope = required(worker.local.bpbSettingsBackupState?.scope);
+    assert.equal(backend.state.commits, 1);
+    worker.local.bpbGithubAuth = { ...AUTH, repo: { ...AUTH.repo, name: 'replacement' } };
+    worker.local.bpbGithubAuthEpoch = 1;
+    worker.fireStorageChange({ bpbGithubAuth: { newValue: worker.local.bpbGithubAuth } }, 'local');
+    await waitFor(() => worker.alarms.created.some(entry => entry.name === 'bpb-settings-backup'));
+    worker.fireAlarm('bpb-settings-backup');
+    await waitFor(() => worker.local.bpbSettingsBackupState?.scope && worker.local.bpbSettingsBackupState?.scope !== firstScope);
+    assert.equal(backend.state.commits, 2, 'unchanged content must reach a newly selected repository');
+    const replacementScope = required(worker.local.bpbSettingsBackupState?.scope);
+    worker.local.bpbGithubAuthEpoch = 2;
+    worker.fireAlarm('bpb-settings-backup');
+    await waitFor(() => worker.local.bpbSettingsBackupState?.scope && worker.local.bpbSettingsBackupState?.scope !== replacementScope);
+    assert.equal(backend.state.commits, 3, 'reconnecting creates a new authorization lifetime');
+    worker.fireAlarm('bpb-settings-backup');
+    await settleQuietly();
+    assert.equal(backend.state.commits, 3, 'unchanged content in the same destination still skips');
+});
 
 test('an old in-flight root backup cannot stamp success for a replacement connection', async () => {
     const backend = gitDataBackend();
@@ -2753,22 +2680,40 @@ test('an old in-flight root backup cannot stamp success for a replacement connec
 });
 
 
-test('a fresh profile cannot replace an existing settings or favorites backup without review', async () => {
-    for (const [type, path, original] of [
-        ['GITHUB_SETTINGS_BACKUP', 'settings.json', Transfer.serialize(Transfer.buildPayload({ theme: 'dark' }))],
-        ['GITHUB_FAVORITES_BACKUP', 'favorite-climbers.json', Favorites.serializeBackup(Favorites.buildBackupPayload({ schemaVersion: 1, entries: [{ cid: 7, name: 'Seven', addedAt: 10, source: 'manual' }] }, { exportedAt: '2026-10-23T12:00:00Z' }))],
-    ]) {
-        const backend = rootDataBackend(); backend.state.contents[path] = original;
-        const worker = createWorker({ auth: AUTH, github: backend.handler });
-        const result = await worker.send({ type }, EXTENSION_SENDER);
-        assert.equal(result.ok, false, 'an existing remote snapshot must not be replaced before review');
-        assert.equal(errorCode(result), 'backup-review');
-        assert.equal(backend.state.contents[path], original);
-        assert.equal(backend.state.commits, 0);
-        const confirmed = await worker.send({ type, review: result.review }, EXTENSION_SENDER);
-        assert.equal(confirmed.ok, true);
-        assert.equal(backend.state.commits, 1);
-    }
+test('a fresh profile cannot replace an existing settings backup without review', async () => {
+    const backend = rootDataBackend();
+    const original = Transfer.serialize(Transfer.buildPayload({ theme: 'dark' }));
+    backend.state.contents['settings.json'] = original;
+    const worker = createWorker({ auth: AUTH, github: backend.handler });
+    const result = await worker.send({ type: 'GITHUB_SETTINGS_BACKUP' }, EXTENSION_SENDER);
+    assert.equal(errorCode(result), 'backup-review');
+    assert.equal(backend.state.contents['settings.json'], original);
+    assert.equal(backend.state.commits, 0);
+    const confirmed = await worker.send({ type: 'GITHUB_SETTINGS_BACKUP', review: result.review }, EXTENSION_SENDER);
+    assert.equal(confirmed.ok, true);
+    assert.equal(backend.state.commits, 1);
+});
+
+test('a manual favorites backup reviews a pre-existing remote and refuses a stale confirmation', async () => {
+    const backend = rootDataBackend();
+    const original = favoriteBackup([favorite(1)]);
+    backend.state.contents[favoriteFile] = original;
+    const worker = createWorker({ auth: AUTH, github: backend.handler });
+    const review = await worker.send(favoritesAction('backup'), EXTENSION_SENDER);
+    assert.ok(review.ok && review.needsReview);
+    assert.deepEqual(structuredClone(review.preview?.remote), [favorite(1)]);
+    assert.equal(backend.state.contents[favoriteFile], original);
+    const newer = favoriteBackup([favorite(2)]);
+    backend.state.contents[favoriteFile] = newer;
+    const confirm = (preview: Reply) => worker.send(favoritesAction('confirm', {
+        reviewId: required(preview.preview).id, mode: 'device',
+    }), EXTENSION_SENDER);
+    assert.equal(errorCode(await confirm(review)), 'stale');
+    assert.equal(backend.state.contents[favoriteFile], newer);
+    assert.equal(backend.state.commits, 0);
+    assert.equal((await confirm(await worker.send(favoritesAction('backup'), EXTENSION_SENDER))).ok, true);
+    assert.deepEqual(readFavoriteFile(backend), []);
+    assert.equal(backend.state.commits, 1);
 });
 
 test('automatic backup preserves another device and stale replacement reviews cannot overwrite newer content', async () => {
@@ -2890,31 +2835,24 @@ test('recording a restored settings baseline answers storage failures in the rou
     assert.equal(worker.local.bpbSettingsBackupState, undefined, 'no baseline was recorded');
 });
 
-test('a favorites restore clears a stale review flag only while the list still matches GitHub', async () => {
+test('a favorites restore cannot cross connections or overwrite a concurrent local edit', async () => {
     const backend = rootDataBackend();
-    const remoteList = { schemaVersion: 1, entries: [{ cid: 7, name: 'Seven', addedAt: 10, source: 'manual' }] };
-    const remote = Favorites.serializeBackup(Favorites.buildBackupPayload(remoteList, { exportedAt: '2026-10-23T12:00:00Z' }));
-    backend.state.contents['favorite-climbers.json'] = remote;
-    const worker = createWorker({ settings: { autoFavoritesBackup: true }, github: servingContents(backend), local: {
-        bpbGithubAuth: structuredClone(AUTH),
-        [Favorites.FAVORITES_KEY]: { schemaVersion: 1, entries: [{ cid: 8, name: 'Eight', addedAt: 11, source: 'manual' }] },
-    } });
-    worker.fireAlarm('bpb-favorites-backup');
-    await waitFor(() => worker.local.bpbFavoritesBackupState?.needsReview);
-    const restore = await worker.send({ type: 'GITHUB_FAVORITES_RESTORE' }, EXTENSION_SENDER);
-    const restored = { type: 'GITHUB_FAVORITES_RESTORED', content: restore.content, scope: restore.scope };
-    assert.equal((await worker.send(restored, PEAK_SENDER)).error, 'forbidden');
-    assert.equal(errorCode(await worker.send({ ...restored, scope: undefined }, EXTENSION_SENDER)), 'connection-changed');
+    backend.state.contents[favoriteFile] = favoriteBackup([favorite(7)]);
+    const worker = createWorker({ auth: AUTH, github: backend.handler });
+    const prepare = () => worker.send(favoritesAction('restore'), EXTENSION_SENDER);
+    const confirm = (review: Reply) => worker.send(favoritesAction('confirm', {
+        reviewId: required(review.preview).id, mode: 'github',
+    }), EXTENSION_SENDER);
+    const first = await prepare();
+    worker.local.bpbGithubAuthEpoch = 1;
+    assert.equal(errorCode(await confirm(first)), 'superseded');
 
-    assert.equal(errorCode(await worker.send(restored, EXTENSION_SENDER)), 'local-changed',
-        'a list that does not match GitHub must keep its review');
-    assert.equal(worker.local.bpbFavoritesBackupState?.needsReview, true);
-
-    // Applying the parsed backup is exactly what the restore confirmation does.
-    const parsed = Favorites.parseBackup(remote);
-    assert.ok(parsed.ok);
-    worker.local[Favorites.FAVORITES_KEY] = structuredClone(parsed.favorites);
-    assert.equal((await worker.send(restored, EXTENSION_SENDER)).ok, true);
-    assert.equal(worker.local.bpbFavoritesBackupState?.needsReview, undefined);
+    const next = await prepare();
+    const local = { schemaVersion: 1 as const, entries: [favorite(9)] };
+    worker.local.bpbFavoriteClimbers = structuredClone(local);
+    assert.equal(errorCode(await confirm(next)), 'stale');
+    assert.deepEqual(worker.local.bpbFavoriteClimbers, local);
+    assert.equal((await confirm(await prepare())).ok, true);
+    assert.deepEqual(worker.local.bpbFavoriteClimbers?.entries, [favorite(7)]);
     assert.equal(backend.state.commits, 0);
 });

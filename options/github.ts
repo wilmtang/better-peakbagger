@@ -13,6 +13,7 @@
 
 import { githubError as GithubError } from '../src/github/github-error-copy.ts';
 import { githubErrors as GithubErrors } from '../src/github/github-errors.ts';
+import { GITHUB_ORIGINS, hasGithubPermission } from '../src/github/github-permissions.ts';
 import { dom as Dom } from '../src/ui/dom.ts';
 import { runtimeMessage as RuntimeMessage, type RuntimeMessageExtension } from '../src/ui/runtime-message.ts';
 import { optionsUtils as OptionsUtils } from './options-utils.ts';
@@ -20,7 +21,7 @@ import { githubAuth as GithubAuth, STORAGE_KEY as GITHUB_AUTH_STORAGE_KEY } from
 
 const { ERROR_CODES } = GithubErrors;
 
-export const GITHUB_ORIGINS = ['https://github.com/*', 'https://api.github.com/*'];
+export { GITHUB_ORIGINS, hasGithubPermission };
 
 export interface GithubAccessChange {
     credentialsRemoved?: boolean;
@@ -154,17 +155,6 @@ interface MyAscentsResponse {
     url?: string;
     error?: { code?: string; message?: string };
 }
-
-export const hasGithubPermission = async (
-    extensionApi: GithubAccessExtensionApi | typeof chrome | null | undefined,
-): Promise<boolean> => {
-    const permissions = extensionApi?.permissions as {
-        contains?: (details: { origins: string[] }) => Promise<boolean>;
-    } | undefined;
-    if (!permissions?.contains) return false;
-    try { return !!(await permissions.contains({ origins: GITHUB_ORIGINS })); }
-    catch { return false; }
-};
 
 // Connection and optional host access can change while Settings stays open.
 // Observe origins too: storage alone cannot report a revoked host permission.

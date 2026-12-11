@@ -2,8 +2,9 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 import { guardRootBackup, type GuardRootBackupInput } from '../github/root-backup-guard.ts';
-import { createClimberListSync, type IgnoredSyncActionMessage } from './climber-list-sync.ts';
-import * as Ignored from '../favorites/ignored-climbers.ts';
+import { hasGithubPermission, type GithubPermissionApi } from '../github/github-permissions.ts';
+import { createClimberLists } from './climber-lists.ts';
+import { createFavoritesStore } from './favorites-store.ts';
 import { createIgnoredStore } from './ignored-store.ts';
 import { settings as Settings, type SettingsData } from '../settings/settings.ts';
 import {
@@ -12,7 +13,6 @@ import {
 } from '../settings/settings-transfer.ts';
 import { customLayerBackup, type CustomLayerBackup, type CustomLayerSnapshot } from '../maps/custom-overlay-transfer.ts';
 import { CUSTOM_REGISTRY_KEY, CUSTOM_PREFERENCES_KEY } from '../maps/custom-overlay-schema.ts';
-import { favoriteClimbers as Favorites } from '../favorites/favorite-climbers.ts';
 import {
     photoBackup as PhotoBackup,
     type PhotoBackupMergeResult,
@@ -64,7 +64,7 @@ export interface GithubAlarmsArea {
     clear?(name: string): Promise<boolean>;
 }
 
-export interface GithubRoutesExt {
+export interface GithubRoutesExt extends GithubPermissionApi {
     runtime?: {
         id?: string;
         getURL?: (path: string) => string;
@@ -129,6 +129,7 @@ export interface CreateGithubRoutesOptions {
         requireEnabled?: boolean;
         signal?: AbortSignal | null;
     }) => Promise<ConnectedGithubAccess>) | null;
+    favoritesStore?: ReturnType<typeof createFavoritesStore> | null;
     ignoredStore?: ReturnType<typeof createIgnoredStore> | null;
     photoBackupSettings?: PhotoBackupSettingsReader;
     trustedActions?: {
@@ -234,11 +235,8 @@ type BackupPhotoLibraryResult =
     };
 
 const GITHUB_AUTH_PENDING_KEY = 'bpbGithubAuthPending';
-const FAVORITE_CLIMBERS_BACKUP_PATH = 'favorite-climbers.json';
 const SETTINGS_BACKUP_ALARM = 'bpb-settings-backup';
 const SETTINGS_BACKUP_STATE_KEY = 'bpbSettingsBackupState';
-const FAVORITES_BACKUP_ALARM = 'bpb-favorites-backup';
-const FAVORITES_BACKUP_STATE_KEY = 'bpbFavoritesBackupState';
 const PHOTO_BACKUP_ALARM = 'bpb-photo-library-backup';
 const PHOTO_BACKUP_STATE_KEY = 'bpbPhotoLibraryBackupState';
 const PHOTO_BACKUP_GATE_KEY = 'bpbPhotoLibraryBackupGate';
@@ -293,6 +291,7 @@ export function createGithubRoutes({
     createPhotoStore = PhotoStore.createPhotoStore,
     resolveGithubAccess = null,
     ignoredStore = null,
+    favoritesStore = null,
     photoBackupSettings = Settings,
     trustedActions = null,
 }: CreateGithubRoutesOptions) {
@@ -410,13 +409,11 @@ export function createGithubRoutes({
     const githubStatus = async () => {
         const auth = await GithubAuth.authStore.read();
         const settings = await Settings.get();
-        const states = await ext.storage.local.get([SETTINGS_BACKUP_STATE_KEY, FAVORITES_BACKUP_STATE_KEY]);
+        const states = await ext.storage.local.get(SETTINGS_BACKUP_STATE_KEY);
         const settingsState = states[SETTINGS_BACKUP_STATE_KEY] as AutoBackupState | undefined;
-        const favoritesState = states[FAVORITES_BACKUP_STATE_KEY] as AutoBackupState | undefined;
         return {
             ...publicGithubStatus(auth, settings),
             settingsBackupNeedsReview: settingsState?.needsReview === true,
-            favoritesBackupNeedsReview: favoritesState?.needsReview === true,
         };
     };
 
@@ -940,11 +937,6 @@ export function createGithubRoutes({
     // branch head. External writers are still handled by the GitHub client's
     // bounded optimistic-concurrency retry.
     //
-    // Root-file writes additionally merge. The settings and favorites automatic
-    // backups share one alarm delay, so they arrive together; committing them
-    // as one tree spends one round trip instead of two and leaves one commit
-    // in the user's repository instead of two seconds apart.
-    //
     // Root-file batches retain the connection accepted at submission. The queue
     // may merge only compatible scopes and rechecks that scope before writing.
     class GithubAccessError extends Error {
@@ -1143,11 +1135,17 @@ export function createGithubRoutes({
         }
     };
 
-    const ignoredSync = createClimberListSync({
+    const climberLists = createClimberLists({
         storage: ext.storage.local,
-        store: ignoredStore || createIgnoredStore({ storage: ext.storage.local }),
+        ignoredStore: ignoredStore ?? createIgnoredStore({ storage: ext.storage.local }),
+        favoritesStore: favoritesStore ?? createFavoritesStore({ storage: ext.storage.local }),
+        legacyEnabled: Settings.legacyFavoritesBackupEnabled,
         writeQueue,
-        getAccess: connectedGithubClient,
+        getAccess: async options => {
+            const access = await connectedGithubClient(options);
+            if (access.error || await hasGithubPermission(ext)) return access;
+            return { error: { code: 'not-connected', message: 'Allow GitHub access in Settings to sync climber lists.' } };
+        },
         alarms: ext.alarms,
         now,
     });
@@ -1479,8 +1477,7 @@ export function createGithubRoutes({
         }
     };
 
-    // Debounced, signature-gated automatic backup shared by the settings and
-    // favorites paths. Replacing a named alarm gives us trailing-edge debounce
+    // Replacing the settings backup alarm gives us trailing-edge debounce
     // that survives MV3 worker teardown; fire() rechecks every gate so stale or
     // spurious alarms are harmless.
     const createAutoBackup = ({
@@ -1524,23 +1521,17 @@ export function createGithubRoutes({
 
         // Null for text that is not a valid backup of this path.
         const remoteSignature = (text: string): string | null => {
-            if (path === Transfer.BACKUP_PATH) {
-                const parsed = Transfer.parse(text);
-                return parsed.ok ? Transfer.signature(parsed.settings, parsed.customLayers) : null;
-            }
-            const parsed = Favorites.parseBackup(text);
-            return parsed.ok ? Favorites.backupSignature(parsed.favorites) : null;
+            const parsed = Transfer.parse(text);
+            return parsed.ok ? Transfer.signature(parsed.settings, parsed.customLayers) : null;
         };
 
         // Once a page has applied a restored backup, the text it read is this
         // device's agreed baseline. The read's connection scope must still be
         // current, so a repository switch or reconnect while the confirmation
-        // was open cannot vouch for a different repository. With
-        // requireLocalMatch the local copy must equal the restored text, as
-        // an immediate backup would have found.
+        // was open cannot vouch for a different repository.
         const adoptRestored = async (
             access: ConnectedGithubSuccess,
-            { text, scope, requireLocalMatch = false }: { text: unknown; scope: unknown; requireLocalMatch?: boolean },
+            { text, scope }: { text: unknown; scope: unknown },
         ): Promise<{ ok: true } | { ok: false; error: { code: string; message: string } }> => {
             const signature = typeof text === 'string' ? remoteSignature(text) : null;
             if (!signature) {
@@ -1550,9 +1541,6 @@ export function createGithubRoutes({
                 code: 'connection-changed', message: 'The GitHub connection changed after the backup was read.',
             } };
             if (scope !== connectionScope(access)) return changed;
-            if (requireLocalMatch && (await build()).signature !== signature) {
-                return { ok: false, error: { code: 'local-changed', message: 'Local data changed after the restore.' } };
-            }
             return (await markSynced(signature, access)) ? { ok: true } : changed;
         };
 
@@ -1690,25 +1678,6 @@ export function createGithubRoutes({
         build: buildSettingsBackup,
     });
 
-    const buildFavoritesBackup = async () => {
-        const stored = await ext.storage.local.get(Favorites.FAVORITES_KEY);
-        const favorites = Favorites.cleanFavorites(stored[Favorites.FAVORITES_KEY]);
-        const payload = Favorites.buildBackupPayload(favorites, { exportedAt: new Date().toISOString() });
-        return {
-            text: Favorites.serializeBackup(payload),
-            signature: Favorites.backupSignature(favorites),
-        };
-    };
-
-    const favoritesAutoBackup = createAutoBackup({
-        alarmName: FAVORITES_BACKUP_ALARM,
-        stateKey: FAVORITES_BACKUP_STATE_KEY,
-        path: FAVORITE_CLIMBERS_BACKUP_PATH,
-        commitMessage: 'Back up favorite climbers',
-        enabled: async () => (await Settings.requireCurrent().catch(() => null))?.autoFavoritesBackup === true,
-        build: buildFavoritesBackup,
-    });
-
     const backupSettings = async (message: GithubRoutesMessage = {}) => {
         const access = await connectedGithubClient();
         if (access.error) return { ok: false, error: access.error };
@@ -1743,69 +1712,13 @@ export function createGithubRoutes({
         }
     };
 
-    // After a page applies a restored backup, adopt the text it read as the
-    // baseline. Settings adopt it even when the restored local copy cannot
-    // match it exactly (a partial or older backup), so the next backup needs
-    // no review; a remote edit made after that read still does. Favorites
-    // restore exactly, so they adopt only a matching list, which clears a
-    // stale review flag without trusting a list edited since.
-    const restoredRoute = (
-        autoBackup: typeof settingsAutoBackup,
-        { requireLocalMatch, fallback }: { requireLocalMatch: boolean; fallback: string },
-    ) => async (message: GithubRoutesMessage = {}) => {
+    const settingsRestored = async (message: GithubRoutesMessage) => {
         try {
             const access = await connectedGithubClient();
             if (access.error) return { ok: false, error: access.error };
-            return await autoBackup.adoptRestored(access, {
-                text: message.content, scope: message.scope, requireLocalMatch,
-            });
+            return await settingsAutoBackup.adoptRestored(access, { text: message.content, scope: message.scope });
         } catch (error) {
-            return { ok: false, error: writeError(error, fallback) };
-        }
-    };
-    const settingsRestored = restoredRoute(settingsAutoBackup, {
-        requireLocalMatch: false, fallback: 'The restored settings backup could not be recorded.',
-    });
-    const favoritesRestored = restoredRoute(favoritesAutoBackup, {
-        requireLocalMatch: true, fallback: 'The restored favorites backup could not be recorded.',
-    });
-
-    // The worker owns serialization for both manual and automatic backups; the
-    // options page still owns restore validation and reversible replacement.
-    const backupFavorites = async (message: GithubRoutesMessage = {}) => {
-        const access = await connectedGithubClient();
-        if (access.error) return { ok: false, error: access.error };
-        try {
-            // Build inside the try, like backupSettings: a storage read that
-            // throws here must still answer with this route's { ok, error }
-            // contract rather than rejecting into the worker's generic handler,
-            // which replies in the unrelated { phase: 'error' } shape.
-            const { text, signature } = await buildFavoritesBackup();
-            const result = await favoritesAutoBackup.put(
-                access,
-                { text, signature },
-                message.review as GuardRootBackupInput['review'],
-            );
-            if (!result.superseded) await favoritesAutoBackup.markSynced(signature, access);
-            return { ok: true, result: { ...result, signature, repo: `${access.repo.owner}/${access.repo.name}` } };
-        } catch (error) {
-            const err = error && typeof error === 'object' ? (error as { code?: unknown; review?: unknown }) : null;
-            if (err?.code === 'backup-review') return { ok: false, error: { code: err.code }, review: err.review };
-            return { ok: false, error: writeError(error, 'The favorites backup failed.') };
-        }
-    };
-
-    const restoreFavorites = async () => {
-        const access = await connectedGithubClient();
-        if (access.error) return { ok: false, error: access.error };
-        try {
-            return {
-                ok: true,
-                content: await access.client.readRootFile(FAVORITE_CLIMBERS_BACKUP_PATH),
-                scope: connectionScope(access),
-            };
-        } catch (error) {
-            return { ok: false, error: GithubErrors.publicError(error, 'The favorites backup could not be read.') };
+            return { ok: false, error: writeError(error, 'The restored settings backup could not be recorded.') };
         }
     };
 
@@ -1832,15 +1745,6 @@ export function createGithubRoutes({
                     && actual.pathname === expected.pathname;
             } catch { return false; }
         };
-    };
-    const isClimberListPage = packagedPage('options/favorites.html');
-    const ignoredListAction = (message: GithubRoutesMessage, sender: chrome.runtime.MessageSender) => {
-        if (!packagedPage('options/options.html')(sender) && !isClimberListPage(sender)) {
-            return { ok: false, error: { code: 'forbidden', message: 'Open Climber lists in Settings.' } };
-        }
-        return message.action === 'status'
-            ? ignoredSync.status()
-            : ignoredSync.action(message as IgnoredSyncActionMessage);
     };
     const isPhotoPage = packagedPage('photos/photos.html');
     const isOptionsPage = packagedPage('options/options.html');
@@ -2416,7 +2320,6 @@ export function createGithubRoutes({
 
     const startAutomaticBackups = async () => {
         await settingsAutoBackup.startWatchdog();
-        await favoritesAutoBackup.startWatchdog();
         await startPhotoBackupWatchdog();
     };
 
@@ -2440,10 +2343,8 @@ export function createGithubRoutes({
         GITHUB_ASCENT_BACKUP_SUMMARY: extensionPage(() => githubAscentBackupSummary()),
         GITHUB_BACKUP_PROFILE_STATUS: peakbaggerPage((_message, sender) => githubProfileBackupStatus(sender)),
         GITHUB_BACKUP_PROFILE_BATCH: peakbaggerPage((message, sender) => backupProfileBatch(message, sender)),
-        GITHUB_IGNORED_LIST: extensionPage(ignoredListAction, climberPages),
-        GITHUB_FAVORITES_BACKUP: extensionPage(message => backupFavorites(message), climberPages),
-        GITHUB_FAVORITES_RESTORE: extensionPage(() => restoreFavorites(), climberPages),
-        GITHUB_FAVORITES_RESTORED: extensionPage(message => favoritesRestored(message), climberPages),
+        GITHUB_IGNORED_LIST: extensionPage(message => climberLists.legacyIgnoredAction(message), climberPages),
+        GITHUB_CLIMBER_LISTS: extensionPage(message => climberLists.action(message), climberPages),
         GITHUB_SETTINGS_BACKUP: extensionPage(message => backupSettings(message)),
         GITHUB_SETTINGS_RESTORE: extensionPage(() => restoreSettings()),
         GITHUB_SETTINGS_RESTORED: extensionPage(message => settingsRestored(message)),
@@ -2471,22 +2372,18 @@ export function createGithubRoutes({
     const onStorageChanged = (changes: Record<string, unknown>, area: string) => {
         if (area !== 'local') return;
         const connectionChanged = !!(changes[GithubAuth.STORAGE_KEY] || changes[GithubAuth.EPOCH_KEY]);
-        if (connectionChanged) ignoredSync.connectionChanged();
-        if (changes[Ignored.IGNORED_KEY]) void ignoredSync.localChanged().catch(() => {});
+        climberLists.onChanged(changes, connectionChanged);
         const layersChanged = !!(changes[CUSTOM_REGISTRY_KEY] || changes[CUSTOM_PREFERENCES_KEY]);
-        if (!connectionChanged && !changes[Favorites.FAVORITES_KEY] && !layersChanged) return;
+        if (!connectionChanged && !layersChanged) return;
         void Settings.requireCurrent().then(settings => {
             if ((connectionChanged || layersChanged) && settings.autoSettingsBackup) settingsAutoBackup.schedule();
-            if ((connectionChanged || changes[Favorites.FAVORITES_KEY]) && settings.autoFavoritesBackup) favoritesAutoBackup.schedule();
             if (connectionChanged && settings.autoPhotoLibraryBackup) armPhotoBackup(AUTO_BACKUP_DELAY_MINUTES);
         }).catch(() => {});
     };
 
     const onSettingsChanged = (currentSettings: SettingsData) => {
         if (currentSettings.autoSettingsBackup) settingsAutoBackup.schedule();
-        if (currentSettings.autoFavoritesBackup) favoritesAutoBackup.schedule();
-        // Settings and favorites are free to nudge on every settings write:
-        // fire() compares a cheap in-memory signature and returns. The photo
+        // Settings compares a cheap in-memory signature and returns. The photo
         // library has no such summary — deciding whether it changed means
         // reading every record out of IndexedDB and hashing the payload — so
         // nudging it here made an unrelated write like toggling dark mode scan
@@ -2497,10 +2394,9 @@ export function createGithubRoutes({
     };
 
     const onAlarm = (name: string) => {
-        const ignoredOperation = ignoredSync.onAlarm(name);
-        if (ignoredOperation) return ignoredOperation;
+        const listOperation = climberLists.onAlarm(name);
+        if (listOperation) return listOperation;
         if (name === SETTINGS_BACKUP_ALARM) return settingsAutoBackup.fire();
-        if (name === FAVORITES_BACKUP_ALARM) return favoritesAutoBackup.fire();
         if (name === PHOTO_BACKUP_ALARM) return firePhotoAutoBackup();
         return undefined;
     };
@@ -2514,7 +2410,7 @@ export function createGithubRoutes({
         startPhotoBackupWatchdog,
         startAutomaticBackups,
         schedulePhotoLibraryBackup,
-        startIgnoredSync: ignoredSync.start,
+        startClimberLists: climberLists.start,
         validateImportedConnection,
         isExtensionOnly: routeTable.isExtensionOnly,
         isPhotoPage,

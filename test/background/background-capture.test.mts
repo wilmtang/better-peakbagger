@@ -4319,8 +4319,7 @@ test('draft handshakes reject forged page and frame identity before payload or s
 test('privileged extension routes reject web-accessible and wrong packaged surfaces', async () => {
     const h = createHarness();
     const types = ['GITHUB_AUTH_STATUS', 'GITHUB_AUTH_DISCONNECT', 'GITHUB_SETTINGS_BACKUP',
-        'GITHUB_SETTINGS_RESTORE', 'GITHUB_SETTINGS_RESTORED', 'GITHUB_FAVORITES_BACKUP', 'GITHUB_FAVORITES_RESTORE',
-        'GITHUB_FAVORITES_RESTORED'];
+        'GITHUB_SETTINGS_RESTORE', 'GITHUB_SETTINGS_RESTORED', 'GITHUB_CLIMBER_LISTS', 'GITHUB_IGNORED_LIST'];
     for (const sender of [
         { tab: { id: 5 }, frameId: 9, url: 'chrome-extension://test-extension/terrain/terrain.html' },
         { url: 'chrome-extension://test-extension/photos/guide.html' },

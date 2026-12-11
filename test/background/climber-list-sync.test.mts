@@ -148,8 +148,38 @@ test('a changed local revision or remote snapshot invalidates review', async () 
         const h = harness({ remote: [entry(2)] });
         const preview = fieldsOf(await h.engine.action({ action: 'backup' })).preview;
         if (side === 'local') await h.store.mutate({ kind: 'add', entry: entry(3) }); else h.remote = I.serializeBackup([entry(4)]);
+        if (side === 'local') assert.equal(fieldsOf(await h.engine.status()).preview, null);
         const response = fieldsOf(await h.confirm(required(preview), 'device')); assert.equal(response.error?.code, 'stale'); assert.equal(h.writes, 0);
+        assert.equal(fieldsOf(await h.engine.status()).preview, null);
     }
+});
+test('an older tab cannot dismiss a newer review or change an already confirmed status', async () => {
+    const h = harness({ remote: [entry(2)] });
+    const first = required(fieldsOf(await h.engine.action({ action: 'restore' })).preview);
+    const second = required(fieldsOf(await h.engine.action({ action: 'restore' })).preview);
+    await h.engine.action({ action: 'dismiss', reviewId: first.id });
+    assert.equal(fieldsOf(await h.engine.status()).preview?.id, second.id);
+    assert.equal((await h.confirm(second)).ok, true);
+    await h.engine.action({ action: 'dismiss', reviewId: second.id });
+    assert.equal(storedState(h).phase, 'restored');
+});
+test('expired previews no longer offer stale counts or a confirmation', async () => {
+    const h = harness({ remote: [entry(2)] });
+    await h.engine.action({ action: 'restore' });
+    required(storedState(h).review).expiresAt = 1;
+    const status = fieldsOf(await h.engine.status());
+    assert.equal(status.preview, null);
+    assert.match(required(status.state).error, /expired/i);
+});
+test('a superseded confirmation cannot block further automatic sync', async () => {
+    const h = harness({ remote: [entry(1)] }); await setup(h);
+    const first = required(fieldsOf(await h.engine.action({ action: 'restore' })).preview);
+    await h.engine.action({ action: 'dismiss', reviewId: first.id });
+    assert.equal((await h.engine.action({ action: 'sync' })).ok, true);
+    assert.equal(fieldsOf(await h.confirm(first)).error?.code, 'stale');
+    h.remote = I.serializeBackup([entry(2)]);
+    await h.engine.automatic();
+    assert.deepEqual((await h.store.read()).entries, [entry(2)]);
 });
 test('the file is reread on a ref retry and cannot overwrite new remote membership', async () => {
     const h = harness({ remote: [entry(2)] }); const preview = fieldsOf(await h.engine.action({ action: 'backup' })).preview;
@@ -249,6 +279,25 @@ test('uncertain recovery and a missing confirmed file require review without rec
     assert.equal(fieldsOf(await h.confirm(required(response.preview))).ok, true);
     h.remote = null;
     const missing = fieldsOf(await h.engine.action({ action: 'sync' })); assert.equal(required(missing.preview).remote, null); assert.equal(h.remote, null);
+    const before = await h.store.read();
+    assert.equal(fieldsOf(await h.confirm(required(missing.preview), 'github')).error?.code, 'missing');
+    assert.deepEqual(await h.store.read(), before);
+    assert.equal(h.remote, null);
+    assert.equal((await h.confirm(required(missing.preview), 'device')).ok, true);
+    assert.deepEqual(I.parseBackup(h.remote), before.entries);
+});
+test('an interrupted preview refresh keeps the manual decision pending across automatic checks', async () => {
+    const h = harness({ remote: [entry(1)] }); await setup(h);
+    h.remote = I.serializeBackup([entry(2)]);
+    const preview = required(fieldsOf(await h.engine.action({ action: 'restore' })).preview);
+    h.readHook = () => { throw new Error('offline'); };
+    assert.equal((await h.engine.action({ action: 'restore' })).ok, false);
+    h.readHook = null;
+    assert.equal(fieldsOf(await h.engine.automatic()).skipped, true);
+    const status = fieldsOf(await h.engine.status());
+    assert.equal(status.state?.phase, 'review');
+    assert.equal(status.preview?.id, preview.id);
+    assert.deepEqual((await h.store.read()).entries, [entry(1)]);
 });
 test('disabling during an accepted upload leaves local edits and the uncertainty journal, with no startup network', async () => {
     const h = harness({ remote: [entry(1)] }); await setup(h);
@@ -258,6 +307,15 @@ test('disabling during an accepted upload leaves local edits and the uncertainty
     assert.equal(storedState(h).enabled, false); assert.ok(storedState(h).pending);
     assert.deepEqual((await h.store.read()).entries, [entry(3),entry(1)]);
     const reads = h.reads; assert.equal(fieldsOf(await h.engine.start()).skipped, true); assert.equal(h.reads, reads);
+    h.commitHook = null;
+    await h.engine.action({ action: 'enable' });
+    const recovery = required(fieldsOf(await h.engine.action({ action: 'sync' })).preview);
+    assert.equal(recovery.kind, 'recovery');
+    assert.equal(fieldsOf(await h.engine.status()).preview?.id, recovery.id);
+    assert.equal((await h.confirm(recovery)).ok, true);
+    assert.equal(storedState(h).pending, null);
+    assert.equal(storedState(h).enabled, true);
+    assert.deepEqual((await h.store.read()).entries, [entry(3),entry(1)]);
 });
 test('alarms trail local edits, check on startup and manager opening, and duplicate sync triggers coalesce', async () => {
     const h = harness({ remote: [entry(1)] }); let time = 1000000;

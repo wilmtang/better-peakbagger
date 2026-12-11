@@ -60,7 +60,7 @@ date, time, map bearing, and astronomical results remain in the Peakbagger tab.
 | `activeTab` | Temporarily accesses only the Garmin Connect or Strava activity tab where the user clicks the toolbar button. This toolbar path has no persistent provider website access; the separate Garmin API connection is optional. |
 | `scripting` | Injects packaged adapters into the clicked provider tab to verify ownership and request its same-origin GPX export, into a Peakbagger tab for login and summit requests, and into Gaia, onX, AllTrails, or CalTopo after the matching **Send** click. Optional Instagram access additionally registers the confined display helper described below. It never downloads or executes remote code. |
 | `tabGroups` | Groups newly opened ascent drafts under **Peak Drafts** without inspecting or reorganizing unrelated groups. |
-| `alarms` | Removes expired session records every five minutes and schedules automatic backups and the 30-second trailing / 15-minute periodic ignored-list sync checks when enabled. |
+| `alarms` | Removes expired session records every five minutes and schedules automatic backups and the 30-second trailing / 15-minute periodic climber-list sync checks when enabled. |
 | Peakbagger host access | Supports GPX analysis, offline Sun and Moon planning, filters, theme, login and summit checks, draft filling, and climber-list management on Peakbagger. |
 | Optional GitHub host access | Access to `github.com` and `api.github.com` is requested only when the user connects GitHub. It supports device-flow sign-in and the one repository the user grants. |
 | Optional ImgBB host access | Access to `api.imgbb.com` is requested only from the photo editor when the user uploads or from Settings when the user saves an API key. It does not inspect unrelated browsing. |
@@ -241,7 +241,10 @@ coordinates, GPX, page text, response body, cookies, or headers.
 
 **Attach GPX** uses Peakbagger's native Preview on the current ascent. It sends
 the chosen file to Peakbagger without summit processing or the extension's
-full capture privacy reduction. When **Remove GPX timestamps** is enabled,
+full capture privacy reduction. If track points and waypoints together exceed
+Peakbagger's 3,000-point limit, the extension simplifies the track locally.
+It preserves waypoints, track segment boundaries, and fields on retained
+points. When **Remove GPX timestamps** is enabled,
 metadata, waypoint, route, and track `<time>` elements are removed on the page
 before the file can be attached or saved. **Include timestamps for this file**
 restores the original timestamps for that file only; selecting another file
@@ -389,15 +392,16 @@ acknowledgement cannot silently replay a possible delivery.
   report/ascent presentations; it does not block network requests. Native pages
   and remote media may load before the local preference is applied. Concealed
   players are suspended, and iframe players can restart on reveal.
-- GitHub backup/restore is explicit. Two-way sync starts off on new devices
-  and uses the repository's `ignored-climbers.json` after local opt-in. An
-  existing installation retains its choice. Initial sync keeps both lists,
-  and conflicting changes require review before transfer.
-  Browser startup, rate-limited manager checks, trailing local-change alarms and
-  periodic alarms check only when enabled. Visiting a peak does not request sync.
-  `autoFavoritesBackup` does not enable ignored-list transfer.
-- GitHub receives only the file kind/schema/export date and entries' IDs, names
-  and added dates. Revisions, credentials, Buddy cache, filter/reveal state and
+- **Sync climber lists from this device** enables two-way GitHub transfer for
+  custom favorites (including imported buddies) and ignored climbers. The
+  extension reads and writes `favorite-climbers.json` and `ignored-climbers.json`
+  in the selected repository. New devices start with sync off. On upgrade,
+  each list keeps its previous local automatic transfer choice. If only one
+  list syncs, the shared switch shows a mixed state until you change it.
+  Browser startup, rate-limited manager checks, local edits and periodic
+  alarms can trigger sync. Manual backup and restore remain available.
+- The ignored file contains its kind, schema version, export date, climber IDs,
+  names and added dates. Favorites also include manual/Buddy provenance. Revisions, credentials, Buddy cache, filter/reveal state and
   account-navigation identity are excluded. Baselines, reviewed snapshots and
   interrupted-upload journals remain in local extension storage for reconciliation.
 - Public repositories can expose the list. Unignore propagates to the current file
@@ -866,8 +870,8 @@ completeness and mapping delays still applying within them.
 GitHub is disconnected by default. Connecting requires the user to grant host
 access, authorize the extension, and select one repository. Ascent and TR backup
 is off by default; enabling it also enables backup after each save. Automatic
-backups for settings, favorites, and photo metadata start off on new devices.
-Each requires its own device-local opt-in; upgrading an existing local connection
+settings and photo backups and two-way climber-list sync start off on new devices.
+Each requires device-local opt-in; upgrading an existing local connection
 preserves its previous choices. Settings imports cannot enable transfers. Backup
 never blocks or changes Peakbagger Save.
 
@@ -878,6 +882,7 @@ never blocks or changes Peakbagger Save.
 | Ascent and TR | User-entered ascent fields, Markdown trip report, and Peakbagger's stored, user-approved GPS track | Raw Garmin or Strava GPX |
 | `settings.json` | Validated portable settings, custom map sources/opacity (including public URL keys), export time, schema version, and extension version | Saved ImgBB/Open-Meteo/Garmin/GitHub credentials, repository choice, favorites, drafts, caches, ascents, activity, and GPS data |
 | `favorite-climbers.json` | Custom climber ids, displayed names, added-at timestamps, provenance, and export time | Buddy cache and credentials |
+| `ignored-climbers.json` | Ignored climber IDs, names, added dates, and file kind/schema/export date | Buddy cache, filter state and credentials |
 | `photo-library.json` | Catalog metadata, public URLs, sanitized source file name, hashes/dimensions, title/caption/alt state, lineage, report references, annotation projects, tombstones, and version/export metadata | Image bytes, ImgBB key and delete URLs, upload journal, transient editor state, and GitHub credentials |
 
 ### When a backup happens
@@ -886,14 +891,13 @@ never blocks or changes Peakbagger Save.
   confirmed **Refresh all**; or after each save when ascent and TR backup is
   enabled. Profile runs read each owned ascent from Peakbagger and send one at a
   time. Existing repository folders act as resume checkpoints.
-- **Settings and favorites:** after an explicit backup, or after a change when
-  that data type's automatic-backup toggle is enabled.
-  Both start off on new devices; existing local connections retain their choices.
-  Favorites include buddies saved to custom favorites, not the native Peakbagger
-  Buddy List cache. Restoring favorites remains a manual action.
+- **Settings** can be backed up explicitly or automatically after a change.
+- **Climber lists** can be backed up explicitly. Enabling sync also downloads
+  remote additions and removals and merges them with local edits. Only Buddies
+  saved to custom favorites are included. The native Buddy List stays on Peakbagger.
 - **Photo metadata:** after an explicit backup, or after a catalog change when
   its separate device-local automatic toggle is enabled (off on new devices).
-- **Recovery checks:** periodic worker alarms retry pending settings, favorites,
+- **Recovery checks:** periodic worker alarms retry pending settings, climber lists,
   and photo metadata, including changes missed while a page or worker was closed.
 - **Restore:** always requires an explicit Settings action and confirmation.
   Photo restore previews changes/conflicts and restores metadata and annotations
@@ -902,10 +906,11 @@ never blocks or changes Peakbagger Save.
 Backups go only to the selected repository. Ascents use named mountain folders
 plus a small repository marker; other data uses the fixed root files above. A
 populated repository is inspected and requires confirmation before selection,
-and unrelated files are preserved. Settings and favorites also require review
-before replacing a first-seen or changed remote backup; approvals are bound to
-the reviewed snapshots and connection. Invalid remote files are not replaced.
-Automatic ascent and TR backup never changes the three root recovery files.
+and unrelated files are preserved. Settings backups and manual climber list
+backups require review before replacing a first-seen or changed remote file.
+Approval applies only to the reviewed snapshots and connection. Invalid
+remote files are never replaced.
+Automatic ascent and TR backup never changes these root recovery files.
 
 ### Deletion, ownership, and authorization
 
@@ -983,7 +988,7 @@ backup or sync may later transfer the imported change.
 | AllTrails, CalTopo, Gaia GPS, and onX Backcountry | The saved Peakbagger GPX after the matching **Send** click, including CalTopo's server-side parsing; review and final Upload, Import, and Save actions remain manual. |
 | YouTube or a user-provided media host | Remote report media requested by the editor, preview, published report, or report reader. |
 | Instagram | One post after **Load post**, or visible posts after this device opts into automatic loading. No metadata, thumbnail, caption or player request before activation. The isolated provider page may use Instagram cookies subject to browser restrictions; its privacy policy applies. |
-| GitHub | User-triggered backups, automatic ascent backups when enabled, and device-opted-in settings/favorites/photo metadata backups and ignored-list sync, all to the selected repository; validation reads for an imported connection; explicit restores. |
+| GitHub | User-triggered backups, automatic ascent backups when enabled, and device-opted-in settings/photo metadata backups and two-way climber-list sync, all to the selected repository; validation reads for an imported connection; explicit restores. |
 | Windy, Copernicus Browser, and AirNow | Only when the user follows the corresponding summit link. |
 | Avalanche forecast and backcountry conditions sites | Only when the user opens a planning link. Canada links include the summit coordinates; EAWS map links include a small area around the summit. Other configured destinations are gateways without coordinates. |
 

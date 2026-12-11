@@ -177,7 +177,7 @@ There is no parallel raw-source worker list and no `importScripts` fallback.
 | Full Screen and Peak maps | `src/maps/big-map.ts`, `src/maps/peak-map.ts` | MAIN-world native-map coordinators |
 | Peakbagger document lifecycle | `src/ui/page-lifecycle.ts` | Shared persisted `pagehide` suspend, `pageshow` revalidation, and non-persisted terminal disposal for analyzer, map, and upload surfaces |
 | Ascent lists | `src/ascent/ascent-filter.ts`, `src/profile/profile-backup.ts` | Isolated-world filter/sort and owner-only backup pipeline |
-| Favorite climbers | `src/favorites/favorite-climbers.ts`, `src/favorites/climber-favorite.ts`, `options/favorites.ts`, `options/favorites-backup.ts` | Pure local-data contract, climber-page toggle, standalone list manager, and its Settings backup surface |
+| Favorite climbers | `src/favorites/favorite-climbers.ts`, `src/favorites/climber-favorite.ts`, `options/favorites.ts`, `options/climber-list-backup.ts` | Pure local-data contract, climber-page toggle, standalone list manager, and its Settings backup surface |
 | Settings and theme | `src/settings/settings-schema.ts`, `src/settings/settings.ts`, `src/theme/theme-resolve.ts`, `src/theme/theme.ts`, `src/theme/panel-theme.ts`, `options/options.ts`, `src/ui/section-nav.ts` | Pure schema and theme resolution, portable/device storage access, synchronous page startup, settings wiring, and section navigation |
 | Report-draft manager | `src/reports/report-drafts.ts`, `options/drafts.ts` | Shared pure draft contract plus device-local list/copy/delete UI |
 | Saved-ascent and TR backup | `src/ascent/ascent-page.ts`, `src/ascent/ascent-backup.ts` | Owner-only page read and user-facing backup state |
@@ -1234,9 +1234,9 @@ below remains independent of ignored membership.
 | `src/ascent/ascent-filter.ts` | One row-visibility loop for ordinary filters and ignored membership, compact views, group headers, badges, sorting and temporary full-list override |
 | `src/ascent/ascent-report-visibility.ts` | Independently validated author heading and dedicated report-row boundary; retains nodes, recovers focus, suspends iframe URL/srcdoc and pauses media |
 | `src/background/climber-list-sync.ts` | Device opt-in, scoped common baseline, reviewed transfer/setup/conflicts, durable proposals, restart recovery and post-upload local-edit rebase |
-| `options/ignored-backup.ts` | Settings transfer/sync UI, scoped impact/version preview and guarded whole-list Undo |
+| `options/climber-list-backup.ts` | Settings transfer/sync UI, scoped impact/version preview and guarded whole-list Undo |
 
-`bpbIgnoredClimbers`, `bpbPeakReportFilter` and `bpbIgnoredSyncState` live in
+`bpbIgnoredClimbers`, `bpbPeakReportFilter`, `bpbIgnoredSyncState` and `bpbFavoritesSyncState` live in
 `storage.local`. No ignored-list preference is added to the MAIN-world settings
 bridge or browser-synced settings. Ignores are device-wide across Peakbagger
 accounts; Buddy cache and pending Buddy intents are owner-scoped. Personal ascent
@@ -1278,7 +1278,7 @@ not a network-blocking boundary.
 Sync uses the same exclusive GitHub queue as other writers, rather than its
 coalescing last-snapshot root-file path. Every ref retry reads and merges current
 remote/local state again. The proposal is durable before ref advancement; list,
-baseline and cleared journal are stored together in the ignored mutation lane.
+baseline and cleared journal are stored together in the shared climber-list mutation queue.
 Auth epoch/repository/branch checks and cancellation protect both commit and
 reconciliation. Browser startup and rate-limited manager opening check opted-in
 sync; ordinary worker starts only recover proposals and maintain the durable
@@ -1301,16 +1301,16 @@ sync must never acquire the third-party names stored in either local dataset.
 | `src/ascent/ascent-filter.ts` | Isolated content script at `document_start` | Peak-ascent row identities, Favorites chip state/count, automatic Buddy revalidation, and opportunistic Buddy-page caching | Custom-list management or GitHub transfer |
 | `src/favorites/climber-favorite.ts` | Separate isolated content script at `document_end` | The custom-favorite control plus native Buddy-action detection, full-navigation and in-place postback refresh, and confirmed custom-list synchronization | Arbitrary profile lookup or trusting an unconfirmed click as a successful Buddy mutation |
 | `options/favorites.ts` (on `options/favorites.html`) | Standalone list page | Source selection, Buddy refresh status, custom-list provenance counts/filtering, and reversible bulk actions including the mirror confirm/undo | Direct custom-list persistence, GitHub token access, or repository writes |
-| `options/favorites-backup.ts` | Settings → Backup & sync | The favorites GitHub backup, restore with its own confirm/undo, and the auto-backup gate | List rendering, source selection, or Buddy fetching |
+| `options/climber-list-backup.ts` | Settings → Backup & sync | GitHub backup, sync status, conflict review and restore/Undo for each climber list, plus shared device-local sync control | List rendering, source selection, or Buddy fetching |
 | `src/profile/profile-backup-core.ts` | Pure shared module | Signed-in owner discovery and numeric URL identity | Favorites persistence or request orchestration |
 | `src/peakbagger/peakbagger-request.ts`, `src/peakbagger/peakbagger-response.ts`, and `src/peakbagger/peakbagger-error.ts` | Shared request boundary | Authenticated fetch policy, response classification, parsing failures, and actionable error copy | Favorites schema or persistence |
 | `src/background/favorites-store.ts` and `src/background/background.ts` | Extension worker | Sender-gated, serialized device-local custom-list mutations; latest-value add/remove/merge operations; signature-gated replacements | Buddy-cache fetching, source selection, rendering, or GitHub transfer |
-| `src/background/github-routes.ts`, `src/github/github-write-queue.ts`, and `src/github/github-client.ts` | Extension worker | Shared GitHub write queue, connection/token/routes, fixed `favorite-climbers.json` path, repository validation, serialized and coalesced writes, and restore reads | Interpreting or mutating the favorites schema |
+| `src/background/github-routes.ts`, `src/github/github-write-queue.ts`, and `src/github/github-client.ts` | Extension worker | Shared GitHub write queue, connection/token/routes, fixed `favorite-climbers.json` path, repository validation, serialized writes, and restore reads | Interpreting or mutating the favorites schema |
 
 `options/favorites.ts` owns list management on its own page,
 `options/favorites.html`; the Settings **Climber lists** subsection comes first
 under **Ascent beta filter** and keeps only a link to it, and
-`options/favorites-backup.ts` keeps the GitHub backup and restore
+`options/climber-list-backup.ts` keeps the GitHub backup and restore
 under **Backup & sync**. The two coordinate only through storage and the
 signature-gated worker replacement, so restore confirms and undoes on the
 Settings page while an open list page redraws from the resulting storage change.
@@ -1651,12 +1651,10 @@ switches the effective set and mounts or unmounts the climber-page control live.
 The options page debounces its own local-storage change refresh to avoid
 rerendering between closely related writes.
 
-These notifications provide eventual convergence, not atomic multi-tab edits.
-The options manager mutates its current cleaned snapshot, and the climber page
-performs a fresh get followed by a set; two writes that overlap can still replace
-one another. This is acceptable for low-frequency human actions but must be
-revisited before adding bulk background mutations or automatic cross-device
-sync.
+The manager and profile actions send mutations to the worker. Both list stores
+and sync use the same queue, so each update checks the latest membership before
+it changes local storage. Reviewed replacements additionally check their saved
+signature and, for ignored climbers, the list revision.
 
 ### GitHub transfer and privacy boundary
 
@@ -1667,20 +1665,12 @@ preview replacement counts, then use the existing worker signature/revision
 checks and list membership policy. Concurrent local changes require a new
 review. No file operation changes Peakbagger Buddy membership.
 
-GitHub transfer is separate. The worker reads the authoritative custom list,
-cleans and serializes it, and writes `favorite-climbers.json` through the shared
-repository marker, exact base tree, non-forced ref update and queue. Root files
-can share a commit. Before replacing a different first-seen or externally
-changed file, the worker requires review bound to the exact local/remote
-signatures and connection; retries reread that remote snapshot. Invalid/newer
-files remain untouched. See [GitHub recovery](github-ascent-backup.md).
-
-Favorites support explicit backup/restore and device-opted-in automatic push;
-settings use the same policy. Neither is two-way sync. Ignored climbers have a
-separate optional three-way reconciliation controller. All automatic transfer
-choices start off on new devices, independent of the ascent/TR backup gate.
-A successful manual write reports its current snapshot and commit without
-exposing the token. Missing remote files are not empty restore snapshots.
+Climber-list sync reads and writes the two fixed repository files through the
+shared GitHub queue. Both lists use `src/background/climber-list-sync.ts` for
+scoped baselines, three-way merge, conflict review and interrupted uploads.
+Manual backup and restore remain available with sync off. An upgrade preserves
+each list's existing automatic transfer choice. See [Climber lists](climber-lists.md)
+and [GitHub recovery](github-ascent-backup.md).
 
 Exports exclude Buddy cache owner/fetch metadata, native Buddy membership,
 filter state and settings. The selected source and Buddy-removal behavior are

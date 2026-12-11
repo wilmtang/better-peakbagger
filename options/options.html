@@ -686,70 +686,56 @@
 
             <div class="subsection" id="github-favorites-backup" role="group" aria-labelledby="github-favorites-backup-heading">
                 <h3 class="subsection-title" id="github-favorites-backup-heading">Climber lists backup &amp; sync</h3>
-                <div class="card" id="favorites-github">
+                <div class="card climber-list-backup" id="favorites-github">
                     <div class="row">
-                        <div class="label">
-                            <span class="title">Favorite climbers &amp; climbing buddies</span>
-                            <span class="desc backup-status" id="favorites-github-status" role="status">Checking connection…</span>
+                        <div class="label"><span class="title">Favorite climbers &amp; climbing buddies</span>
                         </div>
                         <div class="control backup-controls" id="favorites-github-actions">
                             <div class="backup-actions" role="group" aria-label="Favorite climbers backup actions">
-                                <button id="favorites-backup" class="panel-button secondary" type="button">Back up now</button>
-                                <button id="favorites-restore" class="panel-button secondary" type="button">Restore…</button>
+                                <button disabled id="favorites-backup" class="panel-button secondary" type="button" data-sizing-label="Back up now"><span>Back up now</span></button>
+                                <button disabled id="favorites-restore" class="panel-button secondary" type="button">Restore…</button>
                             </div>
                         </div>
+                        <div class="desc backup-status climber-list-feedback">
+                            <span id="favorites-github-status" role="status">Checking connection…</span>
+                            <button id="favorites-restore-undo" class="panel-button link" type="button" aria-label="Undo favorites list replacement" hidden>Undo</button>
+                        </div>
                     </div>
-                    <div class="row backup-automatic">
-                        <label class="check" for="favorites-auto-backup">
-                            <input type="checkbox" id="favorites-auto-backup">
-                            <span>Back up automatically on this device</span>
-                        </label>
-                        <p class="desc">Automatically backs up favorites, including buddies saved to your list. Restore to bring them back to this device.</p>
-                    </div>
-                    <!-- Restore's own confirm-then-undo, beside its trigger. The
-                         mirror action on the Favorite climbers page has the same
-                         shape; the two no longer share one element. -->
-                    <div class="backup-confirmation" id="favorites-restore-confirmation"
-                        role="alertdialog" aria-labelledby="favorites-restore-confirmation-title"
-                        aria-describedby="favorites-restore-confirmation-detail" tabindex="-1" hidden>
-                        <div>
-                            <p class="backup-confirmation-title" id="favorites-restore-confirmation-title">Restore favorites from backup?</p>
-                            <p class="backup-confirmation-detail" id="favorites-restore-confirmation-detail">
-                                <strong id="favorites-restore-confirmation-impact"></strong>
-                                <span id="favorites-restore-confirmation-summary"></span>
-                            </p>
+                    <div class="backup-confirmation is-review" id="favorites-review" role="alertdialog"
+                        aria-labelledby="favorites-review-title" aria-describedby="favorites-review-impact" tabindex="-1" hidden>
+                        <div class="climber-review-content">
+                            <p class="backup-confirmation-title" id="favorites-review-title">Review favorites</p>
+                            <label>Keep <select id="favorites-review-mode" aria-label="How to reconcile favorites">
+                                <option value="merge">Merge lists</option><option value="github">Use GitHub's list</option>
+                                <option value="device">Use this device's list</option>
+                            </select></label>
+                            <p id="favorites-review-impact" class="backup-confirmation-detail"></p>
+                            <div id="favorites-review-conflicts"></div>
                         </div>
                         <div class="backup-actions">
-                            <button id="favorites-restore-cancel" class="panel-button secondary" type="button">Cancel</button>
-                            <button id="favorites-restore-confirm" class="panel-button danger favorites-mirror-confirm" type="button">Restore favorites</button>
+                            <button id="favorites-review-cancel" class="panel-button secondary" type="button">Cancel</button>
+                            <button id="favorites-review-confirm" class="panel-button primary" type="button">Apply reviewed changes</button>
                         </div>
                     </div>
-                    <div class="favorites-undo-all" id="favorites-restore-undo" role="status" hidden>
-                        <span>Favorites restored from GitHub</span>
-                        <button class="panel-button link favorite-undo" id="favorites-restore-undo-button" type="button">Undo</button>
-                    </div>
                 </div>
-                <div class="card" id="ignored-github">
+                <div class="card climber-list-backup" id="ignored-github">
                     <div class="row">
                         <div class="label"><span class="title">Ignored climbers</span>
-                            <span class="desc backup-status" id="ignored-github-status" role="status">Saved on this device</span>
                         </div>
                         <div class="control backup-controls">
                             <div class="backup-actions" role="group" aria-label="Ignored climbers backup actions">
-                                <button id="ignored-backup" class="panel-button secondary" type="button" data-sizing-label="Back up now"><span>Back up now</span></button>
-                                <button id="ignored-restore" class="panel-button secondary" type="button">Restore…</button>
+                                <button disabled id="ignored-backup" class="panel-button secondary" type="button" data-sizing-label="Back up now"><span>Back up now</span></button>
+                                <button disabled id="ignored-restore" class="panel-button secondary" type="button">Restore…</button>
                             </div>
                         </div>
-                    </div>
-                    <div class="row backup-automatic">
-                        <label class="check" for="ignored-sync-enable">
-                            <input type="checkbox" id="ignored-sync-enable"><span>Sync ignored climbers from this device</span>
-                        </label>
-                        <p class="desc">Keeps this device and GitHub in sync. Conflicting changes require review.</p>
+                        <div class="desc backup-status climber-list-feedback">
+                            <span id="ignored-github-status" role="status">Checking connection…</span>
+                            <button id="ignored-restore-undo" class="panel-button link" type="button" aria-label="Undo ignored list replacement" hidden>Undo</button>
+                        </div>
                     </div>
                     <div class="backup-confirmation is-review" id="ignored-review" role="alertdialog"
                         aria-labelledby="ignored-review-title" aria-describedby="ignored-review-impact" tabindex="-1" hidden>
-                        <div class="ignored-review-content">
+                        <div class="climber-review-content">
                             <p class="backup-confirmation-title" id="ignored-review-title">Review ignored climbers</p>
                             <label>Keep <select id="ignored-review-mode" aria-label="How to reconcile ignored climbers">
                                 <option value="merge">Merge lists</option><option value="github">Use GitHub's list</option>
@@ -763,7 +749,15 @@
                             <button id="ignored-review-confirm" class="panel-button primary" type="button">Apply reviewed changes</button>
                         </div>
                     </div>
-                    <button id="ignored-restore-undo" class="panel-button link favorite-undo" type="button" hidden>Undo list replacement</button>
+                </div>
+                <div class="card" id="climber-lists-sync">
+                    <div class="row backup-automatic">
+                        <label class="check" for="climber-lists-sync-enable">
+                            <input type="checkbox" id="climber-lists-sync-enable" aria-describedby="climber-lists-sync-status" disabled>
+                            <span>Sync climber lists from this device</span>
+                        </label>
+                        <p class="desc" id="climber-lists-sync-status" role="status">Keeps both lists in sync with GitHub. Conflicting changes require review.</p>
+                    </div>
                 </div>
                 <p class="desc climber-sync-privacy">Backup and sync upload climber IDs and names to your connected repository. Public repositories and prior Git history may expose these lists.</p>
             </div>

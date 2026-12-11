@@ -89,8 +89,8 @@ remains available after that partial success.
 Imports, replacements, GitHub restores, sync merges, and Undo enforce the same
 rule. A conflicting bulk operation leaves the lists unchanged and identifies
 the climber and required removal. Concurrent extension list edits share one
-worker transaction lane; pending ignored-sync results reserve their IDs against
-favorite additions until reconciliation or review.
+worker transaction lane; pending uploads reserve the affected IDs against conflicting
+additions to the other list until reconciliation or review.
 
 Buddy report refreshes publish through that same lane. A delayed response cannot
 replace a newer confirmed Buddy change; a superseded refresh asks you to refresh
@@ -182,45 +182,42 @@ the resulting list change follows that existing policy.
 
 ## Optional GitHub backup and two-way sync
 
-Use **Settings → Backup & sync → Climber lists backup & sync**. Connect your
-existing backup repository once. Favorites retains its existing one-way backup
-controls. Ignored climbers uses a separate root file, `ignored-climbers.json`.
-A GitHub connection is not required for local ignoring.
+Open **Settings → Backup & sync → Climber lists backup & sync** on each device
+and connect the same GitHub repository and branch. **Sync climber lists from
+this device** checks both custom favorites and ignored climbers for changes.
+Buddies you have added to custom favorites travel with that list. Peakbagger
+continues to manage your native Buddy List.
 
-**Back up now** conditionally writes the current list. A changed or first-seen
-existing remote file requires an impact preview. **Restore…** previews replacement
-and offers guarded whole-list Undo. A missing file means no backup exists; a valid
-empty file can intentionally clear the list after review. Concurrent local or
-remote changes invalidate the preview instead of overwriting them.
+Sync starts off on new installations. On upgrade, the device keeps each list's
+previous automatic transfer choice. If only one was on, Settings tells you which
+list syncs. Selecting the mixed checkbox enables both when connected. If
+GitHub access is unavailable or one list's sync settings cannot be read,
+the checkbox lets you turn off the active list. Each list has its own file,
+status, manual backup or sync action, restore preview and Undo.
 
-Automatic favorites backup and ignored-climber two-way sync are separate
-device-local choices. Both start off on new devices and remain disabled until
-GitHub is connected with its required permission. Existing installations retain
-their previous choices; settings files and browser sync cannot enable them.
-First ignored-sync setup previews **Merge lists**, **Use GitHub's list**, or
-**Use this device's list**.
-Merge keeps currently ignored IDs from both sides. Conflicting versions require
-an explicit device/GitHub choice; names, added dates and removals are shown.
+With sync on, changes from either device are compared with the last common
+list. Additions and removals propagate. If you remove a climber on one device
+while another edits that entry, **Review changes** lets you choose which
+version to keep. If both devices independently add the same buddy as a
+favorite, their membership already agrees and sync resolves the metadata.
+A climber cannot belong to both lists. If sync identifies a membership conflict,
+remove the climber from the list you want them to leave, then sync again.
 
-After setup, sync compares both sides against their last confirmed common list.
-Independent additions and removals converge. Conflicting edits to the same
-climber pause for review; timestamps never choose a winner. A disappeared remote
-file also requires review. **Sync now** checks immediately. Browser startup,
-manager opening (rate limited), a 30-second trailing change alarm and a 15-minute
-periodic alarm provide later checks while the browser runs. Delivery is not
-instantaneous and can be delayed while offline or the browser is closed.
+**Sync now** runs an immediate check. The extension also checks on browser
+startup, when you open the manager (rate limited), after local edits settle for
+30 seconds, and every 15 minutes while the browser runs. Offline edits stay
+on the device until a later check.
 
-Status distinguishes **Pending changes**, **Syncing…**, **Synced**, **Offline —
-changes saved on this device**, and **Review changes**. Manual upload is labelled
-**Backed up**. Disabling sync or changing/disconnecting the repository cancels
-network work and preserves local membership. A new repository requires setup.
-Interrupted transactions retain a journal; confirmed uploads are reconciled with
-later local edits, and uncertain outcomes require review.
+With sync off, **Back up now** uploads one list and **Restore…** previews a
+replacement from GitHub. A changed remote file or a stale preview requires
+review. A valid empty file can clear the list after confirmation. A missing
+file cannot be restored. If a previously synced file disappears, you can
+recreate it from this device or cancel. Turning sync off or disconnecting
+leaves your local lists available.
 
-Only IDs, names and added dates enter this file. Local revisions, filters, Buddy
-cache, credentials, report contents, reasons and browsing history are excluded.
-Public repositories can expose the list. Removing an entry updates the current
-file after successful sync; prior Git history can retain it. See
+The files contain IDs, names and added dates. Favorites also record whether
+each entry was added manually or from Buddies. A public repository can expose
+those details, and older commits can retain removed entries. See
 [Privacy](../PRIVACY.md) and the [GitHub failure model](github-ascent-backup.md).
 
 Implementation and verification evidence, including remaining live-service and

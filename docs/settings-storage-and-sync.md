@@ -20,8 +20,8 @@ records the schema 7 private parameter transfer and validation audit.
 - **Weather, overlay and photo-tool preferences now travel with settings.**
   Their legacy local values migrate only when no synced choice exists.
 - **Automatic GitHub transfers start off on new installations.** Existing local
-  connections preserve their previous choices. Settings and favorites backups
-  require review before replacing a first-seen or externally changed remote file.
+  connections preserve their previous choices. Settings backups and manual climber
+  list backups require review before replacing a first-seen or externally changed file.
 - **Custom favorites and ignored climbers have independent JSON files.** They
   remain separate from settings; importing them needs no GitHub connection.
 - **Credentials remain local.** Manual settings files include them only with
@@ -61,7 +61,7 @@ computer. “Settings file” means **Export settings**, not a complete profile 
 | GitHub token and repository | `storage.local.bpbGithubAuth` | No | Credential opt-in and complete connection only | Never in GitHub settings backup |
 | Garmin Personal API key | IndexedDB `bpb-garmin-v1` | No | Credential opt-in only | Never in GitHub settings backup |
 | Garmin account binding, import consent, inbox/history | Same Garmin database | No | No | No |
-| Custom favorite climbers | `storage.local.bpbFavoriteClimbers` | No | No | Standalone JSON; `favorite-climbers.json` push/restore |
+| Custom favorite climbers | `storage.local.bpbFavoriteClimbers` | No | No | Standalone JSON; `favorite-climbers.json` backup/restore and optional two-way sync |
 | Ignored climbers | `storage.local.bpbIgnoredClimbers` | No | No | Standalone JSON; `ignored-climbers.json` backup/restore and optional two-way sync |
 | Photo catalog and annotation projects | IndexedDB `betterPeakbaggerPhotos` | No | No | Per-photo project files; `photo-library.json` metadata/project recovery |
 | Original/thumbnail image bytes and ImgBB deletion URLs | Same photo database | No | No | Excluded from GitHub photo recovery; rendered image downloads are separate |
@@ -126,14 +126,14 @@ The versioned device record contains these eleven schema-owned values:
 | Terrain cache budget (1) | `terrainCacheLimitMb` | Retain per-device capacity; actual tiles stay local |
 | Standalone map panel width (1) | `peakMapPanelWidth` | Retain per-device layout; `null` follows the window; never transferred |
 | Ascent/report GitHub backup (3) | `enableGithubBackup`, `autoGithubBackup`, `removeGithubBackupOnDelete` | Default off; `autoGithubBackup` follows `enableGithubBackup`; disabling backup clears deletion mirroring |
-| Companion automatic backups (3) | `autoSettingsBackup`, `autoFavoritesBackup`, `autoPhotoLibraryBackup` | Independent, default off on new devices |
+| Companion automatic backup settings (3) | `autoSettingsBackup`, `autoPhotoLibraryBackup`, legacy `autoFavoritesBackup` | Settings and photo backup default off. The old favorites value seeds local sync consent once |
 | Instagram loading (1) | `loadInstagramAutomatically` | Default off; only this device may opt into provider contact without a per-post click |
 
 Other local state has separate owners and does not belong in a settings file:
 
 | State | Exact key / owner | Reason |
 | --- | --- | --- |
-| Ignored-list sync consent and baseline | `bpbIgnoredSyncState` in `storage.local`; [sync controller](../src/background/climber-list-sync.ts) | Device connection, reviewed merge baseline and interrupted-transfer state; new consent defaults off |
+| Climber-list sync consent and baselines | `bpbFavoritesSyncState`, `bpbIgnoredSyncState` in `storage.local`; [sync controller](../src/background/climber-list-sync.ts) | Device connection, reviewed merge baseline and interrupted-transfer state; new consent defaults off |
 | Photo canvas dimensions | `bpbPhotoViewport` in `storage.local`; [photo editor](../photos/photos.ts) | Device layout |
 | Peak report favorites-only filter | `bpbPeakReportFilter.favoritesOnly` in `storage.local`; [ignored store](../src/background/ignored-store.ts) | Current viewing preference, separate from list membership |
 | Active ascent chips and Trip report chip threshold | `pbAscentBetaFilter.v1` in Peakbagger `localStorage`; [ascent filter](../src/ascent/ascent-filter.ts) | Current page-view state; chip order and “Has beta” definition are portable |
@@ -160,7 +160,8 @@ Fresh installation does not publish a default-filled `bpbSettings` item.
 
 Legacy GitHub toggles are preserved only for an existing local token/repository
 when creating the device record. Fresh devices cannot inherit transfer consent
-from browser sync. An existing ignored-sync record retains its choice. Legacy
+from browser sync. An existing ignored-sync record retains its choice. Favorites sync starts
+from the legacy device-local favorites backup choice. Legacy
 map dimensions/cache budget seed the device record; later sync changes cannot
 replace it. [Settings migration](../src/settings/settings.ts) and
 [connection selection](../src/background/github-routes.ts) enforce this boundary.
@@ -258,8 +259,7 @@ files without a `kind` field remain compatible.
 
 List files exclude Buddy cache/owner metadata, native Buddy membership, settings,
 credentials, sync baselines and filter state. Import never edits Peakbagger's
-Buddy List. Existing automatic backups or ignored sync, if already enabled on
-this device, can transfer the resulting list change. See [file formats](../src/favorites/climber-files.ts),
+Buddy List. List sync, if already enabled on this device, can transfer the resulting list change. See [file formats](../src/favorites/climber-files.ts),
 [file controls](../options/climber-files.ts), and [list policy](../src/background/climber-list-policy.ts).
 
 ## GitHub behavior and overwrite protection
@@ -267,28 +267,24 @@ this device, can transfer the resulting list change. See [file formats](../src/f
 | File / feature | Automatic behavior after device opt-in | Restore / reconciliation |
 | --- | --- | --- |
 | `settings.json` | Push portable settings plus custom sources/opacity | Explicit replacement of portable settings and included custom library; no automatic pull or per-key merge |
-| `favorite-climbers.json` | Push custom list | Explicit guarded replacement; no automatic pull or two-way list merge |
-| `ignored-climbers.json` | Two-way sync after setup | Review initial merge and conflicting changes; later three-way comparison propagates additions/removals |
+| `favorite-climbers.json` | Two-way sync after setup | Merge independent edits and review membership conflicts or remove-versus-edit changes |
+| `ignored-climbers.json` | Two-way sync after setup | Merge independent changes and review conflicting edits or membership |
 | `photo-library.json` | Push/merge catalog metadata and projects | Explicit restore preview; excludes original pixels, thumbnails and deletion URLs |
 | Saved ascent/report folders | Backup after saves when locally enabled | Separate archive workflow; never clicks Peakbagger Save |
 
-Settings/favorites retain trailing alarms and watchdogs, but remote replacement
+Settings retains its trailing alarm and watchdog, but remote replacement
 now compares the remote file with the current local signature and this device's
 last acknowledged baseline. A first-seen different file or a changed remote file
 pauses for explicit replacement review. Automatic work records a review-needed
 state. Malformed/newer remote files cannot be overwritten as if they were empty.
 Applying a settings restore acknowledges the restored text as the baseline, so
 the next backup replaces it without review even when the restored local copy
-cannot match it exactly; a remote change made after that read still pauses. A
-favorites restore adopts its text only while the local list still matches it.
-Either adoption is refused when the repository or connection changed after the
-restore read.
+cannot match it exactly. A remote change made after that read still pauses.
+Adoption is refused when the repository or connection changed after restore.
 
-Review is bound to the exact local/remote signatures and connection. The queue
-rereads the relevant remote file on Git ref conflict retries and rechecks
-connection/consent before advancing the branch. A stale approval cannot replace
-a newer remote version. Settings/favorites still use push plus explicit restore;
-these safeguards do not turn them into two-way sync.
+List sync keeps a separate common baseline and interrupted-upload journal for
+each list. The worker checks the connection and the reviewed local and remote
+snapshots before applying a replacement. See [Climber lists](climber-lists.md).
 
 For migration, connect the destination with automatic transfers off, restore the
 desired settings/lists, then choose which automatic transfers to enable locally.

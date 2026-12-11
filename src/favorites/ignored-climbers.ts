@@ -27,16 +27,17 @@ export interface IgnoredMembershipChanges {
 
 export type MergeChoice = 'device' | 'github';
 
-export interface MergeConflict {
+// Shared by every synced climber list; the entry type is the list's own.
+export interface MergeConflict<E extends { cid: number } = IgnoredClimberEntry> {
     cid: number;
-    base: IgnoredClimberEntry | null;
-    device: IgnoredClimberEntry | null;
-    github: IgnoredClimberEntry | null;
+    base: E | null;
+    device: E | null;
+    github: E | null;
 }
 
-export interface MergeListsResult {
-    entries: IgnoredClimberEntry[];
-    conflicts: MergeConflict[];
+export interface MergeListsResult<E extends { cid: number } = IgnoredClimberEntry> {
+    entries: E[];
+    conflicts: MergeConflict<E>[];
     overLimit: boolean;
 }
 
@@ -149,29 +150,39 @@ export const membershipChanges = (
 
 // Absence is a value in a three-way merge, so deletions propagate. Never use
 // wall-clock timestamps to resolve concurrent metadata changes.
-export const mergeLists = (
-    base: readonly IgnoredClimberEntry[],
-    local: readonly IgnoredClimberEntry[],
-    remote: readonly IgnoredClimberEntry[],
-    choices: Readonly<Record<number, MergeChoice>> = {},
-): MergeListsResult => {
+export const mergeClimberEntries = <E extends { cid: number }>(
+    limit: number,
+    identifyEntry: (entry: E | undefined) => string,
+    base: readonly E[],
+    local: readonly E[],
+    remote: readonly E[],
+    choices: Readonly<Record<number, MergeChoice>>,
+    resolveMetadata?: (device: E, github: E) => E,
+): MergeListsResult<E> => {
     const maps = [base, local, remote].map(entries => new Map(entries.map(entry => [entry.cid, entry])));
     const ids = new Set([...maps[0].keys(), ...maps[1].keys(), ...maps[2].keys()]);
-    const entries: IgnoredClimberEntry[] = [];
-    const conflicts: MergeConflict[] = [];
+    const entries: E[] = [];
+    const conflicts: MergeConflict<E>[] = [];
     for (const cid of ids) {
         const [b, l, r] = maps.map(map => map.get(cid));
-        const [bs, ls, rs] = [b, l, r].map(entrySignature);
-        let winner: IgnoredClimberEntry | undefined;
+        const [bs, ls, rs] = [b, l, r].map(identifyEntry);
+        let winner: E | undefined;
         if (ls === rs || rs === bs) winner = l;
         else if (ls === bs) winner = r;
+        else if (l && r && resolveMetadata) winner = resolveMetadata(l, r);
         else if (choices[cid] === 'device') winner = l;
         else if (choices[cid] === 'github') winner = r;
         else { conflicts.push({ cid, base: b || null, device: l || null, github: r || null }); continue; }
         if (winner) entries.push(winner);
     }
-    return { entries, conflicts, overLimit: entries.length > LIMIT };
+    return { entries, conflicts, overLimit: entries.length > limit };
 };
+export const mergeLists = (
+    base: readonly IgnoredClimberEntry[],
+    local: readonly IgnoredClimberEntry[],
+    remote: readonly IgnoredClimberEntry[],
+    choices: Readonly<Record<number, MergeChoice>> = {},
+): MergeListsResult => mergeClimberEntries(LIMIT, entrySignature, base, local, remote, choices);
 export const visibility = <T extends { climberId?: unknown }>(
     records: readonly T[],
     ignoredIds: ReadonlySet<number>,
