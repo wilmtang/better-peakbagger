@@ -120,6 +120,34 @@ test('Alberta point reads request only ownership class; BC never bypasses the op
     assert.equal((await layer.rightClick({...point, latitude: 51, longitude: -115}, context(), signal())).value, 'Crown land');
     await layer.rightClick({...point, latitude: 50, longitude: -123}, context(), signal()); assert.equal(calls, 1);
 });
+test('public-land point inspection respects tile and query cooldowns per provider', async () => {
+    const alberta = {...point, latitude: 51, longitude: -115};
+    const c = context();
+    const future = Date.now() + 120000;
+    let calls = 0;
+    const layer = new PublicLandLayer(async input => {
+        calls++;
+        return new URL(String(input)).hostname === 'geospatial.alberta.ca'
+            ? json({features: [{attributes: {crownclass: 'Provincial'}}]})
+            : new Response('', {status: 429, headers: {'retry-after': '120'}});
+    });
+    c.statuses.land = {partial: true, retryAt: 0, providerCooldowns: {us: future}};
+    await assert.rejects(layer.rightClick(point, c, signal()), ServiceBusyError);
+    c.statuses.land = {providerCooldowns: {ab: future}};
+    await assert.rejects(layer.rightClick(alberta, c, signal()), ServiceBusyError);
+    c.statuses.land = {retryAt: future};
+    await assert.rejects(layer.rightClick(point, c, signal()), ServiceBusyError);
+    assert.equal(calls, 0);
+    // A viewport-wide retry time can summarize just one affected provider.
+    c.statuses.land = {retryAt: future, providerCooldowns: {us: future}};
+    assert.equal((await layer.rightClick(alberta, c, signal())).value, 'Crown land');
+    c.statuses.land = {providerCooldowns: {us: Date.now() - 1}};
+    await assert.rejects(layer.rightClick(point, c, signal()), ServiceBusyError);
+    await assert.rejects(layer.rightClick(point, c, signal()), ServiceBusyError);
+    assert.equal(calls, 2, 'only the first US query reaches the rate-limited provider');
+    assert.equal((await layer.rightClick(alberta, c, signal())).value, 'Crown land');
+    assert.equal(calls, 3);
+});
 test('slope validates units/range and partial or malformed responses fail closed', async () => {
     for (const [value, expected] of [['0', '≈ 0.0°'], ['31.25', '≈ 31.3°'], ['NoData', 'Unavailable'], [91, 'Unavailable']]) {
         const layer = new SlopeLayer(async input => {

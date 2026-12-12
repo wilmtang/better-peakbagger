@@ -1704,12 +1704,16 @@ export const standaloneGpuSuite = defineDomSuite({
         async run(context) {
             const { page } = context;
             await prepare(context);
-            let requested = 0, successful = 0;
+            let requested = 0, successful = 0, queries = 0;
             let release = () => {};
             const holdLimit = new Promise<void>(resolve => { release = resolve; });
             const tile = await readFile(new URL('../../../scripts/showcase/terrain-basemap-tile.png', import.meta.url));
             const headers = { 'access-control-allow-origin': '*', 'cache-control': 'no-store' };
             await page.route('https://edits.nationalmap.gov/arcgis/rest/services/PAD-US/**', async route => {
+                if (new URL(route.request().url()).pathname.endsWith('/0/query')) {
+                    queries++;
+                    return route.fulfill({ headers, json: { features: [] } });
+                }
                 if (++requested === 1) {
                     await holdLimit;
                     await route.fulfill({ status: 429, body: '', headers: { ...headers, 'retry-after': '600', 'access-control-expose-headers': 'Retry-After' } });
@@ -1729,8 +1733,15 @@ export const standaloneGpuSuite = defineDomSuite({
                 release();
                 const status = page.locator('.bpb-layers-row[data-layer="land"] .bpb-layers-summary');
                 await status.filter({ hasText: 'Partly loaded' }).waitFor();
+                await layer.press('Escape');
+                const canvas = page.locator('canvas.maplibregl-canvas');
+                await canvas.click({ button: 'right', position: { x: 420, y: 150 } });
+                const row = page.locator('.point-rows > div').filter({ hasText: 'Public lands' });
+                await row.locator('dd').filter({ hasText: /Service busy|No mapped parcel|Unavailable/ }).waitFor();
+                assert.equal(queries, 0, 'inspecting a point cannot bypass the tile provider backoff');
+                assert.equal(await row.locator('dd').textContent(), 'Service busy');
                 const before = requested;
-                await loseGraphics(page.locator('canvas.maplibregl-canvas'));
+                await loseGraphics(canvas);
                 await page.getByText(/lost its WebGL connection/).waitFor();
                 await page.getByRole('button', { name: 'Retry map' }).press('Enter');
                 await overlays.click();

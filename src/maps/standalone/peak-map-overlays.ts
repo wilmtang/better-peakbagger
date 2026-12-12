@@ -21,7 +21,7 @@ import { WILDFIRE_LEGEND } from '../wildfire-core.ts';
 import type { createPeakMapRenderer } from './peak-map-renderer.ts';
 
 type LayerState = ReturnType<typeof Schema.mapOverlayState>;
-type OverlayStatus = LayerStatus & { metadataRetryAt?: number; loadedAt?: number; providerCooldowns?: Record<string, number> };
+type OverlayStatus = LayerStatus & { metadataRetryAt?: number; loadedAt?: number };
 
 export interface PeakOverlayView {
     state: LayerState;

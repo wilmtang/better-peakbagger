@@ -18,6 +18,7 @@ export interface InspectionPoint { latitude: number; longitude: number; x: numbe
 export interface LayerLegendEntry { label: string; color?: string; image?: string; value?: string; }
 export interface LayerStatus {
     legend?: string; legendEntries?: LayerLegendEntry[]; retryAt?: number; permission?: boolean;
+    providerCooldowns?: Record<string, number>;
     pending?: boolean; error?: boolean; partial?: boolean; saved?: boolean; overflow?: boolean;
     unavailable?: boolean; uncovered?: boolean; retry?: boolean; message?: string; count?: number;
     capturePending?: boolean; captureError?: boolean; analysisTime?: number; metadataError?: boolean; metadataPending?: boolean;
@@ -74,7 +75,7 @@ const unavailable = (detail: string): LayerReading => ({ value: 'Unavailable', d
 abstract class QueryLayer implements InspectableMapLayer {
     abstract readonly id: string;
     abstract readonly label: string;
-    private retryAt = 0;
+    private readonly retryAt = new Map<string, number>();
     private readonly timeoutMs: number;
     private readonly fetchImpl: typeof fetch;
     constructor(fetchImpl: typeof fetch, timeoutMs = 8000) { this.fetchImpl = fetchImpl; this.timeoutMs = timeoutMs; }
@@ -83,8 +84,13 @@ abstract class QueryLayer implements InspectableMapLayer {
         return !!state?.enabled && state.opacity > 0 && context.coverage[this.id] !== false && validPoint(point) && (this.id === 'snow' ? context.zoom : Math.round(context.zoom)) >= 8;
     }
     abstract rightClick(point: InspectionPoint, context: LayerInspectionContext, signal: AbortSignal): Promise<LayerReading>;
-    protected async json(url: URL, context: LayerInspectionContext, signal: AbortSignal, point: InspectionPoint): Promise<JsonRecord> {
-        if (Math.max(this.retryAt, context.statuses[this.id]?.retryAt || 0) > Date.now()) throw new ServiceBusyError();
+    protected async json(url: URL, context: LayerInspectionContext, signal: AbortSignal, point: InspectionPoint, provider?: 'us' | 'ab'): Promise<JsonRecord> {
+        const status = context.statuses[this.id], cooldowns = status?.providerCooldowns;
+        // A partial land layer can have no aggregate retry time. Conversely,
+        // a busy viewport can summarize only one of the two query services.
+        const tileRetry = provider && cooldowns && Object.keys(cooldowns).length ? cooldowns[provider] : status?.retryAt;
+        const key = provider ?? this.id;
+        if (Math.max(this.retryAt.get(key) ?? 0, tileRetry ?? 0) > Date.now()) throw new ServiceBusyError();
         if (!this.applicable(context, point)) throw new Error('Layer is not applicable');
         const deadline = requestDeadline.createRequestDeadline(this.timeoutMs);
         let rejectCancel: (reason: Error) => void = () => {};
@@ -101,7 +107,8 @@ abstract class QueryLayer implements InspectableMapLayer {
             response = received;
             signal.throwIfAborted();
             if (response.status === 429) {
-                this.retryAt = rateLimitError(this.label, response).retryAt || Date.now() + 300000;
+                const until = rateLimitError(this.label, response).retryAt || Date.now() + 300000;
+                this.retryAt.set(key, Math.max(this.retryAt.get(key) ?? 0, until));
                 throw new ServiceBusyError();
             }
             if (!response.ok || !/json|text\/plain/i.test(response.headers.get('content-type') || '')) throw new Error('Point data unavailable');
@@ -157,7 +164,7 @@ export class PublicLandLayer extends QueryLayer {
             for (const [key, value] of Object.entries({ geometry: `${point.longitude},${point.latitude}`, geometryType: 'esriGeometryPoint',
                 inSR: '4326', spatialRel: 'esriSpatialRelIntersects', where: `crownclass IN (${classes.map(([, owner]) => `'${owner}'`).join(',')})`,
                 outFields: 'crownclass', returnGeometry: 'false', resultRecordCount: '8', f: 'json' })) url.searchParams.set(key, value);
-            const data = await this.json(url, context, signal, point);
+            const data = await this.json(url, context, signal, point, 'ab');
             if (!Array.isArray(data.features) || data.features.length > 8) return unavailable('Alberta regional parcels · invalid parcel response');
             const owners = [...new Set(data.features.map(feature => record(record(feature).attributes).crownclass)
                 .filter(owner => classes.some(([, value]) => value === owner)))];
@@ -175,7 +182,7 @@ export class PublicLandLayer extends QueryLayer {
         for (const [key, value] of Object.entries({ geometry: `${point.longitude},${point.latitude}`, geometryType: 'esriGeometryPoint',
             inSR: '4326', spatialRel: 'esriSpatialRelIntersects', where: `Own_Type IN (${owners.map(owner => `'${owner}'`).join(',')})`, outFields: 'Own_Type,Mang_Name,Unit_Nm',
             returnGeometry: 'false', resultRecordCount: '8', f: 'json' })) url.searchParams.set(key, value);
-        const data = await this.json(url, context, signal, point);
+        const data = await this.json(url, context, signal, point, 'us');
         if (!Array.isArray(data.features) || data.features.length > 8) return unavailable('USGS PAD-US · invalid parcel response');
         const categories = new Set<string>(), names: string[] = [];
         for (const feature of data.features) {
