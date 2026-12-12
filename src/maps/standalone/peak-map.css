@@ -334,11 +334,18 @@ html[data-bpb-theme='dark'] .map-viewport { --map-ground: #354b3e; }
     .point-body { padding-inline: 14px; }
 }
 /* On short maps, shrink the sheet before the two control groups overlap. */
-@media (width < 760px) and (height < 430px) {
+@media (width < 760px) and (340px <= height < 430px) {
     .map-workspace.map-search-open:has(.map-navigation:not([hidden])) {
         grid-template-rows: minmax(max(140px, 5rem), 1fr) minmax(110px, min(48dvh, 25rem));
     }
     .map-workspace.map-search-open:has(.map-navigation:not([hidden])) .place-search-panel { block-size: auto; }
+}
+/* Below the combined minimum height, give search the whole workspace.
+   Keep the canvas mounted and its covered controls out of the tab order. */
+@media (width < 760px) and (height < 340px) {
+    .map-workspace.map-search-open { grid-template-rows: minmax(0, 1fr); }
+    .map-search-open .map-viewport { visibility: hidden; }
+    .map-search-open .place-search-panel { grid-area: 1 / 1; block-size: auto; border-radius: 0; }
 }
 .rail-compact { display: grid; grid-template-columns: minmax(0, 1fr) auto; min-height: 44px; align-items: center; gap: 8px; }
 .rail-compact p { color: var(--sub); font-size: .84rem; }

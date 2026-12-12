@@ -1028,6 +1028,55 @@ const graphicsActions = (narrow: boolean): DomCase => ({
     },
 });
 
+const searchPlacement = (field: Locator) => field.evaluate(input => {
+    const id = input.getAttribute('aria-activedescendant')!;
+    const title = document.getElementById(id)!.querySelector('strong')!.getBoundingClientRect();
+    const list = document.querySelector('.place-search-list')!.getBoundingClientRect();
+    const body = document.querySelector('.place-search-body')!.getBoundingClientRect();
+    const workspace = document.querySelector('.map-workspace')!.getBoundingClientRect();
+    const top = Math.max(0, workspace.top), bottom = Math.min(innerHeight, workspace.bottom);
+    const box = input.getBoundingClientRect();
+    return {
+        fieldVisible: box.top >= top - .5 && box.bottom <= bottom + .5,
+        titleVisible: title.top >= Math.max(list.top, body.top, top) - .5 && title.bottom <= Math.min(list.bottom, body.bottom, bottom) + .5,
+    };
+});
+
+const compactSearch: DomCase = {
+    name: 'keyboard search fits a very short window and returns focus to the map',
+    viewport: { width: 390, height: 230 },
+    async run(context) {
+        const { page } = context;
+        await prepare(context);
+        await context.open('/dist/map/peak-map.html');
+        await page.getByRole('button', { name: 'Load map' }).click();
+        await page.getByRole('link', { name: 'Esri', exact: true }).waitFor();
+        const trigger = page.getByRole('button', { name: 'Search places or coordinates' });
+        const field = page.getByRole('combobox', { name: 'Search places or coordinates' });
+        await trigger.focus();
+        const before = await trigger.boundingBox();
+        const scroll = () => page.evaluate(() => [scrollY, document.querySelector('.map-workspace')!.scrollTop]);
+        const initial = await scroll();
+        await page.keyboard.press('Enter');
+        await waitForCondition(() => field.evaluate(node => node === document.activeElement), { description: 'keyboard search field' });
+        await page.keyboard.type('Mount');
+        await page.getByRole('listbox', { name: 'Place suggestions' }).getByRole('option').nth(6).waitFor();
+        for (let i = 0; i < 7; i++) await page.keyboard.press('ArrowDown');
+        await afterRender(page);
+        const directory = process.env.BPB_VERIFY_ARTIFACTS;
+        if (directory) await page.screenshot({ path: join(directory, `${context.engine}-compact-search.png`) });
+        assert.deepEqual(await searchPlacement(field), { fieldVisible: true, titleVisible: true });
+        assert.deepEqual(await scroll(), initial);
+        await page.keyboard.press('Escape');
+        await page.keyboard.press('Escape');
+        await field.waitFor({ state: 'hidden' });
+        await afterRender(page);
+        assert.equal(await trigger.evaluate(node => node === document.activeElement), true);
+        assert.deepEqual(await trigger.boundingBox(), before);
+        assert.deepEqual(await scroll(), initial);
+    },
+};
+
 const visibleSearchOptions: DomCase = {
     name: 'search stays above the readout and keeps keyboard options visible in a short sheet',
     viewport: { width: 1280, height: 800 },
@@ -1075,13 +1124,7 @@ const visibleSearchOptions: DomCase = {
         const before = await scroll();
         for (let i = 0; i < 7; i++) await field.press('ArrowDown');
         await afterRender(page);
-        const placement = await field.evaluate(input => {
-            const id = input.getAttribute('aria-activedescendant')!;
-            const title = document.getElementById(id)!.querySelector('strong')!.getBoundingClientRect();
-            const list = document.querySelector('.place-search-list')!.getBoundingClientRect();
-            const body = document.querySelector('.place-search-body')!.getBoundingClientRect();
-            return { title: [title.top, title.bottom], visible: [Math.max(list.top, body.top), Math.min(list.bottom, body.bottom)] };
-        });
+        const placement = await searchPlacement(field);
         const buttonsOverlap = await page.evaluate(() => {
             const top = [...document.querySelectorAll('.map-top-controls button, .map-top-controls select')].map(node => node.getBoundingClientRect());
             const bottom = [...document.querySelectorAll('.map-navigation button')].map(node => node.getBoundingClientRect());
@@ -1090,8 +1133,7 @@ const visibleSearchOptions: DomCase = {
                 && Math.min(a.bottom, b.bottom) - Math.max(a.top, b.top) > .5));
         });
         await screenshot('short');
-        const titleVisible = placement.title[0] >= placement.visible[0] - .5 && placement.title[1] <= placement.visible[1] + .5;
-        assert.deepEqual({ titleVisible, searchAboveReadout: overlap }, { titleVisible: true, searchAboveReadout: true },
+        assert.deepEqual({ ...placement, searchAboveReadout: overlap }, { fieldVisible: true, titleVisible: true, searchAboveReadout: true },
             `search must paint on top and keep the keyboard option visible (${JSON.stringify(placement)})`);
         assert.deepEqual(await scroll(), before, 'arrow navigation scrolls only inside the search panel');
         assert.equal(await field.evaluate(node => node === document.activeElement), true);
@@ -1099,7 +1141,7 @@ const visibleSearchOptions: DomCase = {
     },
 };
 
-const outdoorSearchCases = [coldPlaceSearch, visibleSearchOptions, onlinePlaceSearch('desktop'), onlinePlaceSearch('narrow'),
+const outdoorSearchCases = [coldPlaceSearch, visibleSearchOptions, compactSearch, onlinePlaceSearch('desktop'), onlinePlaceSearch('narrow'),
     onlinePlaceSearch('enlarged'), ...placeServiceCases];
 
 export const standaloneGpuSuite = defineDomSuite({

@@ -236,7 +236,13 @@
     function closeSearch(restore: boolean) {
         if (!searchOpen) return;
         searchOpen = false; search.close();
-        if (restore) searchTrigger.focus({ preventScroll: true });
+        // In a very short window the trigger is hidden until the sheet closes.
+        if (restore) void tick().then(() => {
+            const active = document.activeElement;
+            if (!searchOpen && (!active || active === document.body || targets.contains('searchPanel', active))) {
+                searchTrigger.focus({ preventScroll: true });
+            }
+        });
     }
 
     function selectSearchHit(hit: PlaceHit) {
