@@ -9,7 +9,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { FixtureDom, builtBundle, evalBundle } from '../helpers/fixture-dom.mts';
-import { makeChromeStub, type PageChrome } from '../helpers/fixture-page.mts';
+import { makeChromeStub, waitFor, type PageChrome } from '../helpers/fixture-page.mts';
 
 const earlyThemeBundle = await builtBundle('content/theme-early.js');
 const STYLE_ID = 'bpb-site-dark';
@@ -65,6 +65,29 @@ test('the first theme bundle is a small synchronous dark fallback', async () => 
     );
     assert.equal(sheet(dom), null, 'the complete site sheet belongs to the second bundle');
     dom.window.close();
+});
+
+test('blocked localStorage access still allows early paint and synced theme changes', async () => {
+    const dom = new FixtureDom('<!DOCTYPE html><html><head></head><body></body></html>', {
+        url: 'https://www.peakbagger.com/', runScripts: 'outside-only',
+    });
+    try {
+        Object.defineProperty(dom.window, 'localStorage', {
+            configurable: true,
+            get() { throw new DOMException('Page storage blocked', 'SecurityError'); },
+        });
+        const system = dom.window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light';
+        const preferred = system === 'light' ? 'dark' : 'light';
+        const chrome = makeChromeStub({ bpbSettings: { theme: preferred } });
+        dom.window.chrome = chrome;
+        await evalBundle(dom.window, 'content/theme-early.js');
+        assert.equal(attr(dom), system);
+        await evalBundle(dom.window, 'content/theme.js');
+        await waitFor(dom, () => sheet(dom) && attr(dom) === preferred);
+        assert.equal(dom.window.document.getElementById(FALLBACK_STYLE_ID), null);
+        await chrome.storage.sync.set({ bpbSettings: { theme: system } });
+        await waitFor(dom, () => attr(dom) === system);
+    } finally { dom.window.close(); }
 });
 
 test('theme=dark sets the attribute AND injects the dark stylesheet', async () => {

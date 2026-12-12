@@ -39,9 +39,11 @@ html[data-bpb-theme="dark"] body {
 }
 `;
 
-export const readThemeMirror = (storage: ThemeMirrorStorage | null | undefined): string | null => {
+export const readThemeMirror = (storage?: ThemeMirrorStorage | null): string | null => {
     try {
-        return storage?.getItem(THEME_CACHE_KEY) ?? null;
+        // Accessing the storage property itself can throw before getItem runs.
+        const mirror = storage === undefined ? globalThis.localStorage : storage;
+        return mirror?.getItem(THEME_CACHE_KEY) ?? null;
     } catch {
         return null;
     }
@@ -50,7 +52,7 @@ export const readThemeMirror = (storage: ThemeMirrorStorage | null | undefined):
 export const applyEarlyTheme = ({
     document,
     resolveTheme,
-    storage = globalThis.localStorage,
+    storage,
 }: EarlyThemeOptions = {}): string | null => {
     const root = document?.documentElement;
     if (!document || !root || typeof resolveTheme !== 'function') return null;

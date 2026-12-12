@@ -70,7 +70,7 @@ const finishTheme = (theme: string) => {
 // sync read succeeds. A fail-soft defaults snapshot must never overwrite an
 // explicit mirror: that would turn a transient storage failure into a visible
 // theme change on the next navigation.
-let pref = S.clean({ theme: readThemeMirror(localStorage) }).theme;
+let pref = S.clean({ theme: readThemeMirror() }).theme;
 const apply = () => {
     finishTheme(S.resolveTheme(pref));
     try { localStorage.setItem(THEME_CACHE_KEY, pref); } catch { /* storage blocked */ }
