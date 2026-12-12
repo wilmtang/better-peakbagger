@@ -182,3 +182,12 @@ test('a block known at load, missing APIs and throwing reads', async () => {
     assert.equal(late.listeners.size, 0, 'a query answered after dispose adds no listener');
     assert.deepEqual(late.changes, []);
 });
+
+test('a block discovered by the first permission query drops an already pending fix', async () => {
+    const { calls, changes, location, position } = fakes({ permission: 'denied' });
+    assert.equal(location.request(), true, 'the permission query has not answered yet');
+    await settle();
+    assert.equal(location.state, 'denied');
+    calls[0]!.success(position(1, 1));
+    assert.deepEqual(changes, [['locating', null], ['denied', null]]);
+});

@@ -423,9 +423,7 @@ const startLocation = createStartLocation({
         if (start && lifecycle.state !== 'active') return;
         // A fix or a block removes the button, so focus would fall to the page:
         // hand it to Load map unless the user has already moved on.
-        const active = document.activeElement;
-        const handOff = (next === 'located' || next === 'denied')
-            && (!active || active === document.body || focus.contains('useLocation', active));
+        const handOff = (next === 'located' || next === 'denied') && focus.is('useLocation', document.activeElement);
         state.location = next;
         if (start) applyLocationStart(start);
         render();
@@ -529,7 +527,7 @@ function openNamedPlace(place: NamedPlace, peak: MapPeak | null) {
         userCamera = true; state.start = named.point; state.startSource = 'custom';
         if (state.webgl === 'starting') centerSelectionOnReady = true;
         if (state.authorized && state.webgl !== 'ready') { recoveryCamera = null; fallbackCamera(named.point); }
-    }
+    } else if (!state.authorized) startLocation.cancel();
     renderer?.setPeaks(state.peaks, peak?.id ?? null, state.status === 'ready');
     renderer?.namedPlace(named, true);
     if (view && live.isCurrent(view) && state.status === 'ready') updateNearbySummit();

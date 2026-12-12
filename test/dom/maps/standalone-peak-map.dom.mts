@@ -232,7 +232,7 @@ const realLocation: DomCase = {
         await context.open('/dist/map/peak-map.html');
         const before = await loadMapBox(context);
         assert.equal(await page.locator('.map-start-card h2').textContent(), 'Mount Rainier', 'a granted permission alone reads nothing');
-        await page.getByRole('button', { name: 'Use my location' }).click();
+        await page.getByRole('button', { name: 'Use my location' }).press('Enter');
         await page.getByText('Starting near your location').waitFor();
         assert.equal(await page.locator('.map-start-card h2').textContent(), 'Near your location');
         assert.doesNotMatch(await page.locator('.map-start-card').innerText(), /°/, 'the start is an area, never coordinates');
@@ -420,6 +420,7 @@ const locationBlocked: DomCase = {
         const before = await loadMapBox(context);
         await page.getByText('Location is blocked for this page').waitFor();
         assert.equal(await page.getByRole('button', { name: 'Use my location' }).count(), 0);
+        assert.equal(await page.evaluate(() => document.activeElement === document.body), true, 'the initial permission check does not move focus');
         await page.evaluate(() => window.bpbLocation.permission('prompt'));
         const use = page.getByRole('button', { name: 'Use my location' });
         await use.focus();
@@ -1242,24 +1243,31 @@ export const standaloneGpuSuite = defineDomSuite({
                 { description: 'focus on the Peaks in view button after Zoom to peaks' });
         },
     }, {
-        name: 'a place beyond map coverage leaves the start card on the current start',
+        name: 'a place beyond map coverage keeps its details and leaves the current start',
         viewport: { width: 1280, height: 800 },
         async run(context) {
             const { page } = context;
             await prepare(context, false, placeSearchEndpoint);
+            await stubLocation(context, 'prompt');
             await page.route(placeSearchEndpoint, route => route.fulfill({
                 headers: { 'access-control-allow-origin': '*', 'content-type': 'application/json' },
                 json: { version: 1, dataset: '2026-11-29', truncated: false, results: [
                     { id: 77, name: 'Polar Fixture Lake', kind: 'lake', latitude: 87, longitude: 10, match: 0 }] },
             }));
             await context.open('/dist/map/peak-map.html');
+            await page.getByRole('button', { name: 'Use my location' }).click();
+            await page.getByText('Finding your location…').waitFor();
             await page.getByRole('button', { name: 'Search places or coordinates' }).click();
             const field = page.getByRole('combobox', { name: 'Search places or coordinates' });
             await field.fill('Polar Fixture Lake');
             await page.getByRole('button', { name: 'Search online' }).click();
             await page.getByRole('option', { name: /^Polar Fixture Lake/ }).click();
-            await page.getByRole('heading', { name: 'Polar Fixture Lake', exact: true }).waitFor();
+            const place = page.getByRole('heading', { name: 'Polar Fixture Lake', exact: true });
+            await place.waitFor();
             await page.getByText(/Outside map coverage/).waitFor();
+            await page.evaluate(() => window.bpbLocation.resolve(0, 39.1, -106.4));
+            await afterRender(page);
+            assert.equal(await place.isVisible(), true, 'a late location fix does not replace the selected place');
             assert.equal(await page.locator('.map-start-card h2').textContent(), 'Mount Rainier');
         },
     }, {

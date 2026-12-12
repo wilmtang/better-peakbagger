@@ -44,7 +44,7 @@ export function createStartLocation({ geolocation, permissions, onChange }: Star
             if (disposed) return;
             status = result;
             result.addEventListener('change', permissionChanged);
-            if (blocked()) set('denied');
+            permissionChanged();
         }, () => {});
     }
     return {
