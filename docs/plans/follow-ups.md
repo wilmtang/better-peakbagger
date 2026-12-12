@@ -9,7 +9,7 @@ decision or verification is complete.
 ### December 12 codebase audit
 
 The [first pass](https://github.com/wilmtang/better-peakbagger/blob/518be4135532c47bd45df666b1aad3e91ea52a39/docs/plans/codebase-audit-2026-12-12.md)
-and [second pass](README.md#completed-plans) record the completed checks.
+and [second pass](https://github.com/wilmtang/better-peakbagger/blob/d97b0bb2a21ee73caa6b02ca2dfc994728c728d9/docs/plans/codebase-audit-follow-up-2026-12-12.md) record the completed checks.
 
 - Confirm the all-years Peakbagger owner list and empty-table markup on a
   live page before relying on automatic backup cleanup. Unknown structures

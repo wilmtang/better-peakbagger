@@ -353,6 +353,6 @@ Optional follow-ups: the eight repeated route-handler lookups in
 lines), but that changes how inherited names such as `constructor` resolve,
 so it needs its own commit.
 
-The second [December 12 audit](README.md#completed-plans) closed the six
+The second [December 12 audit](https://github.com/wilmtang/better-peakbagger/blob/d97b0bb2a21ee73caa6b02ca2dfc994728c728d9/docs/plans/codebase-audit-follow-up-2026-12-12.md) closed the six
 reproducible cases and the intermittent Firefox editor case still outstanding
 from the December 1 rerun of the phase 2 baseline.

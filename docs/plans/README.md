@@ -66,6 +66,10 @@ execution records, never the source of truth for shipped code.
 Historical weather records are consolidated in the
 [weather closure ledger](../weather.md#audit-closure-ledger).
 
+- [Second codebase audit and follow-up review, 2026-12-12](https://github.com/wilmtang/better-peakbagger/blob/d97b0bb2a21ee73caa6b02ca2dfc994728c728d9/docs/plans/codebase-audit-follow-up-2026-12-12.md)
+  — Closed the remaining December 1 verifier cases. Covers backup consent,
+  map handoffs, Garmin capacity, weather, terrain storage, dark navigation,
+  browser recovery tests and [remaining checks](follow-ups.md#december-12-codebase-audit).
 - [Codebase audit and remediation, 2026-12-12](https://github.com/wilmtang/better-peakbagger/blob/518be4135532c47bd45df666b1aad3e91ea52a39/docs/plans/codebase-audit-2026-12-12.md)
   — Draft recovery, owner-list cleanup, capture, Garmin intake, photo backup
   and selection, map coverage, text reads, settings files and theme startup.
