@@ -72,8 +72,12 @@ export interface VerifyPeakWeatherOptions {
 // than launch a second browser or substitute a content-script-only demo.
 export async function verifyPeakWeatherCases({
     origin, evaluate, navigate, click, press, clickPoint, resize, screenshot, screenshotPage,
-    setSettings, wait, setMode, release, evidence, metadataEvidence, networkErrors, live, firefoxMode,
+    setSettings: writeSettings, wait, setMode, release, evidence, metadataEvidence, networkErrors, live, firefoxMode,
 }: VerifyPeakWeatherOptions) {
+    // The cloud card has its own pressure-level requests, without a surface
+    // temperature or precipitation series. Keep these fixtures and request
+    // counts specific to the weather card, including after settings resets.
+    const setSettings = (values: Record<string, unknown>) => writeSettings({ ...values, showSummitCloud: false });
     const output = process.env.BPB_VERIFY_WEATHER_SCREENSHOT_DIR;
     if (output) await mkdir(output, { recursive: true });
     const card = '#bpb-peak-weather';
@@ -115,7 +119,8 @@ export async function verifyPeakWeatherCases({
             rowAlignment,
             summaryHeight: cardEl.querySelector('.bpb-week-days')!.getBoundingClientRect().top - r.top,
             belowMap: !m || r.top >= m.bottom, nativeAlign: right.getAttribute('align'),
-            groupedWithMap: !frame || frame.closest('tr')!.nextElementSibling === cardEl.closest('tr'),
+            groupedWithMap: !frame || (frame.closest('tr')!.nextElementSibling?.id === 'bpb-peak-sun-row'
+                && frame.closest('tr')!.nextElementSibling!.nextElementSibling === cardEl.closest('tr')),
             legendBeforeSun: !frame || [...frame.closest('td')!.querySelectorAll('a')].filter(link => /Full Screen Map/.test(link.textContent ?? ''))
                 .every(link => link.getBoundingClientRect().bottom <= document.querySelector('.bpb-sun-calculator')!.getBoundingClientRect().top),
             overflow: [...cardEl.querySelectorAll('select, .bpb-week-models, .bpb-week-map-hint, summary, button, header, footer, .bpb-week-range, .bpb-week-help, .bpb-week-accuracy:not([hidden]), .bpb-week-source[open] p, .bpb-week-tabs, .bpb-week-chart:not([hidden]), .bpb-week-conditions:not([hidden])')].filter(node => {
@@ -528,7 +533,8 @@ export async function verifyPeakWeatherCases({
     await wait(() => document.querySelectorAll('.bpb-week-day').length === 16, 'held weather response settles');
     assert.ok(evidence.every(request => request.host === 'api.open-meteo.com'
         && typeof request.model === 'string'
-        && ['best_match', 'best_match,gfs_global', 'gfs_global,best_match', 'gfs_global', 'gfs_global,gfs_hrrr', 'icon_global,gfs_hrrr', 'icon_global,gfs_global', 'meteofrance_arpege_world,gfs_global'].includes(request.model)));
+        && ['best_match', 'best_match,gfs_global', 'gfs_global,best_match', 'gfs_global', 'gfs_global,gfs_hrrr', 'icon_global,gfs_hrrr', 'icon_global,gfs_global', 'meteofrance_arpege_world,gfs_global'].includes(request.model)),
+    `Unexpected forecast providers or models: ${JSON.stringify([...new Set(evidence.map(request => `${request.host}/${request.model}`))])}`);
     assert.ok(metadataEvidence.every(request => {
         const entry = request as { host?: string; query?: unknown };
         return entry.host === 'api.open-meteo.com' && !entry.query;

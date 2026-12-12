@@ -9,6 +9,10 @@ import { waitForCondition } from './browser-verification-fixtures.mts';
 interface LocationFrame {
     scroll: number;
     days: number;
+    busy: boolean;
+    overview: number;
+    status: number;
+    sub: number;
 }
 
 declare global {
@@ -45,10 +49,18 @@ export async function verifyWeatherLocation({ evaluate, click, clickPoint, press
     const measurements = [];
     const wrapping = await evaluate(() => {
         const card = document.getElementById('bpb-peak-weather')!, header = card.querySelector('header')!;
-        const title = header.querySelector('h2')!.lastChild!, location = card.querySelector('.bpb-week-location-name')!;
+        const title = header.querySelector('.bpb-peak-card-toggle .bpb-peak-card-title')?.lastChild;
+        if (!title || title.nodeType !== 3) throw new Error('Missing weather disclosure title text');
+        const toolbar = card.querySelector('.bpb-peak-card-toolbar')!;
+        const location = card.querySelector('.bpb-week-location-name')!;
         const reset = card.querySelector<HTMLButtonElement>('.bpb-week-location-reset')!;
+        const refresh = card.querySelector('.bpb-week-refresh')!;
+        const actions = toolbar.querySelector('.bpb-week-actions')!;
+        if (!toolbar.querySelector('.bpb-week-heading')?.contains(location) || !actions.contains(reset) || !actions.contains(refresh)) {
+            throw new Error('Expected the location and both weather actions in the weather toolbar');
+        }
         const previous = { style: card.style.cssText, title: title.textContent, location: location.textContent, disabled: reset.disabled };
-        const failures: { width: number; heights: number[] }[] = [];
+        const failures: { width: number; heights: number[][] }[] = [];
         const actionMismatches: { width: number; label: string; reset: number; refresh: number }[] = [];
         try {
             card.style.maxWidth = 'none'; card.style.minWidth = '0';
@@ -56,35 +68,51 @@ export async function verifyWeatherLocation({ evaluate, click, clickPoint, press
                 card.style.width = `${width}px`;
                 const heights = ['Summit weather', 'Location weather'].map((label, index) => {
                     title.textContent = label; location.textContent = index ? '35.3946, 139.0917' : 'At the summit'; reset.disabled = !index;
-                    const refresh = card.querySelector('.bpb-week-refresh')!;
                     if (Math.abs(reset.getBoundingClientRect().height - refresh.getBoundingClientRect().height) > 1) {
                         actionMismatches.push({ width, label, reset: reset.getBoundingClientRect().height, refresh: refresh.getBoundingClientRect().height });
                     }
-                    return header.getBoundingClientRect().height;
+                    return [header, toolbar].map(node => node.getBoundingClientRect().height);
                 });
-                if (Math.abs(heights[0] - heights[1]) > 1) failures.push({ width, heights });
+                if (heights[0].some((height, i) => Math.abs(height - heights[1][i]) > 1)) failures.push({ width, heights });
             }
         } finally {
             card.style.cssText = previous.style; title.textContent = previous.title;
             location.textContent = previous.location; reset.disabled = previous.disabled;
         }
-        return { failures, actionMismatches, locationInHeader: header.contains(location) };
+        return { failures, actionMismatches };
     });
-    assert.equal(wrapping.locationInHeader, true, 'location belongs with the weather title');
-    assert.deepEqual(wrapping.actionMismatches, [], 'weather header actions share the same height');
-    assert.deepEqual(wrapping.failures, [], 'location changes must not add a header row at intermediate card widths');
+    assert.deepEqual(wrapping.actionMismatches, [], 'weather toolbar actions share the same height');
+    assert.deepEqual(wrapping.failures, [], 'location changes must not resize the header or toolbar at intermediate widths');
+    const mapPoint = async (offset: number) => {
+        await evaluate(() => document.getElementById('Gmap')!.scrollIntoView({ block: 'center', behavior: 'instant' }));
+        let previous = '';
+        const result = await waitForCondition(() => evaluate((dx: number) => {
+            const frame = document.querySelector<HTMLIFrameElement>('#Gmap')!;
+            const map = (frame.contentWindow as unknown as { mapsPlaceholder?: {
+                getContainer(): HTMLElement; mouseEventToLatLng?: unknown;
+            } }).mapsPlaceholder;
+            const rect = frame.getBoundingClientRect();
+            const layers = document.querySelector<HTMLElement>('.bpb-map-layers');
+            const ready = !!(map?.mouseEventToLatLng && layers?.style.left && !layers.hidden && document.getElementById('bpb-peak-weather-menu'));
+            const x = Math.round(rect.left + rect.width * .4 + dx), y = Math.round(rect.top + rect.height * .55);
+            const hit = frame.contentDocument?.elementFromPoint(x - rect.left - frame.clientLeft, y - rect.top - frame.clientTop);
+            const usable = ready && document.elementFromPoint(x, y) === frame && hit && map!.getContainer().contains(hit)
+                && !hit.closest('.leaflet-control, .leaflet-popup, a, button, input, textarea, select');
+            return { x, y, ready, usable, hit: hit?.tagName, scroll: window.scrollY };
+        }, offset), { description: 'settled native map and unobstructed location', isReady: point => {
+            const key = JSON.stringify(point);
+            const settled = previous === key;
+            previous = key;
+            return point.usable && settled;
+        } });
+        return { x: result.x, y: result.y };
+    };
     for (const theme of ['light', 'dark']) {
         await setSettings({ theme, units: 'imperial' });
         await waitForCondition(() => evaluate(() => document.documentElement.getAttribute('data-bpb-theme')).then(value => value === theme), { description: 'weather theme ready' });
         for (const width of [1440, 375]) {
             await resize(width, 1100);
-            const pointer = await evaluate((offset: number) => {
-                const frame = document.getElementById('Gmap')!;
-                frame.scrollIntoView({ block: 'center', behavior: 'instant' });
-                const rect = frame.getBoundingClientRect();
-                // Stay clear of the native zoom and overlaid 3D toggle.
-                return { x: rect.right - 90 - offset, y: rect.bottom - 150 };
-            }, measurements.length * 8);
+            const pointer = await mapPoint(measurements.length * 8);
             const before = evidence.length;
             await evaluate(() => {
                 window.__bpbMenuMessages = [];
@@ -94,10 +122,11 @@ export async function verifyWeatherLocation({ evaluate, click, clickPoint, press
             await clickPoint(pointer.x, pointer.y, 'right');
             try { await wait(() => !document.getElementById('bpb-peak-weather-menu')!.hidden, 'native map weather context menu'); }
             catch (error) {
-                const state = await evaluate(() => ({ messages: window.__bpbMenuMessages, mounted: !!document.querySelector('#bpb-map-viewport'),
+                const state = await evaluate(({ x, y }: { x: number; y: number }) => ({ messages: window.__bpbMenuMessages, mounted: !!document.querySelector('#bpb-map-viewport'),
+                    x, y, hit: document.elementFromPoint(x, y)?.tagName,
                     hidden: document.getElementById('bpb-peak-weather')!.hidden,
                     projection: typeof ((document.getElementById('Gmap') as HTMLIFrameElement).contentWindow as unknown as { mapsPlaceholder?: { mouseEventToLatLng?: unknown } } | null)?.mapsPlaceholder?.mouseEventToLatLng,
-                    frame: document.getElementById('Gmap')!.getBoundingClientRect().toJSON() }));
+                    frame: document.getElementById('Gmap')!.getBoundingClientRect().toJSON() }), pointer);
                 throw new Error(`${error instanceof Error ? error.message : String(error)}: ${JSON.stringify(state)}`);
             }
             assert.equal(evidence.length, before, 'opening a map menu sends no weather request');
@@ -133,7 +162,11 @@ export async function verifyWeatherLocation({ evaluate, click, clickPoint, press
                 const trace = window.__bpbLocationTrace;
                 const collect = () => {
                     if (trace.stopped) return;
-                    trace.frames.push({ scroll: window.scrollY, days: rect(document.querySelector('.bpb-week-days')!).top });
+                    trace.frames.push({ scroll: window.scrollY, days: rect(document.querySelector('.bpb-week-days')!).top,
+                        busy: document.getElementById('bpb-peak-weather')!.getAttribute('aria-busy') === 'true',
+                        overview: rect(document.querySelector('.bpb-week-overview')!).height,
+                        status: rect(document.querySelector('.bpb-week-status')!).height,
+                        sub: rect(document.querySelector('.bpb-week-sub')!).height });
                     requestAnimationFrame(collect);
                 };
                 requestAnimationFrame(collect);
@@ -143,6 +176,7 @@ export async function verifyWeatherLocation({ evaluate, click, clickPoint, press
             await wait(() => document.getElementById('bpb-peak-weather')!.getAttribute('aria-busy') === 'true', 'selected-location loading state');
             assert.equal(await evaluate(() => document.querySelector('.bpb-week-location-name')!.textContent), 'At the summit');
             assert.ok(await evaluate(() => document.querySelector('.bpb-week-status')!.textContent?.startsWith('Loading ')));
+            await wait(() => window.__bpbLocationTrace?.frames.some(frame => frame.busy), 'rendered pending location frame');
             setMode('complete'); release();
             await wait(() => document.getElementById('bpb-peak-weather')!.getAttribute('aria-busy') === 'false'
                 && document.querySelector('.bpb-week-location-name')!.textContent !== 'At the summit', 'selected location replaces summit weather');
@@ -151,7 +185,9 @@ export async function verifyWeatherLocation({ evaluate, click, clickPoint, press
                 window.__bpbLocationTrace!.stopped = true;
                 const frames = window.__bpbLocationTrace!.frames; delete window.__bpbLocationTrace; return frames;
             });
-            assert.ok(trace.every(frame => Math.abs(frame.scroll - original.scroll) <= 1 && Math.abs(frame.days - original.days) <= 1), `location load shifted the page: ${JSON.stringify({ original, trace })}`);
+            assert.ok(trace.some(frame => !frame.busy), 'the completed location must render');
+            const shifted = trace.find(frame => Math.abs(frame.scroll - original.scroll) > 1 || Math.abs(frame.days - original.days) > 1);
+            assert.ok(!shifted, `location load shifted the page: ${JSON.stringify({ original, first: trace[0], shifted })}`);
             const selected = await evaluate(() => ({ label: document.querySelector('.bpb-week-location-name')!.textContent ?? '',
                 elevation: document.querySelector('.bpb-week-models')!.textContent ?? '', enabled: !document.querySelector<HTMLButtonElement>('.bpb-week-location-reset')!.disabled }));
             assert.match(selected.label, /^46\.\d{4}, -121\.\d{4}$/); assert.equal(selected.enabled, true);
@@ -171,10 +207,7 @@ export async function verifyWeatherLocation({ evaluate, click, clickPoint, press
     }
     await setSettings({ theme: 'light', units: 'imperial' });
     await resize(375, 1100);
-    const point = await evaluate(() => {
-        const frame = document.getElementById('Gmap')!; frame.scrollIntoView({ block: 'center', behavior: 'instant' });
-        const rect = frame.getBoundingClientRect(); return { x: rect.right - 142, y: rect.bottom - 160 };
-    });
+    const point = await mapPoint(48);
     setMode('service-error');
     await clickPoint(point.x, point.y, 'right');
     await wait(() => !document.getElementById('bpb-peak-weather-menu')!.hidden, 'failed-location menu');
@@ -201,10 +234,7 @@ export async function verifyWeatherLocation({ evaluate, click, clickPoint, press
     await navigate(`${origin}/peak.aspx?pid=2296&week-weather=map&location-audit=initial`);
     await evaluate(() => document.getElementById('bpb-peak-weather')!.scrollIntoView({ block: 'start', behavior: 'instant' }));
     await wait(() => document.getElementById('bpb-peak-weather')!.getAttribute('aria-busy') === 'true', 'first summit request held');
-    const initialPoint = await evaluate(() => {
-        const frame = document.getElementById('Gmap')!; frame.scrollIntoView({ block: 'center', behavior: 'instant' });
-        const rect = frame.getBoundingClientRect(); return { x: rect.right - 151, y: rect.bottom - 169 };
-    });
+    const initialPoint = await mapPoint(64);
     await clickPoint(initialPoint.x, initialPoint.y, 'right');
     await wait(() => !document.getElementById('bpb-peak-weather-menu')!.hidden, 'point selected before first summit response');
     await click('#bpb-peak-weather-menu button');

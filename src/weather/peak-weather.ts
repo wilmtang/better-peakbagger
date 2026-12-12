@@ -100,6 +100,7 @@ export function mountPeakWeather(embedded?: WeatherHost) {
     periodTabs.append(...periodButtons);
     const range = element('p', { class: 'bpb-week-range' });
     const locationLabel = element('p', { class: 'bpb-week-sub' });
+    const locationText = createStableText(locationLabel);
     const accuracy = element('p', { class: 'bpb-week-accuracy', text: 'Forecasts may be inaccurate farther ahead and at mountain summits. Check a local mountain forecast before your climb.' });
     const status = element('p', { id: `${ID}-status`, class: 'bpb-week-status', role: 'status', 'aria-live': 'polite' });
     const statusText = createStableText(status);
@@ -255,7 +256,13 @@ export function mountPeakWeather(embedded?: WeatherHost) {
         const atSummit = isSummit(subject);
         updateHeaderLocation();
         updatesNote.textContent = `${atSummit ? 'Summit' : 'Selected location'} local time. Next updates are estimates. Provider-wide availability may vary between servers.`;
-        locationLabel.textContent = `${subject.elevation === null ? embedded ? 'Model terrain elevation' : 'Terrain elevation' : units.formatElevation(subject.elevation, unitSystem())} · ${interval}${zone.estimated ? ' · Estimated local time' : ''}`;
+        const elevationLabel = (elevation: number | null) => elevation === null
+            ? embedded ? 'Model terrain elevation' : 'Terrain elevation'
+            : units.formatElevation(elevation, unitSystem());
+        const suffix = ` · ${interval}${zone.estimated ? ' · Estimated local time' : ''}`;
+        // The map point label can wrap where the summit elevation fits.
+        if (!mapHint.hidden) locationText.reserve([elevationLabel(summit.elevation) + suffix, elevationLabel(null) + suffix]);
+        locationText.set(elevationLabel(subject.elevation) + suffix);
     };
     const updateLocationControls = () => {
         resetLocation.disabled = requestedSubject === summit && (pending || subject === summit);

@@ -435,12 +435,19 @@ async function runWeatherVerification() {
             const screenshotSession = await context.newCDPSession(page);
             resources.defer('weather screenshot session', () => screenshotSession.detach());
             if (!live) await context.route(providerPattern, async route => {
-                checkRequest(route.request().url(), Object.entries(await route.request().allHeaders()).map(([name, value]) => ({ name, value })));
-                if (mode === 'fire-live-probe' && new URL(route.request().url()).hostname === 'services3.arcgis.com') return route.continue();
-                if (mode === 'fire-loading' && new URL(route.request().url()).hostname === 'services3.arcgis.com' || mode === 'metadata-loading' && new URL(route.request().url()).pathname.startsWith('/data/')
-                || mode === 'elevation-loading' && new URL(route.request().url()).hostname === 'tiles.mapterhorn.com' || mode === 'loading' && (!snowMode || cardsMode || new URL(route.request().url()).hostname === 'wcc.sc.egov.usda.gov')) await new Promise<void>(resolve => held.push(resolve));
-                const reply = replyFor(route.request().url());
-                await route.fulfill({ status: reply.status, body: reply.body, headers: { 'content-type': reply.contentType || 'application/json', 'access-control-allow-origin': '*', 'access-control-expose-headers': 'retry-after', ...reply.headers } });
+                // A rejected Playwright route handler otherwise escapes the
+                // verifier before its browser and temporary profile teardown.
+                try {
+                    checkRequest(route.request().url(), Object.entries(await route.request().allHeaders()).map(([name, value]) => ({ name, value })));
+                    if (mode === 'fire-live-probe' && new URL(route.request().url()).hostname === 'services3.arcgis.com') return route.continue();
+                    if (mode === 'fire-loading' && new URL(route.request().url()).hostname === 'services3.arcgis.com' || mode === 'metadata-loading' && new URL(route.request().url()).pathname.startsWith('/data/')
+                    || mode === 'elevation-loading' && new URL(route.request().url()).hostname === 'tiles.mapterhorn.com' || mode === 'loading' && (!snowMode || cardsMode || new URL(route.request().url()).hostname === 'wcc.sc.egov.usda.gov')) await new Promise<void>(resolve => held.push(resolve));
+                    const reply = replyFor(route.request().url());
+                    await route.fulfill({ status: reply.status, body: reply.body, headers: { 'content-type': reply.contentType || 'application/json', 'access-control-allow-origin': '*', 'access-control-expose-headers': 'retry-after', ...reply.headers } });
+                } catch (error) {
+                    networkErrors.push(error instanceof Error ? error.message : String(error));
+                    await route.abort().catch(() => {});
+                }
             });
             else page.on('request', request => {
                 if (/^https:\/\/(api|archive-api|historical-forecast-api|air-quality-api)\.open-meteo\.com\//.test(request.url()) && request.method() === 'GET') {
@@ -996,6 +1003,7 @@ async function runWeatherVerification() {
                 summary = { browser: firefoxMode ? 'firefox' : 'chromium', version, hidden: true, viewports: [375, 681, 768, 1440], themes: ['light', 'dark'], fixtures: ['local-model-memory', 'model-refresh-layout', 'negative-temperature', 'archive-day-navigation', 'gpx-container-reflow', 'hourly-conditions', 'conditions-without-model-field', 'gpx-hover-selection-cursor', 'no-gpx', 'no-map', 'long-report', 'divider-resize', 'loading', 'long-model', 'partial', 'rate-limit', 'invalid', 'challenge-navigation'], requests: evidence, profile: temporaryRoot };
             }
         }
+        assert.deepEqual(networkErrors, []);
     } catch (error) {
         primaryError = error;
         await retainBrowserFailure(failureEvidence);

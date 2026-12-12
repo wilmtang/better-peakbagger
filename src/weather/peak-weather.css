@@ -136,6 +136,10 @@
 }
 @container bpb-week (max-width: 620px) {
     #bpb-peak-weather .bpb-week-overview { grid-template-columns: minmax(0, 1fr); gap: 8px; }
+    /* Keep all three periods together when their labels fit. At larger
+       text sizes the buttons still wrap and retain their full height. */
+    #bpb-peak-weather[data-bpb-peak-card] .bpb-week-periods button { padding-inline: 3px; }
+    #bpb-peak-weather[data-bpb-peak-card] .bpb-week-sub { margin: 4px 0 0; }
 }
 @media (pointer: coarse) { :where(#bpb-peak-weather) :is(button, select) { min-height: 44px; } }
 
