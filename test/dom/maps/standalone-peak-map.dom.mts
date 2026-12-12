@@ -749,6 +749,25 @@ const coldPlaceSearch: DomCase = {
         await field.press('Escape');
         assert.ok(await trigger.evaluate(node => node === document.activeElement));
         await trigger.click();
+        const compose = async (text: string) => field.evaluate((node, value) => {
+            const input = node as HTMLInputElement;
+            input.dispatchEvent(new CompositionEvent('compositionstart', { bubbles: true }));
+            input.value = value;
+            input.dispatchEvent(new InputEvent('input', { bubbles: true, inputType: 'insertCompositionText', data: value, isComposing: true }));
+        }, text);
+        await field.fill('');
+        await compose('珠穆朗玛峰');
+        assert.equal(await page.locator('.place-search-status').textContent(), '', 'unfinished text has no search verdict');
+        await field.dispatchEvent('compositionend');
+        await page.getByRole('option', { name: /^Mount Everest Mountain/ }).waitFor();
+        await field.press('ArrowDown');
+        assert.ok(await field.getAttribute('aria-activedescendant'));
+        await compose('Tahoma');
+        assert.equal(await field.getAttribute('aria-expanded'), 'false');
+        assert.equal(await field.getAttribute('aria-activedescendant'), null);
+        assert.equal(await options.count(), 0, 'the previous query has no selectable suggestions while composing');
+        await field.dispatchEvent('compositionend');
+        await page.getByRole('option', { name: /^Mount Rainier Mountain/ }).first().waitFor();
         await field.fill('珠穆朗玛峰');
         await page.getByRole('option', { name: /^Mount Everest Mountain/ }).waitFor();
         assert.equal(externalRequests, 0, 'cold bundled search must stay in the package');

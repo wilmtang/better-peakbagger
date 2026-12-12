@@ -48,8 +48,9 @@
     }));
 
     const results = $derived(view?.hits ?? []);
-    const listOpen = $derived(expanded && results.length > 0);
-    const feedback = $derived(view?.guidance ?? (
+    // Until composition ends the controller still describes the previous query.
+    const listOpen = $derived(!editing && expanded && results.length > 0);
+    const feedback = $derived(editing ? null : view?.guidance ?? (
         view?.online === 'pending' ? 'Searching for more places…'
             : view?.online === 'limited' ? 'Online search is busy.'
             : view?.online === 'failed' || view?.online === 'retired' ? 'Online search unavailable.'
@@ -217,7 +218,7 @@
                 </button>
             {/each}
         </div>
-        {#if view?.offerOnline}
+        {#if !editing && view?.offerOnline}
             <p class="place-search-consent">Sends typed names, and the map area when you search this area, to Better Peakbagger while this page is open.</p>
             <button type="button" class="map-button" onclick={event => {
                 if (!event.isTrusted) return;
@@ -227,7 +228,7 @@
         {:else if view?.consent}
             <div class="place-search-online">
                 <button type="button" class="map-button" onclick={() => { search.disable(); field.focus({ preventScroll: true }); }}>Turn off online search</button>
-                {#if view.online === 'failed' || view.online === 'limited' || recoveringFocus && view.online === 'pending'}
+                {#if !editing && (view.online === 'failed' || view.online === 'limited' || recoveringFocus && view.online === 'pending')}
                     <button type="button" class="map-button" aria-disabled={!view.canRetry} onclick={retry}>Retry</button>
                 {/if}
             </div>
