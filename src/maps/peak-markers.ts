@@ -182,13 +182,15 @@ const parseMarkerRows = (xmlText: unknown, hj: unknown, strict: boolean) => {
     for (const row of elements) {
         const id = parseIntegerParam(row.getAttribute('i'));
         const name = (row.getAttribute('n') || '').trim();
-        const lat = Number(row.getAttribute('a'));
-        const lon = Number(row.getAttribute('o'));
+        const latitude = row.getAttribute('a')?.trim();
+        const longitude = row.getAttribute('o')?.trim();
+        if (!latitude || !longitude) continue;
+        const lat = Number(latitude);
+        const lon = Number(longitude);
         const prominence = parseIntegerParam(row.getAttribute('r'));
         if (id === null || id === 0 || prominence === null || prominence < cutoff) continue;
         if (!name || name.length > 120 || /[\u0000-\u001f\u007f]/.test(name)) continue;
-        if (strict && (!row.getAttribute('a')?.trim() || !row.getAttribute('o')?.trim()
-            || /[\u0080-\u009f\u202a-\u202e\u2066-\u2069]/u.test(name))) continue;
+        if (strict && /[\u0080-\u009f\u202a-\u202e\u2066-\u2069]/u.test(name)) continue;
         if (!Number.isFinite(lat) || Math.abs(lat) > 85.0511287
                 || !Number.isFinite(lon) || Math.abs(lon) > 180) continue;
         rows.push({ prominence, peak: { id, name, lat, lon, state: stateFromClimbedFlag(row.getAttribute('c')) } });

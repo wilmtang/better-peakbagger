@@ -125,6 +125,19 @@ test('parsePeaks drops malformed rows and unparsable documents without throwing'
     assert.deepEqual(plain(peakMarkers.parsePeaks(null, 0)), []);
 });
 
+test('parsePeaks distinguishes missing or blank coordinates from genuine zeroes', () => {
+    const xml = '<ts>'
+        + '<t i="1" n="No latitude" o="12" r="10"/>'
+        + '<t i="2" n="No longitude" a="12" r="10"/>'
+        + '<t i="3" n="Blank latitude" a="  " o="12" r="10"/>'
+        + '<t i="4" n="Blank longitude" a="12" o="" r="10"/>'
+        + '<t i="5" n="Equator" a="0" o="12" r="10"/>'
+        + '<t i="6" n="Prime meridian" a="12" o="0" r="10"/>'
+        + '</ts>';
+    assert.deepEqual(plain(peakMarkers.parsePeaks(xml, 0).map(peak => [peak.id, peak.lat, peak.lon])),
+        [[5, 0, 12], [6, 12, 0]]);
+});
+
 test('parsePeaks caps oversized feeds keeping the most prominent peaks', () => {
     const rows = Array.from({ length: peakMarkers.MAX_PEAKS + 50 }, (_unused, index) =>
         `<t i="${index + 1}" n="Peak ${index + 1}" a="47.${String(index).padStart(3, '0')}" o="-121.5" c="0" r="${index}"/>`);
