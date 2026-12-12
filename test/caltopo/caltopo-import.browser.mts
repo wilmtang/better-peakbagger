@@ -26,6 +26,15 @@ test('CalTopo rejects wrong origins, saved maps, queries, and invalid payloads b
     }
 });
 
+test('CalTopo does not supply the GPX when opening the importer navigates to a saved map', async () => {
+    for (const navigate of ['/m/ABCD', '/map.html?id=ABCD']) {
+        const r = await run({ navigate });
+        assert.equal(r.handoffs, 0);
+        assert.equal(r.result.supplied, false);
+        assert.equal(r.result.code, 'wrong-page');
+    }
+});
+
 test('CalTopo refuses existing previews and ambiguous file controls', async () => {
     for (const options of [{ before: '<div class="yui-panel"><div class="hd">Import Data</div></div>' },
         { before: '<div class="yui-panel"><div class="hd">Importer</div></div>' }, { duplicate: true }]) {

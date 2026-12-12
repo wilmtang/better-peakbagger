@@ -38,9 +38,10 @@ export async function prepareGaiaImport(
         { ok: false, code, supplied, message }
     );
 
-    if (view.location.origin !== 'https://www.gaiagps.com' || view.location.pathname !== '/map/') {
-        return fail('wrong-page', 'Gaia did not stay on its map. Import this GPX manually.');
-    }
+    // A single-page navigation can replace the destination during either wait.
+    const onDestination = () => view.location.origin === 'https://www.gaiagps.com' && view.location.pathname === '/map/';
+    const wrongPage = () => fail('wrong-page', 'Gaia did not stay on its map. Import this GPX manually.');
+    if (!onDestination()) return wrongPage();
     if (typeof gpx !== 'string' || !/^peakbagger-[1-9]\d*\.gpx$/.test(filename || '')
         || new Blob([gpx]).size > 15 * 1024 * 1024) {
         return fail('invalid-payload', 'The GPX transfer is invalid or too large.');
@@ -63,6 +64,16 @@ export async function prepareGaiaImport(
         throw new Error(`Gaia did not show ${description} before the timeout.`);
     };
 
+    const checkDestination = () => {
+        if (!onDestination()) return wrongPage();
+        if (saves().length) {
+            return fail('existing-preview', 'This Gaia tab already has an import to review.');
+        }
+        if (globalThis.__bpbGaiaImportStarted) {
+            return fail('already-started', 'This Gaia tab already received an import attempt.');
+        }
+        return null;
+    };
     try {
         const imports = await wait(() => {
             const candidates = [...doc.querySelectorAll<HTMLButtonElement>('button[aria-label="Import Data"]')]
@@ -86,13 +97,9 @@ export async function prepareGaiaImport(
                 return fail('sign-in-required', 'Sign in to Gaia, then return here and try again.');
             }
         }
-        if (saves().length) {
-            return fail('existing-preview', 'This Gaia tab already has an import to review.');
-        }
-        if (globalThis.__bpbGaiaImportStarted) {
-            return fail('already-started', 'This Gaia tab already received an import attempt.');
-        }
-
+        if (!imports[0].isConnected) return fail('ambiguous-importer', 'Gaia’s import control changed.');
+        const beforeOpen = checkDestination();
+        if (beforeOpen) return beforeOpen;
         imports[0].click();
         const inputs = await wait(() => {
             const candidates = [...doc.querySelectorAll<HTMLInputElement>(
@@ -100,7 +107,9 @@ export async function prepareGaiaImport(
             )];
             return candidates.length ? candidates : null;
         }, 'its file importer');
-        if (inputs.length !== 1 || inputs[0].files?.length || inputs[0].disabled
+        const beforeSupply = checkDestination();
+        if (beforeSupply) return beforeSupply;
+        if (inputs.length !== 1 || !inputs[0].isConnected || inputs[0].files?.length || inputs[0].disabled
             || !inputs[0].accept.toLowerCase().split(',').map(value => value.trim()).includes('.gpx')) {
             return fail('ambiguous-input', 'Gaia’s file importer changed or already contains a file.');
         }

@@ -37,10 +37,11 @@ export async function prepareCaltopoImport(
     const fail = (code: string, message: string): CaltopoImportResult => (
         { ok: false, code, supplied, message }
     );
-    if (view.location.origin !== 'https://caltopo.com'
-        || view.location.pathname !== '/map.html' || view.location.search) {
-        return fail('wrong-page', 'CalTopo did not stay on its blank map. Import this GPX manually.');
-    }
+    // A single-page navigation can replace the destination during either wait.
+    const onDestination = () => view.location.origin === 'https://caltopo.com'
+        && view.location.pathname === '/map.html' && !view.location.search;
+    const wrongPage = () => fail('wrong-page', 'CalTopo did not stay on its blank map. Import this GPX manually.');
+    if (!onDestination()) return wrongPage();
     if (typeof gpx !== 'string' || !/^peakbagger-[1-9]\d*\.gpx$/.test(filename || '')
         || new Blob([gpx]).size > 15 * 1024 * 1024) {
         return fail('invalid-payload', 'The GPX transfer is invalid or exceeds the extension’s 15 MiB transfer limit.');
@@ -59,20 +60,28 @@ export async function prepareCaltopoImport(
         } while (Date.now() < deadline);
         throw new Error(`CalTopo did not show ${description} before the timeout.`);
     };
-    try {
-        if (panels('Importer').length || panels('Import Data').length) {
+    const checkDestination = (opened = false) => {
+        if (!onDestination()) return wrongPage();
+        if ((!opened && panels('Importer').length) || panels('Import Data').length) {
             return fail('existing-preview', 'This CalTopo tab already has an import to review.');
         }
         if (globalThis.__bpbCaltopoImportStarted) {
             return fail('already-started', 'This CalTopo tab already received an import attempt.');
         }
+        return null;
+    };
+    try {
+        const existing = checkDestination();
+        if (existing) return existing;
         const openers = await wait(() => {
             const found = [...doc.querySelectorAll<HTMLElement>('#page_left .action-button-js')].filter(element =>
                 visible(element) && element.textContent?.trim() === 'Import'
                 && element.querySelector('img[src="/static/images/import.svg"]'));
             return found.length ? found : null;
         }, 'its map Import control');
-        if (openers.length !== 1) return fail('ambiguous-importer', 'CalTopo’s importer changed or is unavailable.');
+        const beforeOpen = checkDestination();
+        if (beforeOpen) return beforeOpen;
+        if (openers.length !== 1 || !openers[0].isConnected) return fail('ambiguous-importer', 'CalTopo’s importer changed or is unavailable.');
         openers[0].click();
         const inputs = await wait(() => {
             const dialogs = panels('Importer');
@@ -80,7 +89,9 @@ export async function prepareCaltopoImport(
             const found = [...dialogs[0].querySelectorAll<HTMLInputElement>('input[type="file"]')];
             return found.length ? found : null;
         }, 'its import file control');
-        if (inputs.length !== 1 || inputs[0].id !== 'file' || inputs[0].disabled || inputs[0].files?.length) {
+        const beforeSupply = checkDestination(true);
+        if (beforeSupply) return beforeSupply;
+        if (inputs.length !== 1 || !inputs[0].isConnected || inputs[0].id !== 'file' || inputs[0].disabled || inputs[0].files?.length) {
             return fail('ambiguous-input', 'CalTopo’s file importer changed or already contains a file.');
         }
         globalThis.__bpbCaltopoImportStarted = true;

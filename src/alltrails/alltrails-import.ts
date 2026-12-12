@@ -40,10 +40,11 @@ export async function prepareAlltrailsImport(
         { ok: false, code, supplied, message }
     );
 
-    if (view.location.origin !== 'https://www.alltrails.com'
-        || view.location.pathname.replace(/\/+$/, '') !== '/explore/custom-routes/new') {
-        return fail('wrong-page', 'AllTrails did not stay on its custom route builder. Import this GPX manually.');
-    }
+    // A single-page navigation can replace the destination during either wait.
+    const onDestination = () => view.location.origin === 'https://www.alltrails.com'
+        && view.location.pathname.replace(/\/+$/, '') === '/explore/custom-routes/new';
+    const wrongPage = () => fail('wrong-page', 'AllTrails did not stay on its custom route builder. Import this GPX manually.');
+    if (!onDestination()) return wrongPage();
     if (typeof gpx !== 'string' || !/^peakbagger-[1-9]\d*\.gpx$/.test(filename || '')
         || new Blob([gpx]).size > 20_000_000) {
         return fail('invalid-payload', 'The GPX transfer is invalid or larger than AllTrails’ 20 MB limit.');
@@ -70,19 +71,26 @@ export async function prepareAlltrailsImport(
         throw new Error(`AllTrails did not show ${description} before the timeout.`);
     };
 
-    try {
-        if (uploadDialogs().length) {
+    const checkDestination = (opened = false) => {
+        if (!onDestination()) return wrongPage();
+        if (!opened && uploadDialogs().length) {
             return fail('existing-preview', 'This AllTrails tab already has an upload to review.');
         }
         if (globalThis.__bpbAlltrailsImportStarted) {
             return fail('already-started', 'This AllTrails tab already received an import attempt.');
         }
-
+        return null;
+    };
+    try {
+        const existing = checkDestination();
+        if (existing) return existing;
         const openers = await wait(() => {
             const candidates = exactButtons(doc, 'Upload a route');
             return candidates.length ? candidates : null;
         }, 'its Upload a route control');
-        if (openers.length !== 1 || openers[0].disabled) {
+        const beforeOpen = checkDestination();
+        if (beforeOpen) return beforeOpen;
+        if (openers.length !== 1 || !openers[0].isConnected || openers[0].disabled) {
             return fail('ambiguous-importer', 'AllTrails’ route uploader changed or is unavailable.');
         }
         const existingInputs = new Set(doc.querySelectorAll<HTMLInputElement>('input[type="file"]'));
@@ -101,7 +109,9 @@ export async function prepareAlltrailsImport(
             return files.length ? files : null;
         }, 'its route upload file control');
         const accepts = inputs[0]?.accept.toLowerCase().split(',').map(value => value.trim()) || [];
-        if (inputs.length !== 1 || inputs[0].files?.length || inputs[0].disabled || !accepts.includes('.gpx')) {
+        const beforeSupply = checkDestination(true);
+        if (beforeSupply) return beforeSupply;
+        if (uploadDialogs().length !== 1 || inputs.length !== 1 || !inputs[0].isConnected || inputs[0].files?.length || inputs[0].disabled || !accepts.includes('.gpx')) {
             return fail('ambiguous-input', 'AllTrails’ file uploader changed or already contains a file.');
         }
 

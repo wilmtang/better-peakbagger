@@ -10,13 +10,14 @@ import { prepareCaltopoImport } from '../../src/caltopo/caltopo-import.ts';
 
 export const GPX = '<gpx><trk><trkseg><trkpt lat="1" lon="2"/></trkseg></trk></gpx>';
 export const run = async ({ url = 'https://caltopo.com/map.html', before = '', duplicate = false,
-    ready = true, empty = false, gpx = GPX, filename = 'peakbagger-42.gpx', repeat = false } = {}) => {
+    navigate = '', ready = true, empty = false, gpx = GPX, filename = 'peakbagger-42.gpx', repeat = false } = {}) => {
     const dom = new FixtureDom(`<div id="page_left"><div class="action-button-js"><img src="/static/images/import.svg">Import</div></div>${before}`, {
         url,
     });
     const win = dom.window;
     let handoffs = 0, imports = 0, received: File | undefined;
     win.document.querySelector('.action-button-js').onclick = () => {
+        if (navigate) win.history.replaceState(null, '', navigate);
         const panel = win.document.createElement('div'); panel.className = 'yui-panel';
         panel.innerHTML = '<div class="hd">Importer</div><input id="file" type="file"><button>Import</button>';
         const input = panel.querySelector('input')!;
@@ -46,4 +47,3 @@ export const run = async ({ url = 'https://caltopo.com/map.html', before = '', d
     win.close();
     return { result, second, handoffs, imports, text };
 };
-

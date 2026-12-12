@@ -19,6 +19,7 @@ const run = async ({
     before = '',
     gpx = GPX,
     inputLabel = 'hidden file upload' as string | null,
+    navigate = '',
     delayedInput = false,
     inputDelayMs = 25,
     duplicateInput = false,
@@ -66,6 +67,7 @@ const run = async ({
         });
         win.document.body.append(dialog);
         const mount = () => {
+            if (navigate) win.history.replaceState(null, '', navigate);
             const parent = portal ? win.document.body : dialog;
             if (portal) input.className = portalClass;
             parent.append(input);
@@ -86,6 +88,13 @@ const run = async ({
     dom.window.close();
     return { result: structuredClone(result), uploadClicks, handoffs, receivedText };
 };
+
+test('AllTrails does not supply the GPX after a route change while waiting for the uploader', async () => {
+    const r = await run({ navigate: '/explore/custom-routes/saved', delayedInput: true, portal: true });
+    assert.equal(r.handoffs, 0);
+    assert.equal(r.result.supplied, false);
+    assert.equal(r.result.code, 'wrong-page');
+});
 
 test('AllTrails adapter supplies the exact GPX and leaves final Upload untouched', async () => {
     const { result, uploadClicks } = await run();
