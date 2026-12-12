@@ -1526,6 +1526,62 @@ const prepareMultiSummitRecovery = async (previewComplete = true) => {
     return { harness, apply, sender };
 };
 
+for (const [scenario, change] of Object.entries({
+    unrelated: { url: 'https://www.peakbagger.com/peak.aspx?pid=8' },
+    existing: { url: 'https://www.peakbagger.com/climber/ascentedit.aspx?pid=8&cid=77&aid=890' },
+    ambiguous: { url: 'https://www.peakbagger.com/climber/ascentedit.aspx?pid=8&cid=77&pid=9' },
+    navigating: { pendingUrl: 'https://www.peakbagger.com/climber/ascentedit.aspx?aid=890' },
+    hidden: { url: undefined },
+})) {
+    test(`summit advancement preserves a repurposed tab (${scenario}) and Review recovers the remaining summit`, async () => {
+        const { harness, apply, sender } = await prepareMultiSummitRecovery();
+        const waiting = Object.assign(required(harness.tabs.get(101)), change);
+        const before = structuredClone(waiting);
+        const result = await harness.send({
+            type: 'DRAFT_SAVE_CONFIRMED', aid: '800', jobId: apply.jobId,
+            pid: 7, cid: 77, tripId: '44', gpxVerified: true,
+        }, sender);
+        assert.equal(result.ok, true);
+        assert.deepEqual(harness.tabs.get(101), before, 'never navigate or activate the repurposed tab');
+        assert.match(result.message, /Show opened drafts/);
+        if (scenario === 'existing') {
+            const ready = await harness.send({ type: 'DRAFT_READY', pid: 8, cid: 77 }, { tab: { id: 101 } });
+            assert.equal(ready.action, 'ignore', 'an existing ascent must remain editable without draft filling');
+        }
+        required(harness.tabs.get(100)).url = 'https://www.peakbagger.com/climber/ascent.aspx?aid=800';
+        const review = await harness.send({ type: 'CAPTURE_OPEN_DRAFTS', tabId: 1, selectedIds: [7, 8] });
+        assert.deepEqual([...review.tabIds], [102]);
+        assert.deepEqual(harness.tabs.get(101), before);
+        const next = await harness.send({ type: 'DRAFT_READY', pid: 8, cid: 77 }, { tab: { id: 102 } });
+        assert.equal(next.action, 'apply');
+        assert.equal(required(next.fields.tripInfo).id, '44');
+        assert.equal(required(next.fields.tripInfo).sequence, 2);
+    });
+}
+
+test('a loading summit tab is not activated when its pending URL is unavailable', async () => {
+    const { harness, apply, sender } = await prepareMultiSummitRecovery();
+    const waiting = required(harness.tabs.get(101));
+    waiting.status = 'loading';
+    const result = await harness.send({
+        type: 'DRAFT_SAVE_CONFIRMED', aid: '800', jobId: apply.jobId,
+        pid: 7, cid: 77, tripId: '44', gpxVerified: true,
+    }, sender);
+    assert.equal(result.ok, true);
+    assert.equal(waiting.active, false);
+});
+
+test('an edit of an existing ascent cannot confirm a prepared new ascent', async () => {
+    const { harness, apply, sender } = await prepareMultiSummitRecovery();
+    required(harness.tabs.get(100)).url = 'https://www.peakbagger.com/climber/ascentedit.aspx?pid=7&cid=77&AID=800';
+    assert.equal((await harness.send({ type: 'DRAFT_SAVE_CONTEXT', aid: '800' }, sender)).action, 'ignore');
+    assert.equal((await harness.send({
+        type: 'DRAFT_SAVE_CONFIRMED', aid: '800', jobId: apply.jobId,
+        pid: 7, cid: 77, tripId: '44', gpxVerified: true,
+    }, sender)).ok, false);
+    assert.equal(required(harness.tabs.get(101)).active, false);
+});
+
 test('reviewing drafts after saved-ascent navigation never recreates the saved summit, including after worker restart', async () => {
     const { harness, apply, sender } = await prepareMultiSummitRecovery();
     assert.equal((await harness.send({

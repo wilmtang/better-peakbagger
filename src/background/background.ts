@@ -2501,12 +2501,13 @@ type DraftMap = Record<string, DraftRecord>;
         && (draft.previewStarted || draft.complete);
 
     const draftTabMatches = (tab: Tab | undefined, draft: DraftRecord) => {
-        if (!tab || typeof tab.url !== 'string') return false;
+        if (!tab || tab.pendingUrl || typeof tab.url !== 'string') return false;
         try {
             const url = new URL(tab.url);
             return isPeakbaggerSenderUrl(tab.url)
                 && url.protocol === 'https:'
-                && /\/climber\/ascentedit\.aspx$/i.test(url.pathname)
+                && /^\/climber\/ascentedit\.aspx$/i.test(url.pathname)
+                && url.searchParams.size === 2
                 && url.searchParams.get('pid') === String(draft.pid)
                 && url.searchParams.get('cid') === String(draft.cid);
         } catch {
@@ -2826,7 +2827,7 @@ type DraftMap = Record<string, DraftRecord>;
         return {
             tabId: sender.tab!.id as number,
             windowId: sender.tab!.windowId,
-            isEdit: url.searchParams.has('aid'),
+            isEdit: [...url.searchParams.keys()].some(key => key.toLowerCase() === 'aid'),
             pid: Number.isInteger(pid) ? pid : null,
             cid: cid || null
         };
@@ -3266,6 +3267,7 @@ type DraftMap = Record<string, DraftRecord>;
         const draft = drafts[tabId];
         if (!isFresh(draft)) return { action: 'ignore' };
         const page = uploadPageIdentity(sender);
+        if (page?.isEdit) return { action: 'ignore' };
         if (!page || !validateDraftPage(draft, page) || !validateDraftPage(draft, message)) {
             return { action: 'error', message: 'This Peakbagger page does not match its prepared ascent draft.' };
         }
@@ -3437,7 +3439,7 @@ type DraftMap = Record<string, DraftRecord>;
     const savedDraftContext = async (message: WorkerMessage, sender: Sender) => {
         const draft = (await readMap<DraftRecord>(DRAFTS_KEY))[sender.tab?.id as number];
         const page = uploadPageIdentity(sender);
-        if (!page || !isFresh(draft) || !validateDraftPage(draft, page)
+        if (!page || page.isEdit || !isFresh(draft) || !validateDraftPage(draft, page)
             || !draft.waitForSave || !draft.complete || draft.saved
             || !/^[1-9]\d*$/.test(String(message.aid)) || String(message.aid) === '1') return null;
         const job = (await readMap<CaptureJob>(JOBS_KEY))[draft.sourceTabId];
@@ -3482,13 +3484,21 @@ type DraftMap = Record<string, DraftRecord>;
             if (next) {
                 // The waiting form predates trip creation. Reload its native
                 // options and WebForms event validation before selecting the id.
+                const recovery = { ok: true, message: job.inboxActivityId
+                    ? 'Ascent checked. Return to the activity inbox to review the remaining drafts.'
+                    : job.provider === 'upload' ? 'Ascent checked. Review the remaining summits manually before continuing.'
+                        : 'Ascent checked. Return to the activity and choose Show opened drafts to continue.' };
                 try {
+                    // A retained tab id can now belong to an unrelated page.
+                    // A cross-site navigation can hide its pending URL.
+                    const tab = await ext.tabs.get(next.tabId);
+                    if (!draftTabMatches(tab, next) || tab.status === 'loading') return recovery;
                     await ext.tabs.update(next.tabId, {
                         url: `${PEAKBAGGER_ORIGIN}/climber/ascentedit.aspx?pid=${next.pid}&cid=${next.cid}`,
                         active: true,
                     });
                 }
-                catch { return { ok: true, message: 'Ascent checked. Reload the next summit tab to continue.' }; }
+                catch { return recovery; }
             } else {
                 await updateCaptureJobWithoutPayload(draft.sourceTabId, job.id, { phase: 'previewed' });
             }
