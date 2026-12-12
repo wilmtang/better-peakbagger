@@ -76,7 +76,9 @@ try {
     await page.goto(`chrome-extension://${id}/options/options.html#favorites`);
     await page.waitForFunction(() => document.querySelector('a[href="#favorites"][aria-current]')
         && document.querySelector('a[href="#beta"].nav-parent-active'));
-    assert.equal(await page.locator('#beta').evaluate(node => node.children[1].id), 'favorites', 'climber lists is not first under beta');
+    assert.equal(await page.locator('#beta > .subsection').first().getAttribute('id'), 'favorites',
+        'Climber lists must be the first subsection of Ascent beta filter');
+    assert.equal(await page.locator('#favorites .subsection-title').innerText(), 'Climber lists');
     for (const theme of ['light', 'dark']) {
         for (const [width, height] of [[1024,900], [390,844]]) {
             await page.setViewportSize({ width, height });
@@ -86,9 +88,12 @@ try {
                 return Math.abs(beta.getBoundingClientRect().top - content.getBoundingClientRect().top - 24) < 2;
             });
             await page.locator('html').evaluate((node, value) => { (node as HTMLElement).dataset.bpbTheme = value; }, theme);
+            await page.locator('#favorites').evaluate(node => node.scrollIntoView({ block: 'center', behavior: 'instant' }));
             const bounds = (await page.locator('#favorites .card').boundingBox())!;
             assert.ok(bounds.x >= 0 && bounds.x + bounds.width <= width + 1, 'climber list card overflowed');
-            assert.ok(await page.locator('#open-favorites').isVisible(), 'manager action is not visible');
+            const action = (await page.locator('#open-favorites').boundingBox())!;
+            assert.ok(action && action.y >= 0 && action.y + action.height <= height, 'manager action is not visible');
+            await page.locator('#open-favorites').click({ trial: true });
             await page.screenshot({ path: path.join(output, `climber-settings-${theme}-${width}.png`) });
         }
     }
