@@ -168,6 +168,32 @@ test('merge stops on divergent same-id edits and lets a newer tombstone prevent 
     assert.equal(deletion.ok, true);
     assert.deepEqual(deletion.payload.photos, []);
     assert.equal(deletion.payload.tombstones[0].localId, 'photo-1');
+
+    // Uploading the merged catalog records a base without mutating the local library.
+    const repeat = await Backup.mergePayloads(local, deletion.payload, { baseSignature: deletion.signature });
+    assert.equal(repeat.ok, true);
+    assert.deepEqual(repeat.payload.photos, []);
+    assert.equal(repeat.signature, deletion.signature);
+});
+
+test('the latest deletion wins in either order and a newer explicit restore still works', async () => {
+    const deleted = (deletedAt: string) => Backup.buildPayload({
+        bundles: [], tombstones: [{ localId: 'photo-1', deletedAt }], exportedAt: LATER,
+    });
+    for (const [left, right] of [[deleted(TIME), deleted(LATER)], [deleted(LATER), deleted(TIME)]]) {
+        const result = await Backup.mergePayloads(left, right);
+        assert.equal(result.ok, true);
+        assert.deepEqual(result.payload.tombstones, deleted(LATER).tombstones);
+    }
+    const baseSignature = await Backup.signature(deleted(TIME));
+    const tied = await Backup.mergePayloads(payload([bundle({ now: TIME })]), deleted(TIME), { baseSignature });
+    assert.equal(tied.ok, true);
+    assert.deepEqual(tied.payload.photos, []);
+    const restored = payload([bundle({ now: LATER })]);
+    assert.equal((await Backup.mergePayloads(restored, deleted(TIME))).ok, false);
+    const known = await Backup.mergePayloads(restored, deleted(TIME), { baseSignature });
+    assert.equal(known.ok, true);
+    assert.deepEqual(known.payload.photos, restored.photos);
 });
 
 test('restore can explicitly keep local versions while reporting every skipped conflict', async () => {

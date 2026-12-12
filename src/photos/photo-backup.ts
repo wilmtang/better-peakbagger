@@ -443,28 +443,18 @@ const mergePayloads = async (
         } else if (sameEntry(localEntry, remoteEntry)) {
             entry = localEntry;
             counts.unchanged++;
+        } else if (remoteEntry.kind === 'tombstone' && entryTime(remoteEntry) >= entryTime(localEntry)) {
+            // A backup can advance the base without applying remote deletions locally.
+            entry = remoteEntry;
+            counts.tombstoned++;
+        } else if (localEntry.kind === 'tombstone' && entryTime(localEntry) >= entryTime(remoteEntry)) {
+            entry = localEntry;
+            counts.tombstoned++;
         } else if (remoteIsBase) {
             entry = localEntry;
             counts.update++;
-        } else if (localEntry.kind === 'tombstone' || remoteEntry.kind === 'tombstone') {
-            const tombstone = localEntry.kind === 'tombstone' ? localEntry : remoteEntry;
-            const record = localEntry.kind === 'photo' ? localEntry : remoteEntry;
-            if (entryTime(tombstone) >= entryTime(record)) {
-                entry = tombstone;
-                counts.tombstoned++;
-            } else if (conflictPolicy === 'keep-local') {
-                entry = localEntry;
-                conflicts.push({ localId: id, local: localEntry, remote: remoteEntry });
-                counts.conflict++;
-            } else {
-                conflicts.push({ localId: id, local: localEntry, remote: remoteEntry });
-                counts.conflict++;
-            }
-        } else if (conflictPolicy === 'keep-local') {
-            entry = localEntry;
-            conflicts.push({ localId: id, local: localEntry, remote: remoteEntry });
-            counts.conflict++;
         } else {
+            if (conflictPolicy === 'keep-local') entry = localEntry;
             conflicts.push({ localId: id, local: localEntry, remote: remoteEntry });
             counts.conflict++;
         }
