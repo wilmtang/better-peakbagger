@@ -222,3 +222,33 @@ test('a fresh installation freezes local consent without publishing defaults to 
     assert.equal((await store.requireCurrent()).theme, 'dark');
     assert.equal((await store.requireCurrent()).autoSettingsBackup, false);
 });
+
+test('device-only changes leave empty and partially downloaded sync records untouched', async () => {
+    const area = makeArea();
+    const store = createSettingsStore({ area, localArea: makeArea() });
+    await store.migrate();
+    area.set = async () => assert.fail('device preferences must not publish portable defaults');
+    await store.applyPatch({ mapViewportWidth: 900 });
+    assert.equal((await store.requireCurrent()).mapViewportWidth, 900);
+    area.data[STORAGE_KEY] = { theme: 'dark' };
+    await store.applyPatch({ autoSettingsBackup: true });
+    assert.equal((await store.requireCurrent()).autoSettingsBackup, true);
+    assert.deepEqual(area.data[STORAGE_KEY], { theme: 'dark' });
+});
+
+test('another device removing legacy keys cannot turn missing choices into transfer consent', async () => {
+    const area = makeArea({ bpbSettings: {
+        autoSettingsBackup: false, autoPhotoLibraryBackup: false, autoFavoritesBackup: false,
+    } });
+    const connected = () => createSettingsStore({ area, localArea: makeArea({
+        bpbGithubAuth: { token: 'existing', repo: { name: 'backup' } },
+    }) });
+    const second = connected();
+    await connected().migrate();
+    assert.deepEqual(area.data[STORAGE_KEY], {});
+    assert.equal(await second.legacyFavoritesBackupEnabled(), false);
+    const migrated = await second.migrate();
+    assert.equal(migrated.autoSettingsBackup, false);
+    assert.equal(migrated.autoPhotoLibraryBackup, false);
+    assert.equal(migrated.autoFavoritesBackup, false);
+});

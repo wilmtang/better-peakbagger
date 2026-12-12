@@ -136,14 +136,15 @@ export const createSettingsStore = ({
         const installed = local[DEVICE_STORAGE_KEY];
         const device = installedDeviceSettings(installed);
         // An existing local connection preserves the old installation's choices.
-        // A fresh device cannot inherit automatic-transfer consent from sync.
+        // Another device may already have removed the legacy keys. A connection
+        // alone never establishes consent for a missing transfer preference.
         const connected = hasLegacyGithubConnection(local);
         const merged: Record<string, unknown> = { ...raw };
         const defaultsRecord = DEFAULTS as Record<string, unknown>;
         for (const key of Schema.DEVICE_KEYS) merged[key] = device
             ? device[key]
             : Schema.TRANSFER_KEYS.includes(key) && !connected ? defaultsRecord[key]
-                : raw[key] ?? (connected && key.startsWith('auto') && key !== 'autoGithubBackup' ? true : defaultsRecord[key]);
+                : raw[key] ?? defaultsRecord[key];
         for (const key of Schema.PERSONAL_KEYS) {
             if (!Object.hasOwn(raw, key) && local?.[key] !== undefined) merged[key] = local[key];
         }
@@ -167,15 +168,15 @@ export const createSettingsStore = ({
     const write = async (
         next: SettingsData,
         snapshot: SettingsSnapshot,
-        migration = false,
+        mode: 'device' | 'migration' | 'full' = 'full',
     ): Promise<SettingsData> => {
         if (!area || !localArea) throw unavailable();
         const nextRecord = next as Record<string, unknown>;
         const device = { schemaVersion: 1, settings: Object.fromEntries(Schema.DEVICE_KEYS.map(key => [key, nextRecord[key]])) };
         // Installation must not publish a new default-filled sync item before
         // the browser has downloaded this account's existing preferences.
-        const synced = Object.fromEntries(Object.entries(nextRecord).filter(([key, value]) => !Schema.DEVICE_KEYS.includes(key)
-            && (!migration || Object.hasOwn(snapshot.raw, key) || (Schema.PERSONAL_KEYS.includes(key) && value != null))));
+        const synced = mode === 'device' ? snapshot.raw : Object.fromEntries(Object.entries(nextRecord).filter(([key, value]) => !Schema.DEVICE_KEYS.includes(key)
+            && (mode !== 'migration' || Object.hasOwn(snapshot.raw, key) || (Schema.PERSONAL_KEYS.includes(key) && value != null))));
         const deviceChanged = !StorageValue.same(device, snapshot.installed);
         if (deviceChanged) await localArea.set({ [DEVICE_STORAGE_KEY]: device });
         try {
@@ -235,7 +236,9 @@ export const createSettingsStore = ({
             const updates = Object.fromEntries(Object.entries(proposed).filter(([key]) => !onlyIfUnset || currentRecord[key] == null));
             if (onlyIfUnset && !Object.keys(updates).length) return current;
             const next = clean({ ...currentRecord, ...updates });
-            await write(next, snapshot, migration);
+            // Local edits can race the initial download just like installation.
+            const deviceOnly = Object.keys(updates).every(key => Schema.DEVICE_KEYS.includes(key));
+            await write(next, snapshot, migration ? 'migration' : deviceOnly ? 'device' : 'full');
             return next;
         });
         mutationQueue = operation.catch(() => {});

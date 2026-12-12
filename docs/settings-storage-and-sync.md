@@ -14,13 +14,14 @@ records the schema 7 private parameter transfer and validation audit.
 
 - **71 portable preferences** live in `storage.sync.bpbSettings`, travel in
   settings JSON files, and can be backed up to GitHub's `settings.json`.
-- **Ten device settings** live in `storage.local.bpbDeviceSettings`. Map size,
+- **Eleven device settings** live in `storage.local.bpbDeviceSettings`. Map size,
   terrain cache budget, GitHub transfer choices and automatic Instagram loading stay on this installation;
   settings files and GitHub restores cannot enable them on another device.
 - **Weather, overlay and photo-tool preferences now travel with settings.**
   Their legacy local values migrate only when no synced choice exists.
 - **Automatic GitHub transfers start off on new installations.** Existing local
-  connections preserve their previous choices. Settings backups and manual climber
+  connections preserve explicit choices. Missing legacy choices stay off, even
+  when another device has already migrated. Settings backups and manual climber
   list backups require review before replacing a first-seen or externally changed file.
 - **Custom favorites and ignored climbers have independent JSON files.** They
   remain separate from settings; importing them needs no GitHub connection.
@@ -53,7 +54,7 @@ computer. “Settings file” means **Export settings**, not a complete profile 
 | Data | Storage | Browser sync | Settings file | GitHub / separate file |
 | --- | --- | --- | --- | --- |
 | 71 portable preferences | `storage.sync.bpbSettings` | Eligible | Yes | `settings.json`: push and explicit restore |
-| Ten device settings | `storage.local.bpbDeviceSettings` | No | No | No |
+| Eleven device settings | `storage.local.bpbDeviceSettings` | No | No | No |
 | Custom map sources and opacity | `storage.local.bpbCustomMapOverlaysV1`, `bpbCustomMapOverlayPreferencesV1` | No | Yes, `customLayers` | `settings.json`: push and explicit restore |
 | Private map definitions and query parameters | IndexedDB `bpb-private-map-sources-v1` (`records`) | No | Yes, `privateCustomLayers` by default | Excluded from GitHub settings backup (restores require local reconnection) |
 | ImgBB API key | `storage.local.bpbImgbbAuth`, with non-secret `bpbImgbbKeyed` flag | No | Credential opt-in only (flag is not transferred) | Never in GitHub settings backup |
@@ -74,7 +75,8 @@ separate services, so Chrome-to-Firefox transfer uses files or GitHub restore.
 See the [Chrome storage documentation](https://developer.chrome.com/docs/extensions/reference/api/storage#sync)
 and [Mozilla storage.sync documentation](https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/storage/sync).
 
-The extension still writes portable preferences as one storage item. Its worker
+Device-only edits leave browser sync untouched. The extension writes portable
+preferences as one storage item. Its worker
 serializes local patches, but does not implement a cross-device, per-field
 merge. Simultaneous edits on different devices remain subject to browser sync
 conflict semantics; see [Mozilla's synchronization process](https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/storage/sync#synchronization_process).

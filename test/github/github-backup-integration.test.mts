@@ -1188,12 +1188,12 @@ test('settings auto backup preserves the remote file when its gate-read succeeds
 
 test('automatic settings backup starts without a page notification and recovers changed settings after a restart', async () => {
     const backend = rootDataBackend();
-    const worker = createWorker({ settings: {}, auth: AUTH, github: backend.handler });
+    const worker = createWorker({ settings: { autoSettingsBackup: true }, auth: AUTH, github: backend.handler });
     await waitFor(() => worker.alarms.created.some(alarm => alarm.name === 'bpb-settings-backup'));
     worker.fireAlarm('bpb-settings-backup');
     await waitFor(() => worker.local.bpbSettingsBackupState?.syncedAt);
     assert.ok(backend.state.contents['settings.json']);
-    const restarted = createWorker({ settings: { theme: 'dark' }, local: worker.local, github: backend.handler });
+    const restarted = createWorker({ settings: { autoSettingsBackup: true, theme: 'dark' }, local: worker.local, github: backend.handler });
     await waitFor(() => restarted.alarms.created.some(alarm => alarm.name === 'bpb-settings-backup'));
     restarted.fireAlarm('bpb-settings-backup');
     await waitFor(() => JSON.parse(backend.state.contents['settings.json']).settings.theme === 'dark');
@@ -1203,9 +1203,9 @@ test('automatic settings backup starts without a page notification and recovers 
     assert.equal(backend.state.commits, commits, 'an unchanged periodic scan creates no commit');
 });
 
-test('settings auto backup fails closed on an unreadable default-on gate', async () => {
+test('settings auto backup fails closed on an unreadable gate and retries with explicit consent', async () => {
     const backend = gitDataBackend();
-    const worker = createWorker({ settings: {}, auth: AUTH, github: backend.handler,
+    const worker = createWorker({ settings: { autoSettingsBackup: true }, auth: AUTH, github: backend.handler,
         syncReadFailures: [new Error('settings unavailable')] });
     worker.fireAlarm('bpb-settings-backup');
     await settleQuietly();
@@ -2720,7 +2720,7 @@ test('automatic backup preserves another device and stale replacement reviews ca
     const backend = rootDataBackend();
     const original = Transfer.serialize(Transfer.buildPayload({ theme: 'dark' }));
     backend.state.contents['settings.json'] = original;
-    const worker = createWorker({ auth: AUTH, github: backend.handler });
+    const worker = createWorker({ settings: { autoSettingsBackup: true }, auth: AUTH, github: backend.handler });
     worker.fireAlarm('bpb-settings-backup');
     await waitFor(() => worker.local.bpbSettingsBackupState?.needsReview);
     assert.equal(backend.state.commits, 0);
