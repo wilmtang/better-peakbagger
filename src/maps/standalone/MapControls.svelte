@@ -37,8 +37,8 @@
 
 <div class="map-top-controls">
     <div class="map-tools">
-        <MapOverlayControls layers={state.layers} {actions} {ready} />
         {@render tools?.()}
+        <MapOverlayControls layers={state.layers} {actions} {ready} />
     </div>
     <select class="map-button map-basemap" aria-label="Base map" hidden={!ready} {@attach focus.register('basemap')}
         value={state.basemap?.selected.id ?? PEAK_BASEMAPS[0].id}

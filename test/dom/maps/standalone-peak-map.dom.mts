@@ -24,6 +24,7 @@ declare global {
             reject(call: number, code: number): void;
             permission(state: PermissionState): void;
         };
+        bpbReleaseMapFrames(): void;
     }
 }
 
@@ -930,12 +931,95 @@ const placeServiceCases: DomCase[] = fixtureUrl ? [{
     },
 }] : [];
 
+// Hold MapLibre's next render until the pending UI has been measured. The
+// real renderer still opens a WebGL context and emits the loss event.
+const holdMapFrames = (page: DomContext['page']) => page.evaluate(() => {
+    const request = window.requestAnimationFrame, cancel = window.cancelAnimationFrame;
+    const frames = new Map<number, FrameRequestCallback>();
+    let next = 0;
+    window.requestAnimationFrame = callback => { frames.set(--next, callback); return next; };
+    window.cancelAnimationFrame = id => { if (id < 0) frames.delete(id); else cancel.call(window, id); };
+    window.bpbReleaseMapFrames = () => {
+        window.requestAnimationFrame = request;
+        window.cancelAnimationFrame = cancel;
+        frames.forEach(callback => callback(performance.now()));
+    };
+});
+
+const graphicsActions = (narrow: boolean): DomCase => ({
+    name: 'graphics startup and retry keep actions anchored and respect moved focus' + (narrow ? ' at 200% text' : ''),
+    viewport: narrow ? { width: 390, height: 790 } : { width: 1280, height: 800 },
+    stub: { settings: { theme: narrow ? 'dark' : 'light' } },
+    async run(context) {
+        const { page } = context;
+        await prepare(context);
+        await context.open('/dist/map/peak-map.html');
+        if (narrow) await page.evaluate(() => { document.documentElement.style.fontSize = '200%'; });
+        const screenshot = async (state: string) => {
+            const directory = process.env.BPB_VERIFY_ARTIFACTS;
+            if (directory) await page.screenshot({ path: join(directory, `${context.engine}-${narrow ? 'narrow' : 'desktop'}-graphics-${state}.png`) });
+        };
+        const layout = (action: ReturnType<typeof page.getByRole>) => action.evaluate(button => {
+            const card = button.closest('.map-start-card')!;
+            const bounds = (element: Element) => {
+                const { x, y, width, height } = element.getBoundingClientRect();
+                return [x, y, width, height];
+            };
+            return [...bounds(button), ...bounds(card), ...bounds(card.querySelector('h2')!), scrollY,
+                card.parentElement!.scrollTop, document.querySelector('.map-workspace')!.scrollTop];
+        });
+        const sameLayout = (before: number[], after: number[]) => before.every((value, index) => Math.abs(value - after[index]) <= .5);
+        const load = page.getByRole('button', { name: 'Load map' });
+        const search = page.getByRole('button', { name: 'Search places or coordinates' });
+        const field = page.getByRole('combobox', { name: 'Search places or coordinates' });
+        const canvas = page.locator('canvas.maplibregl-canvas');
+        await holdMapFrames(page);
+        const before = await layout(load), searchBefore = await search.boundingBox();
+        await load.press('Enter');
+        assert.equal(await load.getAttribute('aria-disabled'), 'true');
+        assert.equal(await load.evaluate(node => node === document.activeElement), true);
+        const pending = await layout(load);
+        await screenshot('pending');
+        await load.press('Enter');
+        assert.equal(await canvas.count(), 1, 'initial activation can only create one map');
+        await search.press('Enter');
+        await waitForCondition(() => field.evaluate(node => node === document.activeElement), { description: 'focus in the open search field' });
+        await canvas.evaluate(element => {
+            const extension = (element as HTMLCanvasElement).getContext('webgl2')?.getExtension('WEBGL_lose_context');
+            if (!extension) throw new Error('WEBGL_lose_context is required by this fixture.');
+            extension.loseContext();
+        });
+        await page.getByText(/lost its WebGL connection/).waitFor();
+        const keptSearchFocus = await field.evaluate(node => node === document.activeElement);
+        await page.evaluate(() => window.bpbReleaseMapFrames());
+        await page.getByRole('button', { name: 'Done with search' }).click();
+        const retry = page.getByRole('button', { name: 'Retry map' });
+        const beforeRetry = await layout(retry);
+        await screenshot('error');
+        await holdMapFrames(page);
+        await retry.press('Enter');
+        assert.equal(await retry.getAttribute('aria-disabled'), 'true');
+        assert.equal(await retry.evaluate(node => node === document.activeElement), true);
+        const retrying = await layout(retry);
+        await screenshot('retrying');
+        await retry.press('Enter');
+        assert.equal(await canvas.count(), 1, 'retry activation can only create one map');
+        await page.evaluate(() => window.bpbReleaseMapFrames());
+        await page.getByRole('link', { name: 'Esri', exact: true }).waitFor();
+        await screenshot('ready');
+        assert.ok(sameLayout(before, pending), `Load map moved while starting (${before} → ${pending})`);
+        assert.equal(keptSearchFocus, true, 'a graphics failure does not steal focus from search');
+        assert.ok(sameLayout(beforeRetry, retrying), `Retry map moved while starting (${beforeRetry} → ${retrying})`);
+        assert.deepEqual(await search.boundingBox(), searchBefore, 'the search trigger stays in place as tools become available');
+    },
+});
+
 const outdoorSearchCases = [coldPlaceSearch, onlinePlaceSearch('desktop'), onlinePlaceSearch('narrow'),
     onlinePlaceSearch('enlarged'), ...placeServiceCases];
 
 export const standaloneGpuSuite = defineDomSuite({
     name: 'standalone peak map GPU',
-    cases: atDefaultStart([pointForecast(false), locateOnHardware, webGlDenial, liveSupplement(false), liveSupplement(true), liveSupplement(true, true), ...outdoorSearchCases, {
+    cases: atDefaultStart([pointForecast(false), graphicsActions(false), graphicsActions(true), locateOnHardware, webGlDenial, liveSupplement(false), liveSupplement(true), liveSupplement(true, true), ...outdoorSearchCases, {
         name: 'native overlay choices, exact search inspections and coverage reset',
         viewport: { width: 1280, height: 800 },
         async run(context) {

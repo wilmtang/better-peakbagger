@@ -278,7 +278,10 @@ function selectPeak(id: number) {
 }
 
 function focusGraphicsRecovery() {
-    void tick().then(() => focus.focus('graphicsRetry'));
+    void tick().then(() => {
+        const active = document.activeElement;
+        if (!active || active === document.body || !active.isConnected || active.closest('[hidden], [inert]')) focus.focus('graphicsRetry');
+    });
 }
 
 function stopGraphics(kind: 'lost' | 'error') {
@@ -290,7 +293,8 @@ function stopGraphics(kind: 'lost' | 'error') {
     recoveryBase = state.basemap?.active ?? state.basemap?.selected ?? null;
     rebuildTerrain = state.terrain === 'terrain' || state.terrain === 'loading';
     previousCustom = overlays?.customSelection();
-    const restoreFocus = focus.contains('viewport', document.activeElement) || focus.contains('pointPanel', document.activeElement);
+    const active = document.activeElement;
+    const restoreFocus = focus.contains('viewport', active) || focus.contains('pointPanel', active) || focus.is('panelToggle', active);
     renderer = null; overlays = null; state.webgl = kind; state.graphicsRetrying = false; state.mapOnly = false; state.terrainConsent = false;
     state.basemap = state.basemap && { ...state.basemap, active: null };
     closePoint({ repaint: false });
@@ -312,7 +316,8 @@ function persistBasemap(choice: PeakBasemap) {
 
 function startMap() {
     if (!host || !customHost) return;
-    state.webgl = 'starting'; focusCanvas = true;
+    if (!state.graphicsRetrying) state.webgl = 'starting';
+    focusCanvas = true;
     const initialBasemap = recoveryBase ?? startingPeakBasemap(state.settings);
     try {
         renderer = createPeakMapRenderer({
@@ -483,7 +488,7 @@ function goToCoordinate(value: MapPoint) {
     } else {
         if (!state.authorized) startLocation.clear();
         state.start = point; state.startSource = 'custom'; state.pin = point;
-        if (state.webgl === 'starting') centerSelectionOnReady = true;
+        if (state.webgl === 'starting' || state.graphicsRetrying) centerSelectionOnReady = true;
         if (state.authorized) {
             recoveryCamera = null; fallbackCamera(point);
         }
@@ -525,7 +530,7 @@ function openNamedPlace(place: NamedPlace, peak: MapPeak | null) {
     if (named) {
         if (!state.authorized) startLocation.clear();
         userCamera = true; state.start = named.point; state.startSource = 'custom';
-        if (state.webgl === 'starting') centerSelectionOnReady = true;
+        if (state.webgl === 'starting' || state.graphicsRetrying) centerSelectionOnReady = true;
         if (state.authorized && state.webgl !== 'ready') { recoveryCamera = null; fallbackCamera(named.point); }
     } else if (!state.authorized) startLocation.cancel();
     renderer?.setPeaks(state.peaks, peak?.id ?? null, state.status === 'ready');

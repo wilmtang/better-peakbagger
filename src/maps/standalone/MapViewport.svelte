@@ -38,8 +38,10 @@
         unsupported: '', idle: '', locating: 'Finding your location…', located: 'Starting near your location',
         denied: 'Location is blocked for this page', refused: 'Location wasn’t allowed', failed: 'Couldn’t get your location',
     };
-    const loadingGraphics = $derived(model.webgl === 'starting');
-    const graphicsError = $derived(model.webgl === 'unavailable' || model.webgl === 'lost' || model.webgl === 'error' || model.graphicsRetrying);
+    const loadingGraphics = $derived(model.webgl === 'starting' || model.graphicsRetrying);
+    const graphicsError = $derived(model.webgl === 'lost' ? 'The map lost its WebGL connection. Retry to reopen it.'
+        : model.webgl === 'unavailable' ? 'This map requires WebGL 2. Check that graphics acceleration is enabled in your browser.'
+            : model.webgl === 'error' ? 'The map couldn’t start. Retry to reopen it.' : null);
     let host: HTMLElement;
     let now = $state(Date.now());
     const retryAt = $derived(model.basemap?.retryAt ?? 0);
@@ -72,23 +74,24 @@
 
 <div id="bpb-map-viewport" class="map-viewport" {@attach focus.register('viewport')} data-terrain={model.terrain} data-basemap={model.basemap?.active?.id}>
     <div class="map-canvas" bind:this={host} inert={model.webgl !== 'ready'}></div>
-    {#if model.webgl === 'idle' || loadingGraphics && !graphicsError}
+    {#if model.webgl === 'idle' || model.webgl === 'starting'}
         <div class="map-start">
             <div class="map-start-card">
                 <h2>{chosenName ? 'Start at ' + chosenName : model.startSource === 'custom' ? 'Custom starting point' : model.startName}</h2>
                 {#if model.startSource === 'custom'}<p>{coordinateLabel(model.start.lat, model.start.lon)}</p>{/if}
                 <p>The starting map comes from {initialBase.provider}. When zoomed in, Peakbagger receives the visible area to find more peaks using your existing browser session.</p>
-                <button type="button" class="panel-button primary" {@attach focus.register('loadMap')} aria-disabled={loadingGraphics} onclick={onLoad}>Load map</button>
+                <button type="button" class="panel-button primary" {@attach focus.register('loadMap')} aria-disabled={loadingGraphics}
+                    aria-busy={loadingGraphics} onclick={onLoad}>Load map</button>
                 <!-- Below Load map, so nothing that changes here can move it. The area
                      keeps its height when the button goes; its one status region
                      persists, so screen readers announce every change. -->
-                {#if model.location !== 'unsupported' && !model.authorized}
+                {#if model.location !== 'unsupported'}
                     <div class="map-start-location">
-                        {#if model.location !== 'located' && model.location !== 'denied'}
+                        {#if !model.authorized && model.location !== 'located' && model.location !== 'denied'}
                             <button type="button" class="panel-button" {@attach focus.register('useLocation')}
                                 aria-disabled={model.location === 'locating'} onclick={onUseLocation}>Use my location</button>
                         {/if}
-                        <p class="map-start-status" role="status">{locationMessage[model.location]}</p>
+                        <p class="map-start-status" role="status">{loadingGraphics ? 'Starting map graphics…' : locationMessage[model.location]}</p>
                     </div>
                 {/if}
             </div>
@@ -97,10 +100,10 @@
         <div class="map-start">
             <div class="map-start-card">
                 <h2>Map unavailable</h2>
-                <p role="status">{loadingGraphics ? 'Starting map graphics…'
-                    : model.webgl === 'lost' ? 'The map lost its WebGL connection. Retry to reopen it.'
-                    : model.webgl === 'unavailable' ? 'This map requires WebGL 2. Check that graphics acceleration is enabled in your browser.'
-                    : 'The map couldn’t start. Retry to reopen it.'}</p>
+                <div class="map-graphics-status">
+                    {#if loadingGraphics}<p aria-hidden="true" class="map-graphics-measure">{graphicsError}</p>{/if}
+                    <p role="status">{loadingGraphics ? 'Starting map graphics…' : graphicsError}</p>
+                </div>
                 <button class="panel-button map-graphics-retry" type="button" {@attach focus.register('graphicsRetry')} aria-disabled={loadingGraphics} onclick={onRetryGraphics}>Retry map</button>
             </div>
         </div>

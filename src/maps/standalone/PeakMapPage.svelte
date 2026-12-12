@@ -102,6 +102,9 @@
     const system = $derived(units.resolveUnits(model.settings, null, 'elevation'));
     const ready = $derived(model.webgl === 'ready');
     const graphicsUnavailable = $derived(model.authorized && !ready && model.webgl !== 'starting');
+    // Revealing the rail narrows the start card's column. Keep it in place
+    // until the first graphics attempt resolves or the user opens a place.
+    const railAvailable = $derived(!!model.place || model.authorized && model.webgl !== 'starting');
     const listHeading = $derived(graphicsUnavailable ? 'Peaks near this location' : 'Peaks in view');
     const pinSummary = $derived(ready && model.pin ? model.selected
         ? describeOffset(summitOffset({ lat: model.selected.latitude, lon: model.selected.longitude }, model.pin), units.resolveUnits(model.settings, null, 'distance'))
@@ -122,7 +125,7 @@
     let saveTimer: number | undefined;
     const storedWidth = $derived(model.settings?.peakMapPanelWidth ?? null);
     const panelWidth = $derived(draft !== undefined ? draft : storedWidth);
-    const panelShown = $derived(!narrow && (model.authorized || !!model.place) && !model.mapOnly && !temporarilyCovered);
+    const panelShown = $derived(!narrow && railAvailable && !model.mapOnly && !temporarilyCovered);
     function savePanel() {
         clearTimeout(saveTimer); saveTimer = undefined;
         const sent = draft;
@@ -309,7 +312,7 @@
     {/if}
 {/snippet}
 
-<main bind:this={workspace} class="map-workspace" class:map-cold={!model.authorized && !model.place}
+<main bind:this={workspace} class="map-workspace" class:map-cold={!railAvailable}
     class:map-only={model.mapOnly && !temporarilyCovered} class:map-search-open={searchOpen} class:map-resizing={resizing}
     style:--panel-width={panelWidth === null ? null : `clamp(${PANEL_MIN}px, ${panelWidth}px, calc(100% - ${MAP_MIN}px))`}>
     <MapViewport state={model} actions={controls} {onHost} {onLoad} {onUseLocation} onRetry={onRetryMap} {onRetryGraphics}>
@@ -331,7 +334,7 @@
     </MapViewport>
     <PlaceSearch {search} open={searchOpen} areaAvailable={ready} {pinSummary} onClose={() => closeSearch(true)}
         onSelect={selectSearchHit} onScope={onSearchScope} onClearPin={onClear} />
-    {#if model.authorized || model.place}
+    {#if railAvailable}
         <aside id="map-peak-rail" class="peak-rail" aria-label="Peaks and planning" bind:this={rail} hidden={temporarilyCovered || model.mapOnly}>
             <div hidden={forecastOpen}>
             {#if model.selected}
