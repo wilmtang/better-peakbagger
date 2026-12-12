@@ -7,6 +7,7 @@
 import assert from 'node:assert/strict';
 import path from 'node:path';
 import type { BrowserContext } from 'playwright';
+import { waitForCondition } from './wait-for-condition.mts';
 
 interface BackupBox {
     x: number;
@@ -58,10 +59,12 @@ export interface VerifyPhotoBackupStatusOptions {
 export async function verifyPhotoBackupStatus({ context, extensionId, screenshots }: VerifyPhotoBackupStatusOptions) {
     const page = await context.newPage();
     const errors: string[] = [];
-    page.on('pageerror', error => errors.push(String(error)));
+    page.on('pageerror', error => errors.push(error.stack ?? String(error)));
     let checked = 0;
     try {
         await page.addInitScript(() => {
+            // Both pages have an empty child iframe without extension APIs.
+            if (window !== window.top) return;
             (window as BackupFixtureWindow).backupFixture = {
                 state: { generation: 4, catalogGeneration: 4, confirmedGeneration: 4,
                     syncedAt: '2026-10-17T18:10:00Z' },
@@ -81,7 +84,9 @@ export async function verifyPhotoBackupStatus({ context, extensionId, screenshot
                 if (message.type === 'GITHUB_AUTH_STATUS') {
                     result = { connected: true, account: { login: 'wilmtang' }, repo };
                 } else if (message.type === 'GITHUB_PHOTOS_STATUS') {
-                    result = { ok: true, connected: true, repo, auto: true, state: fixture.state };
+                    result = { ok: true, connected: true, repo,
+                        auto: window.location.pathname === '/photos/photos.html',
+                        state: fixture.state };
                 } else if (message.type === 'GITHUB_PHOTOS_BACKUP') {
                     fixture.calls += 1;
                     return new Promise(resolve => { fixture.finish = resolve; });
@@ -98,7 +103,6 @@ export async function verifyPhotoBackupStatus({ context, extensionId, screenshot
             ['local-status', { generation: 4, catalogGeneration: 4, confirmedGeneration: 3,
                 syncedAt, reconciliationPending: true }, 'local backup status needs updating'],
             ['unconfirmed', { syncedAt, reconciliationPending: true }, 'Latest photo-library backup is not yet confirmed'],
-            ['no-history', null, 'No photo-library backup confirmed yet'],
         ];
         const surfaces: readonly BackupSurface[] = [
             { name: 'settings', url: 'options/options.html#github-photos-backup',
@@ -111,6 +115,12 @@ export async function verifyPhotoBackupStatus({ context, extensionId, screenshot
         for (const surface of surfaces) {
             await page.goto(`chrome-extension://${extensionId}/${surface.url}`);
             await page.waitForFunction(selector => Boolean(document.querySelector(selector)?.textContent?.includes('Up to date')), surface.status);
+            // Settings reads its own default-off preference. The library reads
+            // the worker's automatic-backup flag. Exercise both first-run messages.
+            const automatic = surface.name === 'library';
+            if (!automatic) assert.equal(await page.locator('#photos-auto-backup').isChecked(), false);
+            const surfaceStates: typeof states = [...states, ['no-history', null, automatic
+                ? 'No photo-library backup confirmed yet' : 'Ready to back up photo records']];
             const geometry = () => page.evaluate((targetSurface: BackupSurface): BackupGeometry => {
                 const rect = (node: Element): BackupBox => {
                     const box = node.getBoundingClientRect();
@@ -158,20 +168,25 @@ export async function verifyPhotoBackupStatus({ context, extensionId, screenshot
                     await page.locator('body').evaluate((body, zoomScale) => { (body as HTMLElement).style.zoom = String(zoomScale); }, zoom);
                     for (const repository of ['better-peakbagger-backup', 'long-photo-backup-repository-name-'.repeat(3)]) {
                         let before: BackupGeometry | undefined;
-                        for (const [name, state, expected] of states) {
+                        for (const [name, state, expected] of surfaceStates) {
                             await page.evaluate(async ({ nextState, nextRepository }) => {
                                 Object.assign((window as BackupFixtureWindow).backupFixture!, { state: nextState, repository: nextRepository });
                                 await chrome.storage.local.set({ bpbPhotoLibraryBackupState: { serial: crypto.randomUUID() } });
                             }, { nextState: state, nextRepository: repository });
-                            await page.waitForFunction(({ selector, expectedText, repoName }) => {
-                                const text = document.querySelector(selector)?.textContent;
-                                return Boolean(text?.includes(expectedText) && text.includes(`wilmtang/${repoName}`));
-                            }, { selector: surface.status, expectedText: expected, repoName: repository });
+                            const label = `${surface.name}/${theme}/${width}/${zoom}/${repository}/${name}`;
+                            await waitForCondition(() => page.evaluate(selector => ({
+                                text: document.querySelector<HTMLElement>(selector)?.innerText,
+                                auto: document.querySelector<HTMLInputElement>('#photos-auto-backup')?.checked,
+                                state: (window as BackupFixtureWindow).backupFixture!.state,
+                            }), surface.status), {
+                                description: `${label} to show "${expected}" with the repository`,
+                                isReady: ({ text }) => text?.includes(expected) && text.includes(`wilmtang/${repository}`)
+                                    && text.startsWith('Automatic backup on') === automatic,
+                            });
                             if (!before) {
                                 await page.locator(surface.button).scrollIntoViewIfNeeded();
                                 before = await geometry();
                             }
-                            const label = `${surface.name}/${theme}/${width}/${zoom}/${repository}/${name}`;
                             stable(before, await geometry(), label);
                             if (screenshots && repository === 'better-peakbagger-backup'
                                 && zoom === 1 && ['current', 'local-status'].includes(name)) {
@@ -208,7 +223,8 @@ export async function verifyPhotoBackupStatus({ context, extensionId, screenshot
                                 && document.querySelector(selector)!.getAttribute('aria-busy') !== 'true', surface.button);
                             await page.waitForFunction(({ selector, isFailure, library }) => {
                                 const text = document.querySelector(selector)?.textContent;
-                                return Boolean(text && (isFailure ? (library ? text.includes('failed') : !text.startsWith('Backing up'))
+                                return Boolean(text && (isFailure ? (library ? text.includes('failed')
+                                    : !text.startsWith('Backing up') && document.querySelector('#status-error.show #status-error-text')?.textContent)
                                     : text.includes('Up to date')));
                             }, { selector: surface.status, isFailure: failure, library: surface.name === 'library' });
                             stable(before!, await geometry(), `${surface.name}/${theme}/${width}/${zoom}/${repository}: ${failure ? 'error' : 'success'}`);
