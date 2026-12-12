@@ -35,7 +35,7 @@ export interface VerifyWildfiresOptions {
     firefoxMode: boolean;
 }
 
-type WildfireGeometry = Record<'trigger' | 'retry' | 'heading' | 'following' | 'scroll', number[]>;
+type WildfireGeometry = Record<'trigger' | 'retry' | 'heading' | 'following' | 'scroll' | 'panelScroll', number[]>;
 
 interface WildfireMapWindow {
     mapsPlaceholder: {
@@ -84,7 +84,8 @@ export async function verifyWildfires({ origin, evaluate, evaluateTerrain, navig
     const geometry = () => evaluate((): WildfireGeometry => {
         const rect = (selector: string) => { const r = document.querySelector(selector)!.getBoundingClientRect(); return [r.x + window.scrollX, r.y + window.scrollY, r.width, r.height]; };
         return { trigger: rect('.bpb-layers-trigger'), retry: rect('[data-overlay="wildfire"] .bpb-layers-retry'),
-            heading: rect('h1'), following: rect('a[href*="BigMap"]'), scroll: [window.scrollX, window.scrollY] };
+            heading: rect('h1'), following: rect('a[href*="BigMap"]'), scroll: [window.scrollX, window.scrollY],
+            panelScroll: [document.querySelector('.bpb-layers-panel')!.scrollTop] };
     });
     const stable = (a: WildfireGeometry, b: WildfireGeometry) => { for (const key of Object.keys(a) as (keyof WildfireGeometry)[]) a[key].forEach((value, index) => assert.ok(Math.abs(value - b[key][index]) <= 1, `fire ${key} shifted: ${JSON.stringify({ a, b })}`)); };
     const cases = [];
@@ -102,12 +103,22 @@ export async function verifyWildfires({ origin, evaluate, evaluateTerrain, navig
             return window.__bpbFireViewport.count >= 2;
         }, 'settled wildfire controls after resize/zoom');
         await evaluate(() => { delete window.__bpbFireViewport; });
+        // Zoom can trigger a viewport reload. Drive the empty → populated
+        // transition explicitly instead of racing that automatic request.
+        await ready();
+        if (zoom === 2) {
+            setMode('fire-empty'); await refreshFire();
+            await wait(() => document.querySelector('[data-layer="wildfire"] .bpb-layers-value-number')?.textContent === '0 in view'
+                && document.querySelector('[data-overlay="wildfire"] .bpb-layers-feedback')?.textContent?.includes('No reported fires'),
+            'empty fire list before refresh');
+        }
         const before = await geometry();
         setMode('fire-loading'); await refreshFire();
         await wait(() => document.querySelector<HTMLElement>('[data-layer="wildfire"]')!.dataset.status === 'loading', 'fire refresh pending'); stable(before, await geometry());
         await waitForCondition(() => heldCount() >= 2, { description: 'slow fire refresh transports', timeoutMs: 10000 });
         const busy = count(); await evaluate(() => document.querySelector<HTMLElement>('[data-overlay="wildfire"] .bpb-layers-retry')!.click()); assert.equal(count(), busy);
         setMode('complete'); release(); await ready(); stable(before, await geometry());
+        assert.equal(await evaluate(() => document.querySelector('[data-overlay="wildfire"] .bpb-fire-list summary')?.textContent), 'Example Mountain Fire');
         setMode('fire-perimeter-error'); await refreshFire();
         await wait(() => document.querySelector<HTMLElement>('[data-layer="wildfire"]')!.dataset.status === 'saved', 'perimeter refresh failure retains complete older geometry'); stable(before, await geometry());
         setMode('complete'); await refreshFire(); await ready(); stable(before, await geometry());

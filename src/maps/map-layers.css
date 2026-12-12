@@ -196,6 +196,8 @@ html:is([data-bpb-theme="dark"], [data-theme="dark"]) #bpb-peak-weather-menu:foc
     #bpb-peak-weather-menu .bpb-map-location-weather:focus-visible { outline: 2px solid Highlight; }
 }
 
+/* Inserting incidents below Refresh must not scroll the panel to follow the legend. */
+.bpb-layers-panel:has(.bpb-layers-detail[data-overlay='wildfire']:not([hidden])) { overflow-anchor: none; }
 .bpb-map-layers .bpb-fire-list { border-block: 1px solid var(--bpb-layer-border); margin: 8px 0; }
 .bpb-map-layers .bpb-fire-list details { padding: 6px 0; }
 .bpb-map-layers .bpb-fire-list summary { cursor: pointer; overflow-wrap: anywhere; }
