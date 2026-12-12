@@ -42,10 +42,12 @@ with `node scripts/` before its filename.
   ([Private custom-layer relay](https://github.com/wilmtang/better-peakbagger/blob/9bcb42a3e0572218f7fe244eeaacf6197fab54f1/docs/archive/custom-layer-private-relay-2026-10-26.md)).
 - Instagram's own resize, login and availability behavior
   ([Instagram embed display audit](https://github.com/wilmtang/better-peakbagger/blob/9bcb42a3e0572218f7fe244eeaacf6197fab54f1/docs/archive/instagram-embed-audit-2026-10-26.md)).
-- In the standalone map, exercise the native BC layer permission prompt,
-  place search with an input method editor, and physical
-  touch on the map. See the [map parity audit](https://github.com/wilmtang/better-peakbagger/blob/335bf720af24fc9c39574c2551f4d0e3d5edcf08/docs/plans/standalone-peak-map.md#changed-but-not-fully-proven)
-  and [map UX audit](https://github.com/wilmtang/better-peakbagger/blob/30b0c99115a3e8fe8ea9c7a32f6266f0a753f7f8/docs/plans/standalone-map-audit-2026-11-30.md).
+- In the standalone map, exercise native location and BC layer permission
+  prompts, place search with an input method editor, and physical touch.
+  Confirm a real cached tab restore preserves a newer basemap preference
+  chosen in another tab. See the [map parity audit](https://github.com/wilmtang/better-peakbagger/blob/335bf720af24fc9c39574c2551f4d0e3d5edcf08/docs/plans/standalone-peak-map.md#changed-but-not-fully-proven),
+  [map UX audit](https://github.com/wilmtang/better-peakbagger/blob/30b0c99115a3e8fe8ea9c7a32f6266f0a753f7f8/docs/plans/standalone-map-audit-2026-11-30.md)
+  and [December map audit](https://github.com/wilmtang/better-peakbagger/blob/c80f1b7ea3dc0e101b6cea86b70e8377a2ca3ec8/docs/plans/standalone-map-audit-2026-12-11.md#changed-but-not-fully-proven).
 - In the report source inspector, use the native picker by keyboard in both
   browsers, check where Firefox returns focus, and verify browser zoom and
   screen-reader announcements. Check playback against a live provider, including

@@ -67,6 +67,10 @@ execution records, never the source of truth for shipped code.
 Historical weather records are consolidated in the
 [weather closure ledger](../weather.md#audit-closure-ledger).
 
+- [Standalone map audit, 2026-12-11](https://github.com/wilmtang/better-peakbagger/blob/c80f1b7ea3dc0e101b6cea86b70e8377a2ca3ec8/docs/plans/standalone-map-audit-2026-12-11.md)
+  — Location callbacks, graphics recovery, compact keyboard search, basemap
+  preferences and public-land rate limits. Includes the code review findings
+  and browser verification gaps.
 - [Standalone map audit, 2026-11-30](https://github.com/wilmtang/better-peakbagger/blob/30b0c99115a3e8fe8ea9c7a32f6266f0a753f7f8/docs/plans/standalone-map-audit-2026-11-30.md)
   — UX, UI and engineering fixes after outdoor place search: live-dot carry
   and expiry, search ranking and classification, focus handoff, touch targets,
