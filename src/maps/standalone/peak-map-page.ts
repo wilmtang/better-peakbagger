@@ -307,9 +307,9 @@ function stopGraphics(kind: 'lost' | 'error') {
     queueMicrotask(() => { try { lostOverlays?.dispose(); } finally { lostRenderer.dispose(); } });
 }
 
-function persistBasemap(choice: PeakBasemap) {
+function basemapCommitted(choice: PeakBasemap, selectedByUser: boolean) {
     overlays?.basemapChanged();
-    if (state.settings?.rememberMapLayer && choice.remember === 'native' && choice.id !== state.settings.mapLastLayer) {
+    if (selectedByUser && state.settings?.rememberMapLayer && choice.remember === 'native' && choice.id !== state.settings.mapLastLayer) {
         void settings.set({ mapLastLayer: choice.id }).catch(() => {});
     }
 }
@@ -379,7 +379,7 @@ function startMap() {
                 render();
                 if (restore) void tick().then(() => focus.focus('basemap'));
             },
-            onBasemap: persistBasemap,
+            onBasemap: basemapCommitted,
             onTerrain(mode, retryAt) {
                 const restore = mode !== 'terrain' && focus.is('compass', document.activeElement);
                 state.terrain = mode; state.terrainRetryAt = retryAt; render();

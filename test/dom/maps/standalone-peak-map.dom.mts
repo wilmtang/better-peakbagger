@@ -253,6 +253,10 @@ const realLocation: DomCase = {
 // within a frame: two frames later, anything the callback would change has.
 const afterRender = (page: DomContext['page']) => page.evaluate(() => new Promise(resolve =>
     requestAnimationFrame(() => requestAnimationFrame(resolve))));
+const rememberedBasemap = (page: DomContext['page']) => page.evaluate(async () => {
+    const { bpbSettings } = await chrome.storage.sync.get('bpbSettings') as { bpbSettings?: { mapLastLayer?: string } };
+    return bpbSettings?.mapLastLayer;
+});
 
 const stubLocation = (context: DomContext, initial: PermissionState | null, available = true) => context.page.addInitScript(
     ([permission, supported]) => {
@@ -1466,13 +1470,16 @@ export const standaloneGpuSuite = defineDomSuite({
             assert.ok(box.x > 0 && box.x < 900, 'the place is back in view');
         },
     }, {
-        name: 'a back-forward cache round trip resumes the loaded map and its peaks',
+        name: 'a back-forward cache round trip resumes the map without overwriting a newer basemap preference',
         viewport: { width: 1280, height: 800 },
+        stub: { settings: { rememberMapLayer: true, mapLastLayer: 'L_AG' } },
         async run(context) {
             const { page } = context;
             await prepare(context);
             await context.open('/dist/map/peak-map.html');
             await page.getByRole('button', { name: 'Load map' }).click();
+            const topo = page.locator('#bpb-map-viewport[data-basemap=L_AG]');
+            await topo.waitFor();
             const rainier = page.locator('button[data-peak-id="2296"]');
             await rainier.waitFor();
             const canvas = page.locator('canvas.maplibregl-canvas');
@@ -1484,9 +1491,17 @@ export const standaloneGpuSuite = defineDomSuite({
                 Object.defineProperty(event, 'persisted', { value: true });
                 window.dispatchEvent(event);
             }, type);
-            // A cached page closes the readout; the island shows that on return.
+            // A newer choice in another tab becomes the default for new maps.
+            await page.evaluate(() => chrome.storage.sync.set({ bpbSettings: { rememberMapLayer: true, mapLastLayer: 'L_AI' } }));
+            await afterRender(page);
+            // The returning page reloads its own tiles and closes the old readout.
             await transition('pagehide');
+            const resumedTiles = page.waitForRequest('https://services.arcgisonline.com/**/World_Topo_Map/**');
             await transition('pageshow');
+            await resumedTiles;
+            await topo.waitFor();
+            await afterRender(page);
+            assert.equal(await rememberedBasemap(page), 'L_AI', 'a renderer reload leaves the newer preference in storage');
             await dialog.waitFor({ state: 'detached' });
             await rainier.waitFor();
             assert.equal(await canvas.count(), 1, 'the original map resumes rather than rebuilding');
@@ -1554,7 +1569,7 @@ export const standaloneGpuSuite = defineDomSuite({
     }, {
         name: 'failed basemap keeps last visible imagery and a stable retry action',
         viewport: { width: 390, height: 790 },
-        stub: { settings: { theme: 'dark' } },
+        stub: { settings: { theme: 'dark', rememberMapLayer: true, mapLastLayer: 'L_AG' } },
         async run(context) {
             const { page } = context;
             await prepare(context);
@@ -1576,6 +1591,7 @@ export const standaloneGpuSuite = defineDomSuite({
             await picker.selectOption('L_AI');
             await page.getByText('Esri Satellite unavailable.').waitFor({ timeout: 18000 });
             assert.equal(await previous.count(), 1);
+            assert.equal(await rememberedBasemap(page), 'L_AG', 'a failed choice does not become the default');
             const retry = page.getByRole('button', { name: 'Retry map' });
             const before = await retry.boundingBox();
             succeed = true;
@@ -1590,6 +1606,9 @@ export const standaloneGpuSuite = defineDomSuite({
                 assert.equal(await retry.getAttribute('aria-disabled'), 'true');
                 release();
                 await page.locator('#bpb-map-viewport[data-basemap=L_AI]').waitFor();
+                await waitForCondition(() => rememberedBasemap(page), {
+                    description: 'the retried picker choice becomes the default', isReady: value => value === 'L_AI',
+                });
                 assert.equal(await retry.count(), 0);
                 assert.equal(await picker.evaluate(node => node === document.activeElement), true);
                 assert.equal(await page.locator('canvas.maplibregl-canvas').count(), 1);

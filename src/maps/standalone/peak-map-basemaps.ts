@@ -56,7 +56,7 @@ interface Options {
     before: string;
     cooldowns: Map<string, number>;
     onStatus(status: BasemapStatus): void;
-    onCommit(choice: PeakBasemap): void;
+    onCommit(choice: PeakBasemap, selectedByUser: boolean): void;
 }
 
 // Stage fresh source IDs under the current imagery. The shared overlay and
@@ -66,10 +66,16 @@ export function createPeakBasemaps({ map, maplibre, initial, before, cooldowns, 
     let generation = 0, attempt: AbortController | null = null, deadline: ReturnType<typeof createVisibleDeadline> | null = null;
     let status: BasemapStatus['kind'] = 'loading';
     let inspectActive = false;
+    let selectedByUser = false;
     const vectorRequests = new Set<AbortController>();
     const announce = (kind: BasemapStatus['kind']) => {
         status = kind;
         onStatus({ kind, active: active?.choice ?? null, selected, retryAt: cooldowns.get(selected.id) });
+    };
+    const commit = (entry: BaseLayers) => {
+        const remember = selectedByUser;
+        selectedByUser = false;
+        announce('ready'); onCommit(entry.choice, remember);
     };
     const setResources = (glyphs: string | null, sprite: VectorSprite | null) => {
         map.setGlyphs(glyphs);
@@ -121,10 +127,14 @@ export function createPeakBasemaps({ map, maplibre, initial, before, cooldowns, 
         return raster(parameters, owner).finally(() => vectorRequests.delete(owner));
     });
 
-    const load = async (choice: PeakBasemap, retry = false) => {
-        if (attempt && selected.id === choice.id || !retry && status === 'ready' && active?.choice.id === choice.id) return;
+    const load = async (choice: PeakBasemap, action: 'start' | 'select' | 'retry') => {
+        const picked = action === 'select';
+        if (attempt && selected.id === choice.id || picked && status === 'ready' && active?.choice.id === choice.id) return;
         cancel(); selected = choice;
-        if (!retry && active?.choice.id === choice.id) { announce('ready'); return; }
+        // Retry carries the picker's intent. Starting or resuming a renderer
+        // may restore imagery but must not change the saved default.
+        if (action !== 'retry') selectedByUser = picked;
+        if (picked && active?.choice.id === choice.id) { commit(active); return; }
         if ((cooldowns.get(choice.id) ?? 0) > Date.now()) { announce('unavailable'); return; }
         const owner = new AbortController(); attempt = owner;
         deadline = createVisibleDeadline(map.getContainer().ownerDocument, 15000, fail);
@@ -190,7 +200,7 @@ export function createPeakBasemaps({ map, maplibre, initial, before, cooldowns, 
         active = pending; pending = null; attempt = null; deadline?.clear(); deadline = null;
         remove(old);
         if (!active.sprite && !active.glyphs && (old?.sprite || old?.glyphs)) setResources(null, null);
-        announce('ready'); onCommit(active.choice);
+        commit(active);
     };
     const progress = () => { try { check(); } catch { fail(); } };
     const idle = () => { try { check(true); } catch { fail(); } };
@@ -202,9 +212,9 @@ export function createPeakBasemaps({ map, maplibre, initial, before, cooldowns, 
         vectorRequests.clear();
     };
     return {
-        start() { void load(selected, true); },
-        select(id: string) { const choice = PEAK_BASEMAPS.find(item => item.id === id); if (choice) void load(choice); },
-        retry() { if (status === 'unavailable') void load(selected, true); },
+        start() { void load(selected, 'start'); },
+        select(id: string) { const choice = PEAK_BASEMAPS.find(item => item.id === id); if (choice) void load(choice, 'select'); },
+        retry() { if (status === 'unavailable') void load(selected, 'retry'); },
         beforeOverlay: () => active?.firstSymbol ?? before,
         suspend,
         dispose() { map.off('render', progress); map.off('idle', idle); map.off('moveend', moved); suspend(); releaseVector(); releaseRaster(); },
