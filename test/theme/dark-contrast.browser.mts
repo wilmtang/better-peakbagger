@@ -20,6 +20,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { FixtureDom, loadPageWithBar } from '../helpers/fixture-page.mts';
 import { darkCss } from '../../src/theme/site-dark-css.ts';
+import { contrastRatio, parseColor } from '../../src/theme/dynamic-inline-colors.ts';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
 
@@ -433,6 +434,30 @@ test('header banner links stay dark enough for the light header.jpg photo', () =
             ratio >= NORMAL,
             `${sel}: ${color} vs white (light photo proxy) = ${ratio.toFixed(2)}:1 (need ${NORMAL}:1)`,
         );
+    }
+});
+
+test('header navigation stays readable while the banner image is unavailable', async t => {
+    for (const page of ['home-default.html', 'climber-home.html']) {
+        const dom = new FixtureDom(await readFile(path.join(root, 'test/fixtures/pages', page), 'utf8'));
+        t.after(() => dom.window.close());
+        const { document, getComputedStyle } = dom.window;
+        const banner = document.querySelector('.mainbanner')!.closest('table')!;
+        const image = getComputedStyle(banner).backgroundImage;
+        assert.match(image, /header\.jpg/);
+        const original = getComputedStyle(banner).backgroundColor;
+        document.head.append(Object.assign(document.createElement('style'), { textContent: darkCss }));
+        document.documentElement.dataset.bpbTheme = 'dark';
+        const fallback = parseColor(getComputedStyle(banner).backgroundColor)!;
+        const background = fallback.a ? fallback : parseColor(getComputedStyle(document.body).backgroundColor)!;
+        for (const selector of ['.mainbanner a', '.mainmenu a']) {
+            const color = parseColor(getComputedStyle(banner.querySelector(selector)!).color)!;
+            const ratio = contrastRatio(color, background);
+            assert.ok(ratio >= NORMAL, `${page} ${selector} without photo: ${ratio.toFixed(2)}:1`);
+        }
+        assert.equal(getComputedStyle(banner).backgroundImage, image);
+        document.documentElement.dataset.bpbTheme = 'light';
+        assert.equal(getComputedStyle(banner).backgroundColor, original);
     }
 });
 

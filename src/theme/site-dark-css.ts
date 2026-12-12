@@ -55,6 +55,10 @@ html[data-bpb-theme="dark"] a:link { color: #7ab6ff !important; }
 html[data-bpb-theme="dark"] a:visited { color: #c39bf0 !important; }
 html[data-bpb-theme="dark"] a:hover { color: #9ecbff !important; }
 
+/* Keep the native black links readable while the photo loads or if it fails.
+   Only set the color so the original image still paints over it. */
+html[data-bpb-theme="dark"] table[style*="header.jpg" i] { background-color: #9ba8b2 !important; }
+
 /* The header banner sits on the untouched header.jpg photo (a light image).
    Its title + nav links are inline color:black in the native markup; keep them
    dark so they stay legible on the photo, instead of the light-on-dark link
