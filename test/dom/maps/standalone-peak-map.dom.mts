@@ -9,6 +9,7 @@ import { join } from 'node:path';
 import { fromGeojsonVt } from '@maplibre/vt-pbf';
 import type { Locator } from 'playwright';
 import { defineDomSuite, type DomCase, type DomContext } from '../../../scripts/dom-tier.mts';
+import { terrainCache } from '../../../src/terrain/terrain-cache.ts';
 import { syntheticDemWebp } from '../../../scripts/terrain-dem-fixture.mts';
 import { fixtureContentType, waitForCondition } from '../../../scripts/browser-verification-fixtures.mts';
 import { LIVE_PEAKS_CANCEL, LIVE_PEAKS_REQUEST, type LivePeakReply } from '../../../src/maps/standalone/peak-map-markers.ts';
@@ -1447,6 +1448,28 @@ export const standaloneGpuSuite = defineDomSuite({
             assert.equal(await detail.isVisible(), true);
             assert.equal(await page.getByRole('button', { name: 'Reset north' }).count(), 0);
             assert.deepEqual(await zoom.boundingBox(), before);
+            const stored = () => page.evaluate(async ({ name, key }) => ({
+                cache: await window.caches.has(name),
+                index: !!(await chrome.storage.local.get(key))[key],
+            }), { name: terrainCache.CACHE_NAME, key: terrainCache.INDEX_KEY });
+            await waitForCondition(stored, { description: 'terrain tiles and index persisted before the change',
+                isReady: value => value.cache && value.index });
+            await page.evaluate(async () => {
+                const { bpbDeviceSettings } = await chrome.storage.local.get('bpbDeviceSettings');
+                const current = bpbDeviceSettings as { settings?: Record<string, unknown> } | undefined;
+                await chrome.storage.local.set({ bpbDeviceSettings: {
+                    schemaVersion: 1, settings: { ...current?.settings, terrainCacheLimitMb: 0 },
+                } });
+            });
+            await waitForCondition(stored, { description: 'zero budget clears terrain while the map is flat',
+                isReady: value => !value.cache && !value.index });
+            const beforeNoCache = demRequests;
+            await terrain.click();
+            await page.getByRole('button', { name: 'Switch to 2D' }).waitFor();
+            assert.ok(demRequests > beforeNoCache, 'zero storage still allows requested terrain');
+            assert.deepEqual(await stored(), { cache: false, index: false });
+            await page.getByRole('button', { name: 'Switch to 2D' }).click();
+            await terrain.waitFor();
             await page.getByRole('button', { name: 'Overlays' }).click();
             const picker = page.getByRole('combobox', { name: 'Base map' });
             const vector = Buffer.from(fromGeojsonVt({ grounds: { features: [{ type: 3,

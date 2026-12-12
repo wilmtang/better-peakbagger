@@ -12,7 +12,18 @@ const SOURCE = 'bpb-peak-terrain';
 
 export function createPeakTerrain(map: MapLibre.Map, maplibre: typeof MapLibre, onMode: (mode: TerrainMode, retryAt: number) => void, initialRetryAt: number) {
     let mode: TerrainMode = 'flat';
-    let cache: ReturnType<typeof terrainCache.create> | null = null;
+    type Cache = { limitMb: number; reader: ReturnType<typeof terrainCache.create>; ready: Promise<boolean> | null };
+    let cache: Cache | null = null;
+    const retire = (current: Cache) => current.ready
+        ? current.ready.then(() => current.reader.close()) : current.reader.close();
+    const configureCache = (limitMb: number) => {
+        if (cache?.limitMb === limitMb) return;
+        // Readers are lazy. Drain the old writes before initializing the new
+        // budget, even while flat, so a zero budget actually clears storage.
+        const reader = terrainCache.create({ limitMb });
+        const ready = cache ? retire(cache).then(() => reader.flush()) : null;
+        cache = { limitMb, reader, ready };
+    };
     let deadline: ReturnType<typeof createVisibleDeadline> | null = null;
     let retryAt = initialRetryAt, generation = 0;
     const show = (value: TerrainMode) => { mode = value; onMode(value, retryAt); };
@@ -33,7 +44,7 @@ export function createPeakTerrain(map: MapLibre.Map, maplibre: typeof MapLibre, 
     };
     const begin = (limitMb: number) => {
         if (mode !== 'flat' && mode !== 'unavailable' || Date.now() < retryAt) return;
-        cache ??= terrainCache.create({ limitMb });
+        configureCache(limitMb);
         show('loading');
         deadline = createVisibleDeadline(map.getContainer().ownerDocument, 15000, unavailable);
         try {
@@ -45,20 +56,31 @@ export function createPeakTerrain(map: MapLibre.Map, maplibre: typeof MapLibre, 
         } catch { unavailable(); }
     };
     const releaseDem = holdProtocol(maplibre, terrainCache.PROTOCOL, async (request, owner) => {
-        const reader = cache, ownerGeneration = generation;
-        if (!reader || mode === 'flat' || mode === 'unavailable') throw new DOMException('Terrain inactive.', 'AbortError');
-        try {
-            const result = await reader.load(request, owner);
-            if (owner.signal.aborted || cache !== reader) throw new DOMException('Terrain inactive.', 'AbortError');
-            return result;
-        } catch (error) {
-            const limit = (error as { retryAt?: number } | undefined)?.retryAt;
-            if (typeof limit === 'number' && limit > Date.now()) {
-                retryAt = Math.max(retryAt, limit);
-                queueMicrotask(() => { if (cache === reader && generation === ownerGeneration && (mode === 'loading' || mode === 'terrain')) unavailable(); });
+        const ownerGeneration = generation;
+        const active = () => generation === ownerGeneration && !owner.signal.aborted
+            && (mode === 'loading' || mode === 'terrain');
+        while (cache && active() && Date.now() >= retryAt) {
+            const current = cache;
+            if (current.ready) await current.ready;
+            if (cache !== current || !active() || Date.now() < retryAt) continue;
+            try {
+                const result = await current.reader.load(request, owner);
+                if (!cache || !active()) break;
+                return result;
+            } catch (error) {
+                const limit = (error as { retryAt?: number } | undefined)?.retryAt;
+                if (typeof limit === 'number' && limit > Date.now()) {
+                    retryAt = Math.max(retryAt, limit);
+                    queueMicrotask(() => { if (cache && generation === ownerGeneration) unavailable(); });
+                } else if (cache !== current && (error as Error)?.name === 'AbortError') {
+                    // Closing the old owner cancels its subscribers. Only a
+                    // still-live MapLibre request can move to the new reader.
+                    continue;
+                }
+                throw error;
             }
-            throw error;
         }
+        throw new DOMException('Terrain inactive.', 'AbortError');
     });
     const watch = (event: MapLibre.MapSourceDataEvent) => {
         // Metadata or a completed 404 is insufficient. Wait for an actual DEM tile.
@@ -70,7 +92,8 @@ export function createPeakTerrain(map: MapLibre.Map, maplibre: typeof MapLibre, 
     map.on('sourcedata', watch);
     return {
         toggle(limitMb: number) { if (mode === 'loading' || mode === 'terrain') flatten(); else begin(limitMb); },
+        setCacheLimit(limitMb: number) { if (cache) configureCache(limitMb); },
         reset() { if (mode !== 'flat') flatten(); },
-        dispose() { map.off('sourcedata', watch); void cache?.close(); cache = null; deadline?.clear(); releaseDem(); },
+        dispose() { map.off('sourcedata', watch); if (cache) void retire(cache); cache = null; deadline?.clear(); releaseDem(); },
     };
 }

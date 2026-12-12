@@ -679,6 +679,7 @@ const apply = (next: SettingsData) => {
     state.settings = next;
     if (!next.showWeather) closeForecast();
     if (!next.enable3dMap) renderer?.terrain.reset();
+    renderer?.terrain.setCacheLimit(next.terrainCacheLimitMb);
     overlays?.preferences(next); render();
 };
 const unsubscribe = settings.subscribe(apply);
