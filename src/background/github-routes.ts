@@ -796,11 +796,11 @@ export function createGithubRoutes({
     };
 
     // Whether the saved ascent page should offer a backup: enabled and connected.
-    // Content-script safe — it exposes no token, only the flags and repo name.
+    // Only the profile page gets a token-free connection scope for its batches.
     const githubBackupStatus = async (sender: chrome.runtime.MessageSender) => {
-        if (!isPeakbaggerSender(sender)) return { enabled: false, connected: false };
+        if (!isPeakbaggerSender(sender)) return { enabled: false as const, connected: false };
         const settings = await Settings.get();
-        const auth = await GithubAuth.authStore.read();
+        const { auth, epoch } = await GithubAuth.authStore.readSnapshot();
         const repo = auth && auth.token && auth.repo && auth.repo.owner && auth.repo.name
             ? { fullName: auth.repo.fullName || `${auth.repo.owner}/${auth.repo.name}` }
             : null;
@@ -809,6 +809,8 @@ export function createGithubRoutes({
             auto: !!settings.autoGithubBackup,
             connected: !!repo,
             repo,
+            ...(repo && isClimbListSender(sender)
+                ? { scope: connectionScope({ authorizationEpoch: epoch, repo: auth?.repo }) } : {}),
         };
     };
 
@@ -1167,16 +1169,16 @@ export function createGithubRoutes({
     // Profile backup preflight adds the repository's ascent-folder leaves to
     // the ordinary status. This stays a dedicated message so viewing a saved
     // ascent never pays for GitHub tree reads.
-    const githubProfileBackupStatus = async (sender: chrome.runtime.MessageSender) => {
+    const githubProfileBackupStatus = async (message: GithubRoutesMessage, sender: chrome.runtime.MessageSender) => {
         if (!isClimbListSender(sender)) return { ok: false, error: { code: 'forbidden' } };
         const status = await githubBackupStatus(sender);
-        if (!status.enabled || !status.connected) return { ok: true, ...status, folders: [] };
-        const access = await connectedGithubClient();
-        if (access.error) return { ok: false, ...status, error: access.error };
+        if (!status.enabled) return { ok: false, error: { code: 'disabled' } };
+        if (!status.scope || status.scope !== message.scope) return { ok: false, error: { code: 'superseded' } };
         try {
+            const access = await queuedGithubAccess(status.scope, { requireEnabled: true });
             return { ok: true, ...status, folders: await access.client.getAscentFolders() };
         } catch (error) {
-            return { ok: false, ...status, error: GithubErrors.publicError(error, 'Could not read the backup repository.') };
+            return { ok: false, ...status, error: writeError(error, 'Could not read the backup repository.') };
         }
     };
 
@@ -1452,6 +1454,9 @@ export function createGithubRoutes({
         }
         const expectedAccess = await connectedGithubClient({ requireEnabled: true });
         if (expectedAccess.error) return { ok: false, error: expectedAccess.error };
+        // The queue protects a single write. Pin every batch, including
+        // resumed work, to the connection shown before the backfill began.
+        if (message.scope !== connectionScope(expectedAccess)) return { ok: false, error: { code: 'superseded' } };
         const deletedAscentId = await deletionBlocksBackup([...seen]);
         if (deletedAscentId) {
             return {
@@ -2355,7 +2360,7 @@ export function createGithubRoutes({
         GITHUB_ASCENT_DELETE_PENDING: peakbaggerPage((_message, sender) => pendingAscentDeletions(sender)),
         GITHUB_ASCENT_DELETE_CONFIRM: peakbaggerPage((message, sender) => confirmAscentDeletion(message, sender)),
         GITHUB_ASCENT_BACKUP_SUMMARY: extensionPage(() => githubAscentBackupSummary()),
-        GITHUB_BACKUP_PROFILE_STATUS: peakbaggerPage((_message, sender) => githubProfileBackupStatus(sender)),
+        GITHUB_BACKUP_PROFILE_STATUS: peakbaggerPage(githubProfileBackupStatus),
         GITHUB_BACKUP_PROFILE_BATCH: peakbaggerPage((message, sender) => backupProfileBatch(message, sender)),
         GITHUB_IGNORED_LIST: extensionPage(message => climberLists.legacyIgnoredAction(message), climberPages),
         GITHUB_CLIMBER_LISTS: extensionPage(message => climberLists.action(message), climberPages),

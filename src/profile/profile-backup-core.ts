@@ -590,7 +590,7 @@ const createRunner = <T extends BackupRunnerItem = AscentListEntry, TData = Back
                         peakName: first.peakName || '',
                         ascentUrl: first.ascentUrl || '',
                         reason: trim(error && error.message) || trim(error && error.code) || 'GitHub backup failed.',
-                        kind: 'github',
+                        kind: error?.code === 'superseded' ? 'superseded' : 'github',
                     },
                 });
                 break;

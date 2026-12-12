@@ -52,7 +52,7 @@ test('preparation cancellation aborts the full-list read and a late list cannot 
             const folders = Core.parseAscentList(page.window.document as unknown as Document, { url: PAGE_URL }).ascents.map(item => `2020-01-01-peak-a${item.aid}`);
             prepareRuntime(page, message => {
                 sent.push(String(message.type ?? ''));
-                if (message.type === 'GITHUB_BACKUP_STATUS') return { enabled: true, connected: true, repo: { fullName: 'me/backup' } };
+                if (message.type === 'GITHUB_BACKUP_STATUS') return { enabled: true, connected: true, scope: 'original-connection', repo: { fullName: 'me/backup' } };
                 if (message.type === 'GITHUB_BACKUP_PROFILE_STATUS') return { ok: true, folders };
                 return null;
             });
@@ -88,7 +88,7 @@ test('cancelled repository preflight cannot start a runner or consume a newer pr
         bundles: ['content/profile-backup.js'], prepare: page => {
             prepareRuntime(page, message => {
                 sent.push(String(message.type ?? ''));
-                if (message.type === 'GITHUB_BACKUP_STATUS') return { enabled: true, connected: true, repo: { fullName: 'me/backup' } };
+                if (message.type === 'GITHUB_BACKUP_STATUS') return { enabled: true, connected: true, scope: 'original-connection', repo: { fullName: 'me/backup' } };
                 if (message.type === 'GITHUB_BACKUP_PROFILE_STATUS') return new Promise(resolve => preflights.push(resolve));
                 return null;
             });
@@ -118,7 +118,7 @@ test('owned lists show a restrained full-profile backup entry point', async () =
         url: YEAR_PAGE_URL,
         bundles: ['content/profile-backup.js'],
         prepare: page => prepareRuntime(page, message => message.type === 'GITHUB_BACKUP_STATUS'
-            ? { enabled: true, connected: true, repo: { fullName: 'me/backup' } }
+            ? { enabled: true, connected: true, scope: 'original-connection', repo: { fullName: 'me/backup' } }
             : null),
     });
     await waitFor(dom, () => dom.window.document.getElementById('bpb-profile-backup'));
@@ -146,7 +146,7 @@ test('a synthetic host-page click cannot start a profile backup workflow', async
             page.chrome.runtime.sendMessage = (message: StubMessage) => {
                 sent.push(message);
                 return Promise.resolve(message.type === 'GITHUB_BACKUP_STATUS'
-                    ? { enabled: true, connected: true, repo: { fullName: 'me/backup' } }
+                    ? { enabled: true, connected: true, scope: 'original-connection', repo: { fullName: 'me/backup' } }
                     : null);
             };
         },
@@ -175,7 +175,7 @@ test('profile backup keeps a retry surface when worker availability is unknown',
                     ? Promise.resolve({
                         enabled: true,
                         connected: true,
-                        repo: { fullName: 'me/backup' },
+                        scope: 'original-connection', repo: { fullName: 'me/backup' },
                     })
                     : Promise.reject(new Error('worker unavailable'));
             };
@@ -209,7 +209,7 @@ test('profile backup stays above an already-rendered beta filter', async () => {
         url: YEAR_PAGE_URL,
         bundles: ['content/ascent-filter.js'],
         prepare: page => prepareRuntime(page, message => message.type === 'GITHUB_BACKUP_STATUS'
-            ? { enabled: true, connected: true, repo: { fullName: 'me/backup' } }
+            ? { enabled: true, connected: true, scope: 'original-connection', repo: { fullName: 'me/backup' } }
             : null),
     });
     await waitFor(dom, () => dom.window.document.getElementById('pbaf-bar'));
@@ -239,7 +239,7 @@ for (const [scenario, html] of [
             bundles: ['content/profile-backup.js'],
             prepare: page => {
                 prepareRuntime(page, message => {
-                    if (message.type === 'GITHUB_BACKUP_STATUS') return { enabled: true, connected: true, repo: { fullName: 'me/backup' } };
+                    if (message.type === 'GITHUB_BACKUP_STATUS') return { enabled: true, connected: true, scope: 'original-connection', repo: { fullName: 'me/backup' } };
                     if (message.type === 'GITHUB_ASCENT_DELETE_PENDING') return { ok: true, aids: [3273892] };
                     if (message.type === 'GITHUB_ASCENT_DELETE_CONFIRM') {
                         confirmations++;
@@ -272,7 +272,7 @@ test('a same-tab deletion intent is confirmed against the complete owner list be
         prepare: page => {
             prepareRuntime(page, message => {
                 if (message.type === 'GITHUB_BACKUP_STATUS') {
-                    return { enabled: true, connected: true, repo: { fullName: 'me/backup' } };
+                    return { enabled: true, connected: true, scope: 'original-connection', repo: { fullName: 'me/backup' } };
                 }
                 if (message.type === 'GITHUB_ASCENT_DELETE_PENDING') {
                     return { ok: true, aids: [3273892] };
@@ -330,7 +330,7 @@ test('a deletion intent keeps GitHub unchanged when Peakbagger still lists the a
         bundles: ['content/ascent-filter.js'],
         prepare: page => prepareRuntime(page, message => {
             if (message.type === 'GITHUB_BACKUP_STATUS') {
-                return { enabled: true, connected: true, repo: { fullName: 'me/backup' } };
+                return { enabled: true, connected: true, scope: 'original-connection', repo: { fullName: 'me/backup' } };
             }
             if (message.type === 'GITHUB_ASCENT_DELETE_PENDING') return { ok: true, aids: [9100001] };
             if (message.type === 'GITHUB_ASCENT_DELETE_CONFIRM') {
@@ -362,7 +362,7 @@ test('deleting the final ascent can still mount cleanup on an empty owner list',
             }
             prepareRuntime(page, message => {
                 if (message.type === 'GITHUB_BACKUP_STATUS') {
-                    return { enabled: true, connected: true, repo: { fullName: 'me/backup' } };
+                    return { enabled: true, connected: true, scope: 'original-connection', repo: { fullName: 'me/backup' } };
                 }
                 if (message.type === 'GITHUB_ASCENT_DELETE_PENDING') return { ok: true, aids: [3273892] };
                 if (message.type === 'GITHUB_ASCENT_DELETE_CONFIRM') {
@@ -384,7 +384,7 @@ test('public or mismatched climber lists never show profile backup', async () =>
         fixtures: PAGE_FIXTURES,
         url: 'https://www.peakbagger.com/climber/ClimbListC.aspx?cid=123',
         bundles: ['content/profile-backup.js'],
-        prepare: page => prepareRuntime(page, () => ({ enabled: true, connected: true, repo: { fullName: 'me/backup' } })),
+        prepare: page => prepareRuntime(page, () => ({ enabled: true, connected: true, scope: 'original-connection', repo: { fullName: 'me/backup' } })),
     });
     await new Promise(resolve => dom.window.setTimeout(resolve, 20));
     assert.equal(dom.window.document.getElementById('bpb-profile-backup'), null);
@@ -401,7 +401,7 @@ test('starting from a one-year page fetches the owner\'s complete all-years list
                 .map(anchor => `ascent-a${new page.window.URL(anchor.href).searchParams.get('aid')}`);
             prepareRuntime(page, message => {
                 if (message.type === 'GITHUB_BACKUP_STATUS') {
-                    return { enabled: true, connected: true, repo: { fullName: 'me/backup' } };
+                    return { enabled: true, connected: true, scope: 'original-connection', repo: { fullName: 'me/backup' } };
                 }
                 if (message.type === 'GITHUB_BACKUP_PROFILE_STATUS') return { ok: true, folders };
                 return null;
@@ -435,7 +435,7 @@ test('profile preflight shows GitHub\'s specific failure detail', async () => {
         bundles: ['content/profile-backup.js'],
         prepare: page => prepareRuntime(page, message => {
             if (message.type === 'GITHUB_BACKUP_STATUS') {
-                return { enabled: true, connected: true, repo: { fullName: 'me/backup' } };
+                return { enabled: true, connected: true, scope: 'original-connection', repo: { fullName: 'me/backup' } };
             }
             if (message.type === 'GITHUB_BACKUP_PROFILE_STATUS') {
                 return { ok: false, error: { code: 'unknown', message: 'Repository service is temporarily unavailable.' } };
@@ -460,7 +460,7 @@ test('a blocked list-check tab keeps its Peakbagger URL visible and can be retri
         bundles: ['content/profile-backup.js'],
         prepare: page => {
             prepareRuntime(page, message => message.type === 'GITHUB_BACKUP_STATUS'
-                ? { enabled: true, connected: true, repo: { fullName: 'me/backup' } }
+                ? { enabled: true, connected: true, scope: 'original-connection', repo: { fullName: 'me/backup' } }
                 : null);
             page.window.fetch = (async (url: RequestInfo | URL) => ({
                 ok: false,
@@ -505,7 +505,7 @@ test('a thrown ascent-check opening keeps the paused runner recoverable', async 
         prepare: page => {
             prepareRuntime(page, message => {
                 if (message.type === 'GITHUB_BACKUP_STATUS') {
-                    return { enabled: true, connected: true, repo: { fullName: 'me/backup' } };
+                    return { enabled: true, connected: true, scope: 'original-connection', repo: { fullName: 'me/backup' } };
                 }
                 if (message.type === 'GITHUB_BACKUP_PROFILE_STATUS') {
                     return { ok: true, enabled: true, connected: true, folders: [] };
@@ -535,6 +535,31 @@ test('a thrown ascent-check opening keeps the paused runner recoverable', async 
     assert.ok([...panel.querySelectorAll('button')].some(control => control.textContent === 'Cancel'));
 });
 
+test('a changed connection requires a new review before retrying profile preflight', async () => {
+    let checks = 0;
+    const dom = await loadPage('climber-ascents.html', {
+        fixtures: PAGE_FIXTURES, url: PAGE_URL, bundles: ['content/profile-backup.js'],
+        prepare: page => prepareRuntime(page, message => {
+            if (message.type === 'GITHUB_BACKUP_STATUS') {
+                const scope = checks ? 'new' : 'old';
+                return { enabled: true, connected: true, scope, repo: { fullName: `me/${scope}` } };
+            }
+            if (message.type === 'GITHUB_BACKUP_PROFILE_STATUS') {
+                checks++;
+                return { ok: false, error: { code: 'superseded' } };
+            }
+            return null;
+        }),
+    });
+    const panel = () => dom.window.document.getElementById('bpb-profile-backup');
+    await waitFor(dom, () => panel()?.textContent?.includes('me/old'));
+    await trustedInput(dom.window.document.querySelector('.bpb-profile-primary'), { type: 'click' });
+    await waitFor(dom, () => panel()?.textContent?.includes('Try again'));
+    await trustedInput(panel()!.querySelector('button'), { type: 'click' });
+    await waitFor(dom, () => panel()?.textContent?.includes('me/new'));
+    assert.equal(checks, 1);
+});
+
 test('one missing ascent is fetched from its edit form and sent as a direct profile snapshot', async () => {
     const sent: StubMessage[] = [];
     const dom = await loadPage('climber-ascents.html', {
@@ -547,7 +572,7 @@ test('one missing ascent is fetched from its edit form and sent as a direct prof
             const existing = aids.slice(1).map(aid => `2020-01-01-peak-a${aid}`);
             prepareRuntime(page, message => {
                 sent.push(message);
-                if (message.type === 'GITHUB_BACKUP_STATUS') return { enabled: true, connected: true, repo: { fullName: 'me/backup' } };
+                if (message.type === 'GITHUB_BACKUP_STATUS') return { enabled: true, connected: true, scope: 'original-connection', repo: { fullName: 'me/backup' } };
                 if (message.type === 'GITHUB_BACKUP_PROFILE_STATUS') return { ok: true, enabled: true, connected: true, folders: existing };
                 if (message.type === 'GITHUB_BACKUP_PROFILE_BATCH') return { ok: true, result: { count: (message.entries as unknown[]).length } };
                 return null;
@@ -569,6 +594,8 @@ test('one missing ascent is fetched from its edit form and sent as a direct prof
         entries: { aid: number; gpx: string | null; snapshot: { ascent: { id: number; date: string }; peak: { id: number; name: string } } }[];
     };
     assert.ok(push);
+    assert.equal(sent.find(message => message.type === 'GITHUB_BACKUP_PROFILE_STATUS')?.scope, 'original-connection');
+    assert.equal(push.scope, 'original-connection');
     assert.equal(push.entries.length, 1);
     assert.equal(push.entries[0]!.aid, 9100001);
     assert.equal(push.entries[0]!.snapshot.ascent.id, 9100001);
@@ -597,7 +624,7 @@ test('Pause immediately acknowledges and aborts a retractable Peakbagger read', 
             prepareRuntime(page, message => {
                 sent.push(message);
                 if (message.type === 'GITHUB_BACKUP_STATUS') {
-                    return { enabled: true, connected: true, repo: { fullName: 'me/backup' } };
+                    return { enabled: true, connected: true, scope: 'original-connection', repo: { fullName: 'me/backup' } };
                 }
                 if (message.type === 'GITHUB_BACKUP_PROFILE_STATUS') {
                     return { ok: true, enabled: true, connected: true, folders: existing };
@@ -650,7 +677,7 @@ test('Cancel during a GitHub write says it will stop after that batch and counts
             prepareRuntime(page, message => {
                 if (message.type === 'GITHUB_BACKUP_STATUS') {
                     return {
-                        enabled: true, connected: true, repo: { fullName: 'me/backup' },
+                        enabled: true, connected: true, scope: 'original-connection', repo: { fullName: 'me/backup' },
                     };
                 }
                 if (message.type === 'GITHUB_BACKUP_PROFILE_STATUS') {
@@ -716,7 +743,7 @@ test('a GPS-flagged ascent fetches its track from the current GPXFile endpoint',
             const existing = aids.slice(1).map(aid => `2020-01-01-peak-a${aid}`);
             prepareRuntime(page, message => {
                 sent.push(message);
-                if (message.type === 'GITHUB_BACKUP_STATUS') return { enabled: true, connected: true, repo: { fullName: 'me/backup' } };
+                if (message.type === 'GITHUB_BACKUP_STATUS') return { enabled: true, connected: true, scope: 'original-connection', repo: { fullName: 'me/backup' } };
                 if (message.type === 'GITHUB_BACKUP_PROFILE_STATUS') return { ok: true, enabled: true, connected: true, folders: existing };
                 if (message.type === 'GITHUB_BACKUP_PROFILE_BATCH') return { ok: true, result: { count: (message.entries as unknown[]).length } };
                 return null;
@@ -773,7 +800,7 @@ test('a 200 error page for the track fails with an honest, redirect-naming reaso
                 .map(anchor => Number(new page.window.URL(anchor.href).searchParams.get('aid')));
             const existing = aids.slice(1).map(aid => `2020-01-01-peak-a${aid}`);
             prepareRuntime(page, message => {
-                if (message.type === 'GITHUB_BACKUP_STATUS') return { enabled: true, connected: true, repo: { fullName: 'me/backup' } };
+                if (message.type === 'GITHUB_BACKUP_STATUS') return { enabled: true, connected: true, scope: 'original-connection', repo: { fullName: 'me/backup' } };
                 if (message.type === 'GITHUB_BACKUP_PROFILE_STATUS') return { ok: true, enabled: true, connected: true, folders: existing };
                 if (message.type === 'GITHUB_BACKUP_PROFILE_BATCH') return { ok: true, result: { count: (message.entries as unknown[]).length } };
                 return null;
@@ -807,7 +834,9 @@ test('a 200 error page for the track fails with an honest, redirect-naming reaso
     assert.doesNotMatch(panel.textContent ?? '', /HTTP 200/);
 });
 
-test('a GitHub write error pauses visibly and resume retries the same ascent', async () => {
+for (const changed of [true, false]) test(changed
+    ? 'a changed GitHub connection stops the batch and offers a fresh repository review'
+    : 'a GitHub write error pauses visibly and resume retries the same ascent', async () => {
     const pushed: number[][] = [];
     const dom = await loadPage('climber-ascents.html', {
         fixtures: PAGE_FIXTURES,
@@ -818,10 +847,14 @@ test('a GitHub write error pauses visibly and resume retries the same ascent', a
                 .map(anchor => Number(new page.window.URL(anchor.href).searchParams.get('aid')));
             const existing = aids.slice(1).map(aid => `2020-01-01-peak-a${aid}`);
             prepareRuntime(page, message => {
-                if (message.type === 'GITHUB_BACKUP_STATUS') return { enabled: true, connected: true, repo: { fullName: 'me/backup' } };
+                if (message.type === 'GITHUB_BACKUP_STATUS') {
+                    const scope = changed && pushed.length ? 'new' : 'original';
+                    return { enabled: true, connected: true, scope, repo: { fullName: `me/${scope}` } };
+                }
                 if (message.type === 'GITHUB_BACKUP_PROFILE_STATUS') return { ok: true, enabled: true, connected: true, folders: existing };
                 if (message.type === 'GITHUB_BACKUP_PROFILE_BATCH') {
                     pushed.push(Array.from(message.entries as { aid: number }[], entry => entry.aid));
+                    if (changed) return { ok: false, error: { code: 'superseded' } };
                     return pushed.length === 1
                         ? { ok: false, error: { code: 'rate-limit', message: 'API rate limit exceeded.' } }
                         : { ok: true, result: { isUpdate: false } };
@@ -839,9 +872,16 @@ test('a GitHub write error pauses visibly and resume retries the same ascent', a
     });
     await waitFor(dom, () => dom.window.document.getElementById('bpb-profile-backup'));
     await trustedInput(dom.window.document.querySelector('.bpb-profile-primary'), { type: 'click' });
-    await waitFor(dom, () => /Ascent and TR backup paused/.test(dom.window.document.getElementById('bpb-profile-backup').textContent ?? ''));
-
     const panel = dom.window.document.getElementById('bpb-profile-backup');
+    await waitFor(dom, () => /Ascent and TR backup (paused|stopped)/.test(panel.textContent ?? ''));
+    if (changed) {
+        assert.doesNotMatch(panel.textContent ?? '', /Resume/);
+        assert.match(panel.textContent ?? '', /GitHub connection changed/);
+        await trustedInput(panel.querySelector('button'), { type: 'click' });
+        await waitFor(dom, () => /me\/new/.test(panel.textContent ?? ''));
+        assert.deepEqual(pushed, [[9100001]]);
+        return;
+    }
     assert.match(panel.textContent ?? '', /GitHub request limit reached/);
     assert.match(panel.textContent ?? '', /Wait a few minutes, then try again/);
     assert.match(panel.textContent ?? '', /1-ascent batch is still ready/);

@@ -460,7 +460,7 @@ async function profileBackupCase(page: Page, origin: string, variant: LayoutVari
     await page.addInitScript(({ theme }: { theme: string }) => {
         document.addEventListener('DOMContentLoaded', () => { document.documentElement.dataset.bpbTheme = theme; });
         globalThis.chrome = { runtime: { sendMessage: async (message: FixtureMessage) => message.type === 'GITHUB_BACKUP_STATUS'
-            ? { enabled: true, connected: true, repo: { fullName: 'fixture/backup' } } : { ok: true } } } as unknown as typeof chrome;
+            ? { enabled: true, connected: true, scope: 'fixture-connection', repo: { fullName: 'fixture/backup' } } : { ok: true } } } as unknown as typeof chrome;
     }, variant);
     await page.goto(`${origin}/climber/ClimbListC.aspx?cid=900001&j=-1&y=9999`);
     await page.addStyleTag({ content: darkCss });
@@ -536,6 +536,14 @@ async function profileBackupCase(page: Page, origin: string, variant: LayoutVari
         }
     }
     await capture(page, `${variant.name}-profile-backup`);
+    await page.evaluate((state: FixtureState) => globalThis.__renderBackupProgress(state),
+        { ...state, status: 'paused', pauseReason: 'github', pauseError: { kind: 'superseded' } });
+    assert.deepEqual(await page.locator(action).allTextContents(), ['Review repository']);
+    await page.locator(action).scrollIntoViewIfNeeded();
+    await capture(page, `${variant.name}-profile-changed`);
+    await page.locator(action).press('Enter');
+    await page.locator('#bpb-profile-backup .bpb-profile-primary').waitFor();
+    assert.match(await page.locator('#bpb-profile-backup').innerText(), /fixture\/backup/);
 }
 async function settingsCase(page: Page, origin: string, variant: LayoutVariant) {
     await load(page, origin, 'options/options.html', ({ theme }: { theme: string }) => {

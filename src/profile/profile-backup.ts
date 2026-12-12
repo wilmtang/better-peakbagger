@@ -37,6 +37,7 @@ interface ProfileBackupExtension {
 }
 
 interface ActiveWorkflow extends TrustedActionWorkflow {
+    scope: string;
     generation: string;
 }
 
@@ -47,6 +48,7 @@ interface PreparationOwner {
 }
 
 interface ProfileRepoStatus {
+    scope?: string;
     enabled?: boolean;
     connected?: boolean;
     repo?: {
@@ -78,13 +80,7 @@ interface ProfileBackupStatusResponse extends RuntimeMessageResponse {
     folders?: ExistingFolderInput[];
 }
 
-interface BackupStatusResponse extends RuntimeMessageResponse {
-    enabled?: boolean;
-    connected?: boolean;
-    repo?: {
-        fullName?: string;
-    };
-}
+type BackupStatusResponse = RuntimeMessageResponse & ProfileRepoStatus;
 
 type SourceFailureKind = 'challenged' | 'transient' | 'wrong-content';
 
@@ -218,7 +214,8 @@ const backupSource = Source as unknown as BackupSourceApi;
     };
 
     const beginWorkflow = async (event: Event | null | undefined): Promise<ActiveWorkflow | null | undefined> => {
-        if (event?.isTrusted !== true) return null;
+        const scope = idleStatus?.scope;
+        if (event?.isTrusted !== true || !scope) return null;
         const generation = String(++workflowGeneration);
         await endWorkflow();
         const begun = await TrustedAction.begin(ext, event, 'profile-backup', generation);
@@ -227,7 +224,7 @@ const backupSource = Source as unknown as BackupSourceApi;
             void TrustedAction.end(ext, begun, generation);
             return undefined;
         }
-        workflow = { ...begun, generation };
+        workflow = { ...begun, generation, scope };
         return workflow;
     };
 
@@ -443,18 +440,22 @@ const backupSource = Source as unknown as BackupSourceApi;
             return;
         }
         if (state.status === 'paused' && state.pauseReason === 'challenge') return renderChallenge(state);
-        if (state.status === 'complete' || state.status === 'cancelled') {
+        // Resume would repeat the stale connection scope indefinitely.
+        const changed = state.status === 'paused' && state.pauseError?.kind === 'superseded';
+        if (state.status === 'complete' || state.status === 'cancelled' || changed) {
             void endWorkflow();
-            const summary = state.status === 'complete'
-                ? `Backed up ${state.backedUp}; skipped ${state.skipped}; failed ${state.failures.length}.`
-                : `Cancelled. Backed up ${state.backedUp}; skipped ${state.skipped}; failed ${state.failures.length}; not backed up ${state.notReached}.`;
+            const summary = changed
+                ? `The GitHub connection changed. Backed up ${state.backedUp} before stopping. Review the repository before starting again.`
+                : state.status === 'complete'
+                    ? `Backed up ${state.backedUp}; skipped ${state.skipped}; failed ${state.failures.length}.`
+                    : `Cancelled. Backed up ${state.backedUp}; skipped ${state.skipped}; failed ${state.failures.length}; not backed up ${state.notReached}.`;
             return body(
                 node('div', { class: 'bpb-profile-copy' }, [
                     node('strong', { text: state.status === 'complete' ? 'Ascent and TR backup complete' : 'Ascent and TR backup stopped' }),
                     node('span', { text: summary }),
                 ]),
                 renderFailures(state.failures),
-                node('div', { class: 'bpb-profile-actions' }, [button('Done', () => { void initialize(); }, true)]),
+                node('div', { class: 'bpb-profile-actions' }, [button(changed ? 'Review repository' : 'Done', () => { void initialize(); }, true)]),
             );
         }
         if (state.status === 'paused') {
@@ -644,6 +645,7 @@ const backupSource = Source as unknown as BackupSourceApi;
         if (!workflow) return { ok: false, error: { code: 'activation-required' } };
         const result = await sendBg({
             type: 'GITHUB_BACKUP_PROFILE_BATCH',
+            scope: workflow.scope,
             grantToken: workflow.grantToken,
             generation: workflow.generation,
             entries: batch.map(({ item, data }) => ({
@@ -684,7 +686,7 @@ const backupSource = Source as unknown as BackupSourceApi;
                 button('Try again', retryEvent => { void startBackup(refreshAll, retryEvent); }),
             );
         }
-        const status = await sendBg<ProfileBackupStatusResponse>({ type: 'GITHUB_BACKUP_PROFILE_STATUS' });
+        const status = await sendBg<ProfileBackupStatusResponse>({ type: 'GITHUB_BACKUP_PROFILE_STATUS', scope: activeWorkflow.scope });
         if (!ownsPreparation()) return;
         if (!status || !status.ok) {
             preparation = null;
@@ -692,7 +694,10 @@ const backupSource = Source as unknown as BackupSourceApi;
             void endWorkflow(activeWorkflow);
             return body(
                 node('span', { class: 'bpb-profile-error', text: messageFor(status && status.error) }),
-                button('Try again', retryEvent => { void startBackup(refreshAll, retryEvent); }),
+                button('Try again', retryEvent => {
+                    if (status?.error?.code === 'superseded') void initialize();
+                    else void startBackup(refreshAll, retryEvent);
+                }),
             );
         }
         preparation = null;
@@ -717,7 +722,8 @@ const backupSource = Source as unknown as BackupSourceApi;
         const status = statusResult.kind === 'response' ? statusResult.value : null;
         const statusKnown = typeof status?.enabled === 'boolean'
             && typeof status?.connected === 'boolean'
-            && (!status.connected || typeof status.repo?.fullName === 'string');
+            && (!status.connected || (typeof status.repo?.fullName === 'string'
+                && typeof status.scope === 'string' && status.scope.length > 0));
         if (!statusKnown) {
             if (!ensurePanel()) return;
             body(

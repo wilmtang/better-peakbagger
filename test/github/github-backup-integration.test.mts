@@ -602,10 +602,37 @@ test('the worker compares a complete owner page with GitHub without writing', as
     assert.equal(errorCode(forbidden), 'forbidden');
 });
 
+for (const change of ['repository', 'branch', 'authorization', 'missing'] as const) {
+    test(`profile backup refuses to change destinations between batches (${change})`, async () => {
+        const worker = createWorker({ auth: AUTH, github: gitDataBackend().handler });
+        const shown = await worker.send({ type: 'GITHUB_BACKUP_STATUS' }, LIST_SENDER);
+        const scope = change === 'missing' ? undefined : shown.scope;
+        const entries = [{ aid: 1, snapshot: { ascent: { id: 1 }, peak: { id: 2, name: 'Peak' } } }];
+        if (change !== 'missing') {
+            const first = await worker.send({ type: 'GITHUB_BACKUP_PROFILE_BATCH', entries, scope }, LIST_SENDER);
+            assert.equal(first.ok, true);
+        }
+        if (change === 'repository') worker.local.bpbGithubAuth = {
+            ...AUTH, repo: { ...AUTH.repo, name: 'other', fullName: 'me/other' },
+        };
+        if (change === 'branch') worker.local.bpbGithubAuth = { ...AUTH, repo: { ...AUTH.repo, branch: 'other' } };
+        if (change === 'authorization') worker.local.bpbGithubAuthEpoch = 1;
+        const before = worker.githubCalls.length;
+        const folders = await worker.send({ type: 'GITHUB_BACKUP_PROFILE_STATUS', scope }, LIST_SENDER);
+        const batch = await worker.send({ type: 'GITHUB_BACKUP_PROFILE_BATCH', scope, entries }, LIST_SENDER);
+        assert.equal(worker.githubCalls.length, before, 'no listing or uploading to a destination that was not reviewed');
+        assert.equal(errorCode(folders), 'superseded');
+        assert.equal(errorCode(batch), 'superseded');
+    });
+}
+
 test('profile preflight lists repository folders without exposing the token', async () => {
     const backend = gitDataBackend();
     const worker = createWorker({ auth: AUTH, github: backend.handler });
-    const status = await worker.send({ type: 'GITHUB_BACKUP_PROFILE_STATUS' }, LIST_SENDER);
+    const shown = await worker.send({ type: 'GITHUB_BACKUP_STATUS' }, LIST_SENDER);
+    assert.equal(shown.scope, JSON.stringify([0, 'me', 'backup', 'main']));
+    assert.equal('scope' in await worker.send({ type: 'GITHUB_BACKUP_STATUS' }, PEAK_SENDER), false);
+    const status = await worker.send({ type: 'GITHUB_BACKUP_PROFILE_STATUS', scope: shown.scope }, LIST_SENDER);
     assert.equal(status.ok, true);
     assert.deepEqual(Array.from(required(status.folders)), []);
     assert.equal('token' in status, false);
@@ -665,7 +692,8 @@ test('profile backfill validates and commits multiple ascents as one batch', asy
         },
         gpx: null,
     }));
-    const result = await worker.send({ type: 'GITHUB_BACKUP_PROFILE_BATCH', entries }, LIST_SENDER);
+    const { scope } = await worker.send({ type: 'GITHUB_BACKUP_STATUS' }, LIST_SENDER);
+    const result = await worker.send({ type: 'GITHUB_BACKUP_PROFILE_BATCH', entries, scope }, LIST_SENDER);
 
     assert.equal(result.ok, true);
     assert.equal(required(result.result).count, 2);
@@ -742,8 +770,9 @@ test('the worker serializes competing profile batches before either reads the br
     const worker = createWorker({ auth: AUTH, github,
         localGetHook: keys => { if ([keys].flat().includes('bpbGithubAuth')) authReads++; },
     });
+    const { scope } = await worker.send({ type: 'GITHUB_BACKUP_STATUS' }, LIST_SENDER);
     const message = (aid: number) => ({
-        type: 'GITHUB_BACKUP_PROFILE_BATCH',
+        type: 'GITHUB_BACKUP_PROFILE_BATCH', scope,
         entries: [{
             aid,
             snapshot: { ascent: { id: aid }, peak: { id: aid + 100, name: `Peak ${aid}` }, report: { submitted: SUBMITTED_REPORT, markdown: '' } },
@@ -1687,8 +1716,9 @@ test('a deletion tombstone clears pending save data and prevents backup resurrec
     });
     assert.equal(errorCode(blocked), 'ascent-delete-pending');
 
+    const { scope } = await worker.send({ type: 'GITHUB_BACKUP_STATUS' }, LIST_SENDER);
     const batch = await worker.send({
-        type: 'GITHUB_BACKUP_PROFILE_BATCH',
+        type: 'GITHUB_BACKUP_PROFILE_BATCH', scope,
         entries: [{ aid, snapshot: pending.snapshot, gpx: null }],
     }, LIST_SENDER);
     assert.equal(errorCode(batch), 'ascent-delete-pending');
