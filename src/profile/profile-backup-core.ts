@@ -4,7 +4,7 @@
 // Pure profile-backup primitives shared by the ClimbListC content script and
 // fixture/unit tests. No extension APIs or ambient document are read here.
 
-import { PEAKBAGGER_ORIGIN } from '../peakbagger/peakbagger-origin.ts';
+import { PEAKBAGGER_ORIGIN, isPeakbaggerUrl } from '../peakbagger/peakbagger-origin.ts';
 import { classifyResponse } from '../peakbagger/peakbagger-response.ts';
 import { peakbaggerAccount, type AccountDocumentLike } from '../peakbagger/peakbagger-account.ts';
 export { classifyResponse } from '../peakbagger/peakbagger-response.ts';
@@ -233,6 +233,60 @@ const parseAscentList = (
         && pageClimberId === ownerId
         && ascents.every(ascent => ascent.editUrl);
     return { isOwner, climberId: isOwner ? ownerId : null, ascents: isOwner ? ascents : [] };
+};
+
+// An owner link proves who is signed in, not that the response contains the
+// complete list. In particular, absence can authorize removal of a backup.
+const completeOwnerList = (doc: Document, url: string, parsed: ParsedAscentList): boolean => {
+    if (!parsed.isOwner || !parsed.climberId || !isPeakbaggerUrl(url)) return false;
+    const fullScope = (link: URL) => {
+        const params = link.searchParams;
+        return isPeakbaggerUrl(link) && /^\/climber\/climblistc\.aspx$/i.test(link.pathname)
+            && ['cid', 'j', 'y'].every(key => params.getAll(key).length === 1)
+            && params.get('cid') === String(parsed.climberId) && params.get('j') === '-1' && params.get('y') === '9999'
+            && !params.get('oid') && !params.get('oname');
+    };
+    if (!fullScope(new URL(url)) || [...doc.querySelectorAll('h2')].some(heading =>
+        /list is for the year/i.test(trim(heading.textContent)))) return false;
+    const tables = [...doc.querySelectorAll<HTMLTableElement>('table.gray')].filter(table =>
+        [...table.rows].some(row => [...row.cells].some(cell => cell.tagName === 'TH' && /^Ascent Date\b/i.test(trim(cell.textContent)))));
+    if (tables.length !== 1) return false;
+    const table = tables[0];
+    // Instant sorting replaces the header links. The native units link still
+    // carries the served year, and the export link follows the last list row.
+    const scopeLinks = [...table.querySelectorAll<HTMLAnchorElement>('th a[href]'),
+        ...[...doc.querySelectorAll<HTMLAnchorElement>('a[href*="climblistc.aspx" i]')]
+            .filter(link => /^Show List using /i.test(trim(link.textContent)))];
+    if (!scopeLinks.length || !scopeLinks.every(link => isPeakbaggerUrl(link.href) && fullScope(new URL(link.href)))) return false;
+    const footer = doc.querySelector<HTMLAnchorElement>('a[href*="AscentListCSV.aspx" i]');
+    if (!footer || !isPeakbaggerUrl(footer.href) || table.contains(footer)
+        || !/^\/climber\/AscentListCSV\.aspx$/i.test(footer.pathname)
+        || new URL(footer.href).searchParams.getAll('cid').length !== 1 || numericParam(footer.href, 'cid') !== parsed.climberId
+        || !(table.compareDocumentPosition(footer) & table.DOCUMENT_POSITION_FOLLOWING)) return false;
+    const seen = new Set<number>();
+    let headerSeen = false;
+    for (const row of table.rows) {
+        if (!headerSeen) {
+            if (!row.cells.length) continue;
+            if (![...row.cells].every(cell => cell.tagName === 'TH')
+                || ![...row.cells].some(cell => /^Ascent Date\b/i.test(trim(cell.textContent)))) return false;
+            headerSeen = true;
+            continue;
+        }
+        if (row.cells.length === 1 && row.cells[0].colSpan > 1 && !row.querySelector('a[href]')
+            && /^(?:\d{4}|Unknown(?: Year)?)$/i.test(trim(row.textContent))) continue;
+        const entry = parsed.ascents[seen.size];
+        const ascent = findLink(row, /\/climber\/ascent\.aspx$/i);
+        const edit = findLink(row, /\/climber\/ascentedit\.aspx$/i);
+        if (!entry || !Number.isSafeInteger(entry.aid) || entry.aid < 1 || seen.has(entry.aid) || !entry.pid
+            || !ascent || !edit || !isPeakbaggerUrl(ascent.href) || !isPeakbaggerUrl(edit.href)
+            || ![ascent, edit].every(link => {
+                const ids = new URL(link.href).searchParams.getAll('aid');
+                return ids.length === 1 && ids[0] === String(entry.aid);
+            })) return false;
+        seen.add(entry.aid);
+    }
+    return seen.size === parsed.ascents.length;
 };
 
 const ascentIdsFromFolders = (folders: readonly ExistingFolderInput[] | null | undefined): Set<number> =>
@@ -604,6 +658,7 @@ export const profileBackupCore = {
     numericParam,
     ownerClimberId,
     parseAscentList,
+    completeOwnerList,
     buildWorkList,
     fullListUrl,
     classifyResponse,

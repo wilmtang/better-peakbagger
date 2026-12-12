@@ -103,6 +103,7 @@ interface SourceTextOk {
 interface SourceDocumentOk {
     kind: 'ok';
     document: Document;
+    url: string;
 }
 
 type SourceTextResult = SourceTextOk | SourceFailure;
@@ -544,13 +545,12 @@ const backupSource = Source as unknown as BackupSourceApi;
     const completeList = async (signal?: AbortSignal): Promise<ParsedAscentList | SourceFailure> => {
         const target = Core.fullListUrl(location.href);
         const current = new URL(location.href);
-        if (current.searchParams.get('j') === '-1' && current.searchParams.get('y') === '9999') {
-            return Core.parseAscentList(document, { url: location.href });
-        }
-        const result = await responseDocument(target, 'list', signal);
+        const result = current.searchParams.get('j') === '-1' && current.searchParams.get('y') === '9999'
+            ? { kind: 'ok' as const, document, url: current.href }
+            : await responseDocument(target, 'list', signal);
         if (result.kind !== 'ok') return result;
-        const parsed = Core.parseAscentList(result.document, { url: target });
-        return parsed.isOwner && parsed.climberId === ownerId
+        const parsed = Core.parseAscentList(result.document, { url: result.url });
+        return parsed.climberId === ownerId && Core.completeOwnerList(result.document, result.url, parsed)
             ? parsed
             : rejectedPage(target, 'list', 'identity-mismatch');
     };

@@ -12,9 +12,28 @@ import { profileBackupCore as Core } from '../../src/profile/profile-backup-core
 const PAGE_URL = 'https://www.peakbagger.com/climber/ClimbListC.aspx?cid=900001&j=-1&y=9999';
 const YEAR_PAGE_URL = 'https://www.peakbagger.com/climber/ClimbListC.aspx?cid=900001&y=2024';
 const editHtml = await readFile(new URL('../fixtures/pages/climber-ascentedit.html', import.meta.url), 'utf8');
-const listHtml = await readFile(new URL('../fixtures/pages/climber-ascents.html', import.meta.url), 'utf8');
+const yearHtml = await readFile(new URL('../fixtures/pages/climber-ascents.html', import.meta.url), 'utf8');
+// The archive is a single year, and masking gave the Edit and date links
+// different IDs. Model the all-years response with consistent row identities.
+const makeFullList = (doc: Document) => {
+    const header = doc.querySelector('table.gray th')!.closest('tr')!;
+    header.insertAdjacentHTML('afterend', '<tr><td colspan="14"><b><a name="20"></a>2020</b></td></tr>');
+    doc.querySelector('h1')!.textContent = 'Ascent List for Alex Doe';
+    for (const heading of doc.querySelectorAll('h2')) if (/year 2025 only/.test(heading.textContent)) heading.remove();
+    for (const link of doc.querySelectorAll<HTMLAnchorElement>('a[href*="y=2025"]')) {
+        if (link.closest('th') || link.textContent.includes('Show List')) link.href = link.href.replace('y=2025', 'y=9999');
+    }
+    for (const link of doc.querySelectorAll<HTMLAnchorElement>('a[href*="AscentEdit.aspx?aid="]')) {
+        const ascent = link.closest('tr')!.querySelector<HTMLAnchorElement>('a[href*="/ascent.aspx?aid="]')!;
+        link.href = ascent.href.replace('/ascent.aspx', '/AscentEdit.aspx');
+    }
+};
+const fullDocument = new DOMParser().parseFromString(yearHtml, 'text/html');
+makeFullList(fullDocument);
+const listHtml = fullDocument.documentElement.outerHTML;
 
 const prepareRuntime = (dom: LoadedPage, handler: (message: StubMessage) => unknown) => {
+    if (dom.window.location.href === PAGE_URL) makeFullList(dom.window.document as unknown as Document);
     dom.chrome.runtime.sendMessage = (message: StubMessage, callback?: (reply: unknown) => void) => {
         let response: unknown;
         if (message.type === 'TRUSTED_ACTION_ISSUE') response = { ok: true, token: 'activation-1' };
@@ -202,6 +221,47 @@ test('profile backup stays above an already-rendered beta filter', async () => {
     assert.equal(panel.nextElementSibling, filter);
 });
 
+for (const [scenario, html] of [
+    ['signed-in navigation only', yearHtml.split('<h1>Ascent List')[0]],
+    ['one year', yearHtml],
+    ['missing date id', listHtml.replace('ascent.aspx?aid=9100001', 'ascent.aspx?aid=bad')],
+    ['mismatched edit', listHtml.replace('AscentEdit.aspx?aid=9100001', 'AscentEdit.aspx?aid=999')],
+    ['duplicate id', listHtml.replaceAll('aid=9100003', 'aid=9100001')],
+    ['table error', listHtml.replace('>2020</b>', '>Unable to load ascents</b>')],
+    ['truncated list', listHtml.split('Sample Peak 2')[0]],
+    ['redirect', listHtml],
+    ['incomplete current page', yearHtml],
+]) {
+    test(`cleanup refuses an unverified ascent list (${scenario})`, async t => {
+        let confirmations = 0;
+        const dom = await loadPage('climber-ascents.html', {
+            fixtures: PAGE_FIXTURES, url: scenario === 'incomplete current page' ? PAGE_URL : YEAR_PAGE_URL,
+            bundles: ['content/profile-backup.js'],
+            prepare: page => {
+                prepareRuntime(page, message => {
+                    if (message.type === 'GITHUB_BACKUP_STATUS') return { enabled: true, connected: true, repo: { fullName: 'me/backup' } };
+                    if (message.type === 'GITHUB_ASCENT_DELETE_PENDING') return { ok: true, aids: [3273892] };
+                    if (message.type === 'GITHUB_ASCENT_DELETE_CONFIRM') {
+                        confirmations++;
+                        return { ok: true, confirmed: true, result: { noOp: true } };
+                    }
+                    return null;
+                });
+                if (scenario === 'incomplete current page') page.window.document.querySelector('h2').textContent = 'List is for the year 2025 only';
+                page.window.fetch = (async (url: RequestInfo | URL) => ({
+                    status: 200, ok: true, url: scenario === 'redirect' ? YEAR_PAGE_URL : String(url),
+                    headers: new Headers(), text: async () => html,
+                })) as unknown as typeof fetch;
+            },
+        });
+        t.after(() => dom.window.close());
+        const result = () => dom.window.document.getElementById('bpb-profile-backup')?.textContent || '';
+        await waitFor(dom, () => confirmations || result().includes('GitHub cleanup needs attention'));
+        assert.equal(confirmations, 0, 'incomplete evidence must never authorize removal');
+        assert.match(result(), /GitHub cleanup needs attention/);
+    });
+}
+
 test('a same-tab deletion intent is confirmed against the complete owner list before GitHub cleanup', async () => {
     const confirmations: (StubMessage & { aid: number; climberId: number; pageComplete: boolean; allAscentIds: number[] })[] = [];
     let requestedUrl = '';
@@ -267,7 +327,7 @@ test('a deletion intent keeps GitHub unchanged when Peakbagger still lists the a
     const dom = await loadPage('climber-ascents.html', {
         fixtures: PAGE_FIXTURES,
         url: PAGE_URL,
-        bundles: ['content/profile-backup.js'],
+        bundles: ['content/ascent-filter.js'],
         prepare: page => prepareRuntime(page, message => {
             if (message.type === 'GITHUB_BACKUP_STATUS') {
                 return { enabled: true, connected: true, repo: { fullName: 'me/backup' } };
@@ -281,6 +341,8 @@ test('a deletion intent keeps GitHub unchanged when Peakbagger still lists the a
         }),
     });
 
+    await waitFor(dom, () => dom.window.document.querySelector('table.gray .pbaf-date-sort'));
+    await evalBundle(dom.window, 'content/profile-backup.js');
     await waitFor(dom, () => /GitHub was not changed/.test(
         dom.window.document.getElementById('bpb-profile-backup')?.textContent || ''));
     assert.ok(confirmation!.allAscentIds.includes(9100001));
