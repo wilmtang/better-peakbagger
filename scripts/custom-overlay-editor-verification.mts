@@ -27,6 +27,10 @@ export interface EditorFit {
 // Chrome callers wrap frame.evaluate(string, unknown); Firefox callers wrap executeScript(fn, ...args).
 type EditorEvaluate = (fn: never, arg?: never) => Promise<unknown>;
 
+// Let the editor complete its focus-scroll correction before recording a
+// geometry baseline for the next key. A visible tip alone can precede it.
+const afterFocusPaint = () => new Promise<void>(resolve => requestAnimationFrame(() => resolve()));
+
 export interface VerifyCustomEditorOptions {
     evaluate: EditorEvaluate;
     click: (selector: string) => Promise<unknown>;
@@ -169,7 +173,9 @@ export async function verifyCustomEditor({
         for (const id of ['kind', 'format', 'minimum', 'scheme', 'tile-size', 'bounds']) {
             const selector = `#${id}-label .info`;
             await evalPage(target => document.querySelector<HTMLElement>(target)!.focus(), selector);
-            await wait(() => evalPage(fieldId => !document.getElementById(`${fieldId}-help`)!.hidden, id), `${id} help opens on focus`);
+            await evalPage(afterFocusPaint);
+            await wait(() => evalPage(fieldId => document.activeElement === document.querySelector(`#${fieldId}-label .info`)
+                && !document.getElementById(`${fieldId}-help`)!.hidden, id), `${id} help opens on focus at ${width}px ${theme}`);
             const before = await evalPage(readEditorGeometry);
             await press(selector, 'Space');
             const tip = await evalPage(fieldId => {
@@ -314,6 +320,7 @@ export async function verifyCustomHelp({ evaluate, press, wait, viewport, zoom, 
                 if (await evalPage(fieldId => document.activeElement === document.querySelector(`#${fieldId}-label .info`), id)) { found = true; break; }
             }
             assert.ok(found, `${id} is reachable through real Tab order; active=${await evalPage(() => document.activeElement?.outerHTML.slice(0, 200))}`);
+            await evalPage(afterFocusPaint);
             const inspect = (): Promise<HelpInspection> => evalPage(fieldId => {
                 const button = document.activeElement!, tip = document.getElementById(`${fieldId}-help`)!, clip = document.getElementById('editor-fields')!.getBoundingClientRect();
                 const box = button.getBoundingClientRect(), text = tip.getBoundingClientRect(), style = getComputedStyle(tip);

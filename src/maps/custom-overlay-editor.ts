@@ -257,7 +257,15 @@ if (parent === window) {
     for (const button of document.querySelectorAll<HTMLButtonElement>('.info')) {
         const tip = tipFor(button);
         if (!tip) continue;
-        button.onpointerenter = () => { showHelp(button); };
+        button.onpointerenter = () => {
+            // Focus scrolling can slide another trigger under a stationary
+            // pointer. Keep the keyboard user's help until the pointer moves.
+            if (activeHelp && activeHelp !== button && document.activeElement === activeHelp) return;
+            showHelp(button);
+        };
+        button.onpointermove = event => {
+            if (activeHelp && activeHelp !== button && (event.movementX || event.movementY)) showHelp(button);
+        };
         const focusHelp = (): void => {
             const height = showHelp(button);
             if (pointerHelp === button) return;

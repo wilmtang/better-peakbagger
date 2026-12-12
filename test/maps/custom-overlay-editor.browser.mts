@@ -39,6 +39,23 @@ async function newEditor(t: TestContext, fetcher: typeof fetch) {
     return { dom, win, doc: win.document, saved, fill, save };
 }
 
+test('stationary pointer entry during scrolling cannot steal keyboard help', async t => {
+    const { win, doc } = await newEditor(t, async () => new Response('{}'));
+    (doc.getElementById('advanced') as HTMLDetailsElement).open = true;
+    const bounds = doc.querySelector('#bounds-label .info');
+    const tile = doc.querySelector('#tile-size-label .info');
+    bounds.focus();
+    assert.equal(doc.activeElement, bounds);
+    assert.equal(doc.getElementById('bounds-help').hidden, false);
+    // Layout changes can deliver pointerenter without any pointer movement.
+    tile.dispatchEvent(new win.PointerEvent('pointerenter'));
+    assert.equal(doc.getElementById('bounds-help').hidden, false, 'focused help stays visible');
+    assert.equal(doc.getElementById('tile-size-help').hidden, true);
+    tile.dispatchEvent(new win.PointerEvent('pointermove', { movementX: 2 }));
+    assert.equal(doc.getElementById('tile-size-help').hidden, false, 'moving the pointer chooses another field');
+    assert.equal(doc.getElementById('bounds-help').hidden, true);
+});
+
 test('dismissing the parent editor revokes pending help focus', async t => {
     const { win, doc } = await newEditor(t, async () => new Response('{}'));
     doc.getElementById('editor-fields').scrollBy = () => {};

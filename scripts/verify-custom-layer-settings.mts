@@ -25,7 +25,7 @@ const shots = args[0]?.slice(14), resources = createResourceStack();
 try {
     const root = await createVerificationRoot(resources, 'bpb-layer-settings-', 'Settings files');
     let evaluate: PageFn, inside: PageFn, editorSave: () => Promise<unknown>, editorKey: (selector: string, key: string) => Promise<unknown>,
-        click: (selector: string) => Promise<unknown>, press: (selector: string) => Promise<unknown>,
+        click: (selector: string) => Promise<unknown>, press: () => Promise<unknown>,
         viewport: (width: number, height?: number) => Promise<unknown>, shot: (file: string) => Promise<unknown>, version: string;
     if (kind === 'chrome') {
         // Loaded here so the Firefox path does not need Playwright installed.
@@ -36,7 +36,7 @@ try {
         const page = await context.newPage();await page.goto('chrome://extensions-internals/');
         const extension = await page.waitForFunction(() => { try { return JSON.parse(document.body.innerText).find((item: { name: string; id: string }) => item.name === 'Better Peakbagger'); } catch { return false; } }).then(handle => handle.jsonValue());
         await page.goto(`chrome-extension://${extension.id}/options/options.html#custom-map-layers`);
-        evaluate = (fn, arg) => page.evaluate(fn as (value: unknown) => never, arg);click = selector => page.locator(selector).click();press = selector => page.locator(selector).press('Space');
+        evaluate = (fn, arg) => page.evaluate(fn as (value: unknown) => never, arg);click = selector => page.locator(selector).click();press = () => page.keyboard.press('Space');
         inside = (fn, arg) => page.frames().find(frame => frame.url().includes('/custom-overlay/editor.html'))?.evaluate(fn as (value: unknown) => never, arg) as Promise<never>;
         editorSave = () => page.frameLocator('#custom-layer-dialog iframe').locator('#save').press('Space');
         editorKey = (selector, key) => page.frameLocator('#custom-layer-dialog iframe').locator(selector).press(key);
@@ -50,7 +50,7 @@ try {
             .setFirefoxService(new firefox.ServiceBuilder().addArguments('--allow-system-access', `--profile-root=${root}`)).build() as FirefoxDriver;resources.defer('Settings Firefox', () => quitFirefoxDriver(driver, root));
         const addon = await driver.installAddon(prepared.sourceDir, true);await driver.setContext(firefox.Context.CHROME);
         const url = await driver.executeScript<string>('return WebExtensionPolicy.getByID(arguments[0]).getURL("options/options.html");', addon);await driver.setContext(firefox.Context.CONTENT);await driver.get(url + '#custom-map-layers');
-        evaluate = (fn, arg) => driver.executeScript(`return (${fn})(arguments[0]);`, arg ?? null) as Promise<never>;click = selector => driver.findElement(By.css(selector)).click();press = selector => driver.findElement(By.css(selector)).sendKeys(Key.SPACE);
+        evaluate = (fn, arg) => driver.executeScript(`return (${fn})(arguments[0]);`, arg ?? null) as Promise<never>;click = selector => driver.findElement(By.css(selector)).click();press = () => driver.actions().sendKeys(Key.SPACE).perform();
         inside = async (fn, arg) => { try { await driver.switchTo().frame(await driver.findElement(By.css('#custom-layer-dialog iframe')));return await (driver.executeScript(`return (${fn})(arguments[0]);`, arg ?? null) as Promise<never>); } finally { await driver.switchTo().defaultContent(); } };
         editorSave = async () => { try { await driver.switchTo().frame(await driver.findElement(By.css('#custom-layer-dialog iframe')));await driver.findElement(By.id('save')).sendKeys(Key.SPACE); } finally { await driver.switchTo().defaultContent(); } };
         editorKey = async (selector, key) => { try { await driver.switchTo().frame(await driver.findElement(By.css('#custom-layer-dialog iframe')));await driver.findElement(By.css(selector)).sendKeys(key === 'Space' ? Key.SPACE : Key.ENTER); } finally { await driver.switchTo().defaultContent(); } };
@@ -73,7 +73,7 @@ try {
             document.documentElement.dataset.bpbTheme = pageTheme;
             document.getElementById('custom-layer-list')!.style.fontSize = `${13 * pageScale}px`;
             for (const button of document.querySelectorAll<HTMLElement>('.custom-layer-actions button')) button.style.fontSize = `${13 * pageScale}px`;
-            document.getElementById('custom-map-layers')!.scrollIntoView({ block: 'start' });
+            document.getElementById('custom-map-layers')!.scrollIntoView({ block: 'start', behavior: 'instant' });
         }, { theme, scale });
         const state = await evaluate(() => ({ opacity: !!document.querySelector('#custom-layer-list input[type=range]'), rows: [...document.querySelectorAll('.custom-layer-row')].map(row => ({
             overflow: row.scrollWidth > row.clientWidth, buttons: [...row.querySelectorAll('.custom-layer-actions button')].map(button => {
@@ -88,7 +88,6 @@ try {
         if (shots && scale === 1) { await mkdir(shots, { recursive: true });await shot(path.join(shots, `settings-${kind}-${width}-${theme}.png`)); }
         cases++;
     }
-    const up = '.custom-layer-row:nth-child(2) .custom-layer-order button:first-child';
     await evaluate(() => {
         const probe = window as unknown as ReorderProbe;
         const api = probe.browser || chrome, original = api.runtime.sendMessage.bind(api.runtime);
@@ -96,14 +95,37 @@ try {
             if (message.type !== 'CUSTOM_OVERLAYS_REORDER') return original(message);
             probe.pendingReorders++;return new Promise<unknown>(resolve => { probe.releaseReorder = success => { api.runtime.sendMessage = original;if (success) original(message).then(resolve); else resolve({ ok: false, error: 'Order not saved. Try again.' }); }; });
         }) as typeof api.runtime.sendMessage;
-        document.querySelector<HTMLElement>('.custom-layer-row:nth-child(2) .custom-layer-order button')!.focus({ preventScroll: true });
+        // Finish the fixture's own scroll before measuring the keyboard action.
+        const up = document.querySelector<HTMLElement>('.custom-layer-row:nth-child(2) .custom-layer-order button')!;
+        up.scrollIntoView({ block: 'center', behavior: 'instant' });
+        up.focus({ preventScroll: true });
     });
-    const geometry = () => evaluate(() => ({ scroll: document.querySelector<Field>('.content')!.scrollTop, rows: [...document.querySelectorAll('.custom-layer-row')].map(row => {
-        const r = row.getBoundingClientRect();return [r.x, r.y, r.width, r.height];
-    }) }));
-    const before = await geometry();await press(up);await wait(() => evaluate(() => (window as unknown as ReorderProbe).pendingReorders === 1), 'reorder pending');await press(up);assert.equal(await evaluate(() => (window as unknown as ReorderProbe).pendingReorders), 1);
-    assert.deepEqual(await geometry(), before);await evaluate(() => (window as unknown as ReorderProbe).releaseReorder(false));await wait(() => evaluate(() => !(document.getElementById('custom-layer-list') as Field).hasAttribute('aria-busy')), 'reorder failure');assert.deepEqual(await geometry(), before);
-    await press(up);await wait(() => evaluate(() => document.querySelector<Field>('.custom-layer-row strong')!.textContent.startsWith('A long')), 'keyboard reorder retry');
+    const geometry = () => evaluate(() => {
+        const content = document.querySelector<HTMLElement>('.content')!;
+        const up = document.querySelector<HTMLElement>('.custom-layer-row:nth-child(2) .custom-layer-order button')!;
+        const box = up.getBoundingClientRect(), clip = content.getBoundingClientRect();
+        const hit = document.elementFromPoint(box.x + box.width / 2, box.y + box.height / 2);
+        return {
+            scroll: content.scrollTop, focused: document.activeElement === up,
+            reachable: box.top >= clip.top && box.bottom <= clip.bottom && !!hit && up.contains(hit),
+            button: [box.x, box.y, box.width, box.height],
+            rows: [...document.querySelectorAll('.custom-layer-row')].map(row => {
+                const r = row.getBoundingClientRect();return [r.x, r.y, r.width, r.height];
+            }),
+        };
+    });
+    const before = await geometry();
+    assert(before.focused && before.reachable, JSON.stringify(before));
+    await press();
+    await wait(() => evaluate(() => (window as unknown as ReorderProbe).pendingReorders === 1), 'reorder pending');
+    assert.deepEqual(await geometry(), before);
+    await press();
+    assert.equal(await evaluate(() => (window as unknown as ReorderProbe).pendingReorders), 1);
+    assert.deepEqual(await geometry(), before);
+    await evaluate(() => (window as unknown as ReorderProbe).releaseReorder(false));
+    await wait(() => evaluate(() => !document.getElementById('custom-layer-list')!.hasAttribute('aria-busy')), 'reorder failure');
+    assert.deepEqual(await geometry(), before);
+    await press();await wait(() => evaluate(() => document.querySelector<Field>('.custom-layer-row strong')!.textContent.startsWith('A long')), 'keyboard reorder retry');
     assert.equal(await evaluate(() => document.activeElement!.getAttribute('aria-label')), 'Move A long custom terrain layer name that must wrap without pushing actions away up');
     await click('.custom-layer-row:first-child .custom-layer-actions > button:last-child');await wait(() => evaluate(() => !document.querySelector<Field>('.custom-layer-remove')!.hidden), 'delete confirmation');
     await click('.custom-layer-row:first-child .custom-layer-remove button:last-child');assert.equal(await evaluate(() => document.activeElement!.textContent), 'Delete');
@@ -166,13 +188,34 @@ try {
             const link=document.querySelector<Field>('#form details.help:not(#private-access-help) a')!.getBoundingClientRect();
             return link.bottom<=document.querySelector<Field>('.actions')!.getBoundingClientRect().top&&link.top>=(document.getElementById('editor-fields') as Field).getBoundingClientRect().top;
         }),'last form content reachable above action bar');await assertActions();
-        await inside(()=>document.querySelector<HTMLElement>('#bounds-label .info')!.focus());
-        await wait(()=>inside(()=>{
-            const tip=document.getElementById('bounds-help')!, box=tip.getBoundingClientRect(), area=(document.getElementById('editor-fields') as Field).getBoundingClientRect();
-            return !tip.hidden&&box.top>=area.top&&box.bottom<=area.bottom;
-        }),'keyboard tooltip fits above fixed actions');await assertActions();
-        await inside(()=>{ document.getElementById('editor-fields')!.scrollTop=0; });
-        await wait(()=>inside(()=>(document.getElementById('bounds-help') as Field).hidden),'scrolling fields closes an out-of-view tooltip');await assertActions();
+        await inside(async () => {
+            document.querySelector<HTMLElement>('#bounds-label .info')!.focus();
+            // The editor corrects native focus scrolling once before paint.
+            await new Promise<void>(resolve => requestAnimationFrame(() => resolve()));
+        });
+        const helpState = () => inside(() => {
+            const trigger = document.querySelector<HTMLElement>('#bounds-label .info')!;
+            const anchor = trigger.getBoundingClientRect(), tip = document.getElementById('bounds-help')!;
+            const fields = document.getElementById('editor-fields')!, box = tip.getBoundingClientRect(), area = fields.getBoundingClientRect();
+            return { focused: document.activeElement === trigger, trigger: [anchor.top, anchor.bottom], hidden: tip.hidden,
+                tip: [box.top, box.bottom], clip: [area.top, area.bottom], scroll: fields.scrollTop };
+        });
+        const failure = async (error: unknown): Promise<never> => {
+            if (shots) await shot(path.join(shots, 'bounds-' + kind + '-failure.png'));
+            throw new Error(JSON.stringify({ width, height, theme, scale, state: await helpState() }), { cause: error });
+        };
+        await wait(async () => {
+            const { focused, trigger, hidden, tip, clip } = await helpState();
+            return focused && trigger[0] >= clip[0] && trigger[1] <= clip[1] && !hidden
+                && tip[1] > tip[0] && tip[0] >= clip[0] && tip[1] <= clip[1];
+        }, 'keyboard trigger and tooltip fit above fixed actions').catch(failure);
+        await assertActions();
+        await inside(() => { document.getElementById('editor-fields')!.scrollTop = 0; });
+        await wait(async () => {
+            const { trigger, clip, hidden, scroll } = await helpState();
+            return scroll === 0 && trigger[0] >= clip[1] && hidden;
+        }, 'scrolling fields closes an out-of-view tooltip').catch(failure);
+        await assertActions();
         await inside(()=>{
             document.querySelector<Field>('#form details.help:not(#private-access-help)')!.open=false;(document.getElementById('advanced') as Field).open=false;
         });
