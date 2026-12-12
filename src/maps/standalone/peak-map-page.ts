@@ -224,7 +224,7 @@ function closePoint({ restore = false, repaint = true } = {}) {
     renderer?.setMode(false); renderer?.markPoint(null);
     if (!hadPoint) return;
     if (repaint) render();
-    if (restore) (invoker?.isConnected && !invoker.closest('[hidden]') ? invoker : renderer?.canvas)?.focus({ preventScroll: true });
+    if (restore) (invoker?.isConnected && !invoker.closest('[hidden]') ? invoker : renderer?.canvas)?.focus();
     invoker = null;
 }
 

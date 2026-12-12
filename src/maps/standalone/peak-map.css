@@ -29,7 +29,13 @@ html, body, #peak-map { margin: 0; block-size: 100%; min-block-size: 0; }
 .map-workspace {
     position: relative; display: grid; min-height: 0; min-width: 0; overflow: hidden;
     grid-template-columns: minmax(0, 1fr) var(--panel-width, clamp(320px, 31vw, 380px));
-    grid-template-rows: minmax(0, 1fr);
+    grid-template-rows: minmax(var(--map-min-height, 0px), 1fr);
+}
+/* Keep space between the picker and horizontal navigation for a recovery
+   notice before it appears. Short windows scroll the workspace as a unit. */
+.map-workspace:where(:has(.map-navigation:not([hidden]))) {
+    --map-min-height: max(206px, 132px + 4.75rem);
+    overflow: auto;
 }
 /* Straddles the panel's border, reaching 6 px into the map: map controls sit 8 px inside its edge. */
 .map-splitter {
@@ -170,7 +176,7 @@ html[data-bpb-theme='dark'] .map-viewport { --map-ground: #354b3e; }
     }
 }
 @container (width < 420px) {
-    .map-top-controls { flex-wrap: wrap; }
+    .map-top-controls .map-tools { flex: none; }
     .map-basemap { --select-inset: 6px; max-width: calc(100% - 206px); padding-inline-start: var(--select-inset); }
     .map-tools .bpb-layers-trigger { gap: 4px; padding-inline: 6px; }
 }
@@ -314,19 +320,20 @@ html[data-bpb-theme='dark'] .map-viewport { --map-ground: #354b3e; }
 .place-detail-actions { margin-block-start: 4px; }
 /* NARROW_LAYOUT in peak-map-state.ts */
 @media (width < 760px) {
+    #peak-map { container: peak-page / size; }
     .map-header { padding-inline: 10px; }
     .map-brand img { width: 31px; height: 31px; }
     .map-brand p { display: none; }
     .map-tools { gap: 6px; }
-    .map-workspace { grid-template-columns: minmax(0, 1fr); grid-template-rows: minmax(140px, 1fr) auto; overflow: auto; }
-    .map-workspace:is(.map-cold, .map-only) { grid-template-rows: minmax(0, 1fr); }
+    .map-workspace { grid-template-columns: minmax(0, 1fr); grid-template-rows: minmax(var(--map-min-height, 140px), 1fr) auto; overflow: auto; }
+    .map-workspace:is(.map-cold, .map-only) { grid-template-rows: minmax(var(--map-min-height, 0px), 1fr); }
     .map-workspace.map-search-open { grid-template-rows: minmax(100px, 1fr) auto; }
     .place-search-panel {
         position: relative; grid-area: 2 / 1; inset: auto; inline-size: 100%;
         block-size: min(48dvh, 25rem); max-block-size: none;
         border-radius: 12px 12px 0 0; padding-block-end: env(safe-area-inset-bottom);
     }
-    .peak-rail { grid-area: 2 / 1; max-height: 49dvh; padding: 9px 14px 12px; border-inline-start: 0; border-top: 1px solid var(--border); }
+    .peak-rail { grid-area: 2 / 1; min-height: min(49dvh, 7rem); max-height: 49dvh; padding: 9px 14px 12px; border-inline-start: 0; border-top: 1px solid var(--border); }
     /* Keep room for Back and the heading when the map reaches its minimum height. */
     .peak-rail:has(.back-button) { min-block-size: min(70dvh, 7rem); }
     .rail-disclosure { display: flex; margin-bottom: 3px; }
@@ -335,18 +342,20 @@ html[data-bpb-theme='dark'] .map-viewport { --map-ground: #354b3e; }
     .point-heading, .point-action { padding-inline: 14px; }
     .point-body { padding-inline: 14px; }
 }
-/* On short maps, shrink the sheet before the two control groups overlap. */
-@media (width < 760px) and (340px <= height < 430px) {
+/* Split only when the map minimum, header (66px), search toolbar (68px)
+   and one result (3.75rem) fit. Container rem follows enlarged page text. */
+@container peak-page (height >= calc(266px + 8.5rem)) {
     .map-workspace.map-search-open:has(.map-navigation:not([hidden])) {
-        grid-template-rows: minmax(max(140px, 5rem), 1fr) minmax(110px, min(48dvh, 25rem));
+        grid-template-rows: minmax(var(--map-min-height), 1fr) minmax(110px, min(48dvh, 25rem));
     }
     .map-workspace.map-search-open:has(.map-navigation:not([hidden])) .place-search-panel { block-size: auto; }
 }
 /* Below the combined minimum height, give search the whole workspace.
    Keep the canvas mounted and its covered controls out of the tab order. */
-@media (width < 760px) and (height < 340px) {
+@container peak-page (height < calc(266px + 8.5rem)) {
     .map-workspace.map-search-open { grid-template-rows: minmax(0, 1fr); }
-    .map-search-open .map-viewport { visibility: hidden; max-block-size: var(--search-map-height); }
+    /* A taller hidden canvas must not extend the sheet's scroll range. */
+    .map-search-open .map-viewport { visibility: hidden; block-size: var(--search-map-height); align-self: end; }
     .map-search-open .place-search-panel { grid-area: 1 / 1; block-size: auto; border-radius: 0; }
 }
 .rail-compact { display: grid; grid-template-columns: minmax(0, 1fr) auto; min-height: 44px; align-items: center; gap: 8px; }

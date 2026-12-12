@@ -79,6 +79,7 @@
         if (selectedId || placeKey) void tick().then(() => {
             if (!rail || searchOpen || !selectedId && !placeKey) return;
             rail.scrollTop = 0;
+            if (narrow) rail.scrollIntoView({ block: 'nearest' });
             rail.querySelector<HTMLElement>(selectedId ? '.summit-name' : '#named-place-heading')?.focus({ preventScroll: true });
         });
     });
@@ -262,7 +263,10 @@
     const pointX = $derived(model.pointAnchor?.x ?? 24);
     const pointY = $derived(model.pointAnchor?.y ?? 120);
     $effect(() => {
-        if (inspectorId) void tick().then(() => pointPanel?.querySelector<HTMLElement>('h2')?.focus({ preventScroll: true }));
+        if (inspectorId) void tick().then(() => {
+            if (narrow) pointPanel?.scrollIntoView({ block: 'nearest' });
+            pointPanel?.querySelector<HTMLElement>('h2')?.focus({ preventScroll: true });
+        });
     });
     $effect(() => {
         const x = pointX, y = pointY;

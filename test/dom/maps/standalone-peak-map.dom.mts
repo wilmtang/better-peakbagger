@@ -1089,6 +1089,27 @@ const compactSearch: DomCase = {
         await page.getByRole('link', { name: 'Esri', exact: true }).waitFor();
         const trigger = page.getByRole('button', { name: 'Search places or coordinates' });
         const field = page.getByRole('combobox', { name: 'Search places or coordinates' });
+        const visibleFocus = async (target: Locator) => {
+            await target.waitFor();
+            await afterRender(page);
+            const focus = await target.evaluate(node => {
+                const box = node.getBoundingClientRect();
+                return { focused: document.activeElement === node, top: box.top, bottom: box.bottom,
+                    header: document.querySelector('.map-header')!.getBoundingClientRect().bottom, height: innerHeight };
+            });
+            assert.ok(focus.focused && focus.top >= focus.header && focus.bottom <= focus.height, target + ' focus ' + JSON.stringify(focus));
+        };
+        const inspect = page.getByRole('button', { name: 'Inspect point', exact: true });
+        await inspect.press('Enter');
+        await page.keyboard.press('Enter');
+        await visibleFocus(page.locator('.point-panel h2'));
+        await page.getByRole('button', { name: 'Close map location' }).press('Enter');
+        await visibleFocus(inspect);
+        const dot = page.locator('.map-peak-dot[data-peak-id="2296"]');
+        await dot.waitFor();
+        const point = (await dot.boundingBox())!;
+        await page.mouse.click(point.x + point.width / 2, point.y + point.height / 2);
+        await visibleFocus(page.locator('.summit-name'));
         await trigger.focus();
         const before = await trigger.boundingBox();
         const canvasSize = () => page.locator('canvas.maplibregl-canvas').evaluate(canvas => [canvas.clientWidth, canvas.clientHeight]);
@@ -1172,7 +1193,7 @@ const visibleSearchOptions: DomCase = {
         await screenshot('desktop');
         await close.click();
         await page.getByRole('button', { name: 'Close map location' }).click();
-        await page.setViewportSize({ width: 390, height: 360 });
+        await page.setViewportSize({ width: 390, height: 420 });
         await search.click();
         await field.fill('Mount');
         await options.nth(6).waitFor();
@@ -1194,6 +1215,16 @@ const visibleSearchOptions: DomCase = {
         assert.deepEqual(await scroll(), before, 'arrow navigation scrolls only inside the search panel');
         assert.equal(await field.evaluate(node => node === document.activeElement), true);
         assert.equal(buttonsOverlap, false, 'the short search sheet leaves room for the controls above and below the map');
+        await page.setViewportSize({ width: 390, height: 360 });
+        await field.press('ArrowUp');
+        await afterRender(page);
+        assert.equal(await search.isVisible(), false, 'search occupies the workspace below the combined minimum height');
+        assert.deepEqual(await searchPlacement(field), { fieldVisible: true, titleVisible: true });
+        await page.evaluate(() => { document.documentElement.style.fontSize = '24px'; });
+        await page.setViewportSize({ width: 390, height: 390 });
+        await field.press('ArrowDown');
+        await afterRender(page);
+        assert.deepEqual(await searchPlacement(field), { fieldVisible: true, titleVisible: true });
     },
 };
 
@@ -1764,14 +1795,45 @@ export const standaloneGpuSuite = defineDomSuite({
             assert.equal(await previous.count(), 1);
             assert.equal(await rememberedBasemap(page), 'L_AG', 'a failed choice does not become the default');
             const retry = page.getByRole('button', { name: 'Retry map' });
-            const before = await retry.boundingBox();
+            const checkTarget = async (state: string) => {
+                await afterRender(page);
+                const directory = process.env.BPB_VERIFY_ARTIFACTS;
+                if (directory) await page.screenshot({ path: join(directory, `${context.engine}-basemap-${state}.png`) });
+                const hit = await retry.evaluate(button => {
+                    const rect = button.getBoundingClientRect();
+                    const target = document.elementFromPoint(rect.x + rect.width / 2, rect.y + rect.height / 2);
+                    return button.contains(target) ? 'Retry map' : target?.className;
+                });
+                assert.equal(hit, 'Retry map', state + ' must leave the retry target unobstructed');
+                const space = await page.locator('.map-base-recovery').evaluate(notice =>
+                    notice.getBoundingClientRect().top - document.querySelector('.map-top-controls')!.getBoundingClientRect().bottom);
+                assert.ok(space >= 0, state + ' must leave the whole notice below the picker, gap ' + space);
+            };
+            const layout = () => page.evaluate(() => [
+                scrollY, document.querySelector('.map-workspace')!.scrollTop,
+                ...['.map-header', '.map-viewport', '.map-basemap', '.map-navigation', '.peak-rail'].map(selector =>
+                    document.querySelector(selector)!.getBoundingClientRect().toJSON()),
+            ]);
+            await checkTarget('narrow');
+            await page.setViewportSize({ width: 390, height: 420 });
+            await page.getByRole('button', { name: 'Search places or coordinates' }).click();
+            await checkTarget('search');
+            await page.getByRole('button', { name: 'Done with search' }).click();
+            await page.setViewportSize({ width: 390, height: 230 });
+            await page.evaluate(() => { document.documentElement.style.fontSize = '24px'; });
+            await checkTarget('enlarged');
+            await page.evaluate(() => { document.documentElement.style.removeProperty('font-size'); });
+            await checkTarget('short');
+            const before = await retry.boundingBox(), surrounding = await layout();
             succeed = true;
             try {
-                await retry.press('Enter');
+                await retry.click();
                 await page.getByText('Loading base map…').waitFor();
+                await checkTarget('pending');
                 assert.equal(await retry.getAttribute('aria-disabled'), 'true');
                 assert.equal(await retry.evaluate(node => node === document.activeElement), true);
                 assert.deepEqual(await retry.boundingBox(), before);
+                assert.deepEqual(await layout(), surrounding);
                 assert.equal(await previous.count(), 1);
                 await retry.press('Enter');
                 assert.equal(await retry.getAttribute('aria-disabled'), 'true');
@@ -1782,6 +1844,7 @@ export const standaloneGpuSuite = defineDomSuite({
                 });
                 assert.equal(await retry.count(), 0);
                 assert.equal(await picker.evaluate(node => node === document.activeElement), true);
+                assert.deepEqual(await layout(), surrounding);
                 assert.equal(await page.locator('canvas.maplibregl-canvas').count(), 1);
             } finally { release(); }
         },
