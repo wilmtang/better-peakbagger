@@ -1522,6 +1522,40 @@ export const standaloneGpuSuite = defineDomSuite({
             assert.ok(box.x > 0 && box.x < 900, 'the place is back in view');
         },
     }, {
+        name: 'the last painted basemap wins while a previous save is still queued',
+        viewport: { width: 1280, height: 800 },
+        stub: { settings: { rememberMapLayer: true, mapLastLayer: 'L_AG' } },
+        async run(context) {
+            const { page } = context;
+            await prepare(context);
+            await context.open('/dist/map/peak-map.html');
+            await page.getByRole('button', { name: 'Load map' }).click();
+            const topo = page.locator('#bpb-map-viewport[data-basemap=L_AG]');
+            await topo.waitFor();
+            // Hold the worker queue so both choices see the same storage snapshot.
+            const saves = await page.evaluateHandle(() => {
+                const send = chrome.runtime.sendMessage.bind(chrome.runtime);
+                let release = () => {};
+                let queue: Promise<unknown> = new Promise<void>(resolve => { release = resolve; });
+                const choices: string[] = [];
+                chrome.runtime.sendMessage = ((message: { type?: string; patch?: { mapLastLayer?: string } }) => {
+                    if (message.type !== 'SETTINGS_PATCH' || !message.patch?.mapLastLayer) return send(message);
+                    choices.push(message.patch.mapLastLayer);
+                    queue = queue.then(() => send(message));
+                    return queue;
+                }) as typeof chrome.runtime.sendMessage;
+                return async () => { release(); await queue; return choices; };
+            });
+            const picker = page.getByRole('combobox', { name: 'Base map' });
+            await picker.selectOption('L_AI');
+            await page.locator('#bpb-map-viewport[data-basemap=L_AI]').waitFor();
+            await picker.selectOption('L_AG');
+            await topo.waitFor();
+            const choices = await saves.evaluate(finish => finish());
+            assert.equal(await rememberedBasemap(page), 'L_AG', 'the saved default should match the last successful pick');
+            assert.deepEqual(choices, ['L_AI', 'L_AG']);
+        },
+    }, {
         name: 'a back-forward cache round trip resumes the map without overwriting a newer basemap preference',
         viewport: { width: 1280, height: 800 },
         stub: { settings: { rememberMapLayer: true, mapLastLayer: 'L_AG' } },

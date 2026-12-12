@@ -309,7 +309,8 @@ function stopGraphics(kind: 'lost' | 'error') {
 
 function basemapCommitted(choice: PeakBasemap, selectedByUser: boolean) {
     overlays?.basemapChanged();
-    if (selectedByUser && state.settings?.rememberMapLayer && choice.remember === 'native' && choice.id !== state.settings.mapLastLayer) {
+    // Only the worker can compare against the result of earlier queued picks.
+    if (selectedByUser && state.settings?.rememberMapLayer && choice.remember === 'native') {
         void settings.set({ mapLastLayer: choice.id }).catch(() => {});
     }
 }
