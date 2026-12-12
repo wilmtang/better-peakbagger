@@ -334,6 +334,39 @@ test('capacity pauses intake without starving already queued preparation', async
     await imports.check(); assert.equal(counts.preparations, 3); assert.equal((await store.read()).error?.code, 'capacity');
     const lists = counts.lists; await imports.check(false, true); assert.equal(counts.preparations, 6); assert.equal(counts.lists, lists); await store.close();
 });
+for (const foreign of [false, true]) test(foreign
+    ? 'a foreign row after the capacity boundary rejects the entire page'
+    : 'the last free slot is filled and the same page resumes after removal', async () => {
+    const rows = ['12', '13'].map(id => ({ id, owner: '123', date: '2026-10-23', type: 'hiking' }));
+    if (foreign) rows.push({ ...rows[0], id: '14', owner: '999' });
+    const { imports, store, counts, row } = await setup({ api: { list: async () => rows } });
+    try {
+        await store.mutate(s => {
+            for (let i = 1000; i < 1199; i++) s.items[i] = { id: String(i), owner: '123', cid: '456', summary: row, phase: 'ready', saved: [] };
+        });
+        await imports.check();
+        const paused = await store.read();
+        assert.equal(paused.lastCheck, 0);
+        assert.equal(paused.items['13'], undefined);
+        if (foreign) {
+            assert.equal(paused.error?.code, 'identity');
+            assert.equal(paused.items['12'], undefined);
+            return;
+        }
+        assert.equal(Object.keys(paused.items).length, 200);
+        assert.equal(paused.items['12'].phase, 'ready');
+        assert.equal(paused.error?.code, 'capacity');
+        assert.equal(paused.scan?.offset, 0);
+        await send(imports, { type: 'GARMIN_DONE', id: '12' }, sender);
+        await imports.check(false, true);
+        const resumed = await store.read();
+        assert.equal(resumed.items['12'], undefined);
+        assert.equal(resumed.items['13'].phase, 'ready');
+        assert.equal(resumed.scan, null);
+        assert.ok(resumed.lastCheck);
+        assert.equal(counts.preparations, 2);
+    } finally { await store.close(); }
+});
 test('permission removal cancels an active read and preserves pending drafts', async () => {
     let granted = true;
     let signal: AbortSignal | undefined;

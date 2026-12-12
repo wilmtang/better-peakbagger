@@ -311,7 +311,9 @@ export function createGarminImports({ ext, settings, store: durableStore = creat
             const rows = await service.list({ ...range, start: scan.offset });
             const fingerprint = rows.map(row => row.id).join(',');
             if (scan.offset === 0) scan.head = fingerprint;
-            try { await mutateEpoch(epoch, current => {
+            const paused = await mutateEpoch(epoch, current => {
+                let remaining = 200 - Object.keys(current.items).length;
+                let overflow = false;
                 for (const row of rows) {
                     if (row.owner && row.owner !== connection.owner) throw new GarminError('identity');
                     if (row.date < range.from! || row.date > range.to || (prefs.garminActivityTypes === 'walking' && !MOUNTAIN_ACTIVITY_TYPES.includes(row.type))) continue;
@@ -320,16 +322,18 @@ export function createGarminImports({ ext, settings, store: durableStore = creat
                     const existing = current.items[row.id];
                     if (existing && row.name && existing.summary?.name !== row.name) existing.summary = { ...existing.summary, name: row.name };
                     if (existing || current.receipts[row.id]) continue;
-                    if (Object.keys(current.items).length >= 200) throw new GarminError('capacity');
+                    // Commit what fits, but still validate ownership across the whole page.
+                    if (remaining <= 0) { overflow = true; continue; }
+                    remaining--;
                     current.items[row.id] = { id: row.id, owner: connection.owner, cid: connection.cid, summary: row, phase: 'waiting', createdAt: clock(), saved: [] };
                 }
                 // Listing frees no storage; only a removal clears the byte limit.
-                if (!current.error?.storage) current.error = null;
-            }); } catch (error) {
-                if (failureCode(error) !== 'capacity') throw error;
-                await mutateEpoch(epoch, current => { current.error = { code: 'capacity', message: (error as Error).message }; current.scan = scan; });
-                break;
-            }
+                if (!current.error?.storage) current.error = overflow
+                    ? { code: 'capacity', message: new GarminError('capacity').message } : null;
+                if (overflow) current.scan = scan;
+                return overflow;
+            });
+            if (paused) break;
             if (rows.length < 50) {
                 // Offset pages can move during upload. Verify the leading page
                 // again before claiming complete coverage; IDs deduplicate overlap.
