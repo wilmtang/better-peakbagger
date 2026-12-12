@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import { IDBFactory } from 'fake-indexeddb';
 import { createGarminImports } from '../../src/garmin/garmin-imports.ts';
-import { createGarminStore } from '../../src/garmin/garmin-store.ts';
+import { createGarminStore, type GarminIndexedDbFactory } from '../../src/garmin/garmin-store.ts';
 import { settingsSchema as Schema } from '../../src/settings/settings-schema.ts';
 
 type ImportOptions = Parameters<typeof createGarminImports>[0];
@@ -16,8 +16,10 @@ export type GarminTestStore = {
 
 export const inboxSender = { id: 'test', url: 'chrome-extension://test/options/inbox.html', tab: { id: 1 }, frameId: 0 } as chrome.runtime.MessageSender;
 
-export async function garminImportsHarness() {
-    const store = createGarminStore(new IDBFactory()) as unknown as GarminTestStore;
+export async function garminImportsHarness({
+    database = new IDBFactory(), rows = [],
+}: { database?: GarminIndexedDbFactory; rows?: { id: string; owner: string; date: string; type: string }[] } = {}) {
+    const store = createGarminStore(database) as unknown as GarminTestStore;
     const alarms = new Map<string, unknown>();
     const counts = { downloads: 0, preparations: 0 };
     let now = Date.UTC(2026, 10, 11, 12);
@@ -29,7 +31,7 @@ export async function garminImportsHarness() {
     } as unknown as ImportOptions['ext'];
     const imports = createGarminImports({
         ext, store: store as unknown as ImportOptions['store'], settings: { requireCurrent: async () => prefs },
-        clientFactory: () => ({ owner: async () => '123', list: async () => [],
+        clientFactory: () => ({ owner: async () => '123', list: async () => rows,
             recording: async () => { counts.downloads++; return new ArrayBuffer(0); } }),
         clock: () => now, date: () => '2026-11-11',
         binding: async () => ({ cid: '456' }), decode: async () => ({ segments: [] }),

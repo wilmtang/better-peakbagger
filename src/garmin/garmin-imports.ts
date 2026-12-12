@@ -135,8 +135,16 @@ export function createGarminImports({ ext, settings, store: durableStore = creat
         void badge.sync();
         await ext.alarms.clear(GARMIN_ALARM);
         const [state, prefs] = await Promise.all([store.read(), settings.requireCurrent()]);
-        if (!prefs.enableGarminInbox || !state.connection?.key || state.error?.code === 'key-rejected' || !await permission()
-            || (state.error?.code === 'capacity' && !state.preparePending)) return;
+        if (!prefs.enableGarminInbox || !state.connection?.key || state.error?.code === 'key-rejected' || !await permission()) return;
+        if (state.error?.code === 'capacity' && !state.preparePending) {
+            // Dismiss keeps its snapshot until Undo expires. The inbox may
+            // close before then, so wake the paused scan to reclaim the slot.
+            const { undoDue } = garminPublicSummary(state);
+            if (undoDue !== Infinity && (state.scan || prefs.garminCheckHours)) {
+                await ext.alarms.create(GARMIN_ALARM, { when: Math.max(clock(), undoDue || 0, state.retryAt || 0) });
+            }
+            return;
+        }
         const continuing = state.scan || (state.preparePending && !state.peakbaggerBlocked);
         // A Peakbagger cooldown ends on its own: resume then, through an open
         // Peakbagger tab, rather than waiting for the next visit.
@@ -532,8 +540,10 @@ export function createGarminImports({ ext, settings, store: durableStore = creat
         },
         GARMIN_DONE: async message => {
             await store.mutate(state => { const item = state.items[message.id]; if (!item) return;
-                state.receipts[message.id] = { ...state.receipts[message.id], owner: item.owner, cid: item.cid, complete: true, date: item.summary?.date || '', at: clock() }; delete state.items[message.id]; });
-            await store.mutate(releaseCapacity);
+                state.receipts[message.id] = { ...state.receipts[message.id], owner: item.owner, cid: item.cid, complete: true, date: item.summary?.date || '', at: clock() };
+                delete state.items[message.id];
+                releaseCapacity(state);
+            });
             await reconcile(); return { ok: true };
         },
         GARMIN_RETRY: async message => {
