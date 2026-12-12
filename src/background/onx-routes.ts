@@ -127,7 +127,8 @@ export function createOnxRoutes({ ext, isPeakbaggerSender, trustedActions, actio
         },
     });
     let queue: Promise<unknown> = Promise.resolve();
-    const cancelled = new Set<string>();
+    type Source = Pick<OnxAttemptRecord, 'sourceTabId' | 'sourceDocumentId' | 'sourceUrl'>;
+    const active = new Map<string, Source & { cancelled: boolean }>();
     const mutate = <T>(fn: (records: OnxAttemptMap) => T): Promise<T> => {
         const next = queue.then(async () => {
             if (!ext.storage?.session) throw new Error('Session storage unavailable.');
@@ -140,10 +141,10 @@ export function createOnxRoutes({ ext, isPeakbaggerSender, trustedActions, actio
         queue = next.catch(() => {});
         return next;
     };
-    const owns = (
-        record: OnxAttemptRecord | null | undefined,
+    const owns = <T extends Source>(
+        record: T | null | undefined,
         sender: chrome.runtime.MessageSender | null | undefined,
-    ): record is OnxAttemptRecord => !!record && !!sender && isPeakbaggerSender(sender)
+    ): record is T => !!record && !!sender && isPeakbaggerSender(sender)
         && record.sourceTabId === sender.tab?.id && record.sourceUrl === sender.url
         && (!record.sourceDocumentId || record.sourceDocumentId === sender.documentId);
     const read = async (
@@ -218,13 +219,16 @@ export function createOnxRoutes({ ext, isPeakbaggerSender, trustedActions, actio
             return { ok: false, supplied: false, code: 'forbidden', message: 'Reload this saved ascent and try again.' };
         }
         const id = attemptId;
+        if (active.has(id)) return uncertain;
+        const sourceIdentity = { sourceTabId, sourceDocumentId: sender.documentId || null, sourceUrl: sender.url ?? identity.url };
+        const attempt = { ...sourceIdentity, cancelled: false };
         // Reserve a small reply margin inside the single UI budget. No stage
         // gets a new timeout, and caller input can never extend the cutoff.
         const expiresAt = Math.min(messageExpiresAt - 100, now() + ONX_EXPORT_BUDGET_MS - 100);
         let reserved = false;
         const deadline = Deadline.createRequestDeadline(Math.max(1, expiresAt - now()));
         const check = (): void => {
-            if (deadline.expired || now() >= expiresAt || cancelled.has(id)) throw new Error('expired');
+            if (deadline.expired || now() >= expiresAt || attempt.cancelled) throw new Error('expired');
         };
         const step = async <T>(promise: Promise<T>): Promise<T> => {
             const value = await deadline.run(promise);
@@ -233,9 +237,12 @@ export function createOnxRoutes({ ext, isPeakbaggerSender, trustedActions, actio
         };
         const update = (patch: Partial<OnxAttemptRecord>): Promise<void> => mutate(records => {
             const record = records[id];
-            if (!record || terminal.has(record.state) || cancelled.has(id) || now() >= expiresAt) throw new Error('expired');
+            if (!record || terminal.has(record.state) || attempt.cancelled || now() >= expiresAt) throw new Error('expired');
             Object.assign(record, patch);
         });
+        // A source can disappear while the grant or permission is pending,
+        // before there is a durable session record for cancellation to find.
+        active.set(id, attempt);
         try {
             if (!await step(Promise.resolve(trustedActions.consumeGrant(message, sender, action, { oneUse: true })))) {
                 return { ok: false, supplied: false, code: 'activation-required', message: 'Click Send to onX again.' };
@@ -247,6 +254,7 @@ export function createOnxRoutes({ ext, isPeakbaggerSender, trustedActions, actio
                 | { result: OnxPrepareResult; previousTabId?: undefined }
                 | { result?: undefined; previousTabId: number | null | undefined };
             const reservation = await step<Reservation>(mutate(records => {
+                check();
                 if (records[id]) return { result: owns(records[id], sender) ? records[id].result || uncertain : uncertain };
                 if (Object.values(records).some(record => record.sourceTabId === sourceTabId
                     && record.expiresAt > now() && !terminal.has(record.state))) {
@@ -274,9 +282,7 @@ export function createOnxRoutes({ ext, isPeakbaggerSender, trustedActions, actio
                 if (Object.keys(records).length >= 64) throw new Error('Too many pending transfers.');
                 records[id] = {
                     id,
-                    sourceTabId,
-                    sourceDocumentId: sender.documentId || null,
-                    sourceUrl: sender.url ?? identity.url,
+                    ...sourceIdentity,
                     expiresAt,
                     state: 'opening',
                     targetTabId: null,
@@ -397,16 +403,17 @@ export function createOnxRoutes({ ext, isPeakbaggerSender, trustedActions, actio
                 : { ok: false, supplied: false, code: 'setup-unavailable', message: 'The transfer could not start. Try again.' };
         } finally {
             deadline.clear();
-            cancelled.delete(id);
+            active.delete(id);
         }
     };
     const cancel = async (
         message: Record<string, unknown>,
         sender: chrome.runtime.MessageSender,
     ): Promise<OnxCancelResult> => {
+        const attempt = typeof message.attemptId === 'string' ? active.get(message.attemptId) : undefined;
+        if (owns(attempt, sender)) attempt.cancelled = true;
         const record = await read(message.attemptId, sender);
         if (!record) return { ok: false };
-        cancelled.add(record.id);
         return cutoff(record.id, sender);
     };
     const open = async (
@@ -423,16 +430,20 @@ export function createOnxRoutes({ ext, isPeakbaggerSender, trustedActions, actio
         }
         return { ok: true };
     };
-    const forgetSource = (tabId: number): Promise<void> => mutate(records => {
-        for (const record of Object.values(records)) {
-            if (record.sourceTabId === tabId && !terminal.has(record.state)) {
-                cancelled.add(record.id);
-                const outcome = record.state === 'dispatching' ? uncertain : attention;
-                record.state = outcome.supplied ? 'uncertain' : 'not-supplied';
-                record.result = { ...outcome, attemptId: record.id, targetTabId: record.targetTabId, canContinue: false };
-            }
+    const forgetSource = (tabId: number): Promise<void> => {
+        for (const attempt of active.values()) {
+            if (attempt.sourceTabId === tabId) attempt.cancelled = true;
         }
-    });
+        return mutate(records => {
+            for (const record of Object.values(records)) {
+                if (record.sourceTabId === tabId && !terminal.has(record.state)) {
+                    const outcome = record.state === 'dispatching' ? uncertain : attention;
+                    record.state = outcome.supplied ? 'uncertain' : 'not-supplied';
+                    record.result = { ...outcome, attemptId: record.id, targetTabId: record.targetTabId, canContinue: false };
+                }
+            }
+        });
+    };
     return {
         forgetSource,
         handlers: {

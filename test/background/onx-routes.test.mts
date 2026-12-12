@@ -6,6 +6,7 @@ import { test } from 'node:test';
 import { createOnxRoutes, type OnxAttemptRecord, type OnxRouteOptions } from '../../src/background/onx-routes.ts';
 import { ONX_IMPORT_URL, ONX_PERMISSION, ONX_ATTEMPTS_KEY, probeOnxImporter, type OnxProbeOptions, type OnxImportOptions } from '../../src/onx/onx-import.ts';
 import { savedAscentSender } from '../helpers/map-import-routes-harness.mts';
+import { deferred } from '../helpers/deferred.mts';
 import { required } from '../helpers/required.mts';
 
 const sender = { ...savedAscentSender, documentId: 'source-document' };
@@ -195,6 +196,32 @@ test('unknown recovery metadata and mismatched sources fail closed', async () =>
     assert.equal((await h.routes.handlers.ONX_IMPORT_PREPARE(message({ resumeAttemptId: 'missing-attempt' }), sender)).code, 'recovery-unavailable');
     assert.equal(h.created.length, 0);
 });
+
+for (const reason of ['cancel', 'navigation', 'other document'] as const) {
+    test(`onX setup respects source ownership before the permission check finishes (${reason})`, async () => {
+        const h = harness(), input = message();
+        const checking = deferred<void>(), permission = deferred<boolean>();
+        h.ext.permissions.contains = () => { checking.resolve(); return permission.promise; };
+        const pending = h.routes.handlers.ONX_IMPORT_PREPARE(input, sender);
+        await checking.promise;
+        const duplicate = await h.routes.handlers.ONX_IMPORT_PREPARE(input, sender);
+        assert.equal(duplicate.supplied, true, 'a duplicate cannot rule out delivery by the first attempt');
+        assert.equal(h.consumed.length, 1);
+        if (reason === 'navigation') await h.routes.forgetSource(sender.tab.id);
+        else await h.routes.handlers.ONX_IMPORT_CANCEL(input, reason === 'cancel'
+            ? sender : { ...sender, documentId: 'reloaded-source' });
+        permission.resolve(true);
+        const result = await pending;
+        if (reason === 'other document') {
+            assert.equal(result.ok, true);
+            assert.equal(h.injections.length, 2);
+        } else {
+            assert.equal(h.created.length, 0, 'cancelled setup must not open a target tab');
+            assert.equal(h.injections.length, 0);
+            assert.equal(result.supplied, false);
+        }
+    });
+}
 
 test('source navigation cancels preflight and Open is a separate authorized action', async () => {
     const h = harness(); let release: ((replies: InjectionReply[]) => void) | undefined;
