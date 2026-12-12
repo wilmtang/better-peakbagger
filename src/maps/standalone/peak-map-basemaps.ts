@@ -134,8 +134,14 @@ export function createPeakBasemaps({ map, maplibre, initial, before, cooldowns, 
         // Retry carries the picker's intent. Starting or resuming a renderer
         // may restore imagery but must not change the saved default.
         if (action !== 'retry') selectedByUser = picked;
-        if (picked && active?.choice.id === choice.id) { commit(active); return; }
         if ((cooldowns.get(choice.id) ?? 0) > Date.now()) { announce('unavailable'); return; }
+        // The retained source may have lost all usable tiles after a move.
+        // Only skip staging when it can still paint the current viewport.
+        if (picked && active?.choice.id === choice.id) {
+            try {
+                if (coverageAt(active, true).usable) { commit(active); return; }
+            } catch { fail(); return; }
+        }
         const owner = new AbortController(); attempt = owner;
         deadline = createVisibleDeadline(map.getContainer().ownerDocument, 15000, fail);
         announce('loading');

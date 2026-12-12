@@ -1175,6 +1175,45 @@ const visibleSearchOptions: DomCase = {
 const outdoorSearchCases = [coldPlaceSearch, visibleSearchOptions, compactSearch, onlinePlaceSearch('desktop'), onlinePlaceSearch('narrow'),
     onlinePlaceSearch('enlarged'), ...placeServiceCases];
 
+const reselectUnavailableMap = (limited: boolean): DomCase => ({
+    name: 'reselecting the previous basemap respects ' + (limited ? 'its provider cooldown' : 'missing coverage'),
+    viewport: { width: 1280, height: 800 },
+    stub: { settings: { rememberMapLayer: true, mapLastLayer: 'L_AG' } },
+    async run(context) {
+        const { page } = context;
+        await prepare(context);
+        await context.open('/dist/map/peak-map.html');
+        await page.getByRole('button', { name: 'Load map' }).click();
+        await page.locator('#bpb-map-viewport[data-basemap=L_AG]').waitFor();
+        // Another tab saved a newer preference. Move well outside the loaded tiles.
+        await page.evaluate(() => chrome.storage.sync.set({ bpbSettings: { rememberMapLayer: true, mapLastLayer: 'L_OT' } }));
+        const headers = { 'access-control-allow-origin': '*', 'access-control-expose-headers': 'Retry-After', 'retry-after': '120' };
+        let requests = 0;
+        await page.route('https://services.arcgisonline.com/**/World_Topo_Map/**', route => {
+            requests++;
+            return route.fulfill({ status: limited ? 429 : 503, body: '', headers });
+        });
+        await page.route('https://services.arcgisonline.com/**/World_Imagery/**', route => route.fulfill({ status: 503, body: '', headers }));
+        await page.getByRole('button', { name: 'Search places or coordinates' }).click();
+        await page.getByRole('combobox', { name: 'Search places or coordinates' }).fill('Mount Everest');
+        await page.getByRole('option', { name: /^Mount Everest Mountain/ }).first().click();
+        const message = limited ? 'Map service is busy.' : 'Esri Topographic unavailable.';
+        const notice = page.getByText(message, { exact: true });
+        await notice.waitFor({ timeout: 18000 });
+        const picker = page.getByRole('combobox', { name: 'Base map' });
+        await picker.selectOption('L_AI');
+        await page.getByText('Esri Satellite unavailable.', { exact: true }).waitFor({ timeout: 18000 });
+        const before = requests;
+        await picker.selectOption('L_AG');
+        await page.getByText('Loading base map…', { exact: true }).waitFor({ state: 'hidden', timeout: 18000 });
+        await afterRender(page);
+        assert.deepEqual({ warning: await notice.isVisible(), saved: await rememberedBasemap(page) }, { warning: true, saved: 'L_OT' });
+        assert.equal(await page.getByRole('button', { name: 'Retry map' }).getAttribute('aria-disabled'), String(limited));
+        if (limited) assert.equal(requests, before, 'reselecting a busy provider does not send new tile requests');
+        else assert.ok(requests > before, 'a previous map without coverage gets a fresh load');
+    },
+});
+
 export const standaloneGpuSuite = defineDomSuite({
     name: 'standalone peak map GPU',
     cases: atDefaultStart([pointForecast(false), graphicsActions(false), graphicsActions(true), locateOnHardware, webGlDenial, liveSupplement(false), liveSupplement(true), liveSupplement(true, true), ...outdoorSearchCases, {
@@ -1890,7 +1929,7 @@ export const standaloneGpuSuite = defineDomSuite({
                 'Retry waits for the provider cooldown');
             assert.equal(await page.locator('#bpb-map-viewport[data-basemap=L_AG]').count(), 1, 'the previous basemap stays');
         },
-    }, {
+    }, reselectUnavailableMap(true), reselectUnavailableMap(false), {
         // Load map reveals the side panel while MapLibre starts; the canvas
         // must not keep the full window width behind it.
         name: 'the map canvas matches its viewport once the side panel appears',
