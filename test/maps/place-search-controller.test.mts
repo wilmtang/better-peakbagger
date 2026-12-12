@@ -107,6 +107,29 @@ test('a superseded response still shares a 429 deadline and local editing contin
     } finally { search.dispose(); }
 });
 
+test('a 429 whose deadline has just passed ends loading and can be retried', async t => {
+    let now = Date.now();
+    t.mock.method(Date, 'now', () => now);
+    const quota = createPlaceSearchQuota(), retained = deferred<void>();
+    const { search, received, wait, model } = setup(undefined, { ...quota, async retain(retryAt) {
+        now = retryAt;
+        await quota.retain(retryAt);
+        retained.resolve();
+    } });
+    try {
+        search.open();
+        search.query('Lake Serene');
+        search.enable();
+        (await received(0)).respond(new Response(null, { status: 429, headers: { 'Retry-After': '1' } }));
+        await retained.promise;
+        assert.equal(model().online, 'limited');
+        assert.equal(model().canRetry, true);
+        search.retry();
+        (await received(1)).respond(body([row]));
+        await wait('successful retry', () => model().online === 'ready' && model().hits[0]?.key === 'geo-42');
+    } finally { search.dispose(); }
+});
+
 test('endpoint retirement revokes page consent and preserves offline results', async () => {
     const { search, received, wait, model } = setup();
     try {

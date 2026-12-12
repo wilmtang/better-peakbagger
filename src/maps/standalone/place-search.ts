@@ -157,7 +157,7 @@ export function createPlaceSearch({ endpoint, loadSummits, loadAliases, bias, qu
         const retryAt = await quota.current();
         if (pending !== owner) return;
         if (retryAt > Date.now()) {
-            pending = null;
+            pending = null; phase = 'limited';
             cooldown.set(retryAt);
             return;
         }
@@ -165,10 +165,13 @@ export function createPlaceSearch({ endpoint, loadSummits, loadAliases, bias, qu
         const reply = saved && saved.until > Date.now() ? { kind: 'ready' as const, value: saved.value }
             : await requestPlaces(endpoint, query, owner.signal, fetcher);
         if (reply.kind === 'limited') {
-            if (pending === owner) { pending = null; phase = 'limited'; }
+            const current = pending === owner;
+            if (current) { pending = null; phase = 'limited'; }
             // A received 429 belongs to every map tab, including when
             // its original query changed before the response was handled.
             void quota.retain(reply.retryAt);
+            // A deadline that already expired produces no quota notification.
+            if (current && !blocked) publish();
             return;
         }
         if (pending !== owner) return;
