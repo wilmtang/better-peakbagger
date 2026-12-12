@@ -5,6 +5,8 @@
 // ceilings. Response bodies are counted after content decoding, so a small or
 // dishonest Content-Length cannot hide decompression expansion.
 
+import { cancelResponseBody } from './rate-limit.ts';
+
 export interface ResourceLimitError extends Error {
     name: 'ResourceLimitError';
     code: 'response-too-large';
@@ -180,14 +182,16 @@ export const readBoundedResponseText = async (response: BoundedResponseLike, {
 }: BoundedTextOptions): Promise<string> => {
     const declared = Number(response?.headers?.get?.('content-length'));
     if (Number.isFinite(declared) && declared > maxBytes) {
-        try { await response?.body?.cancel?.(); } catch { /* best-effort socket release */ }
+        cancelResponseBody(response);
         throw limitError(label, maxBytes);
     }
     if (response?.body && typeof response.body.getReader === 'function') {
         return readStream(response.body, { maxBytes, maxChars, signal, label, fatalUtf8 });
     }
     if (signal?.aborted) throw abortError();
-    return validateText(await response.text!(), { maxBytes, maxChars, label });
+    const text = await response.text!();
+    if (signal?.aborted) throw abortError();
+    return validateText(text, { maxBytes, maxChars, label });
 };
 
 export const readBoundedBlobText = async (blob: BoundedBlobLike, {
@@ -202,7 +206,9 @@ export const readBoundedBlobText = async (blob: BoundedBlobLike, {
         return readStream(blob.stream(), { maxBytes, maxChars, signal, label, fatalUtf8 });
     }
     if (signal?.aborted) throw abortError();
-    return validateText(await blob.text!(), { maxBytes, maxChars, label });
+    const text = await blob.text!();
+    if (signal?.aborted) throw abortError();
+    return validateText(text, { maxBytes, maxChars, label });
 };
 
 export const boundedText = {

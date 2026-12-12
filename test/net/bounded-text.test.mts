@@ -54,6 +54,26 @@ test('bounded response text rejects declared, streamed, and decoded limit plus o
     }), { code: 'response-too-large' });
 });
 
+test('declared oversize rejects even when cancelling the response never settles', async () => {
+    let cancelled = false;
+    const reading = readBoundedResponseText({
+        headers: new Headers({ 'content-length': '9' }),
+        body: new ReadableStream({ cancel() { cancelled = true; return new Promise<never>(() => {}); } }),
+    }, { maxBytes: 8 });
+    assert.equal(cancelled, true);
+    await assert.rejects(Promise.race([reading, new Promise<void>(resolve => setImmediate(resolve))]),
+        { code: 'response-too-large' }, 'reject independently of socket cleanup');
+});
+
+for (const read of [readBoundedResponseText, readBoundedBlobText]) {
+    test(`${read.name} discards fallback text cancelled during the read`, async () => {
+        const controller = new AbortController();
+        const reading = read({ text: async () => 'late' }, { maxBytes: 8, signal: controller.signal });
+        controller.abort();
+        await assert.rejects(reading, { code: 'cancelled', name: 'AbortError' });
+    });
+}
+
 test('bounded blob text preflights size and validates fallback text', async () => {
     let read = false;
     await assert.rejects(readBoundedBlobText({
