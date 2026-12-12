@@ -282,7 +282,7 @@ export function initCustomLayers({ extensionApi, flash }: CustomLayersOptions): 
     const themes = new MutationObserver(() => {
         if (ready) send({ type: 'theme', theme: document.documentElement.dataset.bpbTheme });
     });
-    themes.observe(document.documentElement, { attributes: true, attributeFilter: ['data-bpbTheme'] });
+    themes.observe(document.documentElement, { attributes: true, attributeFilter: ['data-bpb-theme'] });
     window.addEventListener('pagehide', event => { if (!event.persisted) themes.disconnect(); });
     void refresh();
 }

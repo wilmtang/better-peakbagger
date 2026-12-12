@@ -131,6 +131,33 @@ try {
     await click('.custom-layer-row:first-child .custom-layer-remove button:last-child');assert.equal(await evaluate(() => document.activeElement!.textContent), 'Delete');
     await click('.custom-layer-row:first-child .custom-layer-actions > button:first-of-type');
     await wait(() => inside(() => (document.getElementById('advanced') as Field).open), 'Edit opens manual settings');
+    const edit = await inside(() => {
+        const input = document.getElementById('name') as HTMLInputElement;
+        const original = input.value;
+        input.focus();
+        input.value = 'Unsaved source name';
+        input.dispatchEvent(new Event('input', { bubbles: true }));
+        const rect = input.getBoundingClientRect();
+        return { original, box: [rect.top, rect.left, rect.width, rect.height] };
+    });
+    for (const theme of ['light', 'dark']) {
+        await evaluate((value: string) => { document.documentElement.dataset.bpbTheme = value; }, theme);
+        await untypedWaitForCondition(() => inside(() => document.documentElement.dataset.theme), {
+            description: `editor follows the ${theme} Settings theme`, isReady: value => value === theme,
+        });
+        const state = await inside(() => {
+            const input = document.getElementById('name') as HTMLInputElement;
+            const rect = input.getBoundingClientRect();
+            return { value: input.value, focused: document.activeElement === input, box: [rect.top, rect.left, rect.width, rect.height] };
+        });
+        assert.deepEqual(state, { value: 'Unsaved source name', focused: true, box: edit.box });
+        if (shots) await shot(path.join(shots, `editor-theme-${kind}-${theme}.png`));
+    }
+    await inside((value: string) => {
+        const input = document.getElementById('name') as HTMLInputElement;
+        input.value = value;
+        input.dispatchEvent(new Event('input', { bubbles: true }));
+    }, edit.original);
     let disclosureCases = 0;
     const disclosureGeometry = () => inside(() => {
         const summary = document.querySelector('#advanced>summary')!, rect = summary.getBoundingClientRect();
