@@ -2644,6 +2644,17 @@ type DraftMap = Record<string, DraftRecord>;
         return { created, groupWarning };
     };
 
+    const focusReviewDraft = async (ordered: DraftRecord[], transaction: DraftTransaction) => {
+        for (const draft of ordered) {
+            await ext.tabs.update(draft.tabId as number, { active: false });
+            await transaction.assertCurrent();
+        }
+        // Save confirmations may remain on the original form URL.
+        const target = ordered.find(draft => !draft.saved) ?? ordered[0];
+        await ext.tabs.update(target.tabId as number, { active: true });
+        await transaction.assertCurrent();
+    };
+
     const openDraftsTransaction = async (message: WorkerMessage, tabId: number) => {
         const jobs = await readMap<CaptureJob>(JOBS_KEY);
         const existingJob = jobs[tabId];
@@ -2691,12 +2702,7 @@ type DraftMap = Record<string, DraftRecord>;
             const existingForJob = inspected.live
                 .sort((a, b) => (b.confidence as number) - (a.confidence as number));
             if (existingForJob.length && !inspected.stale.length) {
-                for (const draft of existingForJob) {
-                    await ext.tabs.update(draft.tabId as number, { active: false });
-                    await transaction.assertCurrent();
-                }
-                await ext.tabs.update(existingForJob[0].tabId as number, { active: true });
-                await transaction.assertCurrent();
+                await focusReviewDraft(existingForJob, transaction);
                 const opened = await transaction.finish({
                     phase: existingJob!.phase === 'previewed' ? 'previewed' : 'opened',
                     openedDraftTabIds: existingForJob.map(draft => draft.tabId),
@@ -2760,14 +2766,7 @@ type DraftMap = Record<string, DraftRecord>;
             });
             const allDrafts = [...existingForJob, ...created].sort((a, b) => (a.previewOrder as number) - (b.previewOrder as number));
             const tabIds = allDrafts.map(draft => draft.tabId);
-            if (existingForJob.length) {
-                for (const draft of allDrafts) {
-                    await ext.tabs.update(draft.tabId as number, { active: false });
-                    await transaction.assertCurrent();
-                }
-                await ext.tabs.update(allDrafts[0].tabId as number, { active: true });
-                await transaction.assertCurrent();
-            }
+            if (existingForJob.length) await focusReviewDraft(allDrafts, transaction);
             const opened = await transaction.finish({ phase: 'opened', openedDraftTabIds: tabIds, groupWarning });
             if (!opened) await transaction.assertCurrent();
             return { tabIds, groupWarning, reused: false, job: publicJob(opened) };

@@ -1548,12 +1548,14 @@ for (const [scenario, change] of Object.entries({
             const ready = await harness.send({ type: 'DRAFT_READY', pid: 8, cid: 77 }, { tab: { id: 101 } });
             assert.equal(ready.action, 'ignore', 'an existing ascent must remain editable without draft filling');
         }
-        required(harness.tabs.get(100)).url = 'https://www.peakbagger.com/climber/ascent.aspx?aid=800';
+        // A save confirmation can also stay at the original form URL.
+        if (scenario !== 'unrelated') required(harness.tabs.get(100)).url = 'https://www.peakbagger.com/climber/ascent.aspx?aid=800';
         const review = await harness.send({ type: 'CAPTURE_OPEN_DRAFTS', tabId: 1, selectedIds: [7, 8] });
-        assert.deepEqual([...review.tabIds], [102]);
+        assert.deepEqual([...review.tabIds], scenario === 'unrelated' ? [100, 102] : [102]);
         assert.deepEqual(harness.tabs.get(101), before);
         const next = await harness.send({ type: 'DRAFT_READY', pid: 8, cid: 77 }, { tab: { id: 102 } });
         assert.equal(next.action, 'apply');
+        assert.equal(required(harness.tabs.get(102)).active, true, 'focus the replacement, even with a saved tab open');
         assert.equal(required(next.fields.tripInfo).id, '44');
         assert.equal(required(next.fields.tripInfo).sequence, 2);
     });
@@ -1569,6 +1571,10 @@ test('a loading summit tab is not activated when its pending URL is unavailable'
     }, sender);
     assert.equal(result.ok, true);
     assert.equal(waiting.active, false);
+    waiting.status = 'complete';
+    const review = await harness.send({ type: 'CAPTURE_OPEN_DRAFTS', tabId: 1, selectedIds: [7, 8] });
+    assert.equal(review.reused, true);
+    assert.equal(required(harness.tabs.get(101)).active, true, 'focus the remaining live summit');
 });
 
 test('an edit of an existing ascent cannot confirm a prepared new ascent', async () => {
