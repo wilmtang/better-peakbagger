@@ -13,7 +13,8 @@ import { openMeteoAuth as OpenMeteoAuth, type OpenMeteoAuthRecord } from '../../
 import { githubAuth as GithubAuth, type GithubAuthRecord } from '../../src/github/github-auth.ts';
 import { createCustomOverlayStore, type CustomOverlayPrivateStore } from '../../src/background/custom-overlay-store.ts';
 import { customLayerBackup } from '../../src/maps/custom-overlay-transfer.ts';
-import type { CustomRegistry } from '../../src/maps/custom-overlay-schema.ts';
+import { CUSTOM_LIMITS, type CustomRegistry } from '../../src/maps/custom-overlay-schema.ts';
+import { PRIVATE_LIMITS } from '../../src/maps/custom-overlay-private.ts';
 import { deferred } from '../helpers/deferred.mts';
 import { fieldsOf } from '../helpers/result-fields.mts';
 import { required } from '../helpers/required.mts';
@@ -172,6 +173,43 @@ for (const concurrent of ['save', 'remove']) for (const imported of ['file-key',
         assert.equal(required(restored.privateSources)[0].parameters[0].value, 'original-map-key');
     });
 }
+
+const fullLayerLibrary = async (value: string) => {
+    const h = harness();
+    const rules = Array.from({ length: CUSTOM_LIMITS.rules }, (_, i) => ({
+        geometry: 'line', color: '#003344', sourceLayer: 'roads' + i,
+    }));
+    const requestParameters = Array.from({ length: PRIVATE_LIMITS.parameters }, (_, i) => ({ key: 'key' + i, value }));
+    for (let i = 0; i < CUSTOM_LIMITS.sources; i++) {
+        const id = 'custom:' + crypto.randomUUID();
+        const source = { ...customSource(), id, name: 'Topo ' + i, kind: 'mvt', appearance: { opacity: 60, rules } };
+        const saved = await h.customLayers.handle({ type: 'CUSTOM_OVERLAYS_SAVE', id, expectedRevision: 0,
+            source, requestParameters }, optionsSender);
+        assert.ok(saved.ok);
+    }
+    return h;
+};
+
+test('manual export round-trips a full set of private vector layers and rules', async () => {
+    const h = await fullLayerLibrary('short-value');
+    const file = await h.exportFile({}, optionsSender);
+    assert.ok(file.ok);
+    const parsed = Transfer.parse(required(file.content));
+    assert.ok(parsed.ok, parsed.ok ? undefined : parsed.reason);
+    const sources = required(parsed.privateCustomLayers);
+    assert.equal(sources.length, CUSTOM_LIMITS.sources);
+    assert.equal(sources[0].source.appearance.rules.length, CUSTOM_LIMITS.rules);
+    assert.equal(sources[0].parameters.length, PRIVATE_LIMITS.parameters);
+    assert.ok((await harness().importFile({ content: file.content }, optionsSender)).ok);
+});
+
+test('manual export refuses to offer a file larger than the import byte budget', async () => {
+    const h = await fullLayerLibrary('山'.repeat(2048));
+    const file = await h.exportFile({}, optionsSender);
+    assert.equal(file.ok, false);
+    assert.equal(file.content, undefined);
+    assert.match(required(file.error).message, /1 MiB/);
+});
 
 test('manual exports include private map configuration by default and restore it outside public storage', async () => {
     const h = harness(); assert((await savePrivate(h, 'map-secret')).ok);

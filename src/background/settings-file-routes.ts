@@ -228,9 +228,24 @@ export function createSettingsFileRoutes({
                 } : {}),
                 ...(connection ? { githubConnection: connection } : {}),
             });
+            const content = Transfer.serialize(payload);
+            // Check the actual file, including escaping and multibyte parameters,
+            // before offering the user a backup they may rely on for recovery.
+            const check = Transfer.parse(content);
+            if (!check.ok) {
+                return {
+                    ok: false as const,
+                    error: {
+                        code: 'settings-export-invalid',
+                        message: check.reason === 'too-large'
+                            ? 'Settings exceed the 1 MiB file limit. Reduce custom layer data and try again.'
+                            : 'These settings could not be imported again, so no file was created.',
+                    },
+                };
+            }
             return {
                 ok: true as const,
-                content: Transfer.serialize(payload),
+                content,
                 exportedAt: payload.exportedAt as string,
             };
         } catch (error) {

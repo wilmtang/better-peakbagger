@@ -17,7 +17,9 @@ const API_KEY_NAMES = Object.freeze(['imgbb', 'garmin', 'openMeteo'] as const);
 const IMPORT_MAX_BYTES = 1024 * 1024;
 const IMPORT_STRUCTURE_LIMITS = Object.freeze({
     maxDepth: 12,
-    maxNodes: 5000,
+    // Manual files can contain 20 layers with 16 style rules in both the
+    // public descriptor and private definition, plus 12 parameters per layer.
+    maxNodes: 8192,
     maxArrayItems: 256,
     maxObjectKeys: 512,
     maxStringChars: 8192,
