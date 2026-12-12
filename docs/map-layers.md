@@ -8,6 +8,16 @@ Choose Esri Topographic, Satellite, Light Gray, OpenTopoMap or Maptoolkit
 Hiking at the upper right. Zoom to 11 to see bundled peaks and any additional live
 summits from Peakbagger. [Summit sources and catalog updates](standalone-peak-markers.md)
 
+With basemap memory enabled, a successful picker choice or its retry updates
+the saved default for supported native layers. Returning to the page or
+rebuilding graphics restores the tab's imagery without changing the default.
+If the provider is busy, **Retry map** waits for its cooldown.
+
+You can search for bundled summits and coordinates before loading the map.
+Choosing a place makes the map ignore any pending location result. In a short,
+narrow window, search can use the space below the header and keep the map extent for
+**Search this area**. **Back to results** returns to the selected suggestion.
+
 The 3D control uses the existing 3D setting and consent. The compass resets
 north and tilt. Switch between 2D and 3D without changing the selected summit
 or overlay settings. Right-click a point in either mode, or choose **Inspect
@@ -761,7 +771,10 @@ the row's tooltip and accessible reading; no extra action or disclosure is added
   band, not an unverified conversion of `Service Pixel Value`. No estimate is
   distinct from the lowest `0–0.39 in` band. No current legend means unavailable.
 - **Public lands** queries US PAD-US fee ownership and management, respecting
-  selected categories, or regional Alberta ownership classes. Unmapped areas
+  selected categories, or regional Alberta ownership classes. Each provider
+  has its own cooldown. Point queries honor tile rate limits even when some
+  tiles loaded or a suspended query resumes. The standalone map retains
+  these limits through graphics recovery. Unmapped areas
   are unknown; ownership does not establish access or camping permission.
   ParcelMap BC point details remain unavailable: the existing optional image
   transport must not be repurposed into arbitrary parcel queries.
