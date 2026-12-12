@@ -951,6 +951,17 @@ const holdMapFrames = (page: DomContext['page']) => page.evaluate(() => {
     };
 });
 
+const setTabHidden = (page: DomContext['page'], hidden: boolean) => page.evaluate(value => {
+    if (value) {
+        Object.defineProperty(document, 'hidden', { configurable: true, get: () => true });
+        Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => 'hidden' });
+    } else {
+        delete (document as { hidden?: boolean }).hidden;
+        delete (document as { visibilityState?: string }).visibilityState;
+    }
+    document.dispatchEvent(new Event('visibilitychange'));
+}, hidden);
+
 async function loseGraphics(canvas: Locator) {
     const renderer = await canvas.evaluate(element => {
         const gl = (element as HTMLCanvasElement).getContext('webgl2');
@@ -1376,16 +1387,6 @@ export const standaloneGpuSuite = defineDomSuite({
             await context.open('/dist/map/peak-map.html');
             await page.getByRole('button', { name: 'Load map' }).click();
             await page.locator('button[data-peak-id="2296"]').waitFor();
-            const visibility = (hidden: boolean) => page.evaluate(value => {
-                if (value) {
-                    Object.defineProperty(document, 'hidden', { configurable: true, get: () => true });
-                    Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => 'hidden' });
-                } else {
-                    delete (document as { hidden?: boolean }).hidden;
-                    delete (document as { visibilityState?: string }).visibilityState;
-                }
-                document.dispatchEvent(new Event('visibilitychange'));
-            }, hidden);
             try {
                 await page.locator('canvas.maplibregl-canvas').click({ button: 'right', position: { x: 300, y: 300 } });
                 const dialog = page.getByRole('dialog', { name: 'Map location' });
@@ -1393,8 +1394,8 @@ export const standaloneGpuSuite = defineDomSuite({
                 await waitForCondition(() => tiles.length, { description: 'held elevation tile request' });
                 const requested = tiles.length;
                 await dialog.getByText('Loading…').first().waitFor();
-                await visibility(true);
-                await visibility(false);
+                await setTabHidden(page, true);
+                await setTabHidden(page, false);
                 assert.equal(await dialog.isVisible(), true, 'switching tabs keeps the readout open');
                 await waitForCondition(() => tiles.length > requested, { description: 'resumed elevation request' });
                 holding = false;
@@ -1761,12 +1762,14 @@ export const standaloneGpuSuite = defineDomSuite({
             let requested = 0, successful = 0, queries = 0;
             let release = () => {};
             const holdLimit = new Promise<void>(resolve => { release = resolve; });
+            let releaseQuery = () => {};
+            const holdQuery = new Promise<void>(resolve => { releaseQuery = resolve; });
             const tile = await readFile(new URL('../../../scripts/showcase/terrain-basemap-tile.png', import.meta.url));
             const headers = { 'access-control-allow-origin': '*', 'cache-control': 'no-store' };
             await page.route('https://edits.nationalmap.gov/arcgis/rest/services/PAD-US/**', async route => {
                 if (new URL(route.request().url()).pathname.endsWith('/0/query')) {
-                    queries++;
-                    return route.fulfill({ headers, json: { features: [] } });
+                    if (++queries === 1) await holdQuery;
+                    return route.fulfill({ headers, json: { features: [] } }).catch(() => {});
                 }
                 if (++requested === 1) {
                     await holdLimit;
@@ -1784,15 +1787,27 @@ export const standaloneGpuSuite = defineDomSuite({
                 const layer = page.getByRole('checkbox', { name: 'Public lands', exact: true });
                 await layer.check();
                 await waitForCondition(() => successful > 0, { description: 'successful land tile before the provider rate limit' });
-                release();
-                const status = page.locator('.bpb-layers-row[data-layer="land"] .bpb-layers-summary');
-                await status.filter({ hasText: 'Partly loaded' }).waitFor();
                 await layer.press('Escape');
                 const canvas = page.locator('canvas.maplibregl-canvas');
-                await canvas.click({ button: 'right', position: { x: 420, y: 150 } });
+                const inspect = () => canvas.click({ button: 'right', position: { x: 420, y: 150 } });
+                await inspect();
                 const row = page.locator('.point-rows > div').filter({ hasText: 'Public lands' });
-                await row.locator('dd').filter({ hasText: /Service busy|No mapped parcel|Unavailable/ }).waitFor();
-                assert.equal(queries, 0, 'inspecting a point cannot bypass the tile provider backoff');
+                const settled = row.locator('dd').filter({ hasText: /Service busy|No mapped parcel|Unavailable/ });
+                await waitForCondition(() => queries === 1, { description: 'point query before the tile limit' });
+                await row.getByText('Loading…').waitFor();
+                release();
+                const status = page.locator('.bpb-layers-row[data-layer="land"] .bpb-layers-summary');
+                await status.filter({ hasText: 'Partly loaded' }).waitFor({ state: 'attached' });
+                await setTabHidden(page, true);
+                releaseQuery();
+                await setTabHidden(page, false);
+                await settled.waitFor();
+                assert.equal(queries, 1, 'resuming an unfinished query respects a newer tile provider backoff');
+                assert.equal(await row.locator('dd').textContent(), 'Service busy');
+                await page.getByRole('button', { name: 'Close map location' }).click();
+                await inspect();
+                await settled.waitFor();
+                assert.equal(queries, 1, 'inspecting a point cannot bypass the tile provider backoff');
                 assert.equal(await row.locator('dd').textContent(), 'Service busy');
                 const before = requested;
                 await loseGraphics(canvas);
@@ -1806,7 +1821,7 @@ export const standaloneGpuSuite = defineDomSuite({
                 });
                 assert.equal(recovered.requested, before, 'rebuilding graphics cannot bypass the existing provider backoff');
                 assert.equal(recovered.status, 'Service busy');
-            } finally { release(); }
+            } finally { release(); releaseQuery(); }
         },
     }, {
         name: 'OpenTopoMap paints with its credits and is remembered',

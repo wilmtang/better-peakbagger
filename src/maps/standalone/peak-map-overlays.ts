@@ -139,7 +139,9 @@ export function createPeakMapOverlays({ renderer, customHost, client, hasSubject
         if (!active) return null;
         const rect = renderer.canvas.getBoundingClientRect();
         if (point.x < rect.left || point.x > rect.right || point.y < rect.top || point.y > rect.bottom) return null;
-        return { state: Schema.mapOverlayState(state), landTypes: [...landTypes], statuses, zoom, coverage };
+        // A tab can resume an unfinished read after a tile has reported a
+        // new cooldown. Keep the selected layers fixed and read live statuses.
+        return { state: Schema.mapOverlayState(state), landTypes: [...landTypes], get statuses() { return statuses; }, zoom, coverage };
     } });
     const sendStations = () => markers.replace(map, state.snotel.enabled && active ? stations : []);
     const cancelStationRead = () => {
