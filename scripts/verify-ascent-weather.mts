@@ -439,7 +439,10 @@ async function runWeatherVerification() {
                 // verifier before its browser and temporary profile teardown.
                 try {
                     checkRequest(route.request().url(), Object.entries(await route.request().allHeaders()).map(([name, value]) => ({ name, value })));
-                    if (mode === 'fire-live-probe' && new URL(route.request().url()).hostname === 'services3.arcgis.com') return route.continue();
+                    if (mode === 'fire-live-probe' && new URL(route.request().url()).hostname === 'services3.arcgis.com') {
+                        await route.continue();
+                        return;
+                    }
                     if (mode === 'fire-loading' && new URL(route.request().url()).hostname === 'services3.arcgis.com' || mode === 'metadata-loading' && new URL(route.request().url()).pathname.startsWith('/data/')
                     || mode === 'elevation-loading' && new URL(route.request().url()).hostname === 'tiles.mapterhorn.com' || mode === 'loading' && (!snowMode || cardsMode || new URL(route.request().url()).hostname === 'wcc.sc.egov.usda.gov')) await new Promise<void>(resolve => held.push(resolve));
                     const reply = replyFor(route.request().url());
