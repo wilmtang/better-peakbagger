@@ -15,6 +15,7 @@ import { createFixtureCertificate, createSyntheticCaptureJob, createSyntheticCap
 import { createResourceStack } from './resource-stack.mts';
 import { createVerificationRoot, launchVerificationChrome } from './verification-launch.mts';
 
+assert.equal(process.argv.length, 2, 'multi-summit verification accepts no arguments');
 const waitForCondition = untypedWaitForCondition as unknown as <T>(read: () => T) => Promise<NonNullable<T>>;
 interface SavedAscent { pid: string | null; tripId: FormDataEntryValue | null; sequence: FormDataEntryValue | null; suffix: FormDataEntryValue | null; gpx: string }
 // Popup-world diagnostics; callbacks cast in place so the shared program keeps its globals.
@@ -208,16 +209,47 @@ try {
             await Promise.all([pages[0].waitForNavigation(), attach.click()]);
             assert.equal(previews, before + 2);
         }
+        const review = () => control.evaluate(draftJob => chrome.runtime.sendMessage({
+            type: 'CAPTURE_OPEN_DRAFTS', tabId: draftJob.sourceTabId, selectedIds: draftJob.selectedIds,
+        }), job) as Promise<{ tabIds: number[] }>;
+        const remainingTabs = opened.tabIds.slice(1);
+        const repurposed = provider === 'strava' ? pages[1] : null;
+        const originalSecondId = opened.tabIds[1];
+        const unrelated = 'https://www.peakbagger.com/Default.aspx?other-work=1';
+        const checkUnrelatedTab = async () => {
+            const tab = await control.evaluate(id => chrome.tabs.get(id), originalSecondId);
+            assert.equal(tab.url, unrelated);
+            assert.ok(!tab.pendingUrl && !tab.active, 'leave the unrelated page in the background without navigating');
+        };
+        if (repurposed) {
+            await repurposed.goto(unrelated);
+            await control.evaluate(tabId => chrome.tabs.update(tabId, { active: true }), opened.tabIds[0]);
+        }
         await pages[0].locator('#SaveButton').click();
+        if (repurposed) {
+            await pages[0].getByText(/choose Show opened drafts to continue/).waitFor();
+            await checkUnrelatedTab();
+            assert.equal(previews, before + 1, 'a taken-over tab must stop automatic preview');
+            await pages[0].goto(`https://www.peakbagger.com/climber/ascent.aspx?aid=${800 + before}`);
+            const recovered = await review();
+            assert.equal(recovered.tabIds.length, 2, 'only unsaved summits remain');
+            assert.equal(opened.tabIds.includes(recovered.tabIds[0]), false, 'replace the lost form in a new tab');
+            assert.equal(recovered.tabIds[1], remainingTabs[1], 'preserve the third summit');
+            remainingTabs[0] = recovered.tabIds[0];
+            pages[1] = await waitForCondition(() => context.pages().find(page => page.url() === secondUrl));
+        }
         await pages[1].waitForFunction(() => document.getElementById('GPXStatusLabel')?.textContent?.includes('successfully'));
         assert.equal(await pages[1].locator('#TripDD').inputValue(), '44');
         assert.equal(await pages[1].locator('#TripSeqText').inputValue(), '2');
         assert.equal(await pages[1].locator('#SuffixText').inputValue(), 'b');
-        await pages[0].goto(`https://www.peakbagger.com/climber/ascent.aspx?aid=${800 + before}`);
-        const reviewed = await control.evaluate(draftJob => chrome.runtime.sendMessage({
-            type: 'CAPTURE_OPEN_DRAFTS', tabId: draftJob.sourceTabId, selectedIds: draftJob.selectedIds,
-        }), job) as { tabIds: number[] };
-        assert.deepEqual(reviewed.tabIds, opened.tabIds!.slice(1), 'Review drafts must not recreate a saved summit');
+        if (!repurposed) await pages[0].goto(`https://www.peakbagger.com/climber/ascent.aspx?aid=${800 + before}`);
+        const reviewed = await review();
+        assert.deepEqual(reviewed.tabIds, remainingTabs, 'Review drafts must not recreate a saved summit');
+        if (repurposed) {
+            await checkUnrelatedTab();
+            await repurposed.close();
+            console.log('Review replaced only the repurposed summit tab and preserved the unrelated page.');
+        }
         assert.equal(savePosts, before + 1);
         assert.equal(previews, before + (provider === 'upload' ? 3 : 2), 'review must not restart GPS Preview');
         await pages[1].locator('#SaveButton').click();
