@@ -67,6 +67,10 @@ execution records, never the source of truth for shipped code.
 Historical weather records are consolidated in the
 [weather closure ledger](../weather.md#audit-closure-ledger).
 
+- [Standalone map release checks, 2026-12-11](https://github.com/wilmtang/better-peakbagger/blob/8e0170283049c786ddd4316d601f7c02815f64f4/docs/plans/standalone-map-release-checks-2026-12-11.md)
+  — Search composition and aliases, short-window recovery, focus, optional
+  BC access, browser zoom and tab history. Distinguishes installed add-on
+  checks from the cached HTTPS fixture and remaining device checks.
 - [Standalone map audit, 2026-12-11](https://github.com/wilmtang/better-peakbagger/blob/c80f1b7ea3dc0e101b6cea86b70e8377a2ca3ec8/docs/plans/standalone-map-audit-2026-12-11.md)
   — Location callbacks, graphics recovery, compact keyboard search, basemap
   preferences and public-land rate limits. Includes the code review findings

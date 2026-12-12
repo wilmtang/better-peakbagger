@@ -42,10 +42,15 @@ with `node scripts/` before its filename.
   ([Private custom-layer relay](https://github.com/wilmtang/better-peakbagger/blob/9bcb42a3e0572218f7fe244eeaacf6197fab54f1/docs/archive/custom-layer-private-relay-2026-10-26.md)).
 - Instagram's own resize, login and availability behavior
   ([Instagram embed display audit](https://github.com/wilmtang/better-peakbagger/blob/9bcb42a3e0572218f7fe244eeaacf6197fab54f1/docs/archive/instagram-embed-audit-2026-10-26.md)).
-- In the standalone map, exercise native location and BC layer permission
-  prompts, place search with an input method editor, and physical touch.
-  Confirm a real cached tab restore preserves a newer basemap preference
-  chosen in another tab. See the [map parity audit](https://github.com/wilmtang/better-peakbagger/blob/335bf720af24fc9c39574c2551f4d0e3d5edcf08/docs/plans/standalone-peak-map.md#changed-but-not-fully-proven),
+- In the standalone map, check visible permission prompts and focus, including
+  Chrome's optional BC access prompt. Exercise a physical touchscreen, a
+  platform input method and spoken screen-reader feedback. Check signed-in
+  Peakbagger results and the store's location disclosure before release.
+  Both extension pages reloaded on Back. If an extension page enters the
+  back-forward cache, verify that restoring it preserves the newer basemap
+  chosen in another tab. The HTTPS fixture passed that check. See the
+  [release checks](https://github.com/wilmtang/better-peakbagger/blob/8e0170283049c786ddd4316d601f7c02815f64f4/docs/plans/standalone-map-release-checks-2026-12-11.md#changed-but-not-fully-proven),
+  [map parity audit](https://github.com/wilmtang/better-peakbagger/blob/335bf720af24fc9c39574c2551f4d0e3d5edcf08/docs/plans/standalone-peak-map.md#changed-but-not-fully-proven),
   [map UX audit](https://github.com/wilmtang/better-peakbagger/blob/30b0c99115a3e8fe8ea9c7a32f6266f0a753f7f8/docs/plans/standalone-map-audit-2026-11-30.md)
   and [December map audit](https://github.com/wilmtang/better-peakbagger/blob/c80f1b7ea3dc0e101b6cea86b70e8377a2ca3ec8/docs/plans/standalone-map-audit-2026-12-11.md#changed-but-not-fully-proven).
 - In the report source inspector, use the native picker by keyboard in both
