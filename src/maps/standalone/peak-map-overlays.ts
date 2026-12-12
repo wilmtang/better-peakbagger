@@ -90,8 +90,21 @@ export function createPeakMapOverlays({ renderer, customHost, client, hasSubject
         const area = map.getBounds();
         return overlayBounds([area.getWest(), area.getSouth(), area.getEast(), area.getNorth()]);
     };
-    const announce = () => onView({ state: Schema.mapOverlayState(state), landTypes: [...landTypes], statuses: { ...statuses },
-        coverage, zoom, snotelAllowed, customCount: custom.snapshot().custom.length, customCredits: custom.credits() });
+    const landVisible = () => state.land.enabled && state.land.opacity > 0 && landTypes.length > 0;
+    const announce = () => {
+        // Opening the menu or changing opacity can replay the last tile error
+        // while the browser still owns the permission prompt.
+        const visible = { ...statuses };
+        if (!landVisible()) {
+            // With no raster source there can be no completion or retry.
+            // Keep provider cooldowns intact for the next visible load.
+            visible.land = { ...visible.land, permission: false, pending: false, retry: false, error: false, message: '' };
+        } else if (permissionPending) {
+            visible.land = { ...visible.land, permission: true, pending: true, retry: true, error: false, message: 'Waiting for BC access…' };
+        }
+        onView({ state: Schema.mapOverlayState(state), landTypes: [...landTypes], statuses: visible,
+            coverage, zoom, snotelAllowed, customCount: custom.snapshot().custom.length, customCredits: custom.credits() });
+    };
     const updateStatus = (id: string, patch: OverlayStatus) => {
         statuses = { ...statuses, [id]: { ...statuses[id], ...patch } };
         if (active) announce();
@@ -270,16 +283,17 @@ export function createPeakMapOverlays({ renderer, customHost, client, hasSubject
         retry(id: string, event: MouseEvent) {
             const status = statuses[id];
             if (!event.isTrusted || !active || !state[id]?.enabled || status.pending || (status.retryAt ?? 0) > Date.now()) return;
+            if (id === 'land' && (!landVisible() || permissionPending)) return;
             if (id === 'land' && status.permission) {
-                if (permissionPending) return;
-                permissionPending = true;
                 const permission = (globalThis.browser || chrome).permissions.request(BC_LAND_PERMISSION);
-                updateStatus(id, { pending: true });
+                permissionPending = true;
+                announce();
                 void permission.catch(() => false).then(ok => {
-                    if (!active) return;
+                    permissionPending = false;
+                    if (!active || !landVisible()) return;
                     updateStatus(id, { pending: false, permission: !ok, error: !ok, retry: true, message: ok ? 'Loading public lands' : 'BC access not granted.' });
                     if (ok) engine.action({ id, action: 'retry' });
-                }).finally(() => { permissionPending = false; });
+                });
             } else if (id === 'snotel') void loadStations(false, true);
             else {
                 if (id === 'snow') metadata.retry();

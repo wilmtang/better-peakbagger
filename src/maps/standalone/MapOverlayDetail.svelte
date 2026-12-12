@@ -25,8 +25,14 @@
     const eligible = $derived(current.enabled && !unavailable && !zoomedOut);
     const retryBlocked = $derived(status.pending || (status.retryAt ?? 0) > now);
     const actionLabel = $derived(status.permission ? 'Allow' : ['wildfire', 'snow'].includes(id) && !status.error ? 'Refresh' : 'Retry');
-    let recoveryFocused = $state(false);
-    const showRetry = $derived(eligible && (status.retry || recoveryFocused));
+    let recovery = $state<HTMLButtonElement | null>(null);
+    const showRetry = $derived(eligible && (status.retry || status.pending && recovery !== null));
+    // Hand keyboard focus back before hiding a completed recovery action.
+    $effect.pre(() => {
+        if (!showRetry && recovery && document.activeElement === recovery) {
+            recovery.closest('.bpb-layers-panel')?.querySelector<HTMLButtonElement>('.bpb-layers-disclosure[aria-expanded=true]')?.focus();
+        }
+    });
     const busy = $derived(!!retryBlocked || !status.retry);
     let fireList = $state.raw<WildfireList | null>(null);
     $effect(() => { fireList?.update(status.fires ?? []); });
@@ -48,7 +54,7 @@
         <span class="bpb-layers-recovery">
             <button type="button" class="bpb-layers-retry" hidden={!showRetry} aria-disabled={busy}
                 aria-label={status.permission ? 'Allow BC land maps' : actionLabel}
-                onfocus={() => { recoveryFocused = true; }} onblur={() => { recoveryFocused = false; }}
+                onfocus={event => { recovery = event.currentTarget; }} onblur={() => { recovery = null; }}
                 onclick={event => { if (!busy) actions.retryLayer(id, event); }}>{actionLabel}</button>
         </span>
     </div>

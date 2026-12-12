@@ -113,6 +113,11 @@ html[data-bpb-theme='dark'] .map-viewport { --map-ground: #354b3e; }
 .map-search-trigger[aria-expanded='true'] { color: var(--link); border-color: var(--link); }
 .map-tools .bpb-layers-row { min-height: 44px; }
 .map-tools .bpb-layers-disclosure { width: 44px; height: 44px; }
+#peak-map .bpb-layers-feedback { grid-template-columns: minmax(0, 1fr) max(44px, 4.8em); }
+.map-tools .bpb-layers-feedback [role='status'] { align-self: center; }
+.map-tools .bpb-layers-recovery, .map-tools .bpb-layers-retry { min-height: 44px; }
+.map-tools .bpb-layers-retry { display: block; text-align: center; }
+#peak-map .map-tools .bpb-layers-retry:focus-visible { outline-offset: -2px; }
 .map-layer-source { color: var(--sub); }
 .map-basemap {
     display: block; min-width: 0; max-width: min(40%, 17rem); align-self: start;

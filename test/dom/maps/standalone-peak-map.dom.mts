@@ -26,6 +26,7 @@ declare global {
             permission(state: PermissionState): void;
         };
         bpbReleaseMapFrames(): void;
+        bpbLandFixture(action: 'permission' | 'tile'): Promise<unknown>;
     }
 }
 
@@ -1880,7 +1881,107 @@ export const standaloneGpuSuite = defineDomSuite({
             await canvas.click({ button: 'right', position: { x: 420, y: 150 } });
             await page.getByRole('dialog', { name: 'Map location' }).waitFor();
         },
-    }, {
+    }, ...['desktop', 'narrow'].map((size): DomCase => ({
+        name: 'BC land access keeps a touch target through denial and retires it after loading in ' + size + ' layout',
+        viewport: size === 'desktop' ? { width: 1280, height: 875 } : { width: 390, height: 790 },
+        async run(context) {
+            const { page } = context;
+            await prepare(context);
+            await stubLocation(context, 'granted');
+            const image = (await readFile(new URL('../../../scripts/showcase/terrain-basemap-tile.png', import.meta.url))).toString('base64');
+            let granted = false, release = () => {};
+            const tiles = new Promise<void>(resolve => { release = resolve; });
+            const prompts: Array<(answer: boolean) => void> = [];
+            await page.exposeBinding('bpbLandFixture', async (_source, action: string) => {
+                if (action === 'permission') {
+                    granted = await new Promise<boolean>(resolve => prompts.push(resolve));
+                    return granted;
+                }
+                if (!granted) return { ok: false, code: 'bc-permission-required' };
+                await tiles;
+                return { ok: true, image };
+            });
+            await context.open('/dist/map/peak-map.html');
+            if (size === 'narrow') await page.evaluate(() => { document.documentElement.style.fontSize = '20px'; });
+            await page.evaluate(() => {
+                const api = chrome.runtime, send = api.sendMessage.bind(api);
+                api.sendMessage = ((message: { type?: string }) => message.type === 'BC_LAND_TILE_GET'
+                    ? window.bpbLandFixture('tile') : send(message)) as typeof api.sendMessage;
+                Object.assign(chrome.permissions, { request: () => window.bpbLandFixture('permission') });
+            });
+            await page.getByRole('button', { name: 'Use my location' }).click();
+            await page.evaluate(() => window.bpbLocation.resolve(0, 49.38, -123.1));
+            await page.getByText('Starting near your location').waitFor();
+            await page.getByRole('button', { name: 'Load map' }).click();
+            await page.locator('[data-basemap=L_AG]').waitFor();
+            // The initial peak results share height with the map on narrow screens.
+            await page.getByRole('button', { name: 'Refresh live peaks' }).waitFor();
+            await page.getByRole('button', { name: 'Overlays' }).click();
+            await page.getByRole('checkbox', { name: 'Public lands', exact: true }).check();
+            const allow = page.getByRole('button', { name: 'Allow BC land maps' });
+            await allow.waitFor();
+            const row = page.locator('.bpb-layers-row[data-layer=land]');
+            const opacity = page.getByRole('slider', { name: 'Public lands opacity' });
+            const recovery = page.locator('.bpb-layers-retry');
+            const geometry = () => page.evaluate(() => [
+                scrollY, document.querySelector('.bpb-layers-panel')!.scrollTop,
+                ...['.bpb-layers-panel', '.bpb-layers-feedback', '.bpb-layers-opacity'].map(selector =>
+                    document.querySelector(selector)!.getBoundingClientRect().toJSON()),
+            ]);
+            const shot = async (state: string) => {
+                const directory = process.env.BPB_VERIFY_ARTIFACTS;
+                if (directory) await page.locator('.bpb-layers-panel').screenshot({ path: join(directory, `${context.engine}-bc-${size}-${state}.png`) });
+            };
+            const before = (await allow.boundingBox())!, panel = await geometry();
+            assert.ok(before.width >= 44 && before.height >= 44, 'Allow target ' + JSON.stringify(before));
+            try {
+                for (const index of [0, 1]) {
+                    await allow.press('Enter');
+                    await waitForCondition(() => prompts.length === index + 1, { description: 'BC permission prompt' });
+                    await page.getByText('Waiting', { exact: true }).waitFor();
+                    if (!index) {
+                        // Each opacity change republishes the last tile status.
+                        await opacity.press('ArrowRight');
+                        await opacity.press('ArrowLeft');
+                        await allow.focus();
+                    }
+                    assert.equal(await page.locator('.bpb-layers-feedback [role=status]').textContent(), 'Waiting for BC access…');
+                    assert.equal(await allow.getAttribute('aria-disabled'), 'true');
+                    assert.deepEqual(await allow.boundingBox(), before);
+                    assert.deepEqual(await geometry(), panel);
+                    await allow.press('Enter');
+                    assert.equal(prompts.length, index + 1);
+                    if (index && size === 'narrow') await opacity.press('Home');
+                    prompts[index]!(index === 1);
+                    if (!index) {
+                        await page.getByText('BC access not granted.').waitFor();
+                        await shot('denied');
+                        assert.deepEqual(await allow.boundingBox(), before);
+                        assert.ok(await allow.evaluate(button => button === document.activeElement));
+                    }
+                }
+                if (size === 'narrow') {
+                    await waitForCondition(() => granted, { description: 'permission accepted at zero opacity' });
+                    await afterRender(page);
+                    assert.equal(await row.locator('.bpb-layers-summary').innerText(), '0%', 'no load while invisible');
+                    assert.equal(await recovery.isVisible(), false);
+                    await opacity.press('End');
+                }
+                await page.getByText('Loading public lands', { exact: true }).waitFor();
+                if (size === 'desktop') {
+                    assert.deepEqual(await recovery.boundingBox(), before);
+                    assert.equal(await recovery.getAttribute('aria-disabled'), 'true');
+                }
+                await shot('loading');
+            } finally { release(); for (const answer of prompts) answer(false); }
+            await row.getByText(size === 'narrow' ? '100%' : '25%', { exact: true }).waitFor();
+            await shot('loaded');
+            assert.equal(await recovery.isVisible(), false, 'successful coverage has no Retry action');
+            const focus = size === 'narrow' ? opacity : row.getByRole('button');
+            assert.ok(await focus.evaluate(node => node === document.activeElement));
+            assert.deepEqual(await geometry(), panel);
+        },
+    })), {
         name: 'graphics recovery retains public-land backoff after a partial load',
         viewport: { width: 1280, height: 800 },
         async run(context) {
