@@ -59,7 +59,9 @@ sequenceDiagram
   Peakbagger does not request access to onX's identity service, read passwords,
   or inspect unrelated onX tabs.
 - A trusted click is exchanged for a sender-bound workflow grant that the
-  worker consumes once.
+  worker consumes once. The source tab, document and ascent also own the
+  attempt while permission is pending. Cancelling or leaving the source
+  during that check prevents a late grant from opening a target.
 - The GPX remains in memory while it passes from Peakbagger to the selected
   file input. It is never written to extension storage.
 - The adapter dispatches the file input's `change` event and waits until onX

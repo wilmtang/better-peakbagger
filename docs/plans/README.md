@@ -1,8 +1,7 @@
 # Active plans
 
 - [Codebase size and redundancy reduction](codebase-reduction-2026-11-13.md)
-  — all phases implemented; phase 5's prose cuts await owner review. The
-  [follow-up ledger](follow-ups.md#engineering-follow-ups) tracks outstanding verifier failures.
+  — All phases are implemented. Phase 5's prose cuts await owner review.
 
 - [November 11 bugs, performance, engineering and UX audit](codebase-audit-2026-11-11.md)
   — 18 findings, remediated and reviewed except where its ledger says otherwise
@@ -23,8 +22,8 @@
   recorded at its top.
 
 - [Repository follow-up ledger](follow-ups.md)
-  — outstanding browser verifier failures, the Garmin distribution review, and
-  checks that need live providers, native browser controls or physical input.
+  — Remaining audit checks, the Garmin distribution review and release checks
+  that need live providers, native browser controls or physical input.
 
 - [Modern stack adoption with legacy compatibility](modern-stack-adoption.md)
   — TypeScript conversion and jsdom retirement are complete locally. Vite

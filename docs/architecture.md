@@ -92,8 +92,9 @@ The diagram encodes six important boundaries:
    flattened export crosses the optional ImgBB boundary; API and deletion
    credentials never enter Peakbagger or GitHub.
 6. Final Peakbagger review and Save always belong to the user. Saved-GPX
-   handoffs likewise stop at Gaia's or onX's visible preview before the user
-   confirms the import.
+   handoffs stop at the provider's preview or import review. CalTopo,
+   AllTrails and Gaia recheck the destination and file input after waiting
+   for the page, before assigning a track.
 
 ## Deep dives
 

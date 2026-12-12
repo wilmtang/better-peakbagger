@@ -127,8 +127,14 @@ The mirror stores the *preference* (`system` / `light` / `dark`), not the
 resolved color, so a `system` user whose OS theme changed between visits still
 resolves correctly via `matchMedia` (synchronous, available at
 `document_start`). All `localStorage` access is wrapped in `try`/`catch` since
-site storage can be blocked by privacy settings; the extension then degrades to
-the old async-only behavior.
+privacy settings can block site storage. In that case the first synchronous
+pass uses the system theme. The extension applies any explicit override when
+the settings read finishes.
+
+Peakbagger’s native header uses black links over a light photograph. A
+fallback background color on the header table keeps those links readable
+while the photo loads or if it is unavailable. The photograph still paints
+over the fallback.
 
 Keeping the CSS as a JS string (rather than a `.css` file) is what lets
 `theme.js` inject it synchronously — there's no synchronous way to read an

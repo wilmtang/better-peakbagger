@@ -51,7 +51,10 @@ honored in testing. The full-history check finds older activities uploaded late.
 Activity IDs and saved/dismissed history prevent repeat imports on this device.
 If a page of activities would exceed the 200-item inbox limit, the inbox
 keeps the activities that fit. After you make room, the next check resumes
-on that page and skips activities it has already recorded.
+on that page and skips activities it has already recorded. Dismissed items
+keep their slots for the one-minute Undo window. A paused scan schedules
+another check after Undo and any provider cooldown expire, even if you close
+the inbox. Undo cancels that release.
 Ascents entered manually or imported independently elsewhere are not guaranteed
 to be detected as duplicates.
 

@@ -419,7 +419,9 @@ not a summit measurement or a separate smoke/visibility forecast.
 Leaving the tab, collapse, opt-out, backgrounding or page suspension cancels
 pending work. Returning reuses a five-minute page-memory result; Refresh retains
 old data on failure. Readings older than thirty minutes are erased while the
-unavailable grid keeps its geometry until retry.
+unavailable grid keeps its geometry until retry. Switching tabs or failing
+to refresh does not extend that deadline. A provider cooldown can outlast
+the readings. Refresh becomes available again without sending a request.
 
 ## Time, transport and privacy
 

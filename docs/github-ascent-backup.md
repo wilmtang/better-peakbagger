@@ -399,12 +399,18 @@ The transaction deliberately has two phases:
 1. `src/ascent/ascent-delete.ts` recognizes only `DeleteButton` and
    `DeleteButton2` on an existing positive-`aid` owner form. It pauses the
    native POST, asks for one combined confirmation, and records a 30-minute,
-   source-tab-scoped session intent before resubmitting the original native
-   button.
+   session intent before resubmitting the original native button. The intent
+   binds the source tab and this confirmation to the current GitHub connection,
+   repository and branch.
 2. The same tab's `ClimbListC.aspx` surface reads the complete all-years owner
    list. The worker rechecks the signed-in climber and mutates GitHub only when
    that list proves the intended aid absent. If Peakbagger still lists the aid,
    the intent is cancelled and GitHub remains unchanged.
+
+Inside the write queue the worker checks the connection, deletion settings,
+expiry and original confirmation again. Reconnecting, switching destinations
+or replacing the confirmation invalidates the queued request. Older intents
+without a destination cannot authorize cleanup.
 
 Before treating an ascent as absent, the list reader checks the final URL,
 native sort or units links, the owner’s export link after the table, and
@@ -546,6 +552,10 @@ disclosure.
 
 ### Pause, challenge, cancel, and closure
 
+- **Connection changes** require a fresh repository review. The folder check
+  and every batch, including a resumed batch, must use the connection,
+  repository and branch reviewed at the start. A superseded run ends without
+  sending its buffered ascents to the new destination.
 - **Cancel during preparation:** the complete-list fetch is aborted and the
   preparation generation is invalidated. A repository preflight already sent
   to the worker may finish, but its reply cannot start a runner or borrow a

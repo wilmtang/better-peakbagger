@@ -6,32 +6,21 @@ decision or verification is complete.
 
 ## Engineering follow-ups
 
-The December 1 rerun of the [ten baseline verifier cases](codebase-reduction-2026-11-13.md#intentionally-not-changed)
-left six reproducible failures and one intermittent case. Run each command
-with `node scripts/` before its filename.
-
-| Verifier | Browser | What to investigate |
-| --- | --- | --- |
-| `verify-ascent-weather.mts --peak` | Chrome and Firefox (add `--firefox`) | The check expects the location in the disclosure header. In a disposable Chrome probe that measured the actual title and toolbar, right-clicking the fixture map left the menu hidden and recorded no weather-menu message. |
-| `verify-custom-layer-settings.mts chrome` | Chrome | During keyboard reorder the content scroll position and both rows moved by 3 px. Establish when the scroll moved before changing the geometry assertion. |
-| `verify-custom-layer-settings.mts firefox` | Firefox | Scrolling the editor fields to the top leaves the bounds-help tooltip open when the verifier expects it to close. |
-| `verify-climber-list-ui.mts` | Chrome | The test expects Climber lists immediately after the beta heading. Settings places the main filter controls there, before the Climber lists subsection. Reconcile the placement with the [climber lists guide](../climber-lists.md). |
-| `verify-photo-library-status.mts` | Chrome | The backup-status check timed out waiting for the expected state text and repository name to appear together. Capture the rendered text and fixture state at the failing transition. |
-| `verify-custom-overlays.mts --firefox` | Firefox | The editor passed this run. Earlier runs alternated between success and failure. Capture the failing state before changing the check. |
-
 ### December 12 codebase audit
 
-The [audit ledger](https://github.com/wilmtang/better-peakbagger/blob/518be4135532c47bd45df666b1aad3e91ea52a39/docs/plans/codebase-audit-2026-12-12.md)
-records the fixture results. Remaining evidence to collect follows.
+The [first pass](https://github.com/wilmtang/better-peakbagger/blob/518be4135532c47bd45df666b1aad3e91ea52a39/docs/plans/codebase-audit-2026-12-12.md)
+and [second pass](README.md#completed-plans) record the completed checks.
 
 - Confirm the all-years Peakbagger owner list and empty-table markup on a
   live page before relying on automatic backup cleanup. Unknown structures
   leave the GitHub backup intact.
-- Verify multi-summit recovery during real tab navigation, Garmin intake at
-  capacity, and photo changes across browser tabs and devices. The browser
-  can start navigating between the worker's tab check and its update.
-- Inspect first paint with page storage blocked and recovery feedback at
-  enlarged text sizes. The hidden checks do not establish native focus.
+- Check a navigation starting between the worker’s tab lookup and update.
+  Chrome verified recovery after navigation had already completed.
+- Verify a real extension alarm wakes the paused Garmin scan after Undo
+  expires with the inbox closed. The capacity tests used native IndexedDB
+  with a controlled clock, provider and alarm delivery.
+- Verify photo edits across devices. Two Chrome tabs sharing IndexedDB
+  passed the stale-selection, partial removal and Undo checks.
 - Check dependency advisories in an environment approved for registry
   metadata. The offline dependency check cannot detect new advisories.
 

@@ -351,5 +351,8 @@ Checks: `node --test "test/project/*.test.m[jt]s"`, `npm run lint`.
 Optional follow-ups: the eight repeated route-handler lookups in
 `background.ts` could become one ordered `Object.hasOwn` loop (about −12
 lines), but that changes how inherited names such as `constructor` resolve,
-so it needs its own commit. The [follow-up ledger](follow-ups.md#engineering-follow-ups) tracks the
-remaining failures from the phase 2 baseline.
+so it needs its own commit.
+
+The second [December 12 audit](README.md#completed-plans) closed the six
+reproducible cases and the intermittent Firefox editor case still outstanding
+from the December 1 rerun of the phase 2 baseline.

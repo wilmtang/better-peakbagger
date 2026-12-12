@@ -562,7 +562,9 @@ only bounded `bpb-dem://z/x/y.webp` coordinates through zoom 18 and maps them to
 `https://tiles.mapterhorn.com/z/x/y.webp`.
 
 `src/terrain/terrain-cache.ts` uses CacheStorage name `bpb-mapterhorn-dem-v1` plus a
-best-effort `storage.local` LRU index. Important properties:
+best-effort `storage.local` LRU index. An open standalone map that has used
+terrain drains pending cache writes before applying a new budget, even
+after returning to the flat view.
 
 - the shared settings schema determines the megabyte budget;
 - budget zero deletes the owned cache and index;
