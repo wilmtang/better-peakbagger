@@ -1014,7 +1014,78 @@ const graphicsActions = (narrow: boolean): DomCase => ({
     },
 });
 
-const outdoorSearchCases = [coldPlaceSearch, onlinePlaceSearch('desktop'), onlinePlaceSearch('narrow'),
+const visibleSearchOptions: DomCase = {
+    name: 'search stays above the readout and keeps keyboard options visible in a short sheet',
+    viewport: { width: 1280, height: 800 },
+    stub: { settings: { theme: 'dark' } },
+    async run(context) {
+        const { page } = context;
+        await prepare(context);
+        await context.open('/dist/map/peak-map.html');
+        await page.getByRole('button', { name: 'Load map' }).click();
+        await page.getByRole('link', { name: 'Esri', exact: true }).waitFor();
+        const search = page.getByRole('button', { name: 'Search places or coordinates' });
+        const field = page.getByRole('combobox', { name: 'Search places or coordinates' });
+        const close = page.getByRole('button', { name: 'Done with search' });
+        const options = page.getByRole('listbox', { name: 'Place suggestions' }).getByRole('option');
+        const screenshot = async (state: string) => {
+            const directory = process.env.BPB_VERIFY_ARTIFACTS;
+            if (directory) await page.screenshot({ path: join(directory, `${context.engine}-visible-search-${state}.png`) });
+        };
+        await page.locator('canvas.maplibregl-canvas').click({ button: 'right', position: { x: 116, y: 70 } });
+        await page.getByRole('dialog', { name: 'Map location' }).waitFor();
+        await search.click();
+        await field.fill('Mount');
+        await options.nth(6).waitFor();
+        const overlap = await options.first().evaluate(option => {
+            const readout = document.querySelector<HTMLElement>('.point-panel')!;
+            const row = option.getBoundingClientRect(), panel = readout.getBoundingClientRect();
+            const left = Math.max(row.left, panel.left), right = Math.min(row.right, panel.right);
+            const top = Math.max(row.top, panel.top), bottom = Math.min(row.bottom, panel.bottom);
+            if (!readout.inert || right <= left || bottom <= top) return null;
+            // An inert element is excluded from hit testing even when painted on top.
+            readout.inert = false;
+            const paintedFirst = document.elementFromPoint((left + right) / 2, (top + bottom) / 2);
+            readout.inert = true;
+            return option.contains(paintedFirst);
+        });
+        assert.notEqual(overlap, null, 'the inert readout and the first suggestion overlap');
+        await screenshot('desktop');
+        await close.click();
+        await page.getByRole('button', { name: 'Close map location' }).click();
+        await page.setViewportSize({ width: 390, height: 360 });
+        await search.click();
+        await field.fill('Mount');
+        await options.nth(6).waitFor();
+        const scroll = () => page.evaluate(() => [scrollY, document.querySelector('.map-workspace')!.scrollTop]);
+        const before = await scroll();
+        for (let i = 0; i < 7; i++) await field.press('ArrowDown');
+        await afterRender(page);
+        const placement = await field.evaluate(input => {
+            const id = input.getAttribute('aria-activedescendant')!;
+            const title = document.getElementById(id)!.querySelector('strong')!.getBoundingClientRect();
+            const list = document.querySelector('.place-search-list')!.getBoundingClientRect();
+            const body = document.querySelector('.place-search-body')!.getBoundingClientRect();
+            return { title: [title.top, title.bottom], visible: [Math.max(list.top, body.top), Math.min(list.bottom, body.bottom)] };
+        });
+        const buttonsOverlap = await page.evaluate(() => {
+            const top = [...document.querySelectorAll('.map-top-controls button, .map-top-controls select')].map(node => node.getBoundingClientRect());
+            const bottom = [...document.querySelectorAll('.map-navigation button')].map(node => node.getBoundingClientRect());
+            return top.some(a => a.width > 0 && bottom.some(b => b.width > 0
+                && Math.min(a.right, b.right) - Math.max(a.left, b.left) > .5
+                && Math.min(a.bottom, b.bottom) - Math.max(a.top, b.top) > .5));
+        });
+        await screenshot('short');
+        const titleVisible = placement.title[0] >= placement.visible[0] - .5 && placement.title[1] <= placement.visible[1] + .5;
+        assert.deepEqual({ titleVisible, searchAboveReadout: overlap }, { titleVisible: true, searchAboveReadout: true },
+            `search must paint on top and keep the keyboard option visible (${JSON.stringify(placement)})`);
+        assert.deepEqual(await scroll(), before, 'arrow navigation scrolls only inside the search panel');
+        assert.equal(await field.evaluate(node => node === document.activeElement), true);
+        assert.equal(buttonsOverlap, false, 'the short search sheet leaves room for the controls above and below the map');
+    },
+};
+
+const outdoorSearchCases = [coldPlaceSearch, visibleSearchOptions, onlinePlaceSearch('desktop'), onlinePlaceSearch('narrow'),
     onlinePlaceSearch('enlarged'), ...placeServiceCases];
 
 export const standaloneGpuSuite = defineDomSuite({

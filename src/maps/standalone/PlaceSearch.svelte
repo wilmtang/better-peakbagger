@@ -24,11 +24,13 @@
     let view = $state<PlaceSearchState>();
     let field: HTMLInputElement;
     let list: HTMLDivElement;
+    let body: HTMLDivElement;
     let typed = $state('');
     let editing = $state(false);
     let expanded = $state(true);
     let active = $state<string | null>(null);
-    let savedScroll = 0;
+    const readScroll = () => ({ list: list.scrollTop, body: body.scrollTop });
+    let savedScroll = { list: 0, body: 0 };
     let recoveringFocus = $state(false);
     let recoverFrom: HTMLButtonElement | null = null;
 
@@ -66,33 +68,39 @@
         void tick().then(() => {
             if (!open) return;
             field.focus({ preventScroll: true });
-            list.scrollTop = savedScroll;
+            list.scrollTop = savedScroll.list;
+            body.scrollTop = savedScroll.body;
         });
     });
 
     function choose(hit: PlaceHit) {
         active = hit.key;
         search.freezeOrder();
-        savedScroll = list.scrollTop;
+        savedScroll = readScroll();
         onSelect(hit);
     }
 
     function dismiss() {
-        savedScroll = list.scrollTop;
+        savedScroll = readScroll();
         onClose();
+    }
+
+    function resetScroll() {
+        savedScroll = { list: 0, body: 0 };
+        list.scrollTop = 0;
+        body.scrollTop = 0;
     }
 
     function replace(text: string) {
         typed = text;
         active = null;
         expanded = true;
-        savedScroll = 0;
-        list.scrollTop = 0;
+        resetScroll();
         search.query(text);
     }
 
     function changeScope(useArea: boolean) {
-        active = null; expanded = true; savedScroll = 0; list.scrollTop = 0;
+        active = null; expanded = true; resetScroll();
         onScope(useArea);
         field.focus({ preventScroll: true });
     }
@@ -106,9 +114,15 @@
             if (!open || !active) return;
             const row = document.getElementById(uid + '-option-' + active);
             if (!row) return;
-            const top = row.offsetTop, bottom = top + row.offsetHeight;
-            if (top < list.scrollTop) list.scrollTop = top;
-            else if (bottom > list.scrollTop + list.clientHeight) list.scrollTop = bottom - list.clientHeight;
+            // The list can be visible inside its own scrollport and still be
+            // clipped by the search body. Reveal the row inside both, starting
+            // with its name when the available space is especially short.
+            for (const scroller of [list, body]) {
+                const top = scroller.getBoundingClientRect().top + scroller.clientTop;
+                const rect = row.getBoundingClientRect();
+                if (rect.top < top || rect.height > scroller.clientHeight) scroller.scrollTop += rect.top - top;
+                else if (rect.bottom > top + scroller.clientHeight) scroller.scrollTop += rect.bottom - top - scroller.clientHeight;
+            }
         });
     }
 
@@ -137,7 +151,7 @@
         if (editing || event.isComposing || event.keyCode === 229) return;
         event.preventDefault();
         if (event.target === field && listOpen) {
-            savedScroll = list.scrollTop; expanded = false; active = null;
+            savedScroll = readScroll(); expanded = false; active = null;
         } else dismiss();
     }
 
@@ -181,7 +195,7 @@
         </div>
         <button type="button" class="map-button place-search-done" aria-label="Done with search" onclick={dismiss}>Done</button>
     </div>
-    <div class="place-search-body">
+    <div class="place-search-body" bind:this={body}>
         {#if areaAvailable || view?.scoped}
             <div class="place-search-scope">
                 {#if view?.scoped}
