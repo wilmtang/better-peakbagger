@@ -1055,6 +1055,8 @@ const compactSearch: DomCase = {
         const field = page.getByRole('combobox', { name: 'Search places or coordinates' });
         await trigger.focus();
         const before = await trigger.boundingBox();
+        const canvasSize = () => page.locator('canvas.maplibregl-canvas').evaluate(canvas => [canvas.clientWidth, canvas.clientHeight]);
+        const visibleMap = await canvasSize();
         const scroll = () => page.evaluate(() => [scrollY, document.querySelector('.map-workspace')!.scrollTop]);
         const initial = await scroll();
         await page.keyboard.press('Enter');
@@ -1067,6 +1069,7 @@ const compactSearch: DomCase = {
         if (directory) await page.screenshot({ path: join(directory, `${context.engine}-compact-search.png`) });
         assert.deepEqual(await searchPlacement(field), { fieldVisible: true, titleVisible: true });
         assert.deepEqual(await scroll(), initial);
+        assert.deepEqual(await canvasSize(), visibleMap, 'opening search preserves the map extent used by Search this area');
         await page.keyboard.press('Escape');
         await page.keyboard.press('Escape');
         await field.waitFor({ state: 'hidden' });

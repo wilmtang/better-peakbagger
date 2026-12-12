@@ -344,7 +344,7 @@ html[data-bpb-theme='dark'] .map-viewport { --map-ground: #354b3e; }
    Keep the canvas mounted and its covered controls out of the tab order. */
 @media (width < 760px) and (height < 340px) {
     .map-workspace.map-search-open { grid-template-rows: minmax(0, 1fr); }
-    .map-search-open .map-viewport { visibility: hidden; }
+    .map-search-open .map-viewport { visibility: hidden; max-block-size: var(--search-map-height); }
     .map-search-open .place-search-panel { grid-area: 1 / 1; block-size: auto; border-radius: 0; }
 }
 .rail-compact { display: grid; grid-template-columns: minmax(0, 1fr) auto; min-height: 44px; align-items: center; gap: 8px; }

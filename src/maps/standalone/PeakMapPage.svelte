@@ -62,6 +62,7 @@
     let narrow = $state(false);
     let showList = $state(false);
     let searchOpen = $state(false);
+    let searchMapHeight = $state<number>();
     let rail = $state<HTMLElement>();
     let pointPanel = $state<HTMLElement>();
     let workspace = $state<HTMLElement>();
@@ -228,6 +229,8 @@
 
     function openSearch() {
         if (searchOpen) return;
+        // Search this area uses the canvas bounds, even under the full sheet.
+        searchMapHeight = targets.get('viewport')?.getBoundingClientRect().height;
         searchOpen = true;
         search.open();
         document.dispatchEvent(new CustomEvent('bpb-map-panel-open', { detail: 'search' }));
@@ -320,6 +323,7 @@
 
 <main bind:this={workspace} class="map-workspace" class:map-cold={!railAvailable}
     class:map-only={model.mapOnly && !temporarilyCovered} class:map-search-open={searchOpen} class:map-resizing={resizing}
+    style:--search-map-height={searchOpen && searchMapHeight ? `${searchMapHeight}px` : null}
     style:--panel-width={panelWidth === null ? null : `clamp(${PANEL_MIN}px, ${panelWidth}px, calc(100% - ${MAP_MIN}px))`}>
     <MapViewport state={model} actions={controls} {onHost} {onLoad} {onUseLocation} onRetry={onRetryMap} {onRetryGraphics}>
         {#snippet tools()}
