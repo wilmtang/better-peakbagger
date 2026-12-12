@@ -16,6 +16,11 @@ const SNOW_REGIONS = ['ak', 'az', 'ca', 'co', 'id', 'mt', 'nm', 'nv', 'or', 'sd'
 // 3DEP includes lower-resolution Canada/Mexico/Central America/Caribbean data.
 // These are conservative service envelopes, not a promise of data per pixel.
 const SLOPE_BOUNDS = [[-180, 5, -50, 84], [172, 50, 180, 55], [-161, 18, -154, 23], ...US_TERRITORY_BOUNDS];
+export const slopePointCovered = ({ longitude, latitude }: { longitude: number; latitude: number }) => {
+    const lon = longitude === 180 ? -180 : longitude;
+    return SLOPE_BOUNDS.some(([west, south, east, north]) =>
+        lon >= west && lon <= east && latitude >= south && latitude <= north);
+};
 const intersectsWrapped = (bounds: number[], extents: number[][]) => {
     const shift = Math.floor(((bounds[0] + bounds[2]) / 2 + 180) / 360) * 360;
     return [-360, 0, 360].some(offset => extents.some(extent => intersectsLandBounds(

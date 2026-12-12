@@ -6,7 +6,7 @@ import { readBoundedResponseText } from '../net/bounded-text.ts';
 import { cancelResponseBody, rateLimitError } from '../net/rate-limit.ts';
 import { SNOW_DEPTH_SERVICE, SNOW_DEPTH_BOUNDS } from './snow-depth.ts';
 import { landCoverage, AB_LAND_SERVICE } from './canadian-land.ts';
-import { US_LAND_SERVICE } from './map-overlay-providers.ts';
+import { slopePointCovered, US_LAND_SERVICE } from './map-overlay-providers.ts';
 
 // A point query refused by a known cooldown or rate limit. Readers check the
 // type, not the message text.
@@ -198,6 +198,9 @@ export class PublicLandLayer extends QueryLayer {
 }
 export class SlopeLayer extends QueryLayer {
     readonly id = 'slope'; readonly label = 'Slope angle';
+    override applicable(context: LayerInspectionContext, point: InspectionPoint) {
+        return super.applicable(context, point) && slopePointCovered(point);
+    }
     async rightClick(point: InspectionPoint, context: LayerInspectionContext, signal: AbortSignal) {
         const url = new URL('https://elevation.nationalmap.gov/arcgis/rest/services/3DEPElevation/ImageServer/identify');
         for (const [key, value] of Object.entries({ geometry: `${point.longitude},${point.latitude}`, geometryType: 'esriGeometryPoint',

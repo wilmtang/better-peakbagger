@@ -7,6 +7,7 @@ import assert from 'node:assert/strict';
 import { FixtureDom } from '../helpers/fixture-dom.mts';
 import { settingsSchema as Schema } from '../../src/settings/settings-schema.ts';
 import { readSnowDepthLegend } from '../../src/maps/snow-depth.ts';
+import { mapOverlayCoverage } from '../../src/maps/map-overlay-providers.ts';
 import { readFile } from 'node:fs/promises';
 import { SnowDepthLayer, PublicLandLayer, SlopeLayer, snowDepthPointReading,
     POINT_INSPECTION_DECISIONS, ServiceBusyError, inspectionContext, createInspectionLayers } from '../../src/maps/map-layer-inspection.ts';
@@ -148,6 +149,23 @@ test('public-land point inspection respects tile and query cooldowns per provide
     assert.equal((await layer.rightClick(alberta, c, signal())).value, 'Crown land');
     assert.equal(calls, 3);
 });
+test('slope keeps clicks outside service coverage local even in a partially covered viewport', async () => {
+    let calls = 0;
+    const layer = new SlopeLayer(async () => { calls++; return json({value: 0}); });
+    const c = { ...context(), coverage: mapOverlayCoverage([-51, 41, -49, 43])! };
+    assert.equal(c.coverage.slope, true);
+    const outside = { ...point, latitude: 42, longitude: -49.5 };
+    assert.equal(layer.applicable(c, outside), false);
+    await assert.rejects(layer.rightClick(outside, c, signal()), /not applicable/);
+    assert.equal(calls, 0);
+    assert.equal(layer.applicable(c, { ...outside, longitude: -50.5 }), true);
+    assert.equal(layer.applicable(context(), { ...point, latitude: 52, longitude: 175 }), true);
+    assert.equal(layer.applicable(context(), { ...point, latitude: 13.5, longitude: 144.8 }), true);
+    for (const longitude of [-180, 180]) {
+        assert.equal(layer.applicable(context(), { ...point, latitude: 60, longitude }), true);
+    }
+});
+
 test('slope validates units/range and partial or malformed responses fail closed', async () => {
     for (const [value, expected] of [['0', '≈ 0.0°'], ['31.25', '≈ 31.3°'], ['NoData', 'Unavailable'], [91, 'Unavailable']]) {
         const layer = new SlopeLayer(async input => {
