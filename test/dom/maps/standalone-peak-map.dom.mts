@@ -1043,7 +1043,7 @@ const searchPlacement = (field: Locator) => field.evaluate(input => {
 });
 
 const compactSearch: DomCase = {
-    name: 'keyboard search fits a very short window and returns focus to the map',
+    name: 'keyboard search fits a very short window through selection, Back and Escape',
     viewport: { width: 390, height: 230 },
     async run(context) {
         const { page } = context;
@@ -1070,6 +1070,23 @@ const compactSearch: DomCase = {
         assert.deepEqual(await searchPlacement(field), { fieldVisible: true, titleVisible: true });
         assert.deepEqual(await scroll(), initial);
         assert.deepEqual(await canvasSize(), visibleMap, 'opening search preserves the map extent used by Search this area');
+        const name = await page.locator('.place-search-option[aria-selected=true] strong').innerText();
+        await page.keyboard.press('Enter');
+        const heading = page.getByRole('heading', { name, exact: true });
+        await heading.waitFor();
+        await afterRender(page);
+        if (directory) await page.screenshot({ path: join(directory, `${context.engine}-compact-details.png`) });
+        const focusedAndVisible = await heading.evaluate(node => {
+            const box = node.getBoundingClientRect(), rail = node.closest('aside')!.getBoundingClientRect();
+            return document.activeElement === node && box.top >= Math.max(rail.top, 0) - .5
+                && box.bottom <= Math.min(rail.bottom, innerHeight) + .5;
+        });
+        assert.ok(focusedAndVisible, 'the selected heading must receive focus inside the visible rail');
+        await page.keyboard.press('Shift+Tab');
+        assert.equal(await page.getByRole('button', { name: 'Back to results' }).evaluate(node => node === document.activeElement), true);
+        await page.keyboard.press('Enter');
+        await waitForCondition(() => field.evaluate(node => node === document.activeElement), { description: 'return to the search results' });
+        assert.deepEqual(await searchPlacement(field), { fieldVisible: true, titleVisible: true });
         await page.keyboard.press('Escape');
         await page.keyboard.press('Escape');
         await field.waitFor({ state: 'hidden' });

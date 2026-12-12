@@ -251,8 +251,11 @@
     function selectSearchHit(hit: PlaceHit) {
         closeSearch(hit.kind === 'coordinate');
         onSearchHit(hit);
-        if (hit.kind !== 'coordinate') void tick().then(() => rail?.querySelector<HTMLElement>('.summit-name, #named-place-heading')
-            ?.focus({ preventScroll: true }));
+        if (hit.kind !== 'coordinate') void tick().then(() => {
+            // In short windows the map and details share a scrolling workspace.
+            if (narrow) rail?.scrollIntoView({ block: 'nearest' });
+            rail?.querySelector<HTMLElement>('.summit-name, #named-place-heading')?.focus({ preventScroll: true });
+        });
     }
 
     const inspectorId = $derived(model.inspection?.id ?? (model.choices.length ? -1 : 0));

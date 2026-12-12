@@ -327,6 +327,8 @@ html[data-bpb-theme='dark'] .map-viewport { --map-ground: #354b3e; }
         border-radius: 12px 12px 0 0; padding-block-end: env(safe-area-inset-bottom);
     }
     .peak-rail { grid-area: 2 / 1; max-height: 49dvh; padding: 9px 14px 12px; border-inline-start: 0; border-top: 1px solid var(--border); }
+    /* Keep room for Back and the heading when the map reaches its minimum height. */
+    .peak-rail:has(.back-button) { min-block-size: min(70dvh, 7rem); }
     .rail-disclosure { display: flex; margin-bottom: 3px; }
     #peak-map #peaks-in-view-heading { font-size: 1.1rem; margin-top: 6px; }
     .point-panel { position: relative; grid-area: 2 / 1; inset: auto !important; width: 100%; max-height: 53dvh; border-radius: 0; }
