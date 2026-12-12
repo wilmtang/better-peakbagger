@@ -7,9 +7,10 @@ import type { SettingsData } from '../../src/settings/settings.ts';
 import { openSourceModule } from './source-module.mts';
 
 interface BridgeReply {
+    refreshId?: number;
     __bpb: true;
     dir: 'toPage';
-    kind?: 'setResult' | 'push';
+    kind?: 'setResult' | 'push' | 'refreshFailed';
     requestId?: number | null;
     ok?: boolean;
     message?: string;
@@ -150,6 +151,58 @@ export default defineDomSuite({
             assert.ok(stored);
             assert.equal('snapshotRevision' in stored, false, 'transport metadata must never enter the settings record');
             assert.equal('throughRequestId' in stored, false);
+        },
+    }, {
+        name: 'a refresh cannot acknowledge an unfinished page write',
+        async run(context) {
+            await loadBridge(context);
+            await context.page.evaluate(() => {
+                const refresh = new Promise<BridgeReply>(resolve => {
+                    window.addEventListener('message', (event: MessageEvent<BridgeReply>) => {
+                        if (event.data?.dir === 'toPage' && !event.data.kind) resolve(event.data);
+                    });
+                });
+                Object.assign(chrome.runtime, {
+                    async sendMessage() {
+                        window.postMessage({ __bpb: true, dir: 'toCS', kind: 'get' }, location.origin);
+                        const before = await refresh;
+                        // A successful response can precede the storage notification.
+                        return { ok: true, settings: { ...before.settings, distanceUnits: 'imperial' } };
+                    },
+                });
+                window.postMessage({ __bpb: true, dir: 'toCS', kind: 'set', requestId: 13,
+                    patch: { units: 'imperial' } }, location.origin);
+            });
+            await context.page.waitForFunction(() => window.__bpbBridgeReplies.some(reply => reply.requestId === 13));
+            const replies = await context.page.evaluate(() => window.__bpbBridgeReplies);
+            const read = replies.find(reply => !reply.kind);
+            const ack = replies.find(reply => reply.requestId === 13);
+            assert.equal(read?.throughRequestId, 0);
+            assert.equal(ack?.settings?.distanceUnits, 'imperial');
+            assert.ok(ack?.snapshotRevision && read.snapshotRevision && ack.snapshotRevision > read.snapshotRevision,
+                'a successful save must supersede the pre-write refresh even before its storage push');
+        },
+    }, {
+        name: 'a failed read cannot confirm default-on settings before a successful retry',
+        async run(context) {
+            await loadBridge(context);
+            const { page } = context;
+            await page.evaluate(() => {
+                let failed = false;
+                Object.assign(chrome.storage.sync, {
+                    async get() {
+                        if (failed) return { bpbSettings: { showSunMoon: false } };
+                        failed = true;
+                        throw new Error('temporarily unavailable');
+                    },
+                });
+                const get = { __bpb: true, dir: 'toCS', kind: 'get', refreshId: 7 };
+                window.postMessage(get, location.origin);
+                window.postMessage(get, location.origin);
+            });
+            await page.waitForFunction(() => window.__bpbBridgeReplies.some(reply => reply.settings?.showSunMoon === false));
+            assert.deepEqual(await page.evaluate(() => window.__bpbBridgeReplies.map(reply =>
+                [reply.refreshId, reply.kind, reply.settings?.showSunMoon])), [[7, 'refreshFailed', undefined], [7, undefined, false]]);
         },
     }, {
         name: 'a patch containing no writable keys is refused with a reply',

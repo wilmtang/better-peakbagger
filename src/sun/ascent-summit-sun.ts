@@ -99,12 +99,13 @@ export async function mountAscentSummitSun({
         placement.observe(host, { childList: true });
     }
 
+    let awaitingRefresh = false;
     const enabled = () => pageSettings.get().showSunMoon;
     const applyTheme = () => calculator.setTheme(themeResolve.resolve(pageSettings.get().theme));
     const summaryText = `${compactDate(subject.date)} · ${CONTEXT_LABEL}`;
 
     const load = async ({ retry = false } = {}): Promise<void> => {
-        if (summit || reads.pending || !enabled() || lifecycle?.state !== 'active') return;
+        if (awaitingRefresh || summit || reads.pending || !enabled() || lifecycle?.state !== 'active') return;
         const read = reads.start();
         // A retry keeps the open panel and its focused action in place.
         calculator.setUnavailable(LOADING_MESSAGE, retry
@@ -151,9 +152,17 @@ export async function mountAscentSummitSun({
         // read again on return; a resolved summit is kept.
         onSuspend: () => reads.cancel(),
         onResume: () => {
-            pageSettings.refresh();
+            // The opt-out may have changed while this page was frozen.
+            awaitingRefresh = true;
+            pageSettings.refresh(available => {
+                awaitingRefresh = !available;
+                if (!available) {
+                    root.hidden = true;
+                    return;
+                }
+                applyVisibility();
+            });
             if (intoColumn()) placement.disconnect();
-            applyVisibility();
         },
         onDispose: () => {
             reads.cancel();

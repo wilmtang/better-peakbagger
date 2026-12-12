@@ -31,26 +31,32 @@ interface SetupOptions {
     withLayout?: boolean;
     withWeather?: boolean;
     holdSettings?: boolean;
+    failRefresh?: boolean;
 }
 
-const setup = ({ html = noTrack, settings = {}, fetchPeak, withLayout = true, withWeather = false, holdSettings = false }: SetupOptions = {}) => {
+const setup = ({ html = noTrack, settings = {}, fetchPeak, withLayout = true, withWeather = false, holdSettings = false, failRefresh = false }: SetupOptions = {}) => {
     const dom = new FixtureDom(html, { url: 'https://www.peakbagger.com/climber/ascent.aspx?aid=7654321' });
     const win = dom.window as FixtureWindow & Window;
     win.document.head.append(Object.assign(win.document.createElement('style'), { textContent: sunCss }));
     const requests: string[] = [];
     let revision = 0, settingsGets = 0;
     const current: Settings = { units: 'imperial', theme: 'light', ...settings };
-    const publish = () => win.dispatchEvent(new win.MessageEvent('message', {
+    const publish = (refreshId?: number) => win.dispatchEvent(new win.MessageEvent('message', {
         source: win, origin: win.location.origin,
-        data: { __bpb: true, dir: 'toPage', settings: { ...current }, snapshotRevision: ++revision, throughRequestId: 0 },
+        data: { __bpb: true, dir: 'toPage', refreshId, kind: refreshId ? undefined : 'push', settings: { ...current }, snapshotRevision: ++revision, throughRequestId: 0 },
     }));
     // The isolated settings bridge answers the analyzer's page-world client,
     // optionally only once the test releases it.
     let held = holdSettings;
-    (win as unknown as { postMessage: (message: { dir?: string; kind?: string }) => void }).postMessage = message => {
+    (win as unknown as { postMessage: (message: { dir?: string; kind?: string; refreshId?: number }) => void }).postMessage = message => {
         if (message?.dir !== 'toCS' || message.kind !== 'get') return;
         settingsGets++;
-        if (!held) win.queueMicrotask(publish);
+        if (failRefresh && message.refreshId) {
+            win.queueMicrotask(() => win.dispatchEvent(new win.MessageEvent('message', {
+                source: win, origin: win.location.origin,
+                data: { __bpb: true, dir: 'toPage', kind: 'refreshFailed', refreshId: message.refreshId },
+            })));
+        } else if (!held) win.queueMicrotask(() => publish(message.refreshId));
     };
     (win as unknown as { fetch: (input: RequestInfo | URL, init?: RequestInit) => Promise<Response> }).fetch = async (input, init) => {
         const url = String(input);
@@ -254,6 +260,34 @@ test('hiding the card abandons a pending summit read and a later show reads agai
         pending[1].resolve();
         await waitFor(env.dom, () => /Sunrise/.test(env.calculator()!.textContent || ''));
         assert.equal(env.requests.length, 2);
+    } finally { env.close(); }
+});
+
+test('back navigation waits for the saved opt-out before restarting a summit read', async () => {
+    const env = setup({ fetchPeak: () => new Promise<Response>(() => {}) });
+    try {
+        await waitFor(env.dom, () => env.requests.length === 1);
+        env.win.dispatchEvent(new env.win.PageTransitionEvent('pagehide', { persisted: true }));
+        const before = env.settingsGets();
+        env.win.dispatchEvent(new env.win.PageTransitionEvent('pageshow', { persisted: true }));
+        assert.equal(env.settingsGets(), before + 1);
+        env.update({ showSunMoon: false });
+        await waitFor(env.dom, () => env.calculator()?.hidden === true);
+        assert.equal(env.requests.length, 1, 'the stale enabled value cannot authorize a second request');
+    } finally { env.close(); }
+});
+
+test('a failed resume hides the pending card until settings recover', async () => {
+    const env = setup({ failRefresh: true, fetchPeak: () => new Promise<Response>(() => {}) });
+    try {
+        await waitFor(env.dom, () => env.requests.length === 1);
+        env.win.dispatchEvent(new env.win.PageTransitionEvent('pagehide', { persisted: true }));
+        env.win.dispatchEvent(new env.win.PageTransitionEvent('pageshow', { persisted: true }));
+        await waitFor(env.dom, () => env.calculator()?.hidden === true);
+        assert.equal(env.requests.length, 1);
+        env.update({ showSunMoon: true });
+        await waitFor(env.dom, () => env.requests.length === 2);
+        assert.equal(env.calculator()?.hidden, false);
     } finally { env.close(); }
 });
 

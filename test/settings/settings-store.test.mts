@@ -3,7 +3,7 @@
 
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { createSettingsStore, STORAGE_KEY, DEVICE_STORAGE_KEY, type SettingsStorageArea } from '../../src/settings/settings.ts';
+import { createSettingsStore, STORAGE_KEY, DEVICE_STORAGE_KEY, type SettingsStorageArea, type SettingsStorageListener } from '../../src/settings/settings.ts';
 import { settingsSchema as Schema } from '../../src/settings/settings-schema.ts';
 import { settingsTransfer as Transfer } from '../../src/settings/settings-transfer.ts';
 
@@ -251,4 +251,21 @@ test('another device removing legacy keys cannot turn missing choices into trans
     assert.equal(migrated.autoSettingsBackup, false);
     assert.equal(migrated.autoPhotoLibraryBackup, false);
     assert.equal(migrated.autoFavoritesBackup, false);
+});
+
+test('unsubscribing discards an in-flight settings notification', async () => {
+    let notify!: SettingsStorageListener;
+    const store = createSettingsStore({
+        area: makeArea(), localArea: makeArea(),
+        onChanged: {
+            addListener(listener) { notify = listener; },
+            removeListener(listener) { assert.equal(listener, notify); },
+        },
+    });
+    const received: string[] = [];
+    const unsubscribe = store.subscribe(settings => received.push(settings.theme));
+    const pending = notify({ [STORAGE_KEY]: { newValue: { theme: 'dark' } } }, 'sync');
+    unsubscribe();
+    await pending;
+    assert.deepEqual(received, []);
 });

@@ -38,6 +38,7 @@ export interface PageSettingsClientOptions<TimerId = ReturnType<typeof globalThi
 }
 
 type BridgeIncomingData = {
+    refreshId?: unknown;
     __bpb?: unknown;
     dir?: unknown;
     kind?: unknown;
@@ -66,6 +67,9 @@ export const createPageSettingsClient = <TimerId = ReturnType<typeof globalThis.
     let nextRequestId = 1;
     let readyTimer: TimerId | null = null;
     let disposed = false;
+    let refreshId = 0;
+    let afterRefresh: ((available: boolean) => void) | undefined;
+    let waitingForPush = false;
     const pending = new Map<number, { patch: Partial<PageSettingsValues> | Record<string, unknown>; timer: TimerId }>();
     const subscribers = new Set<PageSettingsSubscriber>();
     const writeFailureSubscribers = new Set<PageSettingsWriteFailureSubscriber>();
@@ -116,14 +120,15 @@ export const createPageSettingsClient = <TimerId = ReturnType<typeof globalThis.
             if (pendingId <= requestId) settle(pendingId);
         }
     };
-    const acceptSnapshot = (data: BridgeIncomingData): boolean => {
+    const acceptSnapshot = (data: BridgeIncomingData): boolean | null => {
         if (!data.settings
             || typeof data.snapshotRevision !== 'number'
             || !Number.isSafeInteger(data.snapshotRevision)
-            || data.snapshotRevision <= confirmedRevision
+            || data.snapshotRevision < 0
             || typeof data.throughRequestId !== 'number'
             || !Number.isSafeInteger(data.throughRequestId)
-            || data.throughRequestId < 0) return false;
+            || data.throughRequestId < 0) return null;
+        if (data.snapshotRevision <= confirmedRevision) return false;
         confirmed = Schema.clean(data.settings);
         confirmedRevision = data.snapshotRevision;
         settleThrough(data.throughRequestId);
@@ -142,6 +147,13 @@ export const createPageSettingsClient = <TimerId = ReturnType<typeof globalThis.
         if (disposed || event.source !== ownerWindow || event.origin !== ownerLocation.origin) return;
         const data = event.data as BridgeIncomingData | null | undefined;
         if (!data || data.__bpb !== true || data.dir !== 'toPage') return;
+        if (data.kind === 'refreshFailed') {
+            if (afterRefresh && data.refreshId === refreshId) {
+                waitingForPush = true;
+                afterRefresh(false);
+            }
+            return;
+        }
         if (data.kind === 'setResult') {
             if (data.ok === true && data.settings) {
                 const wasPending = typeof data.requestId === 'number' && pending.has(data.requestId);
@@ -158,10 +170,22 @@ export const createPageSettingsClient = <TimerId = ReturnType<typeof globalThis.
             fail(data.requestId, data.message);
             return;
         }
-        if (!acceptSnapshot(data)) return;
-        recompute();
-        resolveReady(settings);
-        resolveConfirmed(settings!);
+        const accepted = acceptSnapshot(data);
+        if (accepted === null) return;
+        if (accepted) {
+            recompute();
+            resolveReady(settings);
+            resolveConfirmed(settings!);
+        }
+        // A queued pre-suspension message cannot authorize a resumed read.
+        // If a newer push overtook the reply, use that newer state.
+        const refreshed = data.refreshId === refreshId && data.kind === undefined;
+        const recovered = waitingForPush && accepted && data.kind === 'push';
+        if (afterRefresh && (refreshed || recovered) && data.throughRequestId === 0) {
+            const callback = afterRefresh;
+            afterRefresh = undefined;
+            callback(true);
+        }
     };
     ownerWindow.addEventListener('message', receive);
 
@@ -204,9 +228,14 @@ export const createPageSettingsClient = <TimerId = ReturnType<typeof globalThis.
         // where a setting gates a request, so a slow bridge cannot substitute
         // defaults. A bridge that never answers leaves it pending.
         confirmed: (): Promise<PageSettingsValues> => confirmedReady,
-        refresh: (): boolean => {
+        refresh: (onAvailability?: (available: boolean) => void): boolean => {
             if (disposed) return false;
-            ownerWindow.postMessage({ __bpb: true, dir: 'toCS', kind: 'get' }, ownerLocation.origin);
+            waitingForPush = false;
+            afterRefresh = onAvailability;
+            ownerWindow.postMessage({
+                __bpb: true, dir: 'toCS', kind: 'get',
+                ...(onAvailability && { refreshId: ++refreshId }),
+            }, ownerLocation.origin);
             return true;
         },
         set,
@@ -224,6 +253,7 @@ export const createPageSettingsClient = <TimerId = ReturnType<typeof globalThis.
         },
         dispose: (): void => {
             disposed = true;
+            afterRefresh = undefined;
             ownerWindow.removeEventListener('message', receive);
             if (readyTimer !== null) clearTimer(readyTimer);
             for (const entry of pending.values()) clearTimer(entry.timer);

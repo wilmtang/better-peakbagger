@@ -306,7 +306,10 @@ export const createSettingsStore = ({
             }
         };
         onChanged.addListener(handler);
-        return () => onChanged.removeListener(handler);
+        return () => {
+            generation++; // Discard any snapshot still awaiting the other storage area.
+            onChanged.removeListener(handler);
+        };
     };
 
     return {

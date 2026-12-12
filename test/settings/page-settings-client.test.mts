@@ -8,7 +8,8 @@ import { pageSettingsClient as PageSettingsClient, type PageSettingsValues } fro
 const ownerLocation = new URL('https://www.peakbagger.com/climber/ascent.aspx?aid=1');
 
 interface BridgeFixtureMessage {
-    kind?: 'push' | 'setResult';
+    refreshId?: number;
+    kind?: 'push' | 'setResult' | 'refreshFailed';
     requestId?: number | null;
     ok?: boolean;
     message?: string;
@@ -181,6 +182,33 @@ test('refresh requests an authoritative snapshot until the client is disposed', 
     fixture.client.dispose();
     assert.equal(fixture.client.refresh(), false);
     assert.equal(fixture.posted.length, before + 1);
+});
+
+test('only the current refresh can resume reads, including when a newer push wins', async t => {
+    const fixture = await setup(t);
+    const observed: boolean[] = [];
+    const resume = () => observed.push(fixture.client.get().showSunMoon);
+    fixture.client.refresh(resume);
+    fixture.client.refresh(resume);
+    fixture.dispatch({ refreshId: 2, settings: { showSunMoon: true }, snapshotRevision: -1 });
+    fixture.dispatch({ refreshId: 1, settings: { showSunMoon: true }, snapshotRevision: 2 });
+    fixture.dispatch({ kind: 'push', settings: { showSunMoon: false }, snapshotRevision: 4 });
+    assert.deepEqual(observed, []);
+    fixture.dispatch({ refreshId: 2, settings: { showSunMoon: true }, snapshotRevision: 3 });
+    assert.deepEqual(observed, [false]);
+    fixture.dispatch({ refreshId: 2, settings: { showSunMoon: true }, snapshotRevision: 3 });
+    assert.deepEqual(observed, [false]);
+});
+
+test('a failed resume stays closed until a later storage push confirms the preference', async t => {
+    const fixture = await setup(t);
+    const observed: boolean[] = [];
+    fixture.client.refresh(ok => observed.push(ok));
+    fixture.dispatch({ kind: 'refreshFailed', refreshId: 1 });
+    assert.deepEqual(observed, [false]);
+    fixture.dispatch({ kind: 'push', settings: { showSunMoon: false } });
+    assert.deepEqual(observed, [false, true]);
+    assert.equal(fixture.client.get().showSunMoon, false);
 });
 
 test('track unit writes preserve the default and weather preferences, including on rollback', async t => {

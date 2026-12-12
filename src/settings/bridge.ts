@@ -24,6 +24,7 @@ type BridgeSnapshot = {
 };
 
 type BridgeDetail = {
+    refreshId?: number;
     kind?: string;
     requestId?: number | null;
     ok?: boolean;
@@ -31,6 +32,7 @@ type BridgeDetail = {
 };
 
 type IncomingBridgeMessage = {
+    refreshId?: unknown;
     __bpb?: unknown;
     dir?: unknown;
     kind?: unknown;
@@ -59,7 +61,9 @@ const WRITE_FAILED_MESSAGE = 'Settings couldn’t be saved. Try again.';
 const WRITE_REFUSED_MESSAGE = 'That setting can’t be changed from this page.';
 
 let transportRevision = 0;
-let latestRequestId = 0;
+// Order pushes and successful writes by their original reservations. Reads
+// can overlap a save without establishing whether it committed.
+let latestMutationRevision = 0;
 const nextTransportRevision = () => ++transportRevision;
 const cleanRequestId = (value: unknown): number | null =>
     typeof value === 'number' && Number.isSafeInteger(value) && value > 0 ? value : null;
@@ -74,7 +78,7 @@ const send = (
     ...(settings && {
         settings,
         snapshotRevision: snapshot?.revision,
-        throughRequestId: snapshot?.throughRequestId ?? latestRequestId,
+        throughRequestId: snapshot?.throughRequestId ?? 0,
     }),
 }, location.origin);
 
@@ -86,12 +90,17 @@ window.addEventListener('message', async event => {
     if (data.kind === 'get') {
         const snapshot: BridgeSnapshot = {
             revision: nextTransportRevision(),
-            throughRequestId: latestRequestId,
+            // The worker may still reject a write requested before this read.
+            throughRequestId: 0,
         };
-        send(await S.get(), {}, snapshot);
+        // A confirmed snapshot gates summit requests. Leave passive fallback
+        // rendering to the page client's timeout until a real read or push.
+        const current = await S.requireCurrent().catch(() => null);
+        const refreshId = cleanRequestId(data.refreshId);
+        if (current) send(current, refreshId ? { refreshId } : {}, snapshot);
+        else if (refreshId) send(null, { kind: 'refreshFailed', refreshId });
     } else if (data.kind === 'set' && data.patch && typeof data.patch === 'object') {
         const requestId = cleanRequestId(data.requestId);
-        if (requestId) latestRequestId = Math.max(latestRequestId, requestId);
         const patch: Record<string, unknown> = Object.fromEntries(
             Object.entries(data.patch as Record<string, unknown>).filter(([key]) => WRITABLE_KEYS.has(key)),
         );
@@ -115,10 +124,14 @@ window.addEventListener('message', async event => {
         }
         const snapshot: BridgeSnapshot = {
             revision: nextTransportRevision(),
-            throughRequestId: requestId || latestRequestId,
+            throughRequestId: requestId ?? 0,
         };
         try {
             const next = await S.set(patch);
+            if (snapshot.revision > latestMutationRevision) {
+                latestMutationRevision = snapshot.revision;
+                snapshot.revision = nextTransportRevision();
+            }
             send(next, { kind: 'setResult', requestId, ok: true }, snapshot);
         } catch (error) {
             // The MAIN-world client keeps the last confirmed settings and
@@ -134,10 +147,11 @@ window.addEventListener('message', async event => {
     }
 });
 
-S.subscribe(settings => send(settings, { kind: 'push' }, {
-    revision: nextTransportRevision(),
-    // An arbitrary storage event can race a locally pending write and does
-    // not prove that write is part of this snapshot. Only the corresponding
-    // worker acknowledgement carries that causal boundary.
-    throughRequestId: 0,
-}));
+S.subscribe(settings => {
+    latestMutationRevision = nextTransportRevision();
+    send(settings, { kind: 'push' }, {
+        revision: latestMutationRevision,
+        // A push cannot acknowledge a pending page write.
+        throughRequestId: 0,
+    });
+});
