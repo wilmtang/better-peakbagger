@@ -4209,13 +4209,13 @@ test('undoing every pending route point preserves the previous project Redo', as
 });
 
 // Fail the page's own transaction, leaving independent inspection reads usable.
-const failNextPhotoTransaction = (indexedDB: IDBFactory, name: string, mode = 'readwrite') => {
+const failNextPhotoTransaction = (indexedDB: IDBFactory, name: string, mode = 'readwrite', store = 'photos') => {
     const database = fakeDatabase(indexedDB)!;
     const transaction = database.transaction.bind(database);
     let attempted = false;
     database.transaction = (names: string | string[], requestedMode?: IDBTransactionMode, options?: IDBTransactionOptions) => {
         const stores = typeof names === 'string' ? [names] : [...names];
-        if (!attempted && requestedMode === mode && stores.includes('photos')) {
+        if (!attempted && requestedMode === mode && stores.includes(store)) {
             attempted = true;
             if (name === 'AbortError') {
                 const pending = transaction(names, requestedMode, options);
@@ -4558,6 +4558,45 @@ const enterSelection = async (page: EditorPage) => {
     await waitFor(page.dom, () => page.doc.querySelectorAll('[data-action="select"]').length
         === page.doc.querySelectorAll('.photo-card').length);
 };
+
+for (const failedRefresh of [false, true]) test(failedRefresh
+    ? 'library selection uses the visible cards after a failed thumbnail refresh'
+    : 'library selection skips a photo changed in another tab before removal', async t => {
+    const indexedDB = new IDBFactory();
+    const edited = await seedUploadedLibraryPhoto(indexedDB, { localId: 'edited' });
+    await seedUploadedLibraryPhoto(indexedDB, { localId: 'unchanged' });
+    const page = await loadEditor({ indexedDB, pickPhoto: false, startMode: 'library',
+        fixedNow: '2026-11-25T12:00:00.000Z' });
+    t.after(() => page.dom.window.close());
+    await waitFor(page.dom, () => page.doc.querySelectorAll('.photo-card').length === 2);
+    await enterSelection(page);
+    if (!failedRefresh) {
+        const age = page.doc.getElementById('selection-age');
+        age.value = '90d'; age.dispatchEvent(new page.win.Event('change'));
+    }
+    const other = await Store.createPhotoStore({ indexedDB });
+    const saved = await other.putPhoto({ ...edited, title: 'New version', updatedAt: '2026-11-24T12:00:00.000Z' });
+    other.close();
+    if (failedRefresh) {
+        const failure = failNextPhotoTransaction(indexedDB, 'InvalidStateError', 'readonly', 'thumbnails');
+        try {
+            page.doc.getElementById('show-library').click();
+            await waitFor(page.dom, () => page.doc.getElementById('toast-message').textContent.includes('could not be listed'));
+        } finally { failure.restore(); }
+        page.doc.getElementById('selection-all').click();
+    }
+    assert.equal(selectionText(page), '2 of 2 selected');
+    const apply = page.doc.getElementById('selection-apply');
+    apply.click();
+    await waitFor(page.dom, () => !apply.hasAttribute('aria-busy') && !photoCard(page, 'unchanged'));
+    const inspection = await Store.createPhotoStore({ indexedDB });
+    t.after(() => inspection.close());
+    assert.deepEqual((await inspection.listPhotos()).map(item => [item.localId, item.revision]), [['edited', saved.revision]]);
+    assert.ok(photoCard(page, 'edited'));
+    assert.equal(selectionText(page), 'None selected');
+    assert.equal(apply.disabled, true);
+    assert.match(page.doc.getElementById('toast-message').textContent, /1 changed in another tab/);
+});
 
 test('library selection removes photos older than a chosen age, with one Undo', async t => {
     const indexedDB = new IDBFactory(); await seedAgedLibrary(indexedDB);

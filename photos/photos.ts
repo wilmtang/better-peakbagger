@@ -272,10 +272,10 @@ let toastTimer: Timer | null = null;
 let toastGeneration = 0;
 let toastBaseMessage = '';
 let undoDeleted: TopoPhoto | null = null;
-// Library selection mode. Ids, not records: every bulk action re-reads the
-// current records so it never writes a revision another tab has replaced.
+// Bind each selection to the revision shown on the card. The store also
+// checks that revision at write time if a second edit races the bulk action.
 let librarySelecting = false;
-const selectedLocalIds = new Set<string>();
+const selectedRevisions = new Map<string, number>();
 let selectionCutoff: Date | null = null;
 // Every photo the current filter and search match, across all pages.
 let libraryMatches: TopoPhoto[] = [];
@@ -3544,10 +3544,10 @@ const cardFor = (item: TopoPhoto, thumbnail: Blob | null | undefined, objectUrls
         const box = element<HTMLInputElement>('input');
         box.type = 'checkbox';
         box.dataset.action = 'select';
-        box.checked = selectedLocalIds.has(item.localId);
+        box.checked = selectedRevisions.get(item.localId) === item.revision;
         box.disabled = storeReloadRequired;
         box.setAttribute('aria-label', `Select ${item.title}`);
-        box.addEventListener('change', () => toggleSelected(item.localId, box.checked));
+        box.addEventListener('change', () => toggleSelected(item, box.checked));
         pick.append(box);
         card.append(pick);
         card.classList.toggle('is-selected', box.checked);
@@ -3624,15 +3624,15 @@ const renderSelection = () => {
     ui.libraryView.classList.toggle('is-selecting', librarySelecting);
     if (!librarySelecting) return;
     const deletedView = inRecentlyDeleted();
-    const count = selectedLocalIds.size;
+    const count = selectedRevisions.size;
     ui.selectionCount.textContent = count ? `${count} of ${libraryMatches.length} selected` : 'None selected';
     const pageIds = new Set([...ui.libraryList.children].map(card => (card as HTMLElement).dataset.localId));
-    const offPage = [...selectedLocalIds].filter(id => !pageIds.has(id)).length;
+    const offPage = [...selectedRevisions.keys()].filter(id => !pageIds.has(id)).length;
     const detail = [];
     if (selectionCutoff) detail.push(`last changed before ${recoveryDate(selectionCutoff.toISOString())}`);
     if (offPage) detail.push(`${offPage} on other pages`);
     if (deletedView) {
-        const recordOnly = libraryMatches.filter(item => selectedLocalIds.has(item.localId)
+        const recordOnly = libraryMatches.filter(item => selectedRevisions.has(item.localId)
             && Library.deletedRecovery(item)?.editingDataRecoverable !== true).length;
         if (recordOnly) detail.push(`${recordOnly} without editing data`);
     }
@@ -3650,7 +3650,7 @@ const renderSelection = () => {
 // checkbox or picture the user just used keeps focus.
 const syncSelectedCards = () => {
     for (const card of ui.libraryList.children as HTMLCollectionOf<HTMLElement>) {
-        const selected = selectedLocalIds.has(card.dataset.localId!);
+        const selected = selectedRevisions.has(card.dataset.localId!);
         card.classList.toggle('is-selected', selected);
         const box = card.querySelector<HTMLInputElement>('[data-action="select"]');
         if (box) box.checked = selected;
@@ -3663,9 +3663,9 @@ const clearAgeSelection = () => {
     ui.selectionAge.value = '';
 };
 
-const toggleSelected = (localId: string, selected: boolean) => {
-    if (selected) selectedLocalIds.add(localId);
-    else selectedLocalIds.delete(localId);
+const toggleSelected = (item: TopoPhoto, selected: boolean) => {
+    if (selected) selectedRevisions.set(item.localId, item.revision);
+    else selectedRevisions.delete(item.localId);
     clearAgeSelection();
     syncSelectedCards();
 };
@@ -3673,7 +3673,7 @@ const toggleSelected = (localId: string, selected: boolean) => {
 const setLibrarySelecting = (selecting: boolean) => {
     if (librarySelecting === selecting || (selecting && storeReloadRequired)) return;
     librarySelecting = selecting;
-    selectedLocalIds.clear();
+    selectedRevisions.clear();
     clearAgeSelection();
     renderSelection();
     void renderLibrary();
@@ -3686,14 +3686,14 @@ const keepSelectionFocus = (from: HTMLButtonElement, to: HTMLButtonElement) => {
 };
 
 const selectAllMatches = () => {
-    for (const item of libraryMatches) selectedLocalIds.add(item.localId);
+    for (const item of libraryMatches) selectedRevisions.set(item.localId, item.revision);
     clearAgeSelection();
     syncSelectedCards();
     keepSelectionFocus(ui.selectionAll, ui.selectionClear);
 };
 
 const clearSelection = () => {
-    selectedLocalIds.clear();
+    selectedRevisions.clear();
     clearAgeSelection();
     syncSelectedCards();
     keepSelectionFocus(ui.selectionClear, ui.selectionAll);
@@ -3703,10 +3703,10 @@ const clearSelection = () => {
 // and date shown are exactly what Remove will act on.
 const selectByAge = () => {
     const cutoff = Library.ageCutoff(ui.selectionAge.value);
-    selectedLocalIds.clear();
+    selectedRevisions.clear();
     selectionCutoff = cutoff;
     if (cutoff) {
-        for (const item of Library.changedBefore(libraryMatches, cutoff)) selectedLocalIds.add(item.localId);
+        for (const item of Library.changedBefore(libraryMatches, cutoff)) selectedRevisions.set(item.localId, item.revision);
     }
     syncSelectedCards();
 };
@@ -3719,16 +3719,16 @@ const finishSelection = () => {
 };
 
 const selectedRecords = async (deleted: boolean) => {
-    const ids = new Set(selectedLocalIds);
+    const revisions = new Map(selectedRevisions);
     const records = (await store.listPhotos({ includeDeleted: true }) as TopoPhoto[])
-        .filter(item => ids.has(item.localId) && !!item.deletedAt === deleted);
-    return { ids, records };
+        .filter(item => revisions.get(item.localId) === item.revision && !!item.deletedAt === deleted);
+    return { total: revisions.size, records };
 };
 
 // Reversible like a single Remove, so no confirmation: the selection bar has
 // already stated the count, and the toast offers Undo for the whole batch.
 const removeSelected = async () => {
-    const { ids, records } = await selectedRecords(false);
+    const { total, records } = await selectedRecords(false);
     const deletedAt = new Date().toISOString();
     const removed: TopoPhoto[] = [];
     for (const record of records) {
@@ -3744,13 +3744,13 @@ const removeSelected = async () => {
     }
     notifyBackupChanged();
     scheduleLibraryMaintenance();
-    const failed = ids.size - removed.length;
-    for (const item of removed) selectedLocalIds.delete(item.localId);
+    const failed = total - removed.length;
+    for (const item of removed) selectedRevisions.delete(item.localId);
     if (!failed) finishSelection();
     const pendingRestore = [...removed];
     let undoConflicts = 0;
     toast(failed
-        ? `Moved ${removed.length} of ${photoCount(ids.size)} to Recently Deleted. `
+        ? `Moved ${removed.length} of ${photoCount(total)} to Recently Deleted. `
             + `${failed} changed in another tab or could not be moved.`
         : `Moved ${photoCount(removed.length)} to Recently Deleted. Restorable with editing data `
             + 'for 30 days. Remote images were not deleted.', {
@@ -3779,7 +3779,7 @@ const removeSelected = async () => {
 };
 
 const restoreSelected = async () => {
-    const { ids, records } = await selectedRecords(true);
+    const { total, records } = await selectedRecords(true);
     let restored = 0;
     let recordOnly = 0;
     for (const record of records) {
@@ -3792,14 +3792,14 @@ const restoreSelected = async () => {
         }
         restored += 1;
         if (!retainAssets) recordOnly += 1;
-        selectedLocalIds.delete(record.localId);
+        selectedRevisions.delete(record.localId);
     }
     if (!restored) {
         await renderLibrary();
         throw new Error('No selected photo was restored.');
     }
     notifyBackupChanged();
-    const failed = ids.size - restored;
+    const failed = total - restored;
     if (!failed) finishSelection();
     toast([
         `Restored ${photoCount(restored)}.`,
@@ -3838,9 +3838,6 @@ async function drawLibrary() {
     const items = filter === 'recently-deleted'
         ? all.filter(item => item.deletedAt)
         : Library.search(filter === 'needs-attention' ? all : visible, ui.search.value, filter);
-    libraryMatches = items as TopoPhoto[];
-    const matchIds = new Set(items.map(item => item.localId));
-    for (const id of selectedLocalIds) if (!matchIds.has(id)) selectedLocalIds.delete(id);
     const pageCount = Math.max(1, Math.ceil(items.length / LIBRARY_PAGE_SIZE));
     libraryPage = Math.min(libraryPage, pageCount - 1);
     const pageStart = libraryPage * LIBRARY_PAGE_SIZE;
@@ -3864,6 +3861,15 @@ async function drawLibrary() {
     const previousObjectUrls = libraryObjectUrls;
     libraryObjectUrls = nextObjectUrls;
     ui.libraryList.replaceChildren(...cards);
+    // Select All and age selection must stay on the visible snapshot if a
+    // thumbnail read or card construction fails.
+    libraryMatches = items as TopoPhoto[];
+    if (selectedRevisions.size) {
+        const matches = new Map(items.map(item => [item.localId, item.revision]));
+        for (const [id, revision] of selectedRevisions) {
+            if (matches.get(id) !== revision) selectedRevisions.delete(id);
+        }
+    }
     previousObjectUrls.forEach(url => URL.revokeObjectURL(url));
     ui.libraryEmpty.hidden = items.length > 0;
     ui.libraryPagination.hidden = items.length <= LIBRARY_PAGE_SIZE;
