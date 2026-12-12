@@ -342,6 +342,51 @@ test('switching saved draft modes marks and persists the latest recovery mode', 
             dom.window.document.querySelector('.bpb-re-status').textContent));
 });
 
+test('mode changes leave an offered recovery copy intact through page exit', async () => {
+    for (const report of ['', 'Server text']) for (const addReportCredit of [false, true]) {
+        const saved = { text: 'Local [b]work[/b]', source: 'Local **work**', mode: 'markdown', savedAt: Date.now() - 1000 };
+        const dom = await loadEditor({ report, settings: { addReportCredit, reportEditorMode: 'rich' },
+            drafts: { [DRAFT_KEY]: structuredClone(saved) }, accelerateAutosave: true });
+        try {
+            const ui = await editorReady(dom);
+            await waitFor(dom, () => ui.dataset.mode === 'rich' && !ui.querySelector('.bpb-re-draft').hidden);
+            const doc = dom.window.document;
+            for (const label of ['Markdown', 'Rich text']) {
+                modeButton(doc, label).click();
+                assert.equal(ui.dataset.mode, label === 'Markdown' ? 'markdown' : 'rich');
+                dom.window.dispatchEvent(new dom.window.PageTransitionEvent('pagehide', { persisted: true }));
+                await Promise.resolve();
+                await dom.chrome.runtime.sendMessage({ type: 'REPORT_DRAFT_PRUNE', keepKey: DRAFT_KEY });
+                assert.deepEqual(dom.chrome._localStore[DRAFT_KEY], saved);
+                assert.equal(ui.querySelector('.bpb-re-status').textContent, '');
+            }
+            ui.querySelector('.bpb-re-draft-restore').click();
+            assert.equal(editors(dom).markdown.getValue(), saved.source);
+            typeMarkdown(dom, 'Continued work');
+            await waitFor(dom, () => dom.chrome._localStore[DRAFT_KEY]?.source === 'Continued work');
+        } finally { dom.window.close(); }
+    }
+});
+
+test('deleting an offered draft after switching mode stays deleted until a real edit', async () => {
+    const dom = await loadEditor({ report: 'Server text', settings: { reportEditorMode: 'rich' }, accelerateAutosave: true,
+        drafts: { [DRAFT_KEY]: { text: 'Local work', mode: 'rich', savedAt: Date.now() - 1000 } } });
+    try {
+        const ui = await editorReady(dom);
+        await waitFor(dom, () => ui.dataset.mode === 'rich' && !ui.querySelector('.bpb-re-draft').hidden);
+        modeButton(dom.window.document, 'Markdown').click();
+        ui.querySelector('.bpb-re-draft-discard').click();
+        await waitFor(dom, () => dom.chrome._localStore[DRAFT_KEY]?.deletedGeneration);
+        const deleted = structuredClone(dom.chrome._localStore[DRAFT_KEY]);
+        dom.window.dispatchEvent(new dom.window.PageTransitionEvent('pagehide', { persisted: true }));
+        await Promise.resolve();
+        await dom.chrome.runtime.sendMessage({ type: 'REPORT_DRAFT_PRUNE', keepKey: DRAFT_KEY });
+        assert.deepEqual(dom.chrome._localStore[DRAFT_KEY], deleted);
+        typeMarkdown(dom, 'New text');
+        await waitFor(dom, () => dom.chrome._localStore[DRAFT_KEY]?.source === 'New text');
+    } finally { dom.window.close(); }
+});
+
 test('an untouched whitespace-only editor cannot consume an offered recovery copy', async () => {
     for (const reportEditorMode of ['rich', 'markdown']) {
         const dom = await loadEditor({

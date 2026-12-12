@@ -840,7 +840,11 @@ interface DraftMutationReply { ok?: boolean; written?: boolean; removed?: boolea
         // plain mode: the textarea IS the editor; nothing to do.
     };
 
+    // Choosing a view or leaving the page doesn't give the unedited server
+    // copy ownership of a different draft offered for recovery.
+    let untouchedDraftOffer = false;
     const scheduleSync = () => {
+        untouchedDraftOffer = false;
         if (state.syncTimer !== null) globalThis.clearTimeout(state.syncTimer);
         state.syncTimer = globalThis.setTimeout(flushSync, SYNC_DEBOUNCE_MS);
         scheduleAutosave();
@@ -854,6 +858,7 @@ interface DraftMutationReply { ok?: boolean; written?: boolean; removed?: boolea
     form.addEventListener('change', flushSync, true);
     textarea.addEventListener('input', () => {
         if (state.mode === 'plain') {
+            untouchedDraftOffer = false;
             state.mdSource = null;
             state.creditScaffold = false;
             configureConversionGuard(textarea.value);
@@ -924,7 +929,7 @@ interface DraftMutationReply { ok?: boolean; written?: boolean; removed?: boolea
     };
 
     const saveDraftNow = ({ includePlain = false } = {}) => {
-        if (!draftKey) return;
+        if (!draftKey || untouchedDraftOffer) return;
         if (state.autosaveTimer !== null) {
             globalThis.clearTimeout(state.autosaveTimer);
             state.autosaveTimer = null;
@@ -1130,6 +1135,7 @@ interface DraftMutationReply { ok?: boolean; written?: boolean; removed?: boolea
     });
 
     const offerDraft = (stored: DraftRecord) => {
+        untouchedDraftOffer = true;
         draftBar.textContent = '';
         const label = el('span', 'bpb-re-draft-text',
             `A locally saved draft of this report (${timeLabel(stored.savedAt)}) differs from what’s shown.`);
@@ -1137,6 +1143,7 @@ interface DraftMutationReply { ok?: boolean; written?: boolean; removed?: boolea
         const discard = button('bpb-re-draft-discard', 'Delete draft');
         const manage = button('bpb-re-draft-manage', 'Manage drafts');
         restore.addEventListener('click', () => {
+            untouchedDraftOffer = false;
             draftVersion = ReportDrafts.version(stored);
             textarea.value = stored.text;
             state.creditScaffold = false;
@@ -1152,6 +1159,7 @@ interface DraftMutationReply { ok?: boolean; written?: boolean; removed?: boolea
             setDraftManagerStatus('Draft restored');
         });
         discard.addEventListener('click', () => {
+            // Keep the unedited form from recreating a discarded draft on exit.
             clearDraft(stored);
             draftBar.hidden = true;
         });
@@ -1643,7 +1651,7 @@ interface DraftMutationReply { ok?: boolean; written?: boolean; removed?: boolea
             void Settings.set({ reportEditorMode: mode }).catch(() => {
                 setDraftManagerStatus('Editor preference couldn’t be saved');
             });
-            if (rich || markdown) scheduleAutosave();
+            if ((rich || markdown) && !untouchedDraftOffer) scheduleAutosave();
             if (rich) richEditor!.commands.focus();
             else if (markdown) mdEditor.focus();
             else textarea.focus();
@@ -1806,6 +1814,7 @@ interface DraftMutationReply { ok?: boolean; written?: boolean; removed?: boolea
         flush: flushSync, saveDraft: () => saveDraftNow({ includePlain: true }) as Promise<unknown>, launchEditor: launchPhotoEditor as never,
         replaceText: (replacements: Map<string, string>) => {
             flushSync();
+            untouchedDraftOffer = false;
             const replace = (text: string) => {
                 for (const [from, to] of replacements) text = text.split(from).join(to);
                 return text;
