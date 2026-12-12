@@ -19,6 +19,22 @@ with `node scripts/` before its filename.
 | `verify-photo-library-status.mts` | Chrome | The backup-status check timed out waiting for the expected state text and repository name to appear together. Capture the rendered text and fixture state at the failing transition. |
 | `verify-custom-overlays.mts --firefox` | Firefox | The editor passed this run. Earlier runs alternated between success and failure. Capture the failing state before changing the check. |
 
+### December 12 codebase audit
+
+The [audit ledger](https://github.com/wilmtang/better-peakbagger/blob/518be4135532c47bd45df666b1aad3e91ea52a39/docs/plans/codebase-audit-2026-12-12.md)
+records the fixture results. Remaining evidence to collect follows.
+
+- Confirm the all-years Peakbagger owner list and empty-table markup on a
+  live page before relying on automatic backup cleanup. Unknown structures
+  leave the GitHub backup intact.
+- Verify multi-summit recovery during real tab navigation, Garmin intake at
+  capacity, and photo changes across browser tabs and devices. The browser
+  can start navigating between the worker's tab check and its update.
+- Inspect first paint with page storage blocked and recovery feedback at
+  enlarged text sizes. The hidden checks do not establish native focus.
+- Check dependency advisories in an environment approved for registry
+  metadata. The offline dependency check cannot detect new advisories.
+
 ## Owner decision
 
 - Review the Garmin distribution agreement before broader distribution. See the

@@ -67,6 +67,10 @@ execution records, never the source of truth for shipped code.
 Historical weather records are consolidated in the
 [weather closure ledger](../weather.md#audit-closure-ledger).
 
+- [Codebase audit and remediation, 2026-12-12](https://github.com/wilmtang/better-peakbagger/blob/518be4135532c47bd45df666b1aad3e91ea52a39/docs/plans/codebase-audit-2026-12-12.md)
+  — Draft recovery, owner-list cleanup, capture, Garmin intake, photo backup
+  and selection, map coverage, text reads, settings files and theme startup.
+  Includes peer review outcomes and [remaining checks](follow-ups.md#december-12-codebase-audit).
 - [Standalone map release checks, 2026-12-11](https://github.com/wilmtang/better-peakbagger/blob/8e0170283049c786ddd4316d601f7c02815f64f4/docs/plans/standalone-map-release-checks-2026-12-11.md)
   — Search composition and aliases, short-window recovery, focus, optional
   BC access, browser zoom and tab history. Distinguishes installed add-on
