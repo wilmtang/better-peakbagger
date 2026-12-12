@@ -68,7 +68,9 @@ test('the favorites page renders the full 1,500-entry custom list; Settings back
                 repo: { owner: 'scale', name: 'backup', fullName: 'scale/backup' },
             };
         } else if (message.type === 'GITHUB_CLIMBER_LISTS') {
-            if (message.list === 'favorites' && message.action === 'backup') backupMessage = message;
+            // The stub receives the Settings iframe's object directly. A worker
+            // receives its own copy with the receiving realm's prototypes.
+            if (message.list === 'favorites' && message.action === 'backup') backupMessage = structuredClone(message);
             const backedUp = Boolean(backupMessage) && message.list === 'favorites';
             response = message.list
                 ? { ok: true, count: message.list === 'favorites' ? LIMIT : 0, state: {
