@@ -7,6 +7,7 @@ import { readFile } from 'node:fs/promises';
 import { stripTypeScriptTypes } from 'node:module';
 import { join } from 'node:path';
 import { fromGeojsonVt } from '@maplibre/vt-pbf';
+import type { Locator } from 'playwright';
 import { defineDomSuite, type DomCase, type DomContext } from '../../../scripts/dom-tier.mts';
 import { syntheticDemWebp } from '../../../scripts/terrain-dem-fixture.mts';
 import { fixtureContentType, waitForCondition } from '../../../scripts/browser-verification-fixtures.mts';
@@ -950,6 +951,19 @@ const holdMapFrames = (page: DomContext['page']) => page.evaluate(() => {
     };
 });
 
+async function loseGraphics(canvas: Locator) {
+    const renderer = await canvas.evaluate(element => {
+        const gl = (element as HTMLCanvasElement).getContext('webgl2');
+        const extension = gl?.getExtension('WEBGL_lose_context');
+        const info = gl?.getExtension('WEBGL_debug_renderer_info');
+        if (!gl || !extension || !info) throw new Error('WebGL loss and renderer information are required by this fixture.');
+        const name = gl.getParameter(info.UNMASKED_RENDERER_WEBGL) as string;
+        extension.loseContext();
+        return name;
+    });
+    assert.ok(renderer && !/software|swiftshader|llvmpipe/i.test(renderer), `hardware WebGL required (${renderer})`);
+}
+
 const graphicsActions = (narrow: boolean): DomCase => ({
     name: 'graphics startup and retry keep actions anchored and respect moved focus' + (narrow ? ' at 200% text' : ''),
     viewport: narrow ? { width: 390, height: 790 } : { width: 1280, height: 800 },
@@ -988,11 +1002,7 @@ const graphicsActions = (narrow: boolean): DomCase => ({
         assert.equal(await canvas.count(), 1, 'initial activation can only create one map');
         await search.press('Enter');
         await waitForCondition(() => field.evaluate(node => node === document.activeElement), { description: 'focus in the open search field' });
-        await canvas.evaluate(element => {
-            const extension = (element as HTMLCanvasElement).getContext('webgl2')?.getExtension('WEBGL_lose_context');
-            if (!extension) throw new Error('WEBGL_lose_context is required by this fixture.');
-            extension.loseContext();
-        });
+        await loseGraphics(canvas);
         await page.getByText(/lost its WebGL connection/).waitFor();
         const keptSearchFocus = await field.evaluate(node => node === document.activeElement);
         await page.evaluate(() => window.bpbReleaseMapFrames());
@@ -1631,11 +1641,7 @@ export const standaloneGpuSuite = defineDomSuite({
             const canvas = page.locator('canvas.maplibregl-canvas');
             await canvas.click({ button: 'right', position: { x: 420, y: 150 } });
             await page.getByRole('dialog', { name: 'Map location' }).waitFor();
-            await canvas.evaluate(element => {
-                const lose = (element as HTMLCanvasElement).getContext('webgl2')?.getExtension('WEBGL_lose_context');
-                if (!lose) throw new Error('WEBGL_lose_context is required by this fixture.');
-                lose.loseContext();
-            });
+            await loseGraphics(canvas);
             await page.getByText(/lost its WebGL connection/).waitFor();
             const retry = page.getByRole('button', { name: 'Retry map' });
             assert.equal(await page.getByRole('dialog', { name: 'Map location' }).count(), 0);
@@ -1649,6 +1655,51 @@ export const standaloneGpuSuite = defineDomSuite({
             await page.locator('.map-mark--summit').filter({ hasText: 'Mount Rainier' }).waitFor();
             await canvas.click({ button: 'right', position: { x: 420, y: 150 } });
             await page.getByRole('dialog', { name: 'Map location' }).waitFor();
+        },
+    }, {
+        name: 'graphics recovery retains public-land backoff after a partial load',
+        viewport: { width: 1280, height: 800 },
+        async run(context) {
+            const { page } = context;
+            await prepare(context);
+            let requested = 0, successful = 0;
+            let release = () => {};
+            const holdLimit = new Promise<void>(resolve => { release = resolve; });
+            const tile = await readFile(new URL('../../../scripts/showcase/terrain-basemap-tile.png', import.meta.url));
+            const headers = { 'access-control-allow-origin': '*', 'cache-control': 'no-store' };
+            await page.route('https://edits.nationalmap.gov/arcgis/rest/services/PAD-US/**', async route => {
+                if (++requested === 1) {
+                    await holdLimit;
+                    await route.fulfill({ status: 429, body: '', headers: { ...headers, 'retry-after': '600', 'access-control-expose-headers': 'Retry-After' } });
+                } else {
+                    await route.fulfill({ body: tile, contentType: 'image/png', headers });
+                    successful++;
+                }
+            });
+            try {
+                await context.open('/dist/map/peak-map.html');
+                await page.getByRole('button', { name: 'Load map' }).click();
+                const overlays = page.getByRole('button', { name: 'Overlays' });
+                await overlays.click();
+                const layer = page.getByRole('checkbox', { name: 'Public lands', exact: true });
+                await layer.check();
+                await waitForCondition(() => successful > 0, { description: 'successful land tile before the provider rate limit' });
+                release();
+                const status = page.locator('.bpb-layers-row[data-layer="land"] .bpb-layers-summary');
+                await status.filter({ hasText: 'Partly loaded' }).waitFor();
+                const before = requested;
+                await loseGraphics(page.locator('canvas.maplibregl-canvas'));
+                await page.getByText(/lost its WebGL connection/).waitFor();
+                await page.getByRole('button', { name: 'Retry map' }).press('Enter');
+                await overlays.click();
+                assert.equal(await layer.isChecked(), true);
+                const recovered = await waitForCondition(async () => ({ requested, status: (await status.textContent())?.trim() }), {
+                    description: 'the rebuilt overlay reports backoff or attempts a new request',
+                    isReady: value => value.status === 'Service busy' || value.requested > before,
+                });
+                assert.equal(recovered.requested, before, 'rebuilding graphics cannot bypass the existing provider backoff');
+                assert.equal(recovered.status, 'Service busy');
+            } finally { release(); }
         },
     }, {
         name: 'OpenTopoMap paints with its credits and is remembered',

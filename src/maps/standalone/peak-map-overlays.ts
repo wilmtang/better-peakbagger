@@ -12,7 +12,7 @@ import { nearbySnotelStations } from '../../snow/snotel-data.ts';
 import type { SnotelClient } from '../../snow/snotel-client.ts';
 import { BC_LAND_PERMISSION } from '../canadian-land.ts';
 import { createCustomOverlayControl } from '../custom-overlay-control.ts';
-import { readLayerStatus, mergeLandCooldowns } from '../map-layer-protocol.ts';
+import { mergeLandCooldowns, readLandCooldowns, readLayerStatus } from '../map-layer-protocol.ts';
 import { registerLayerInspection, notifyLayerInspection, type LayerStatus } from '../map-layer-inspection.ts';
 import { overlayBounds, mapOverlayCoverage, OVERLAY_MIN_ZOOM, publicLandInfo, SLOPE_BANDS, viewportStations } from '../map-overlay-providers.ts';
 import { sentinelTarget } from '../sentinel-core.ts';
@@ -56,7 +56,8 @@ export function createPeakMapOverlays({ renderer, customHost, client, hasSubject
         snow: { legend: SNOW_DEPTH_LEGEND },
         slope: { legend: 'USGS 3DEP · Below 20° and no data are clear. Ground slope; resolution varies. Not an avalanche forecast.',
             legendEntries: SLOPE_BANDS.map(band => ({ label: band.to === 91 ? '≥45°' : band.from + '–' + band.to + '°', color: 'rgb(' + band.color.join(',') + ')' })) },
-        land: {},
+        // Partial coverage can have a provider deadline without an aggregate one.
+        land: { providerCooldowns: readLandCooldowns(previous?.statuses.land?.providerCooldowns) },
         snotel: { legend: 'NRCS active stations in the visible map. Station observations may differ from route conditions.' },
         wildfire: { legend: WILDFIRE_LEGEND },
     };
