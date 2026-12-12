@@ -182,6 +182,8 @@ interface StoredSnapshotRecord {
 
 interface AscentDeleteIntentRecord {
     aid: number;
+    generation: string;
+    scope: string;
     sourceTabId: number;
     state: 'pending' | 'completed';
     createdAt: number;
@@ -1015,6 +1017,8 @@ export function createGithubRoutes({
         await mutateMap<void, AscentDeleteIntentRecord>(ASCENT_DELETE_INTENTS_KEY, intents => {
             intents[String(ascentId)] = {
                 aid: ascentId,
+                generation: crypto.randomUUID(),
+                scope: connectionScope(access),
                 sourceTabId: tabId,
                 state: 'pending',
                 createdAt: now(),
@@ -1101,32 +1105,42 @@ export function createGithubRoutes({
             };
         }
 
+        // Legacy intents have no way to prove which repository was confirmed.
+        if (!record.generation || !record.scope) return { ok: false, error: { code: 'no-delete-intent' } };
+        const matches = (current: AscentDeleteIntentRecord | null | undefined) => current?.generation === record.generation
+            && current.scope === record.scope && current.state === 'pending' && current.sourceTabId === record.sourceTabId;
         if (listed.some(value => Number(value) === ascentId)) {
             await mutateMap<void, AscentDeleteIntentRecord>(ASCENT_DELETE_INTENTS_KEY, intents => {
-                delete intents[String(ascentId)];
+                if (matches(intents[String(ascentId)])) delete intents[String(ascentId)];
             });
             return { ok: true, confirmed: false, reason: 'still-present' };
         }
 
-        const expectedAccess = await connectedGithubClient({ requireEnabled: true });
-        if (expectedAccess.error) return { ok: false, error: expectedAccess.error };
         try {
-            const result = await writeQueue.run(async () => {
-                const access = await queuedGithubAccess(expectedAccess, { requireEnabled: true });
-                return access.client.deleteAscentBackup(ascentId);
+            return await writeQueue.run(async () => {
+                const access = await queuedGithubAccess(record.scope, { requireEnabled: true });
+                const gate = await deletionSettings();
+                if (gate.error) return { ok: false, error: gate.error };
+                if (!gate.settings.enableGithubBackup || !gate.settings.removeGithubBackupOnDelete) {
+                    return { ok: false, error: { code: 'disabled' } };
+                }
+                if (!matches(await deletionRecord(ascentId))) {
+                    return { ok: false, error: { code: 'no-delete-intent' } };
+                }
+                const result = await access.client.deleteAscentBackup(ascentId);
+                await mutateMap<void, AscentDeleteIntentRecord>(ASCENT_DELETE_INTENTS_KEY, intents => {
+                    const current = intents[String(ascentId)];
+                    if (!matches(current)) return;
+                    intents[String(ascentId)] = {
+                        ...current,
+                        state: 'completed',
+                        completedAt: now(),
+                        expiresAt: now() + ASCENT_DELETE_TTL_MS,
+                    };
+                });
+                await clearAscentSnapshots(ascentId);
+                return { ok: true, confirmed: true, result };
             });
-            await clearAscentSnapshots(ascentId);
-            await mutateMap<void, AscentDeleteIntentRecord>(ASCENT_DELETE_INTENTS_KEY, intents => {
-                const current = intents[String(ascentId)];
-                if (!current) return;
-                intents[String(ascentId)] = {
-                    ...current,
-                    state: 'completed',
-                    completedAt: now(),
-                    expiresAt: now() + ASCENT_DELETE_TTL_MS,
-                };
-            });
-            return { ok: true, confirmed: true, result };
         } catch (error) {
             return {
                 ok: false,

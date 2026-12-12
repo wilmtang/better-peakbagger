@@ -1519,6 +1519,49 @@ test('deletion intent is strict, same-tab scoped, and cancelled when the ascent 
     assert.equal(worker.githubCalls.length, 0);
 });
 
+for (const change of ['repository', 'epoch', 'disabled', 'replaced', 'legacy']) {
+    test(`a deletion intent cannot authorize cleanup after the destination or consent changed (${change})`, async () => {
+        const aid = 7654321;
+        const edit = { ...LIST_SENDER, url: 'https://www.peakbagger.com/climber/ascentedit.aspx?aid=' + aid };
+        const reached = deferred<void>(), resume = deferred<void>();
+        let hold = false;
+        const worker = createWorker({
+            auth: AUTH, settings: { enableGithubBackup: true, removeGithubBackupOnDelete: true },
+            github: () => respond(500, {}),
+            localGetHook: async keys => {
+                if (hold && [keys].flat().includes('bpbGithubAuth')) {
+                    hold = false;
+                    reached.resolve();
+                    await resume.promise;
+                }
+            },
+        });
+        const intent = { type: 'GITHUB_ASCENT_DELETE_INTENT', aid };
+        assert.equal((await worker.send(intent, edit)).ok, true);
+        if (change === 'repository') worker.local.bpbGithubAuth = {
+            ...AUTH, repo: { ...AUTH.repo, name: 'other', fullName: 'me/other' },
+        };
+        if (change === 'epoch') worker.local.bpbGithubAuthEpoch = 1;
+        if (change === 'legacy') Reflect.deleteProperty(required(worker.session.bpbGithubAscentDeleteIntents)[aid], 'scope');
+        const duringCheck = change === 'disabled' || change === 'replaced';
+        hold = duringCheck;
+        const confirming = worker.send({
+            type: 'GITHUB_ASCENT_DELETE_CONFIRM', aid, pageComplete: true, climberId: 900001, allAscentIds: [],
+        }, LIST_SENDER);
+        if (duringCheck) {
+            await reached.promise;
+            try {
+                if (change === 'disabled') worker.sync.bpbSettings.removeGithubBackupOnDelete = false;
+                else assert.equal((await worker.send(intent, edit)).ok, true);
+            } finally { resume.resolve(); }
+        }
+        const reply = await confirming;
+        assert.equal(worker.githubCalls.length, 0, 'the original intent cannot authorize this request');
+        assert.equal(reply.ok, false);
+        assert.equal(required(worker.session.bpbGithubAscentDeleteIntents)[aid].state, 'pending');
+    });
+}
+
 test('every deletion phase preserves intent when authoritative settings are unreadable', async () => {
     const aid = 7654321;
     const tabId = 73;
@@ -1534,6 +1577,8 @@ test('every deletion phase preserves intent when authoritative settings are unre
         bpbGithubAscentDeleteIntents: {
             [aid]: {
                 aid,
+                generation: 'test-generation',
+                scope: JSON.stringify([0, 'me', 'backup', 'main']),
                 sourceTabId: tabId,
                 state: 'pending',
                 createdAt: Date.now(),
