@@ -15,6 +15,7 @@ type RequestOptions = RequestInit & { signal: AbortSignal };
 type FixtureFetch = (url: string, init: RequestOptions) => Response | Promise<Response>;
 type StorageListener = (changes: Record<string, { newValue?: Values }>, area: string) => void;
 interface SetupOptions {
+    beforeMount?: (win: WeatherWindow) => void;
     html?: string; fetchFn?: FixtureFetch; lazy?: boolean; now?: string; storedSettings?: Values; localModels?: Values;
     readSettings?: () => Promise<{ bpbSettings?: Values }>; readModels?: () => Promise<Values>;
     saveModels?: (values: Values) => Promise<unknown>; metadataFn?: FixtureFetch; aqiFn?: FixtureFetch;
@@ -54,7 +55,7 @@ const reply = (url: string, _init?: RequestOptions) => {
         latitude: Number(query.get('latitude')), longitude: Number(query.get('longitude')),
         elevation: query.has('elevation') ? Number(query.get('elevation')) : 1200 })), { headers: { 'content-type': 'application/json' } });
 };
-function setup({ html = peak, fetchFn = reply, lazy = false, now = '2024-11-05T12:00:00Z', storedSettings = {}, readSettings, localModels = {}, readModels, saveModels, metadataFn, aqiFn }: SetupOptions = {}) {
+function setup({ html = peak, fetchFn = reply, lazy = false, now = '2024-11-05T12:00:00Z', storedSettings = {}, readSettings, localModels = {}, readModels, saveModels, metadataFn, aqiFn, beforeMount }: SetupOptions = {}) {
     const fixture = fixtureDom(html, { url: 'https://www.peakbagger.com/peak.aspx?pid=2296' });
     const win = fixture.window as WeatherWindow;
     win.document.head.append(Object.assign(win.document.createElement('style'), { textContent: weatherCss }));
@@ -105,6 +106,7 @@ function setup({ html = peak, fetchFn = reply, lazy = false, now = '2024-11-05T1
     win.postMessage = (data: unknown) => win.dispatchEvent(new win.MessageEvent('message', { source: browserWindow(win), origin: win.location.origin, data }));
     win.eval(menuBundle);
     const locationMenu = win.testMapMenu.createMapLocationMenu({ window: browserWindow(win), client: { lookup: async () => 1957, clear() {} } });
+    beforeMount?.(win);
     win.eval(bundle);
     return { win, locationMenu, doc: win.document, requests, metadataRequests, listeners, observers, resizeObservers,
         setNow: (next: string) => { clock = Date.parse(next); },
@@ -1956,6 +1958,65 @@ test('AQI expiry erases readings and retains the noninteractive grid until retry
         assert.match(env.doc.querySelector('.bpb-air-summary').textContent, /unavailable/i);
         env.doc.querySelector('[aria-label="Refresh air quality"]').click();
         await waitFor(() => env.doc.querySelectorAll('.bpb-air-table td[data-band]').length > 0);
+    } finally { env.close(); }
+});
+
+for (const scenario of ['503', '429', 'limited', 'pending']) test(`AQI expiry survives a tab switch and failed or pending refresh (${scenario})`, async () => {
+    let requests = 0;
+    const timers = new Map<number, { callback: () => void; delay: number }>();
+    const env = setup({
+        aqiFn: () => ++requests === 1
+            ? new Response(JSON.stringify(airQualityFixture({ now: Date.parse('2024-11-05T12:00:00Z') })), { headers: { 'content-type': 'application/json' } })
+            : scenario === 'pending' ? new Promise<Response>(() => {})
+                : new Response('', { status: scenario === '503' ? 503 : 429, headers: { 'retry-after': '3600' } }),
+        beforeMount(win) {
+            const { setTimeout, clearTimeout } = win;
+            let id = 0;
+            (win as { setTimeout: unknown }).setTimeout = (callback: () => void, delay: number) => {
+                if (delay !== 1000 && (!delay || delay < 600000)) return setTimeout(callback, delay);
+                timers.set(--id, { callback, delay }); return id;
+            };
+            (win as { clearTimeout: unknown }).clearTimeout = (timer: number) => {
+                if (!timers.delete(timer)) clearTimeout(timer);
+            };
+        },
+    });
+    const advance = (iso: string, delay: number) => {
+        env.setNow(iso);
+        const pending = [...timers].filter(([, task]) => task.delay === delay);
+        for (const [timer, task] of pending) { timers.delete(timer); task.callback(); }
+        return pending.length;
+    };
+    try {
+        await settled(env, { past: false });
+        const aqi = env.doc.querySelector('[data-period="aqi"]'), forecast = env.doc.querySelector('[data-period="forecast"]');
+        const summary = () => env.doc.querySelector('.bpb-air-summary').textContent;
+        aqi.click(); await waitFor(() => summary().includes('US AQI'));
+        forecast.click(); env.setNow(scenario === 'pending' ? '2024-11-05T12:29:59Z' : '2024-11-05T12:06:00Z'); aqi.click();
+        const refresh = env.doc.querySelector('[aria-label="Refresh air quality"]');
+        const feedback = () => env.doc.querySelector('#bpb-peak-weather-air [role="status"]').textContent;
+        await waitFor(() => requests === 2 && feedback() === (scenario === 'pending' ? 'Refreshing…' : scenario === '503' ? 'Refresh failed.' : 'Service busy.'));
+        assert.match(summary(), /US AQI/);
+        refresh.focus();
+        let fired = 0;
+        if (scenario === '429') { forecast.click(); env.setNow('2024-11-05T12:31:00Z'); aqi.click(); }
+        else fired = advance('2024-11-05T12:30:00Z', scenario === 'pending' ? 1000 : 24 * 60000);
+        assert.match(summary(), /unavailable/i, 'the original reading must expire despite the failed refresh');
+        assert.equal(env.doc.querySelector('.bpb-air-table [data-band]'), null);
+        assert.equal(env.doc.querySelector('.bpb-air-loaded').textContent, '');
+        if (scenario === '429') {
+            assert.equal(refresh.getAttribute('aria-disabled'), 'true');
+            refresh.focus(); refresh.click();
+            fired = advance('2024-11-05T13:06:00Z', 35 * 60000);
+            assert.equal(env.doc.activeElement, refresh);
+        }
+        if (scenario === 'pending' || scenario === 'limited') {
+            assert.equal(feedback(), scenario === 'pending' ? 'Loading…' : 'Service busy.');
+            assert.equal(refresh.getAttribute('aria-disabled'), 'true');
+            assert.equal(env.doc.activeElement, refresh);
+        } else assert.equal(refresh.getAttribute('aria-disabled'), 'false');
+        assert.equal(fired, 1);
+        assert.equal(requests, 2, 'expiry and recovery must not retry automatically');
     } finally { env.close(); }
 });
 

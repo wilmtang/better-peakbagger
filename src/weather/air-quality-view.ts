@@ -1,6 +1,7 @@
 // Copyright (C) 2026 wilmtang <wilm.tang@outlook.com>
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import { dom } from '../ui/dom.ts';
+import { createRetryCooldown } from '../ui/retry-cooldown.ts';
 import { createStableText } from '../ui/stable-text.ts';
 import { mountainTime } from '../time/mountain-time.ts';
 import { createAirQualityClient, airQualityCategory } from './air-quality-client.ts';
@@ -48,13 +49,17 @@ export function createAirQualityView({ readLocation, available }: { readLocation
     const source = el('p', { class: 'bpb-week-sub' }, [document.createTextNode('Regional surface model, not a summit measurement. CAMS uses approximately 45 km globally and 11 km in Europe. '),
         el('a', { href: 'https://open-meteo.com/en/docs/air-quality-api', target: '_blank', rel: 'noopener noreferrer', text: 'Open-Meteo / CAMS' }), loaded]);
     panel.append(el('div', { class: 'bpb-air-heading' }, [el('strong', { text: 'Air quality · 5-day forecast' }), refresh]), readout, list, scale, status, source);
-    let selected = false, controller: AbortController | null = null, generation = 0, result: AirResult | null = null, resultKey = '', retryAt = 0;
+    let selected = false, controller: AbortController | null = null, generation = 0, result: AirResult | null = null, resultKey = '';
+    const cooldown = createRetryCooldown(blocked => {
+        refresh.setAttribute('aria-disabled', String(blocked || !!controller));
+        if (!blocked && status.textContent === 'Service busy.') feedback.set('');
+    });
     let expiry: ReturnType<typeof setTimeout> | null = null, selectedTime: number | null = null;
     let displayed: AirSample[] = [];
     const columns = new Map<number, HTMLTableCellElement[]>();
     const key = (point: AirPoint) => `${point.latitude}/${point.longitude}`;
     const clearExpiry = () => { if (expiry !== null) clearTimeout(expiry); expiry = null; };
-    const stop = () => { clearExpiry(); generation++; controller?.abort(); controller = null; panel.setAttribute('aria-busy', 'false'); refresh.setAttribute('aria-disabled', String(retryAt > Date.now())); };
+    const stop = () => { clearExpiry(); cooldown.suspend(); generation++; controller?.abort(); controller = null; panel.setAttribute('aria-busy', 'false'); };
     const timeLabel = (sample: AirSample) => {
         const point = readLocation(), zone = mountainTime.resolve(point.latitude, point.longitude)!;
         return `${dateLabel(mountainTime.localDate(zone, sample.time)!)} · ${mountainTime.formatClock(zone, sample.time)} ${mountainTime.zoneLabel(zone, sample.time)}`;
@@ -140,16 +145,24 @@ export function createAirQualityView({ readLocation, available }: { readLocation
     };
     const armExpiry = () => {
         clearExpiry();
-        if (result) expiry = setTimeout(() => { result = null; resultKey = ''; paint(); feedback.set('Forecast expired.'); }, Math.max(0, 1800000 - (Date.now() - result.loadedAt)));
+        if (result) expiry = setTimeout(() => {
+            expiry = null; result = null; resultKey = ''; paint();
+            feedback.set(controller ? 'Loading…' : cooldown.active() ? 'Service busy.' : 'Forecast expired.');
+        }, Math.max(0, 1800000 - (Date.now() - result.loadedAt)));
     };
     async function load(force = false) {
-        if (!selected || !available() || controller || retryAt > Date.now()) return;
+        if (!selected || !available() || controller) return;
         const point = readLocation(), locationKey = key(point);
         if (resultKey !== locationKey || result && Date.now() - result.loadedAt >= 1800000) {
             const changedPoint = resultKey !== '' && resultKey !== locationKey;
             result = null; resultKey = ''; paint(changedPoint);
         }
-        if (!force && result && Date.now() - result.loadedAt < 300000) { paint(); armExpiry(); feedback.set(''); return; }
+        // The last reading keeps its original expiry even if a refresh fails
+        // or the provider's cooldown lasts longer than the reading.
+        armExpiry();
+        cooldown.resume();
+        if (cooldown.active()) { feedback.set('Service busy.'); return; }
+        if (!force && result && Date.now() - result.loadedAt < 300000) { paint(); feedback.set(''); return; }
         const owner = ++generation, request = new AbortController(); controller = request;
         panel.setAttribute('aria-busy', 'true'); refresh.setAttribute('aria-disabled', 'true');
         if (!result) summaryText.set('Regional air-quality forecast');
@@ -161,11 +174,11 @@ export function createAirQualityView({ readLocation, available }: { readLocation
         } catch (error) {
             const failure = error as { name?: string; retryAt?: number };
             if (owner !== generation || failure?.name === 'AbortError') return;
-            retryAt = Math.max(retryAt, failure?.retryAt || 0);
+            cooldown.set(failure?.retryAt);
             if (!result) summaryText.set('Regional forecast unavailable');
             feedback.set(result ? 'Refresh failed.' : failure?.name === 'TimeoutError' ? 'Timed out.' : 'Could not load.');
-            if (retryAt > Date.now()) feedback.set('Service busy.');
-        } finally { if (owner === generation) { controller = null; panel.setAttribute('aria-busy', 'false'); refresh.setAttribute('aria-disabled', String(retryAt > Date.now())); } }
+            if (cooldown.active()) feedback.set('Service busy.');
+        } finally { if (owner === generation) { controller = null; panel.setAttribute('aria-busy', 'false'); cooldown.refresh(); } }
     }
     refresh.addEventListener('click', () => { void load(true); });
     list.addEventListener('click', event => {
@@ -186,6 +199,6 @@ export function createAirQualityView({ readLocation, available }: { readLocation
         resume() { if (selected) void load(); },
         locationChanged() { stop(); result = null; resultKey = ''; feedback.set(''); reserveTimes(); paint(true); if (selected) void load(); },
         suspend: stop,
-        dispose() { selected = false; stop(); client.clear(); },
+        dispose() { selected = false; stop(); cooldown.dispose(); client.clear(); },
     };
 }
