@@ -717,6 +717,9 @@ const coldPlaceSearch: DomCase = {
     async run(context) {
         const { page } = context;
         await prepare(context);
+        let releaseAliases = () => {};
+        const aliases = new Promise<void>(resolve => { releaseAliases = resolve; });
+        await page.route('**/map/peak-search.json', async route => { await aliases; await route.fallback(); });
         let externalRequests = 0;
         page.on('request', request => { if (new URL(request.url()).host !== 'www.peakbagger.com') externalRequests++; });
         await context.open('/dist/map/peak-map.html');
@@ -758,7 +761,10 @@ const coldPlaceSearch: DomCase = {
         await field.fill('');
         await compose('珠穆朗玛峰');
         assert.equal(await page.locator('.place-search-status').textContent(), '', 'unfinished text has no search verdict');
-        await field.dispatchEvent('compositionend');
+        try {
+            await field.dispatchEvent('compositionend');
+            assert.equal(await page.locator('.place-search-status').textContent(), 'Loading bundled summits…');
+        } finally { releaseAliases(); }
         await page.getByRole('option', { name: /^Mount Everest Mountain/ }).waitFor();
         await field.press('ArrowDown');
         assert.ok(await field.getAttribute('aria-activedescendant'));

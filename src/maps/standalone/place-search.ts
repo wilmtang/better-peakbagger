@@ -59,7 +59,10 @@ export function createPlaceSearch({ endpoint, loadSummits, loadAliases, bias, qu
     }
 
     const snapshot = (): PlaceSearchState => ({
-        text, hits, localState, online: phase, consent, available: !!endpoint && phase !== 'retired',
+        text, hits, online: phase, consent, available: !!endpoint && phase !== 'retired',
+        // Canonical hits are usable immediately. An empty name search can
+        // still match an alternate spelling in the second packaged index.
+        localState: aliasing && input.kind === 'name' && !hits.length ? 'loading' : localState,
         scoped: area !== null, truncated: remote?.truncated ?? false,
         offerOnline: phase !== 'retired' && !!endpoint && !consent && !!payload(),
         canRetry: consent && !!payload() && !blocked && (phase === 'failed' || phase === 'limited'),
@@ -112,8 +115,8 @@ export function createPlaceSearch({ endpoint, loadSummits, loadAliases, bias, qu
             if (disposed || localIndex) return;
             localIndex = index;
             localState = index ? 'ready' : 'failed';
-            updateLocal();
             if (active && !paused) indexAliases();
+            updateLocal();
         });
     }
 
@@ -121,7 +124,8 @@ export function createPlaceSearch({ endpoint, loadSummits, loadAliases, bias, qu
         if (aliased || aliasing || !loadAliases) return;
         aliasing = loadAliases().catch(() => null).then(index => {
             aliasing = null;
-            if (disposed || !index) return;
+            if (disposed) return;
+            if (!index) { publish(); return; }
             aliased = true; localIndex = index; localState = 'ready';
             updateLocal();
         });
@@ -252,7 +256,7 @@ export function createPlaceSearch({ endpoint, loadSummits, loadAliases, bias, qu
         suspend() { paused = true; cancel(); cooldown.suspend(); publish(); },
         resume() {
             paused = false; cooldown.resume();
-            if (active) indexSummits();
+            if (active) { indexSummits(); publish(); }
             if (phase === 'idle') schedule();
         },
         dispose() { disposed = true; cancel(); unsubscribe(); quota.dispose(); cooldown.dispose(); listeners.clear(); },

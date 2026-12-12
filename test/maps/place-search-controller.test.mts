@@ -194,18 +194,23 @@ test('canonical summit names answer before aliases, and a failed alias read retr
         await wait('canonical index', () => model?.localState === 'ready');
         search.query('Rainier');
         assert.deepEqual(names(), ['Mount Rainier']);
+        assert.equal(model?.localState, 'ready');
         search.query('Tahoma');
         assert.deepEqual(names(), []);
+        assert.equal(model?.localState, 'loading', 'empty results are provisional while aliases load');
         await wait('first alias read', () => reads.length === 1);
         reads[0].resolve(null);
-        // Reopening starts a new read only once the failed one has settled.
-        await wait('retried alias read', () => { search.close(); search.open(); return reads.length === 2; });
+        await wait('fallback to canonical names', () => model?.localState === 'ready');
+        search.close(); search.open();
+        assert.equal(reads.length, 2);
+        assert.equal(model?.localState, 'loading');
         search.query('Rainier');
         assert.deepEqual(names(), ['Mount Rainier'], 'a failed alias read keeps the canonical index');
         search.query('Tahoma');
         assert.deepEqual(names(), []);
         reads[1].resolve(aliased);
         await wait('alias match', () => model?.hits[0]?.name === 'Mount Rainier');
+        assert.equal(model?.localState, 'ready');
         search.close(); search.open();
         assert.equal(reads.length, 2, 'a loaded alias index is not read again');
     } finally { unsubscribe(); search.dispose(); }
