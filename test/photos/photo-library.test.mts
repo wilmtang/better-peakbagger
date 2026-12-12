@@ -235,6 +235,18 @@ test('rejects malformed provider URLs and impossible uploaded shapes', () => {
     }), null);
 });
 
+test('age cleanup clamps missing calendar days without including more recent photos', () => {
+    for (const [period, now, expected] of [
+        ['6m', new Date(2026, 7, 31, 12), new Date(2026, 1, 28, 12)],
+        ['6m', new Date(2024, 7, 31, 12), new Date(2024, 1, 29, 12)],
+        ['1y', new Date(2024, 1, 29, 12), new Date(2023, 1, 28, 12)],
+    ] as const) {
+        const cutoff = required(Library.ageCutoff(period, now));
+        assert.deepEqual(Library.changedBefore([{ updatedAt: expected.toISOString() }], cutoff), []);
+        assert.equal(cutoff.getTime(), expected.getTime());
+    }
+});
+
 test('age cleanup selects by the last-changed date every card shows', () => {
     const now = new Date(2026, 10, 25, 12);
     assert.equal(Library.ageCutoff('30d', now)?.getTime(), new Date(2026, 9, 26, 12).getTime());

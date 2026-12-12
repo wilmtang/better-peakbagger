@@ -529,8 +529,13 @@ const ageCutoff = (period: unknown, now: number | Date = Date.now()): Date | nul
     if (!Number.isFinite(cutoff.getTime())) return null;
     if (period === '30d') cutoff.setDate(cutoff.getDate() - 30);
     else if (period === '90d') cutoff.setDate(cutoff.getDate() - 90);
-    else if (period === '6m') cutoff.setMonth(cutoff.getMonth() - 6);
-    else cutoff.setFullYear(cutoff.getFullYear() - 1);
+    else {
+        const month = cutoff.getMonth() - (period === '6m' ? 6 : 12);
+        // Carrying an absent day into the next month would select newer photos.
+        const end = new Date(cutoff.getTime());
+        end.setMonth(month + 1, 0);
+        cutoff.setMonth(month, Math.min(cutoff.getDate(), end.getDate()));
+    }
     return cutoff;
 };
 
