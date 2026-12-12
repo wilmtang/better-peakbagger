@@ -783,7 +783,9 @@ the row's tooltip and accessible reading; no extra action or disclosure is added
   response rejection remain in force; incomplete results cannot become a
   misleading “No mapped parcel” reading.
 - **Slope angle** requests the same USGS `Slope Degrees` function used by the
-  shading, validates 0–90 degrees, and labels it an estimate.
+  shading, validates 0–90 degrees, and labels it an estimate. The clicked
+  point must fall inside a service coverage area even if the viewport
+  overlaps that area. Both representations of the date line agree.
 - **Sentinel-2** has no scalar point value; its capture details stay in Overlays.
   **SNOTEL** and **Wildfires** retain their station/incident popups.
 

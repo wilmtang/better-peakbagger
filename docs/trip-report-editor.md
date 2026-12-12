@@ -898,6 +898,8 @@ the recovery offer. Terminal Save/Delete handling keeps its separate semantics.
   the user's Markdown spelling.
 - If the values differ, the editor offers **Restore draft**, **Delete draft**,
   and **Manage drafts**. It never applies a differing draft silently.
+  Switching modes or leaving the form preserves that offer. After deletion,
+  leaving the untouched form cannot recreate the draft from the server copy.
 - Restoring replaces `JournalText`, restores the recorded mode when valid, and
   reuses the exact Markdown sidecar when present. Opening a row from the manager
   returns to this same recovery gate; the manager cannot bypass it.

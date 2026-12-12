@@ -49,6 +49,9 @@ only disables automatic continuation, so use Check now again to continue.
 Garmin returns activities by **activity date**. Upload-date sorting was not
 honored in testing. The full-history check finds older activities uploaded late.
 Activity IDs and saved/dismissed history prevent repeat imports on this device.
+If a page of activities would exceed the 200-item inbox limit, the inbox
+keeps the activities that fit. After you make room, the next check resumes
+on that page and skips activities it has already recorded.
 Ascents entered manually or imported independently elsewhere are not guaranteed
 to be detected as duplicates.
 

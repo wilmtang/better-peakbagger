@@ -441,6 +441,11 @@ retries transient failures, and schedules the next retained deletion deadline
 so a long-lived library also catches later expirations; hidden or parked pages
 resume that work when they become visible again.
 
+Bulk Remove and Restore act on the revisions shown when selected. A newer
+edit in another tab stays untouched. Select All and age selection keep using
+the displayed results if a thumbnail refresh fails. Six-month and one-year
+cutoffs use the last day of the target month when the day does not exist.
+
 ## ImgBB credential and upload protocol
 
 ImgBB access is bring-your-own-key. `https://api.imgbb.com/*` is an optional

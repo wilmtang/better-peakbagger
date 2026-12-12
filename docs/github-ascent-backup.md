@@ -406,6 +406,11 @@ The transaction deliberately has two phases:
    that list proves the intended aid absent. If Peakbagger still lists the aid,
    the intent is cancelled and GitHub remains unchanged.
 
+Before treating an ascent as absent, the list reader checks the final URL,
+native sort or units links, the owner’s export link after the table, and
+every ascent row. A year-specific list, missing footer, duplicate ID or
+disagreement between the date and edit links stops cleanup.
+
 The Git client matches only folders whose terminal suffix is exactly
 `-a<aid>`. One non-forced atomic commit removes only the three owned blob paths;
 manually added files, root files, other ascents, and repository history remain.
@@ -691,8 +696,11 @@ portable defaults. Unknown keys and the nine device settings (dimensions,
 cache budget and GitHub transfer choices) are excluded. Weather model/placement,
 overlay appearance and photo-tool defaults are now portable preferences.
 
-GitHub `settings.json` never includes credentials. Manual files omit credentials
-by default too. The single **Include saved credentials (ImgBB, Open-Meteo, GitHub and Garmin)**
+GitHub `settings.json` never includes credentials. Manual files include private
+map request parameters, so keep them private even without account credentials.
+The worker checks the serialized file against the importer before offering
+the download, including the 1 MiB UTF-8 limit. The optional
+**Include saved credentials (ImgBB, Open-Meteo, GitHub and Garmin)**
 checkbox adds `apiKeys.imgbb`, `apiKeys.openMeteo` and `apiKeys.garmin` (validated keys or explicit
 null), plus a complete `githubConnection` token/repository. These files are
 unencrypted; the checkbox resets after export. Missing credential fields
@@ -818,8 +826,10 @@ delete URLs, source or thumbnail bytes, the upload operation journal, UI
 history, GitHub credentials, or a remote deletion capability.
 
 The worker builds the document from IndexedDB. A manual or automatic backup
-reads the current remote file and merges records by stable `localId`; a newer
-tombstone prevents an older record from reappearing. Unknown concurrent edits
+reads the current remote file and merges records by stable `localId`. A deletion
+at or after the last edit takes precedence even when the remote signature
+matches a previous backup. A newer explicit restore can replace a known
+deletion. Unknown concurrent edits
 stop with a conflict rather than choosing a winner. `updateRootFile()` reruns
 the semantic merge against the newest branch head after a non-fast-forward
 conflict, so a repository race cannot replay stale serialized JSON.

@@ -711,6 +711,12 @@ owned by that opening and closes only tabs it created; it cannot restore or
 mutate a replacement job. Stored reusable tab URLs are revalidated before reuse
 so stale identities cannot receive a new draft.
 
+After a verified manual save, the worker checks that the next tab still shows
+the expected new-ascent form and has no pending navigation before reloading
+it with the shared trip. Existing ascent edits cannot accept a draft or
+confirm its save. **Show opened drafts** prefers the first unsaved summit
+even when a save confirmation stays at the original form URL.
+
 Alphabetical suffixes are assigned only among selected drafts sharing one
 ascent date and follow track encounter order. Singleton dates keep a blank
 suffix. Encounter time is analysis metadata and is never written to
@@ -1794,7 +1800,8 @@ removes the fallback.
 change subscription reconcile the mirror and update open pages. Every apply
 reasserts the sheet before the attribute, making the stylesheet-before-theme
 invariant idempotent if a node was removed or an unpacked extension reloaded.
-Blocked page storage degrades to the asynchronous path.
+If accessing the page storage property or reading the mirror throws, both
+bundles use the system theme until the extension settings arrive.
 
 The inline transformer preserves source declarations in extension-owned custom
 properties, watches later DOM/style mutations, and excludes the light
