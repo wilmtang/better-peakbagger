@@ -4922,7 +4922,7 @@ try {
                     .filter(row => row.cells.length > 1 && row.cells[0].tagName === 'TD').length,
                 first: document.querySelector<PageElement>('table.gray tr td')?.textContent.trim(),
                 controls: document.querySelectorAll<PageElement>('.pbaf-table-sort').length,
-                resetHidden: document.querySelector<PageElement>('.pbaf-reset')?.hidden,
+                resetIdle: document.querySelector<PageElement>('.pbaf-reset[aria-disabled="true"]')?.getClientRects().length === 1,
                 labels: [...document.querySelectorAll<PageElement>('.pbaf-chip-label')].map(label => label.textContent),
                 settingsControl: document.querySelector<PageElement>('.pbaf-settings-link')?.tagName
             }));
@@ -5207,7 +5207,7 @@ try {
                 && newWindowTopology.options[0]?.windowId !== newWindowTopology.source?.windowId
                 && newWindowTopology.windowCount === beforeNewWindow.windowCount + 1;
             await linkedOptionsPage.close();
-            check(before.controls > 1 && before.visible === before.total && before.resetHidden === true
+            check(before.controls > 1 && before.visible === before.total && before.resetIdle
                 && JSON.stringify(before.labels) === JSON.stringify([
                     'Climbing buddies', 'GPS track', 'Trip report', 'Link', 'Has beta'
                 ])

@@ -2763,10 +2763,10 @@ async function main() {
         .filter(row => row.cells.length > 1 && row.cells[0].tagName === "TD").length,
       first: document.querySelector("table.gray tr td")?.textContent.trim(),
       controls: document.querySelectorAll(".pbaf-table-sort").length,
-      resetHidden: document.querySelector(".pbaf-reset")?.hidden,
+      resetIdle: document.querySelector('.pbaf-reset[aria-disabled="true"]')?.getClientRects().length === 1,
       labels: [...document.querySelectorAll(".pbaf-chip-label")].map(label => label.textContent),
       settingsControl: document.querySelector(".pbaf-settings-link")?.tagName,
-    };`) as { controls: number; visible: number; total: unknown; resetHidden: boolean; labels: unknown; settingsControl: string; first: unknown };
+    };`) as { controls: number; visible: number; total: unknown; resetIdle: boolean; labels: unknown; settingsControl: string; first: unknown };
         const hasBeta = await driver.findElement(By.xpath(
             '//button[contains(@class,"pbaf-chip")][.//span[normalize-space()="Has beta"]]',
         ));
@@ -2956,7 +2956,7 @@ async function main() {
         assertState(
             filterStateBefore.controls > 1
         && filterStateBefore.visible === filterStateBefore.total
-        && filterStateBefore.resetHidden === true
+        && filterStateBefore.resetIdle
         && JSON.stringify(filterStateBefore.labels) === JSON.stringify([
             'Climbing buddies', 'GPS track', 'Trip report', 'Link', 'Has beta',
         ])

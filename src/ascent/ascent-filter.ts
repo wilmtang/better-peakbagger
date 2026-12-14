@@ -678,7 +678,7 @@ html[data-bpb-theme="dark"] {
 }
 #pbaf-bar { position: sticky; top: 0; z-index: 400; box-sizing: border-box; max-width: calc(100vw - 24px); margin: 10px 0; padding: 8px 12px;
     background: var(--pbaf-bar-bg); border: 1px solid var(--pbaf-bar-border); border-radius: 8px; box-shadow: var(--pbaf-bar-shadow);
-    display: flex; flex-wrap: wrap; align-items: center; gap: 6px 8px;
+    display: flex; flex-wrap: wrap; align-items: center; gap: 6px;
     font: 13px/1.4 -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif; color: var(--pbaf-bar-text); }
 #pbaf-bar * { box-sizing: border-box; }
 .pbaf-label { font-size: 10px; font-weight: 700; letter-spacing: .08em; color: var(--pbaf-label); text-transform: uppercase; margin-right: 2px; }
@@ -744,10 +744,9 @@ html[data-bpb-theme="dark"] {
 .pbaf-status { color: var(--pbaf-muted); white-space: nowrap; }
 .pbaf-status b, .pbaf-status-slot b { color: var(--pbaf-strong); font-weight: 600; font-variant-numeric: tabular-nums;
     display:inline-block; inline-size:var(--pbaf-status-digits, auto); text-align:right; }
-.pbaf-status-slot, .pbaf-reset-slot, .pbaf-ignored-detail { display:grid; align-items:center; }
-.pbaf-status-slot > *, .pbaf-reset-slot > *, .pbaf-ignored-detail > * { grid-area:1 / 1; }
+.pbaf-status-slot, .pbaf-ignored-detail { display:grid; align-items:center; }
+.pbaf-status-slot > *, .pbaf-ignored-detail > * { grid-area:1 / 1; }
 .pbaf-reservation { visibility:hidden; pointer-events:none; }
-.pbaf-reset-slot { min-block-size:32px; }
 .pbaf-ignored-detail { font-size:12px; }
 .pbaf-results { display:grid; grid-template-columns:minmax(0,1fr) auto auto; align-items:start; align-self:flex-start;
     gap:4px 8px; min-inline-size:0; max-inline-size:100%; }
@@ -764,11 +763,13 @@ html[data-bpb-theme="dark"] {
 }
 .pbaf-table-scroll { max-inline-size:calc(100vw - 24px); overflow-x:auto; }
 .pbaf-table-scroll:focus-visible { outline:2px solid var(--pbaf-focus); outline-offset:2px; }
-.pbaf-reset { appearance: none; border: none; background: none; padding: 0; font: inherit; color: var(--pbaf-reset-text);
-    text-decoration: underline; text-underline-offset: 2px; cursor: pointer; white-space: nowrap; }
-.pbaf-reset:hover { color: var(--pbaf-hover-text); }
+.pbaf-reset { appearance: none; min-height: 28px; margin: 0; padding: 3px 5px; border-radius: 6px;
+    border: 1px solid var(--pbaf-hover-border); background: var(--pbaf-bar-bg); color: var(--pbaf-hover-text);
+    align-self: center; font: inherit; font-weight: 500; white-space: nowrap; cursor: pointer; }
+.pbaf-reset:hover { background: var(--pbaf-chip-on-bg); color: var(--pbaf-chip-on-text); }
+.pbaf-reset[aria-disabled="true"] { background: transparent; border-color: var(--pbaf-chip-border);
+    color: var(--pbaf-reset-text); cursor: default; }
 .pbaf-reset:focus-visible { outline: 2px solid var(--pbaf-focus); outline-offset: 2px; }
-.pbaf-reset[hidden] { display: none; }
 .pbaf-order-status, .pbaf-sr-only { position: absolute; width: 1px; height: 1px; margin: -1px; padding: 0; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; border: 0; }
 .pbaf-note { color: var(--pbaf-muted); }
 /* The site sheet repaints every <a> with !important, and a link cannot carry
@@ -800,6 +801,18 @@ const buildBarShell = () => {
     label.textContent = 'Beta filter';
     bar.appendChild(label);
     return bar;
+};
+
+// Keep the keyboard focus and hit area in place when resetting disables the action.
+const buildResetButton = (reset: () => void) => {
+    const button = dom.element('button', {
+        type: 'button', class: 'pbaf-reset pbaf-control', text: 'Reset filters',
+        title: 'Clear the filters on this list for this visit and future visits',
+    });
+    button.addEventListener('click', () => {
+        if (button.getAttribute('aria-disabled') !== 'true') reset();
+    });
+    return button;
 };
 
 const buildMonthFilter = (state: FilterState, onChange: () => void) => {
@@ -931,13 +944,25 @@ const mountCompactFilters = (table: HTMLTableElement, records: AscentRecord[], s
     ]);
     tools.append(status, disclosure, error, retry);
     const bar = document.getElementById('pbaf-bar');
-    const monthFilter = bar && hasDate ? buildMonthFilter(loadState(), () => render()) : null;
-    if (monthFilter) bar?.insertBefore(monthFilter.label, bar.querySelector('.pbaf-note'));
+    const state = loadState();
+    const monthFilter = bar && hasDate ? buildMonthFilter(state, () => render()) : null;
+    const resetButton = buildResetButton(() => {
+        reveal = false;
+        if (monthFilter && state.month) {
+            state.month = '';
+            saveState({ ...loadState(), month: '' });
+        }
+        render();
+    });
+    const note = bar?.querySelector('.pbaf-note');
+    if (monthFilter) note?.before(monthFilter.label);
+    note?.before(resetButton);
     bar?.append(tools);
     const render = () => {
         const ids = new Set(ignoredState.list?.entries.map(entry => entry.cid) || []);
         const months = monthFilter?.sync();
         const result = I.visibility(records, ids, record => !months || months.includes(record.month), reveal);
+        resetButton.setAttribute('aria-disabled', String(!months && !(reveal && result.ignored.length)));
         const visible = new Set<AscentRecord>(result.visible);
         for (const record of records) {
             record.visible = visible.has(record);
@@ -1316,21 +1341,24 @@ const init = async () => {
     orderStatusEl.setAttribute('role', 'status');
     orderStatusEl.setAttribute('aria-live', 'polite');
 
-    const resetButton = document.createElement('button');
-    resetButton.type = 'button';
-    resetButton.className = 'pbaf-reset pbaf-control';
-    resetButton.textContent = 'Clear filters';
-    resetButton.title = 'Turn off all filters (remembered for future visits)';
-    resetButton.addEventListener('click', () => {
+    const resetButton = buildResetButton(() => {
         fullList = false;
         revealIgnored = false;
-        state.beta = false;
-        state.tr = false;
-        state.gps = false;
-        state.link = false;
-        state.fav = false;
-        state.month = '';
-        saveState(state);
+        // Clear only active controls on this list. Preserve the other list's
+        // preferences, both orders, and edits made in another tab.
+        const reset: Partial<FilterState> = {};
+        if (state.tr) {
+            reset.minWords = defaultState().minWords;
+            wordsInput.value = String(reset.minWords);
+        }
+        for (const key of Object.keys(chips) as ChipKey[]) {
+            if (state[key]) reset[key] = false;
+        }
+        if (monthFilter && state.month) reset.month = '';
+        if (Object.keys(reset).length) {
+            Object.assign(state, reset);
+            saveState({ ...loadState(), ...reset });
+        }
         render();
     });
 
@@ -1737,11 +1765,10 @@ const init = async () => {
     statusSlot.style.setProperty('--pbaf-status-digits', `${String(total).length}ch`);
     const totalSize = document.createElement('b'); totalSize.textContent = String(total);
     statusSlot.firstElementChild?.replaceChildren('Showing ', totalSize, ' of ', totalSize.cloneNode(true), ` ascent${total === 1 ? '' : 's'}`);
-    const resetSlot = reservedCaption(resetButton, resetButton.textContent, 'pbaf-reset-slot');
     const results = document.createElement('span'); results.className = 'pbaf-results';
     if (isPeakAscentsPage) {
         resultUtilities.append(...auxiliaryControls);
-        results.append(statusSlot, resetSlot, ignoreTools, resultUtilities);
+        results.append(statusSlot, resetButton, ignoreTools, resultUtilities);
     }
     const emptyBody = document.createElement('tbody'); emptyBody.dataset.bpbEmpty = 'true';
     const emptyRow = document.createElement('tr'); const emptyCell = document.createElement('td');
@@ -1750,7 +1777,7 @@ const init = async () => {
     if (isPeakAscentsPage) table.append(emptyBody);
     bar.append(
         ...state[orderKey].map(key => filterItems[key]).filter((item): item is HTMLSpanElement => Boolean(item)),
-        spacer, ...(isPeakAscentsPage ? [results] : [statusSlot, resetSlot]), orderStatusEl,
+        spacer, ...(isPeakAscentsPage ? [results] : [statusSlot, resetButton]), orderStatusEl,
     );
     refreshBeta();
     refreshFavorites();
@@ -1844,7 +1871,7 @@ const init = async () => {
             strong.textContent = String(total);
             statusEl.append(strong, ` ascent${total === 1 ? '' : 's'}`);
         }
-        resetButton.hidden = !filtersActive;
+        resetButton.setAttribute('aria-disabled', String(!filtersActive && !(revealIgnored && result.ignored.length)));
         resultUtilities.hidden = auxiliaryControls.every(control => control.hidden || !control.textContent);
     };
 

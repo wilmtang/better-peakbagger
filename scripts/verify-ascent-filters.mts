@@ -99,7 +99,7 @@ export async function verifyAscentFilters(
         const grayTable = document.querySelector<HTMLTableElement>('table.gray')!;
         const header = [...grayTable.rows].find(row => row.cells[0]?.tagName === 'TH')!;
         return { bar: box(document.getElementById('pbaf-bar')!), heading: box(document.querySelector('h1')!),
-            filters: [...document.querySelectorAll('.pbaf-chip, .pbaf-month select')].map(box), columns: [...header.cells].map(box),
+            filters: [...document.querySelectorAll('.pbaf-chip, .pbaf-month-grip, .pbaf-month select, .pbaf-reset')].map(box), columns: [...header.cells].map(box),
             table: box(grayTable), following: box(document.getElementById('filter-following')!),
             scrollY: window.scrollY, scrollWidth: document.documentElement.scrollWidth, viewport: window.innerWidth };
     });
@@ -142,7 +142,7 @@ export async function verifyAscentFilters(
         return [...text.getClientRects()].some(rect => rect.right > resetBounds.left && rect.left < resetBounds.right
             && rect.bottom > resetBounds.top && rect.top < resetBounds.bottom);
     });
-    assert.equal(overlap, false, 'the ascent count must not overlap Clear filters');
+    assert.equal(overlap, false, 'the ascent count must not overlap Reset filters');
     await capture(page, `${variant.name}-ascent-filters-month`);
     await month.selectOption({ label: 'All months' });
     await stable(before, 'all months');
@@ -163,9 +163,9 @@ export async function verifyAscentFilters(
             await stable(before, `${key} disabled`);
         }
     }
-    const reset = page.locator('.pbaf-reset');
-    assert.equal(await reset.isVisible(), false, 'inactive reset must be unpainted');
-    assert.equal(await reset.evaluate(button => button.getClientRects().length), 0, 'inactive reset must have no focusable box');
+    const reset = page.getByRole('button', { name: 'Reset filters' });
+    assert.equal(await reset.isVisible(), true);
+    assert.equal(await reset.isDisabled(), true);
     const note = page.locator('.bpb-report-reveal');
     await note.evaluate((button: HTMLElement) => button.focus({ preventScroll: true }));
     for (const pressed of ['true', 'false']) {
@@ -194,9 +194,12 @@ export async function verifyAscentFilters(
     await favoriteChip.evaluate((button: HTMLElement) => button.focus({ preventScroll: true }));
     await page.keyboard.press('Enter');
     await stable(noIgnores, 'favorite enabled without ignores');
+    assert.equal(await reset.isEnabled(), true);
     await reset.evaluate((button: HTMLElement) => button.focus({ preventScroll: true }));
     await page.keyboard.press('Enter');
-    await stable(noIgnores, 'clear filters without ignores');
+    assert.equal(await reset.isDisabled(), true);
+    assert.equal(await reset.evaluate(button => document.activeElement === button), true);
+    await stable(noIgnores, 'reset filters without ignores');
     assert.equal(await page.locator('table.gray').evaluate(grayTable => getComputedStyle(grayTable).tableLayout), 'auto',
         'preserve native content-driven table layout');
     if (variant.zoom > 1) {

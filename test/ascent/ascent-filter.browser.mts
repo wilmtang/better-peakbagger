@@ -62,6 +62,7 @@ const defaultBetaRows = (dom: Dom) => dataRows(dom).filter(row =>
 const dateTexts = (dom: Dom) => dataRows(dom).map(r => r.cells[1]!.textContent.trim());
 const sectionLabels = (dom: Dom) => sectionRows(dom).map(r => r.textContent.trim());
 const monthSelect = (dom: Dom) => bar(dom).querySelector<HTMLSelectElement>('.pbaf-month select');
+const resetButton = (dom: Dom) => bar(dom).querySelector<HTMLButtonElement>('.pbaf-reset');
 const chooseMonth = (dom: Dom, label: string) => {
     const select = monthSelect(dom);
     const option = [...select.options].find(item => item.label === label);
@@ -97,7 +98,13 @@ test('a first visit preserves every host row until the user chooses a filter', a
     assert.equal(visibleRows(dom).length, rows.length);
     assert.ok([...bar(dom).querySelectorAll('.pbaf-chip')]
         .every(control => control.getAttribute('aria-pressed') === 'false'));
-    assert.equal(dom.window.document.querySelector('.pbaf-reset').hidden, true);
+    const reset = resetButton(dom);
+    assert.equal(reset.textContent, 'Reset filters');
+    assert.ok(reset.getBoundingClientRect().height >= 24);
+    assert.equal(reset.getAttribute('aria-disabled'), 'true');
+    const before = dom.window.localStorage.getItem('pbAscentBetaFilter.v1');
+    reset.click();
+    assert.equal(dom.window.localStorage.getItem('pbAscentBetaFilter.v1'), before, 'idle reset makes no writes');
     assert.ok(sectionRows(dom).every(r => r.style.display === ''));
 
     chip(dom, 'Has beta').click();
@@ -128,13 +135,13 @@ test('ascent month ranges use displayed months across years and keep undated row
         chooseMonth(dom, label);
         assert.deepEqual(visibleRows(dom).map(row => row.cells[1]!.textContent), dates.slice(index * 3, index * 3 + 3));
         assert.equal(status(dom), `Showing 3 of ${rows.length} ascents`);
-        assert.equal(bar(dom).querySelector('.pbaf-reset').hidden, false);
+        assert.equal(resetButton(dom).getAttribute('aria-disabled'), 'false');
     }
     chooseMonth(dom, 'February');
     assert.deepEqual(visibleRows(dom).map(row => row.cells[1]!.textContent), [dates[2]]);
     chooseMonth(dom, 'All months');
     assert.equal(visibleRows(dom).length, rows.length);
-    assert.equal(bar(dom).querySelector('.pbaf-reset').hidden, true);
+    assert.equal(resetButton(dom).getAttribute('aria-disabled'), 'true');
 });
 
 test('ascent month combines with GPS and sorting, and full-list recovery preserves the selection', async () => {
@@ -186,7 +193,10 @@ test('personal lists restore the month, locate a moved date column and never app
     });
     assert.equal(monthSelect(missing), null);
     assert.equal(visibleRows(missing).length, dataRows(missing).length);
-    assert.equal(bar(missing).querySelector('.pbaf-reset').hidden, true);
+    assert.equal(resetButton(missing).getAttribute('aria-disabled'), 'true');
+    chip(missing, 'GPS track').click();
+    resetButton(missing).click();
+    assert.equal(JSON.parse(missing.window.localStorage.getItem('pbAscentBetaFilter.v1')!).month, 'dec-feb');
     chip(missing, 'Has beta').dispatchEvent(new missing.window.KeyboardEvent('keydown', { key: 'ArrowLeft', altKey: true }));
     assert.deepEqual(filterKeys(missing), ['fav', 'gps', 'tr', 'beta', 'link']);
     assert.equal(bar(missing).querySelector('.pbaf-order-status').textContent, 'Has beta moved to position 4 of 5.');
@@ -949,18 +959,39 @@ test('the synced Has-beta definition and page-local trip-report threshold visibl
     assert.equal(dom.window.document.querySelector('.pbaf-words input').value, '100');
 });
 
-test('a zero-match trip-report filter collapses sections and Show all restores them', async () => {
+test('reset clears remembered filters across visits without changing sort or filter order', async () => {
+    const key = 'pbAscentBetaFilter.v1';
+    const peakOrder = ['month', 'tr', 'beta', 'gps', 'link', 'fav'];
     const dom = await loadPageWithBar(SMALL, {
         url: SMALL_URL,
-        prepare: page => rememberFilterState(page, { tr: true, minWords: 1_000_000 })
+        prepare: page => rememberFilterState(page, { tr: true, minWords: 1_000_000, month: '3', gps: true, peakOrder })
     });
 
     assert.equal(visibleRows(dom).length, 0);
     assert.equal(status(dom), `Showing 0 of ${dataRows(dom).length} ascents`);
     assert.ok(sectionRows(dom).every(row => row.style.display === 'none'));
-    dom.window.document.querySelector('.pbaf-reset').click();
+    sortControl(dom).click();
+    const sorted = dateTexts(dom);
+    const reset = resetButton(dom);
+    assert.equal(reset.getAttribute('aria-disabled'), 'false');
+    reset.focus();
+    reset.click();
+    assert.equal(dom.window.document.activeElement, reset);
+    assert.equal(reset.getAttribute('aria-disabled'), 'true');
+    assert.equal(monthSelect(dom).value, '');
+    assert.equal(bar(dom).querySelector('.pbaf-words input').value, '1');
+    assert.deepEqual(dateTexts(dom), sorted);
+    assert.deepEqual(filterKeys(dom), peakOrder);
     assert.equal(visibleRows(dom).length, dataRows(dom).length);
     assert.ok(sectionRows(dom).every(row => row.style.display === ''));
+    const saved = dom.window.localStorage.getItem(key)!;
+    assert.equal(JSON.parse(saved).minWords, 1);
+    const next = await loadPageWithBar(SMALL, {
+        url: SMALL_URL, prepare: page => page.window.localStorage.setItem(key, saved),
+    });
+    assert.deepEqual(filterKeys(next), peakOrder);
+    assert.equal(visibleRows(next).length, dataRows(next).length);
+    assert.equal(resetButton(next).getAttribute('aria-disabled'), 'true');
 });
 
 test('"has beta" definition comes from settings (GPS-only)', async () => {
@@ -1321,7 +1352,7 @@ test('personal ascent lists ignore remembered climber filters across visits and 
     assert.equal(visibleRows(personal).length, total,
         'a climber filter with no control on My Ascents must not hide any rows');
     assert.equal(status(personal), `${total} ascents`);
-    assert.equal(bar(personal).querySelector('.pbaf-reset').hidden, true);
+    assert.equal(resetButton(personal).getAttribute('aria-disabled'), 'true');
     assert.equal(saved(personal).fav, true, 'visiting My Ascents preserves the peak-list preference');
 
     // This legacy personal-list fixture has no GPS column. An explicit GPS
@@ -1341,10 +1372,10 @@ test('personal ascent lists ignore remembered climber filters across visits and 
         ...personalOptions, prepare: carryState(personal),
     });
     assert.equal(visibleRows(reloaded).length, reports, 'reload preserves the visible trip-report filter');
-    chip(reloaded, 'Trip report').click();
+    resetButton(reloaded).click();
     assert.equal(visibleRows(reloaded).length, total);
     assert.equal(status(reloaded), `${total} ascents`);
-    assert.equal(bar(reloaded).querySelector('.pbaf-reset').hidden, true);
+    assert.equal(resetButton(reloaded).getAttribute('aria-disabled'), 'true');
     assert.equal(saved(reloaded).fav, true, 'personal chip changes preserve the peak-list preference');
 
     const returned = await open(SMALL, { ...peakOptions, prepare: carryState(reloaded) });
@@ -1716,6 +1747,27 @@ test('compact PeakAscents ignores authors while preserving its beta guidance', a
     dom.window.close();
 });
 
+test('a compact list without dates can reset a reveal without clearing the remembered month', async () => {
+    const dom = await loadPageWithBar('ascent-ignored-compact.html', {
+        url: SMALL_URL, fixtures: PAGE_FIXTURES, local: { bpbIgnoredClimbers: ignoredStore([38769]) },
+        prepare: page => {
+            rememberFilterState(page, { month: '9' });
+            table(page).rows[0]!.cells[1]!.textContent = 'Year';
+        },
+    });
+    assert.equal(monthSelect(dom), null);
+    assert.equal(resetButton(dom).getAttribute('aria-disabled'), 'true');
+    utility(dom, 'Show ignored').click();
+    assert.equal(resetButton(dom).getAttribute('aria-disabled'), 'false');
+    resetButton(dom).click();
+    assert.deepEqual(visibleRows(dom).map(rowCid), [900003]);
+    assert.equal(JSON.parse(dom.window.localStorage.getItem('pbAscentBetaFilter.v1')!).month, '9');
+    utility(dom, 'Show ignored').click();
+    await dom.chrome.storage.local.set({ bpbIgnoredClimbers: { ...ignoredStore([]), revision: 2 } });
+    await waitFor(dom, () => resetButton(dom).getAttribute('aria-disabled') === 'true');
+    assert.equal(visibleRows(dom).length, 2);
+});
+
 test('changing the month ends a full-list override but respects an explicit Show ignored', async () => {
     const dom = await loadPageWithBar(SMALL, { url: SMALL_URL,
         local: { bpbIgnoredClimbers: ignoredStore([customCids[0]!]) } });
@@ -1758,6 +1810,17 @@ test('compact month filtering respects ignored climbers without applying or clea
     const saved = JSON.parse(dom.window.localStorage.getItem('pbAscentBetaFilter.v1')!);
     assert.equal(saved.gps, true);
     assert.equal(saved.minWords, 120);
+    chooseMonth(dom, 'Sep–Nov');
+    assert.equal(resetButton(dom).getAttribute('aria-disabled'), 'false');
+    resetButton(dom).click();
+    assert.equal(monthSelect(dom).value, '');
+    assert.deepEqual(visibleRows(dom).map(rowCid), [900003]);
+    assert.equal(resetButton(dom).getAttribute('aria-disabled'), 'true');
+    const resetState = JSON.parse(dom.window.localStorage.getItem('pbAscentBetaFilter.v1')!);
+    assert.equal(resetState.month, '');
+    assert.equal(resetState.gps, true);
+    assert.equal(resetState.minWords, 120);
+    assert.equal(bar(dom).getBoundingClientRect().height, height);
 });
 
 test('choosing custom favorites while the Buddy account is unavailable updates the current list', async t => {

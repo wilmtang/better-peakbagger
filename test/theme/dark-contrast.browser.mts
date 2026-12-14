@@ -145,7 +145,8 @@ const PAIRS: [string, string, string, number][] = [
     ['filter status',        barFg('.pbaf-status'),                         barBg('#pbaf-bar'),                            NORMAL],
     ['filter status bold',   barFg('.pbaf-status b'),                       barBg('#pbaf-bar'),                            NORMAL],
     ['filter reset',         barFg('.pbaf-reset'),                          barBg('#pbaf-bar'),                            NORMAL],
-    ['filter reset hover',   barFg('.pbaf-reset:hover'),                    barBg('#pbaf-bar'),                            NORMAL],
+    ['filter reset hover',   barFg('.pbaf-reset:hover'),                    barBg('.pbaf-reset:hover'),                    NORMAL],
+    ['filter reset idle',    barFg('.pbaf-reset[aria-disabled="true"]'),    barBg('#pbaf-bar'),                            NORMAL],
     ['filter note',          barFg('.pbaf-note'),                           barBg('#pbaf-bar'),                            NORMAL],
     ['filter note link',     barFg('#pbaf-bar .pbaf-note a'),               barBg('#pbaf-bar'),                            NORMAL],
     // Every column control, not just the date one: the others used to fall
