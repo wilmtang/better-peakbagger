@@ -102,6 +102,7 @@ try {
             mapsPlaceholder.invalidateSize();
             picker.add(new Option('ArcGIS Gray Canvas', 'L_XX', true, true));
             picker.add(new Option('Topographic (OpenTopoMap)', 'L_OT'));
+            picker.add(new Option('Regional map', 'L_RO'));
         }
         document.getElementById('selmap').onchange=event=>{window.nativeChanges++;window.nativeSelections.push(event.target.value);};
         window.nativeTiles=L.tileLayer('/vector-native/{z}/{x}/{y}.png').addTo(mapsPlaceholder);
@@ -811,7 +812,7 @@ try {
         assert.deepEqual(errors, []);
         return { verification: liveMode ? 'terrain-vector-live' : 'terrain-vector', provider: basemap.provider, cases, renderer, browser: context.browser()!.version(), hidden: true, realExtension: !firefoxMode, instrumentedMapOnly: true };
     };
-    const verifyAscentMemory = async () => {
+    const verifyBasemapMemory = async () => {
         const options = await context.newPage();
         const stub = makeChromeStub();
         if (firefoxMode) {
@@ -931,6 +932,55 @@ try {
         await choose(embedded, 'M');
         await visible(embedded, basemap.code);
         await remembered(true);
+        if (!firefoxMode) {
+            // Use the actual extension page and worker so this also checks
+            // sender restrictions, the device record and reload persistence.
+            const standalone = await context.newPage();
+            const load = standalone.getByRole('button', { name: 'Load map' });
+            const picker = standalone.getByRole('combobox', { name: 'Base map' });
+            const active = () => standalone.locator('#bpb-map-viewport[data-basemap]').getAttribute('data-basemap');
+            await standalone.route(/^https:\/\/(services\.arcgisonline\.com|a\.tile\.opentopomap\.org)\//, route =>
+                route.fulfill({ contentType: 'image/png', body: pngTile, headers: { 'access-control-allow-origin': '*' } }));
+            await standalone.goto(new URL('/map/peak-map.html', options.url()).href);
+            await standalone.getByRole('status').filter({ hasText: 'Maptoolkit and Mapterhorn' }).waitFor();
+            await load.click();
+            assert.equal(await active(), basemap.code, 'the ascent choice carries over to the standalone map');
+            await picker.press('o');
+            await standalone.locator('#bpb-map-viewport[data-basemap=L_OT]').waitFor();
+            await remembered(false);
+            await standalone.reload();
+            await load.click();
+            assert.equal(await active(), 'L_OT');
+            await picker.press('m');
+            assert.equal(await picker.inputValue(), basemap.code);
+            await standalone.locator(`#bpb-map-viewport[data-basemap="${basemap.code}"]`).waitFor();
+            await standalone.getByRole('link', { name: '© Maptoolkit' }).waitFor();
+            await remembered(true);
+            const styles = () => requests.filter(url => url === basemap.styleUrl).length;
+            const before = styles();
+            await standalone.reload();
+            await standalone.getByRole('status').filter({ hasText: 'Maptoolkit and Mapterhorn' }).waitFor();
+            assert.equal(styles(), before, 'no vector traffic before Load map');
+            await load.click();
+            assert.equal(await active(), basemap.code, 'standalone map reopens on Maptoolkit');
+            embedded = await ascent(true);
+            await visible(embedded, basemap.code);
+            await choose(embedded, 'R');
+            await visible(embedded, 'L_RO');
+            await remembered(false);
+            await standalone.bringToFront();
+            await standalone.reload();
+            await load.click();
+            assert.equal(await active(), basemap.code, 'a regional choice preserves the last compatible layer');
+            await picker.press('o');
+            await standalone.locator('#bpb-map-viewport[data-basemap=L_OT]').waitFor();
+            await standalone.reload();
+            await load.click();
+            assert.equal(await active(), 'L_OT', 'standalone remembers a subsequent raster');
+            await standalone.close();
+            embedded = await ascent(true);
+            await visible(embedded, 'L_OT');
+        }
         await configure(false);
         await remembered(false);
         embedded = await ascent(true);
@@ -941,11 +991,15 @@ try {
         await remembered(false);
         embedded = await ascent(true);
         await visible(embedded, 'L_XX');
+        await choose(embedded, 'R');
+        await visible(embedded, 'L_RO');
+        embedded = await ascent(true);
+        assert.deepEqual((await visible(embedded, 'L_RO')).changes, ['L_RO']);
         await options.close();
         assert.deepEqual(errors, []);
-        return 6;
+        return firefoxMode ? 7 : 9;
     };
-    if (args.includes('--memory-only')) summary = { verification: 'ascent-basemap-memory', cases: await verifyAscentMemory(), renderer,
+    if (args.includes('--memory-only')) summary = { verification: 'basemap-memory', cases: await verifyBasemapMemory(), renderer,
         browser: context.browser()!.version(), hidden: true, realExtension: !firefoxMode };
     else if (terrainMode) summary = await verifyTerrain();
     else if (args.includes('--layout-only')) summary = { verification: 'vector-picker-layout', cases: await verifyPickerLayouts(), renderer, browser: context.browser()!.version(), hidden: true };
@@ -1115,7 +1169,7 @@ try {
         const cameraCases = await verifyCameraAlignment();
         const recoveryCases = await verifyProviderRecovery();
         const cooldownCases = await verifyProviderCooldown();
-        const memoryCases = await verifyAscentMemory();
+        const memoryCases = await verifyBasemapMemory();
         assert.deepEqual(errors, []);
         summary = { verification: '2d-vector-map', hidden: true, browser: context.browser()!.version(), renderer, provider: basemap.provider,
             cases: cases + (firefoxMode ? 4 : 5) + cameraCases + recoveryCases + cooldownCases + memoryCases, viewports: '1280/375 × 800, light/dark, 200% CSS zoom', realExtension: !firefoxMode,

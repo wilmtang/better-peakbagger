@@ -663,8 +663,12 @@ uses the selected coordinates and provider-model elevation. Sun & Moon
 calculates locally. Existing weather key and SNOTEL catalog policies apply.
 
 Map center, zoom, coordinate input, selection, disclosure and results live in
-the tab. Overlay opacity, land types and a remembered compatible Esri basemap
-use their existing settings. A side-panel width you choose stays in this
+the tab. Overlay opacity and land types use their existing settings. With
+**Remember map layer** on, the standalone map shares your last compatible
+basemap with ascent maps. If you choose an ascent-only layer, the previous
+compatible choice stays in this browser profile for the standalone map.
+The standalone map still waits for **Load map** before loading imagery.
+A side-panel width you choose stays in this
 device's local settings record and is never synced or exported.
 Before you choose a place, the map may start near a summit picked from your
 device's time zone, and otherwise starts at Mount Rainier. The browser reports
@@ -801,7 +805,7 @@ immediate, and is cleared on deselection or when the camera moved off it. At mos
 
 **Maptoolkit Hiking (BPB experiment)** is an optional basemap in both 2D and 3D.
 If **Remember map layer** is on when you choose Maptoolkit on a 2D ascent
-map, the extension remembers a successful choice in this browser profile.
+map or the standalone peak map, the extension remembers a successful choice in this browser profile.
 Opening or refreshing an ascent then loads Maptoolkit automatically.
 This preference stays out of sync and settings backups. Select a native
 basemap or turn off **Remember map layer** to stop automatic loading.
@@ -985,7 +989,7 @@ backup or sync may later transfer the imported change.
 | Mapterhorn | DEM tiles after 3D activation, including an interaction-triggered pre-request when 3D is enabled; elevation shading when Maptoolkit Hiking is selected in 2D; or a bounded elevation lookup after an explicit map right-click, independently of 3D/weather settings. No credentials or referrer. |
 | Selected map provider | Selected compatible raster-provider tiles in 3D. |
 | OpenTopoMap | Viewed-area tiles only while OpenTopoMap is selected on the standalone map or in 3D. No cookies or referrer; the extension's `Origin` is visible. |
-| Maptoolkit | Style, vector/raster tile, glyph and sprite requests only when Maptoolkit Hiking is selected in 2D or 3D. No cookies, referrers, source GPX or Peakbagger identity. |
+| Maptoolkit | Style, vector/raster tile, glyph and sprite requests when Maptoolkit Hiking is selected or restored in 2D or 3D. No cookies, referrers, source GPX or Peakbagger identity. |
 | NOAA NOHRSC | Viewed-area snow tiles when enabled, public analysis time and legend; an explicitly right-clicked point for visible snow-depth readings. No credentials or referrers. |
 | USGS 3DEP / PAD-US | Viewed-area tile bounds when enabled; an explicitly right-clicked point for visible slope/land readings. No credentials or referrers. |
 | ParcelMap BC / Alberta Environment and Protected Areas | Viewed-area tile bounds when public lands is enabled in supported Canadian areas. BC images require explicit optional host access and pass transiently through the extension worker. Alberta returns only geometry, object IDs and ownership classes; explicit right-click point queries request ownership class only. No credentials or referrers; no extension-managed persistent parcel cache. |

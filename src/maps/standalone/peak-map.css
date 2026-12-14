@@ -85,6 +85,10 @@ html[data-bpb-theme='dark'] .map-viewport { --map-ground: #354b3e; }
     display: grid; gap: 12px; box-shadow: 0 3px 14px #14281c1a;
 }
 .map-start-card p { color: var(--sub); }
+/* Reserve the provider line at the current text size while settings load. */
+.map-start-source { display: grid; }
+.map-start-source > span { grid-area: 1 / 1; }
+.map-start-source > [aria-hidden] { visibility: hidden; }
 .map-start-card button { justify-self: start; min-block-size: 44px; }
 /* Reserved for the button and one status line, so no location change resizes the card. */
 .map-start-location { display: grid; gap: 12px; align-content: start; min-block-size: calc(44px + 12px + 1lh); }

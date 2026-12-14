@@ -32,7 +32,7 @@ interface RendererOptions {
     onCamera: (camera: PeakMapCamera) => void;
     onZoomBelowPeaks: () => void;
     onStatus: (status: BasemapStatus) => void;
-    onBasemap: (choice: PeakBasemap, selectedByUser: boolean) => void;
+    onBasemap: (choice: PeakBasemap, chosenAt: number | null) => void;
     onTerrain: (mode: TerrainMode, retryAt: number) => void;
     onBearing: (bearing: number) => void;
     onContext: (point: InspectionPoint, invoker: HTMLElement) => void;

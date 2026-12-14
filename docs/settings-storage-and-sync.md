@@ -14,8 +14,8 @@ records the schema 7 private parameter transfer and validation audit.
 
 - **71 portable preferences** live in `storage.sync.bpbSettings`, travel in
   settings JSON files, and can be backed up to GitHub's `settings.json`.
-- **Twelve device settings** live in `storage.local.bpbDeviceSettings`. Map size,
-  terrain cache budget, the Maptoolkit ascent choice, GitHub transfer choices and automatic Instagram loading stay on this installation.
+- **Thirteen device settings** live in `storage.local.bpbDeviceSettings`. Map size,
+  terrain cache budget, the Maptoolkit choice, standalone basemap fallback, GitHub transfer choices and automatic Instagram loading stay on this installation.
   Settings files and GitHub restores cannot enable them on another device.
 - **Weather, overlay and photo-tool preferences now travel with settings.**
   Their legacy local values migrate only when no synced choice exists.
@@ -54,7 +54,7 @@ computer. “Settings file” means **Export settings**, not a complete profile 
 | Data | Storage | Browser sync | Settings file | GitHub / separate file |
 | --- | --- | --- | --- | --- |
 | 71 portable preferences | `storage.sync.bpbSettings` | Eligible | Yes | `settings.json`: push and explicit restore |
-| Twelve device settings | `storage.local.bpbDeviceSettings` | No | No | No |
+| Thirteen device settings | `storage.local.bpbDeviceSettings` | No | No | No |
 | Custom map sources and opacity | `storage.local.bpbCustomMapOverlaysV1`, `bpbCustomMapOverlayPreferencesV1` | No | Yes, `customLayers` | `settings.json`: push and explicit restore |
 | Private map definitions and query parameters | IndexedDB `bpb-private-map-sources-v1` (`records`) | No | Yes, `privateCustomLayers` by default | Excluded from GitHub settings backup (restores require local reconnection) |
 | ImgBB API key | `storage.local.bpbImgbbAuth`, with non-secret `bpbImgbbKeyed` flag | No | Credential opt-in only (flag is not transferred) | Never in GitHub settings backup |
@@ -120,7 +120,7 @@ that project's separate transfer.
 
 ## Device settings and other local preferences
 
-The versioned device record contains these twelve schema-owned values:
+The versioned device record contains these thirteen schema-owned values:
 
 | Group | Exact keys | Policy |
 | --- | --- | --- |
@@ -129,7 +129,7 @@ The versioned device record contains these twelve schema-owned values:
 | Standalone map panel width (1) | `peakMapPanelWidth` | Retain per-device layout; `null` follows the window; never transferred |
 | Ascent/report GitHub backup (3) | `enableGithubBackup`, `autoGithubBackup`, `removeGithubBackupOnDelete` | Default off; `autoGithubBackup` follows `enableGithubBackup`; disabling backup clears deletion mirroring |
 | Companion automatic backup settings (3) | `autoSettingsBackup`, `autoPhotoLibraryBackup`, legacy `autoFavoritesBackup` | Settings and photo backup default off. The old favorites value seeds local sync consent once |
-| Ascent basemap (1) | `rememberedAscentMaptoolkit` | Only a successful local choice with layer memory enabled can restore Maptoolkit automatically. The native layer ID remains portable. |
+| Basemaps (2) | `rememberedAscentMaptoolkit`, `peakMapLayerFallback` | A successful Maptoolkit choice on either map can restore it on ascent maps in this profile. The standalone map retains its last compatible choice when a different ascent-only map is saved. The native layer ID remains portable. |
 | Instagram loading (1) | `loadInstagramAutomatically` | Default off; only this device may opt into provider contact without a per-post click |
 
 Other local state has separate owners and does not belong in a settings file:

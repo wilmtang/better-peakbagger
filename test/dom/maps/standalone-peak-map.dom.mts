@@ -27,6 +27,7 @@ declare global {
             permission(state: PermissionState): void;
         };
         bpbReleaseMapFrames(): void;
+        bpbReleaseMapSettings(): void;
         bpbLandFixture(action: 'permission' | 'tile'): Promise<unknown>;
     }
 }
@@ -1035,6 +1036,11 @@ const graphicsActions = (narrow: boolean): DomCase => ({
         assert.equal(await load.getAttribute('aria-disabled'), 'true');
         assert.equal(await load.evaluate(node => node === document.activeElement), true);
         const pending = await layout(load);
+        await page.evaluate(async () => {
+            const { bpbSettings } = await chrome.storage.sync.get('bpbSettings') as { bpbSettings: object };
+            await chrome.storage.sync.set({ bpbSettings: { ...bpbSettings, rememberMapLayer: true, mapLastLayer: 'L_OT' } });
+        });
+        await page.getByRole('status').filter({ hasText: 'Map from Esri.' }).waitFor();
         await screenshot('pending');
         await load.press('Enter');
         assert.equal(await canvas.count(), 1, 'initial activation can only create one map');
@@ -1233,6 +1239,53 @@ const visibleSearchOptions: DomCase = {
 const outdoorSearchCases = [coldPlaceSearch, visibleSearchOptions, compactSearch, onlinePlaceSearch('desktop'), onlinePlaceSearch('narrow'),
     onlinePlaceSearch('enlarged'), ...placeServiceCases];
 
+const delayedMapSettings = (narrow: boolean): DomCase => ({
+    name: 'saved basemap disclosure waits for preferences before Load map' + (narrow ? ' at 200% text' : ''),
+    viewport: narrow ? { width: 390, height: 790 } : { width: 1280, height: 800 },
+    stub: {
+        settings: { rememberMapLayer: true, mapLastLayer: 'L_AI', theme: narrow ? 'dark' : 'light' },
+        local: { bpbDeviceSettings: { schemaVersion: 1, settings: { rememberedAscentMaptoolkit: true } } },
+    },
+    async run(context) {
+        const { page } = context;
+        await prepare(context);
+        await page.addInitScript(() => {
+            document.addEventListener('readystatechange', () => {
+                const local = chrome.storage.local, get = local.get.bind(local);
+                const held = new Promise<void>(resolve => { window.bpbReleaseMapSettings = resolve; });
+                local.get = (async (...args: Parameters<typeof get>) => { await held; return get(...args); }) as typeof get;
+            }, { once: true });
+        });
+        await context.open('/dist/map/peak-map.html');
+        const load = page.getByRole('button', { name: 'Load map' });
+        if (narrow) await page.evaluate(() => { document.documentElement.style.fontSize = '200%'; });
+        await load.focus();
+        const layout = () => load.evaluate(button => {
+            const card = button.closest('.map-start-card')!;
+            return [button, card, card.querySelector('h2')!].map(el => {
+                const r = el.getBoundingClientRect();
+                return [r.x, r.y, r.width, r.height];
+            }).concat([[scrollY, card.parentElement!.scrollTop]]);
+        });
+        const before = await layout();
+        const screenshot = async (phase: string) => {
+            const directory = process.env.BPB_VERIFY_ARTIFACTS;
+            if (directory) await page.screenshot({ path: join(directory, `${context.engine}-saved-${narrow ? 'narrow' : 'desktop'}-${phase}.png`) });
+        };
+        await screenshot('pending');
+        await load.press('Enter');
+        await afterRender(page);
+        assert.equal(await page.locator('canvas.maplibregl-canvas').count(), 0, 'no default map before the saved choice is known');
+        assert.equal(await load.getAttribute('aria-disabled'), 'true');
+        await page.evaluate(() => window.bpbReleaseMapSettings());
+        await page.getByRole('status').filter({ hasText: 'Maptoolkit and Mapterhorn' }).waitFor();
+        assert.equal(await load.getAttribute('aria-disabled'), 'false');
+        assert.equal(await load.evaluate(node => node === document.activeElement), true);
+        assert.deepEqual(await layout(), before);
+        await screenshot('ready');
+    },
+});
+
 const reselectUnavailableMap = (limited: boolean): DomCase => ({
     name: 'reselecting the previous basemap respects ' + (limited ? 'its provider cooldown' : 'missing coverage'),
     viewport: { width: 1280, height: 800 },
@@ -1274,7 +1327,7 @@ const reselectUnavailableMap = (limited: boolean): DomCase => ({
 
 export const standaloneGpuSuite = defineDomSuite({
     name: 'standalone peak map GPU',
-    cases: atDefaultStart([pointForecast(false), graphicsActions(false), graphicsActions(true), locateOnHardware, webGlDenial, liveSupplement(false), liveSupplement(true), liveSupplement(true, true), ...outdoorSearchCases, {
+    cases: atDefaultStart([delayedMapSettings(false), delayedMapSettings(true), pointForecast(false), graphicsActions(false), graphicsActions(true), locateOnHardware, webGlDenial, liveSupplement(false), liveSupplement(true), liveSupplement(true, true), ...outdoorSearchCases, {
         name: 'native overlay choices, exact search inspections and coverage reset',
         viewport: { width: 1280, height: 800 },
         stub: { settings: { rememberMapLayer: true, mapLastLayer: 'L_XX' } },
@@ -1689,9 +1742,9 @@ export const standaloneGpuSuite = defineDomSuite({
                 return async () => { release(); await queue; return choices; };
             });
             const picker = page.getByRole('combobox', { name: 'Base map' });
-            await picker.selectOption('L_AI');
+            await picker.press('e');
             await page.locator('#bpb-map-viewport[data-basemap=L_AI]').waitFor();
-            await picker.selectOption('L_AG');
+            await picker.press('e');
             await topo.waitFor();
             const choices = await saves.evaluate(finish => finish());
             assert.equal(await rememberedBasemap(page), 'L_AG', 'the saved default should match the last successful pick');
@@ -1816,7 +1869,7 @@ export const standaloneGpuSuite = defineDomSuite({
             const previous = page.locator('#bpb-map-viewport[data-basemap=L_AG]');
             await previous.waitFor();
             const picker = page.getByRole('combobox', { name: 'Base map' });
-            await picker.selectOption('L_AI');
+            await picker.press('e');
             await page.getByText('Esri Satellite unavailable.').waitFor({ timeout: 18000 });
             assert.equal(await previous.count(), 1);
             assert.equal(await rememberedBasemap(page), 'L_AG', 'a failed choice does not become the default');
@@ -2112,7 +2165,7 @@ export const standaloneGpuSuite = defineDomSuite({
             const saved = () => page.evaluate(() => ((globalThis as unknown as { __bpbDomTier: { messages: { type?: string; patch?: Record<string, unknown> }[] } })
                 .__bpbDomTier.messages.filter(message => message.type === 'SETTINGS_PATCH' && 'mapLastLayer' in (message.patch ?? {}))
                 .map(message => message.patch!.mapLastLayer)));
-            await picker.selectOption('L_OT');
+            await picker.press('o');
             await page.locator('#bpb-map-viewport[data-basemap=L_OT]').waitFor();
             await page.getByRole('link', { name: '© OpenTopoMap' }).waitFor();
             await page.getByRole('link', { name: '© OpenStreetMap contributors' }).waitFor();

@@ -8,8 +8,12 @@ Choose Esri Topographic, Esri Satellite, OpenTopoMap or Maptoolkit
 Hiking at the upper right. Zoom to 11 to see bundled peaks and any additional live
 summits from Peakbagger. [Summit sources and catalog updates](standalone-peak-markers.md)
 
-With basemap memory enabled, a successful picker choice or its retry updates
-the saved default for supported native layers. Returning to the page or
+With **Remember map layer** on, the standalone and ascent maps share the
+last compatible basemap. All four standalone choices count once the map
+draws, including after a successful retry. If you choose an ascent-only
+layer, the standalone map keeps your previous compatible choice on this
+device. **Load map** shows the provider before any map requests begin.
+Returning to the page or
 rebuilding graphics restores the tab's imagery without changing the default.
 If the provider is busy, **Retry map** waits for its cooldown.
 
@@ -36,11 +40,14 @@ provider activation, permissions and retained preferences.
 ## Vector basemap in 2D
 
 With **Remember map layer** on, choosing Maptoolkit Hiking on an ascent
-saves it on this device once the map draws. Opening or refreshing an ascent
+or the standalone peak map saves it on this device once the map draws.
+Opening or refreshing an ascent
 then loads Maptoolkit and Mapterhorn for that map area. A failed first load
 leaves the previous choice in place. A successful **Retry** saves the choice.
-Choose a native basemap to switch back, or turn off the setting to forget
-both choices. Other open maps keep their current view.
+Choose another shared basemap to switch both back, or turn off the setting
+to forget all saved choices. Other open maps keep their current view.
+USA Topo Maps and regional layers restore only on ascents where Peakbagger
+offers them. Gray Canvas remains excluded from saved layers.
 
 **Maptoolkit Hiking (BPB experiment)** is available in the native basemap
 picker. It uses Maptoolkit's keyless Hiking style, including
@@ -71,8 +78,8 @@ The current native basemap remains visible while the vector map loads. Once
 usable cartography is painted, its raster layers are removed while remaining
 vector tiles continue loading; switching back restores them. Failure restores
 the previous native selection and offers
-**Retry**. Selecting another basemap cancels a pending load. Outside ascent
-maps, the vector choice lasts only for the current map. Back/forward-cache
+**Retry**. Selecting another basemap cancels a pending load. On other
+embedded maps, the vector choice lasts only for the current map. Back/forward-cache
 suspension clears the active renderer without automatically restarting it. Deselection
 clears provider sources and aborts requests. Up to one initialized renderer per
 provider may remain parked for 60 seconds, retaining only renderer/worker setup

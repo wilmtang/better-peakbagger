@@ -6,6 +6,7 @@ import assert from 'node:assert/strict';
 import { createSettingsStore, STORAGE_KEY, DEVICE_STORAGE_KEY, type SettingsStorageArea, type SettingsStorageListener } from '../../src/settings/settings.ts';
 import { settingsSchema as Schema } from '../../src/settings/settings-schema.ts';
 import { settingsTransfer as Transfer } from '../../src/settings/settings-transfer.ts';
+import { MAPTOOLKIT_BASEMAP } from '../../src/maps/vector-basemap.ts';
 
 type Values = Record<string, unknown>;
 const makeArea = (initial: Values = {}) => {
@@ -46,6 +47,35 @@ test('restoring Maptoolkit requires a local choice and cannot be enabled by sync
     const enabled = await store.applyPatch({ rememberMapLayer: true });
     assert.equal(enabled.rememberedAscentMaptoolkit, false, 'a late vector paint after opt-out is ignored');
     assert.equal(enabled.mapLastLayer, '', 'a late native choice after opt-out is ignored');
+    const late = await store.applyPatch({ rememberedAscentMaptoolkit: true }, { mapChoiceAt: 1 });
+    assert.equal(late.rememberedAscentMaptoolkit, false, 'a pick before opt-in cannot authorize a later automatic load');
+});
+
+test('shared basemaps survive regional choices without exporting the standalone fallback', async () => {
+    const toolkit = MAPTOOLKIT_BASEMAP.code;
+    const area = makeArea({ bpbSettings: { rememberMapLayer: true, mapLastLayer: 'L_CT', peakMapLayerFallback: toolkit } });
+    const localArea = makeArea({ bpbGithubAuth: { token: 'existing', repo: { name: 'backup' } } });
+    const store = createSettingsStore({ area, localArea });
+    assert.equal(Schema.peakMapLayer(await store.migrate()), '', 'no local choice can come from a legacy sync record');
+    const pick = async (id: string) => store.applyPatch(id === toolkit ? { rememberedAscentMaptoolkit: true } : { mapLastLayer: id });
+    for (const shared of [toolkit, 'L_AI', 'L_OT', 'L_AG']) {
+        assert.equal(Schema.peakMapLayer(await pick(shared)), shared);
+        for (const native of ['L_RO', 'L_CT', 'L_AU']) {
+            const saved = await pick(native);
+            assert.equal(saved.mapLastLayer, native);
+            assert.equal(saved.rememberedAscentMaptoolkit, false);
+            const reopened = await createSettingsStore({ area, localArea }).requireCurrent();
+            assert.equal(Schema.peakMapLayer(reopened), shared);
+            assert.equal(Object.hasOwn(Transfer.buildPayload(saved).settings, 'peakMapLayerFallback'), false);
+            assert.equal(Object.hasOwn(record(area, STORAGE_KEY)!, 'peakMapLayerFallback'), false);
+        }
+    }
+    await pick(toolkit);
+    await pick('L_RO');
+    await store.applyPatch({ rememberMapLayer: false });
+    const reset = await store.applyPatch({ rememberMapLayer: true });
+    assert.equal(reset.mapLastLayer, '');
+    assert.equal(Schema.peakMapLayer(reset), '');
 });
 
 test('migrated SNOTEL opt-outs persist independently through later weather changes', async () => {

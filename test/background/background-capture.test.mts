@@ -1758,13 +1758,17 @@ test('a slow Maptoolkit paint cannot undo a newer native choice in another tab',
     assert.equal(newer.settings.rememberedAscentMaptoolkit, true);
 });
 
-test('the top-level standalone map can change its four map preferences', async () => {
+test('the top-level standalone map can remember only its own catalog choices', async () => {
     const harness = createHarness({ settings: { enable3dMap: false, units: 'imperial', rememberMapLayer: true } });
     const map = { url: 'chrome-extension://test-extension/map/peak-map.html', tab: { id: 8 }, frameId: 0 };
     const patch = (value: Values) => ({ type: 'SETTINGS_PATCH', patch: value });
     for (const [request, sender] of [
         [patch({ enable3dMap: true, units: 'metric' }), map],
-        [patch({ rememberedAscentMaptoolkit: true }), map],
+        [patch({ rememberedAscentMaptoolkit: false }), map],
+        [patch({ mapLastLayer: 'L_CT' }), map],
+        [patch({ peakMapLayerFallback: 'L_AI' }), map],
+        [patch({ rememberMapLayer: true }), map],
+        [patch({ rememberedAscentMaptoolkit: true }), { ...map, frameId: 1 }],
         [patch({ enable3dMap: true }), { ...map, frameId: 1 }],
         [patch({ enable3dMap: true }), { ...map, url: map.url + '.other' }],
     ] as const) {
@@ -1777,6 +1781,8 @@ test('the top-level standalone map can change its four map preferences', async (
     assert.equal(harness.syncValues.bpbSettings.mapLastLayer, 'L_AI');
     assert.equal((harness.syncValues.bpbSettings.bpbMapOverlayOpacityV1 as Values).slope, 58);
     assert.equal(harness.syncValues.bpbSettings.units, 'imperial');
+    assert.equal((await harness.send(patch({ rememberedAscentMaptoolkit: true }), map)).settings.rememberedAscentMaptoolkit, true);
+    assert.equal(Object.hasOwn(harness.syncValues.bpbSettings, 'rememberedAscentMaptoolkit'), false);
     // The panel width describes this screen, so it stays on this device.
     assert.equal((await harness.send(patch({ peakMapPanelWidth: 512 }), map)).ok, true);
     assert.equal(((harness.localValues.bpbDeviceSettings as Values).settings as Values).peakMapPanelWidth, 512);

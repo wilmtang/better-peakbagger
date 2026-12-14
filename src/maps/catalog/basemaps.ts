@@ -23,9 +23,8 @@ interface Common {
     readonly credits: readonly Credit[];
     readonly license?: License;
     readonly surfaces: readonly Surface[];
-    // Only supported native codes can become the portable mapLastLayer.
-    // The ascent picker keeps its Maptoolkit choice on this device.
-    readonly remember: 'native' | 'none';
+    // Native codes are portable. Each picker remembers Maptoolkit locally.
+    readonly remember: 'native' | 'device';
 }
 export interface RasterBasemap extends Common {
     readonly kind: 'raster';
@@ -83,12 +82,12 @@ export const BASEMAPS: readonly CatalogBasemap[] = Object.freeze([
         credits: [{ text: 'OpenStreetMap', href: 'https://www.openstreetmap.org/copyright', copyright: true }, { text: 'contributors' }],
         surfaces: ['drape'], remember: 'native', tiles: 'https://tile.openstreetmap.org/{z}/{x}/{y}.png', minzoom: 0, maxzoom: same(18), lod: 'standard' }),
     raster({ id: 'L_AU', name: 'USA Topo Maps', provider: 'Esri',
-        credits: esri('© 2013 National Geographic Society, i-cubed'), surfaces: ['drape'], remember: 'none',
+        credits: esri('© 2013 National Geographic Society, i-cubed'), surfaces: ['drape'], remember: 'native',
         tiles: 'https://services.arcgisonline.com/ArcGIS/rest/services/USA_Topo_Maps/MapServer/tile/{z}/{y}/{x}.png', minzoom: 0, maxzoom: same(15), lod: 'standard' }),
     Object.freeze({ kind: 'vector', id: MAPTOOLKIT_BASEMAP.code, name: MAPTOOLKIT_BASEMAP.name, provider: 'Maptoolkit and Mapterhorn',
         credits: [{ text: 'Maptoolkit', href: 'https://www.maptoolkit.com/copyright/', copyright: true },
             { text: 'OpenStreetMap', href: 'https://www.openstreetmap.org/copyright', copyright: true }],
-        surfaces: ['standalone'], remember: 'none', vector: MAPTOOLKIT_BASEMAP } satisfies VectorCatalogBasemap),
+        surfaces: ['standalone'], remember: 'device', vector: MAPTOOLKIT_BASEMAP } satisfies VectorCatalogBasemap),
 ]);
 
 // Legacy identifiers resolve to their canonical catalog ID.

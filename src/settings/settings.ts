@@ -146,7 +146,8 @@ export const createSettingsStore = ({
         const defaultsRecord = DEFAULTS as Record<string, unknown>;
         for (const key of Schema.DEVICE_KEYS) {
             // There was never a synced Maptoolkit opt-in to migrate.
-            const legacy = key !== 'rememberedAscentMaptoolkit' && (connected || !Schema.TRANSFER_KEYS.includes(key));
+            const legacy = key !== 'rememberedAscentMaptoolkit' && key !== 'peakMapLayerFallback'
+                && (connected || !Schema.TRANSFER_KEYS.includes(key));
             merged[key] = device ? device[key] : legacy ? raw[key] ?? defaultsRecord[key] : defaultsRecord[key];
         }
         for (const key of Schema.PERSONAL_KEYS) {
@@ -250,13 +251,22 @@ export const createSettingsStore = ({
                     delete updates.rememberedAscentMaptoolkit;
                     if (!Object.keys(updates).length) return current;
                 }
-                if ('mapLastLayer' in updates) updates.rememberedAscentMaptoolkit = false;
+                if ('mapLastLayer' in updates) {
+                    // Preserve the last compatible choice across any number
+                    // of ascent-only selections, including regional maps.
+                    updates.peakMapLayerFallback = Schema.peakMapRaster(updates.mapLastLayer) ? '' : Schema.peakMapLayer(current);
+                    updates.rememberedAscentMaptoolkit = false;
+                } else if (updates.rememberedAscentMaptoolkit === true) {
+                    updates.peakMapLayerFallback = '';
+                }
             }
             const next = clean({ ...currentRecord, ...updates });
             // Local edits can race the initial download just like installation.
             const deviceOnly = Object.keys(updates).every(key => Schema.DEVICE_KEYS.includes(key));
             await write(next, snapshot, migration ? 'migration' : deviceOnly ? 'device' : 'full');
-            if ((pickerWrite && current.rememberMapLayer) || updates.rememberMapLayer === false) latestMapChoice = Math.max(latestMapChoice, chosenAt);
+            if ((pickerWrite && current.rememberMapLayer) || current.rememberMapLayer !== next.rememberMapLayer) {
+                latestMapChoice = Math.max(latestMapChoice, chosenAt);
+            }
             return next;
         });
         mutationQueue = operation.catch(() => {});

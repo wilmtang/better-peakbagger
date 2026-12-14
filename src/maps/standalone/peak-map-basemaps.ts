@@ -2,6 +2,8 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 import type * as MapLibre from 'maplibre-gl';
+import type { SettingsData } from '../../settings/settings.ts';
+import { settingsSchema } from '../../settings/settings-schema.ts';
 import { createVisibleDeadline } from '../../ui/visible-deadline.ts';
 import { terrainStyle } from '../../terrain/terrain-style.ts';
 import type { VectorSprite } from '../../terrain/terrain-style.ts';
@@ -22,8 +24,9 @@ export const initialPeakBasemap = (id: unknown): PeakBasemap => {
     return entry && entry.surfaces.includes('standalone') ? entry : PEAK_BASEMAPS[0]!;
 };
 // The basemap a new map opens on: the remembered layer when that preference is on.
-export const startingPeakBasemap = (settings: { rememberMapLayer: boolean; mapLastLayer: string } | null) =>
-    initialPeakBasemap(settings?.rememberMapLayer ? settings.mapLastLayer : null);
+export function startingPeakBasemap(settings: SettingsData | null) {
+    return initialPeakBasemap(settings && settingsSchema.peakMapLayer(settings));
+}
 export type PeakBasemap = CatalogBasemap;
 export type BasemapStatus = { kind: 'loading' | 'ready' | 'unavailable'; selected: PeakBasemap; active: PeakBasemap | null; retryAt?: number };
 
@@ -56,7 +59,7 @@ interface Options {
     before: string;
     cooldowns: Map<string, number>;
     onStatus(status: BasemapStatus): void;
-    onCommit(choice: PeakBasemap, selectedByUser: boolean): void;
+    onCommit(choice: PeakBasemap, chosenAt: number | null): void;
 }
 
 // Stage fresh source IDs under the current imagery. The shared overlay and
@@ -66,15 +69,15 @@ export function createPeakBasemaps({ map, maplibre, initial, before, cooldowns, 
     let generation = 0, attempt: AbortController | null = null, deadline: ReturnType<typeof createVisibleDeadline> | null = null;
     let status: BasemapStatus['kind'] = 'loading';
     let inspectActive = false;
-    let selectedByUser = false;
+    let chosenAt: number | null = null;
     const vectorRequests = new Set<AbortController>();
     const announce = (kind: BasemapStatus['kind']) => {
         status = kind;
         onStatus({ kind, active: active?.choice ?? null, selected, retryAt: cooldowns.get(selected.id) });
     };
     const commit = (entry: BaseLayers) => {
-        const remember = selectedByUser;
-        selectedByUser = false;
+        const remember = chosenAt;
+        chosenAt = null;
         announce('ready'); onCommit(entry.choice, remember);
     };
     const setResources = (glyphs: string | null, sprite: VectorSprite | null) => {
@@ -127,13 +130,13 @@ export function createPeakBasemaps({ map, maplibre, initial, before, cooldowns, 
         return raster(parameters, owner).finally(() => vectorRequests.delete(owner));
     });
 
-    const load = async (choice: PeakBasemap, action: 'start' | 'select' | 'retry') => {
+    const load = async (choice: PeakBasemap, action: 'start' | 'select' | 'retry', remember = false) => {
         const picked = action === 'select';
         if (attempt && selected.id === choice.id || picked && status === 'ready' && active?.choice.id === choice.id) return;
         cancel(); selected = choice;
         // Retry carries the picker's intent. Starting or resuming a renderer
         // may restore imagery but must not change the saved default.
-        if (action !== 'retry') selectedByUser = picked;
+        chosenAt = remember && (picked || chosenAt !== null) ? Date.now() : null;
         if ((cooldowns.get(choice.id) ?? 0) > Date.now()) { announce('unavailable'); return; }
         // The retained source may have lost all usable tiles after a move.
         // Only skip staging when it can still paint the current viewport.
@@ -219,8 +222,11 @@ export function createPeakBasemaps({ map, maplibre, initial, before, cooldowns, 
     };
     return {
         start() { void load(selected, 'start'); },
-        select(id: string) { const choice = PEAK_BASEMAPS.find(item => item.id === id); if (choice) void load(choice, 'select'); },
-        retry() { if (status === 'unavailable') void load(selected, 'retry'); },
+        select(id: string, remember: boolean) {
+            const choice = PEAK_BASEMAPS.find(item => item.id === id);
+            if (choice) void load(choice, 'select', remember);
+        },
+        retry(remember: boolean) { if (status === 'unavailable') void load(selected, 'retry', remember); },
         beforeOverlay: () => active?.firstSymbol ?? before,
         suspend,
         dispose() { map.off('render', progress); map.off('idle', idle); map.off('moveend', moved); suspend(); releaseVector(); releaseRaster(); },

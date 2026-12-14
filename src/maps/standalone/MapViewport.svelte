@@ -3,7 +3,7 @@
 <script lang="ts">
     import { onMount, type Snippet } from 'svelte';
     import { coordinateLabel, type PeakMapState, type MapControlActions } from './peak-map-state.ts';
-    import { startingPeakBasemap } from './peak-map-basemaps.ts';
+    import { PEAK_BASEMAPS, startingPeakBasemap } from './peak-map-basemaps.ts';
     import { normalizeLongitude } from './peak-catalog.ts';
     import MapControls from './MapControls.svelte';
     import { focusTargets } from './peak-map-focus.ts';
@@ -29,7 +29,8 @@
         const lat = peak?.latitude ?? place.point.lat, lon = normalizeLongitude(peak?.longitude ?? place.point.lon);
         return model.start.lat === lat && normalizeLongitude(model.start.lon) === lon ? peak?.name ?? place.name : null;
     });
-    const initialBase = $derived(startingPeakBasemap(model.settings));
+    const initialBase = $derived(model.basemap?.selected ?? startingPeakBasemap(model.settings));
+    const loadBlocked = $derived(model.settingsPending || model.webgl === 'starting');
     const locateMessage: Record<PeakMapState['location'], string> = {
         unsupported: '', idle: '', locating: 'Finding your location…', located: 'Map centred near your location',
         denied: 'Location is blocked for this page', refused: 'Location wasn’t allowed', failed: 'Couldn’t get your location',
@@ -79,9 +80,17 @@
             <div class="map-start-card">
                 <h2>{chosenName ? 'Start at ' + chosenName : model.startSource === 'custom' ? 'Custom starting point' : model.startName}</h2>
                 {#if model.startSource === 'custom'}<p>{coordinateLabel(model.start.lat, model.start.lon)}</p>{/if}
-                <p>The starting map comes from {initialBase.provider}. When zoomed in, Peakbagger receives the visible area to find more peaks using your existing browser session.</p>
-                <button type="button" class="panel-button primary" {@attach focus.register('loadMap')} aria-disabled={loadingGraphics}
-                    aria-busy={loadingGraphics} onclick={onLoad}>Load map</button>
+                <p>
+                    <span class="map-start-source">
+                        {#each PEAK_BASEMAPS as base (base.id)}
+                            <span aria-hidden="true">Map from {base.provider}.</span>
+                        {/each}
+                        <span role="status">{model.settingsPending ? 'Checking map settings…' : 'Map from ' + initialBase.provider + '.'}</span>
+                    </span>
+                    When zoomed in, Peakbagger receives the visible area to find more peaks using your existing browser session.
+                </p>
+                <button type="button" class="panel-button primary" {@attach focus.register('loadMap')} aria-disabled={loadBlocked}
+                    aria-busy={loadBlocked} onclick={onLoad}>Load map</button>
                 <!-- Below Load map, so nothing that changes here can move it. The area
                      keeps its height when the button goes; its one status region
                      persists, so screen readers announce every change. -->

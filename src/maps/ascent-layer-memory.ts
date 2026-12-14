@@ -78,8 +78,8 @@ export function createAscentLayerMemory(win: MapWindow, restoreVector: (picker: 
                 const id = select.dataset.bpbVectorMap;
                 if (id && current?.rememberMapLayer !== false) pending = { id, chosenAt: Date.now() };
             } else if (control === select) {
-                // The shared schema drops retired and unknown native codes.
-                save({ mapLastLayer: settings.clean({ mapLastLayer: select.value }).mapLastLayer });
+                // The worker validates the code with the current opt-in.
+                save({ mapLastLayer: select.value });
             }
         },
         painted(id: string) {

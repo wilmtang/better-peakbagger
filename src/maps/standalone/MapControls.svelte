@@ -42,7 +42,7 @@
     </div>
     <select class="map-button map-basemap" aria-label="Base map" hidden={!ready} {@attach focus.register('basemap')}
         value={state.basemap?.selected.id ?? PEAK_BASEMAPS[0].id}
-        onchange={event => actions.basemap(event.currentTarget.value)}>
+        onchange={event => actions.basemap(event.currentTarget.value, event)}>
         {#each PEAK_BASEMAPS as choice (choice.id)}
             <option value={choice.id}>{choice.name}</option>
         {/each}

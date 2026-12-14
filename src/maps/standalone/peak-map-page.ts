@@ -40,7 +40,7 @@ const firstStart = initialStart(deviceTimeZone(), startZones);
 const EMPTY_PEAKS: MapPeak[] = [];
 const baseCooldowns = new Map<string, number>();
 const state: PeakMapState = {
-    settings: null, authorized: false, webgl: 'idle', basemap: null, graphicsRetrying: false, recovering: false,
+    settings: null, settingsPending: true, authorized: false, webgl: 'idle', basemap: null, graphicsRetrying: false, recovering: false,
     terrain: 'flat', terrainRetryAt: 0, terrainConsent: false, terrainSaving: false, terrainError: false, bearing: 0, layers: null, mapOnly: false,
     start: firstStart.point, startSource: firstStart.source, startName: firstStart.name, location: 'unsupported',
     pin: null, place: null, nearbyPeak: null,
@@ -307,12 +307,12 @@ function stopGraphics(kind: 'lost' | 'error') {
     queueMicrotask(() => { try { lostOverlays?.dispose(); } finally { lostRenderer.dispose(); } });
 }
 
-function basemapCommitted(choice: PeakBasemap, selectedByUser: boolean) {
+function basemapCommitted(choice: PeakBasemap, chosenAt: number | null) {
     overlays?.basemapChanged();
-    // Only the worker can compare against the result of earlier queued picks.
-    if (selectedByUser && state.settings?.rememberMapLayer && choice.remember === 'native') {
-        void settings.set({ mapLastLayer: choice.id }).catch(() => {});
-    }
+    if (chosenAt === null || !state.settings?.rememberMapLayer) return;
+    const patch = choice.remember === 'native' ? { mapLastLayer: choice.id } : { rememberedAscentMaptoolkit: true };
+    void settings.set(patch, { mapChoiceAt: chosenAt })
+        .catch(error => console.warn('Better Peakbagger: could not remember the standalone basemap', error));
 }
 
 function startMap() {
@@ -320,6 +320,9 @@ function startMap() {
     if (!state.graphicsRetrying) state.webgl = 'starting';
     focusCanvas = true;
     const initialBasemap = recoveryBase ?? startingPeakBasemap(state.settings);
+    // Keep the disclosed provider tied to this load if another tab saves
+    // a different preference before MapLibre reports its first status.
+    state.basemap = { kind: 'loading', selected: initialBasemap, active: null };
     try {
         renderer = createPeakMapRenderer({
             host, start: recoveryCamera?.center ?? state.start, zoom: recoveryCamera?.zoom,
@@ -411,7 +414,7 @@ function startMap() {
 }
 
 function onLoad(event: MouseEvent) {
-    if (!event.isTrusted || !host || !customHost || state.authorized || lifecycle.state !== 'active') return;
+    if (!event.isTrusted || !host || !customHost || state.settingsPending || state.authorized || lifecycle.state !== 'active') return;
     // Load map freezes the start: a fix still pending is abandoned.
     state.authorized = true; startLocation.cancel();
     startMap(); loadCatalog();
@@ -584,7 +587,9 @@ function dismissTerrainConsent() {
 }
 
 const controls: MapControlActions = {
-    basemap(id) { if (state.webgl === 'ready') renderer?.basemaps.select(id); },
+    basemap(id, event) {
+        if (state.webgl === 'ready') renderer?.basemaps.select(id, event.isTrusted && state.settings?.rememberMapLayer === true);
+    },
     zoom(delta) { if (state.webgl === 'ready') renderer?.zoom(delta); },
     terrain(event) {
         if (!event.isTrusted || state.webgl !== 'ready' || state.terrainRetryAt > Date.now()) return;
@@ -625,7 +630,7 @@ const island = mountIsland(PeakMapPage, { target: mount, props: {
     onUseLocation,
     onRetryMap(event: MouseEvent) {
         if (!event.isTrusted || !renderer || state.basemap?.kind !== 'unavailable' || (state.basemap?.retryAt ?? 0) > Date.now()) return;
-        state.recovering = true; renderer.basemaps.retry();
+        state.recovering = true; renderer.basemaps.retry(state.settings?.rememberMapLayer === true);
     },
     onRetryGraphics(event: MouseEvent) {
         if (!event.isTrusted || renderer || state.graphicsRetrying || lifecycle.state !== 'active') return;
@@ -676,6 +681,7 @@ const island = mountIsland(PeakMapPage, { target: mount, props: {
 } });
 
 const apply = (next: SettingsData) => {
+    state.settingsPending = false;
     state.settings = next;
     if (!next.showWeather) closeForecast();
     if (!next.enable3dMap) renderer?.terrain.reset();
@@ -683,7 +689,13 @@ const apply = (next: SettingsData) => {
     overlays?.preferences(next); render();
 };
 const unsubscribe = settings.subscribe(apply);
-void settings.requireCurrent().then(next => { if (!state.settings && lifecycle.state !== 'disposed') apply(next); }).catch(() => {});
+void settings.requireCurrent().then(next => {
+    if (state.settingsPending && lifecycle.state !== 'disposed') apply(next);
+}, () => {
+    // A failed read still permits an explicit load of the disclosed default.
+    // Keep optional providers off until a real settings snapshot arrives.
+    if (state.settingsPending && lifecycle.state !== 'disposed') { state.settingsPending = false; render(); }
+});
 const unsubscribeInspection = subscribeLayerInspection(document, () => closePoint());
 const hide = () => {
     if (document.hidden) { pausePoint(); live.cancel(); render(); return; }

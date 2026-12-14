@@ -6,7 +6,7 @@ import test from 'node:test';
 
 import { BASEMAPS, RESERVED_BASEMAP_IDS, basemapById, basemapsFor, catalogMatch, creditsHtml, isCatalogTileUrl, rasterById } from '../../src/maps/catalog/basemaps.ts';
 import { settingsSchema as Schema } from '../../src/settings/settings-schema.ts';
-import { peakMapRequest, PEAK_BASEMAPS, initialPeakBasemap } from '../../src/maps/standalone/peak-map-basemaps.ts';
+import { peakMapRequest, PEAK_BASEMAPS, initialPeakBasemap, startingPeakBasemap } from '../../src/maps/standalone/peak-map-basemaps.ts';
 import { MAPTOOLKIT_BASEMAP } from '../../src/maps/vector-basemap.ts';
 
 const tile = (template: string) => template.replace('{z}', '12').replace('{x}', '654').replace('{y}', '1432');
@@ -50,12 +50,23 @@ test('credits render as escaped HTML from structured parts', () => {
         '<a href="https://a.example/?q=&#34;1&#34;" target="_blank" rel="noopener noreferrer">&#60;b&#62;x&#60;/b&#62;</a>');
 });
 
-test('only native #selmap codes are rememberable, and the settings schema accepts each of them', () => {
+test('every picker choice has a compatible saved layer and only native codes are portable', () => {
     for (const entry of BASEMAPS) {
         const kept = Schema.clean({ rememberMapLayer: true, mapLastLayer: entry.id }).mapLastLayer;
         if (entry.remember === 'native') assert.equal(kept, entry.id, `${entry.id} survives settings validation`);
         else assert.notEqual(kept, entry.id, `${entry.id} must not become mapLastLayer`);
-        if (entry.id.startsWith('BPB_')) assert.equal(entry.remember, 'none', `${entry.id} is not a #selmap code`);
+        const standalone = entry.surfaces.includes('standalone');
+        assert.equal(Schema.peakMapRaster(entry.id), standalone && entry.kind === 'raster', entry.id);
+        if (entry.remember === 'device') assert.equal(entry.id, MAPTOOLKIT_BASEMAP.code);
+        if (standalone) {
+            const selection = entry.remember === 'native' ? { mapLastLayer: entry.id } : { rememberedAscentMaptoolkit: true };
+            assert.equal(startingPeakBasemap(Schema.clean({ rememberMapLayer: true, ...selection })).id, entry.id);
+            assert.equal(startingPeakBasemap(Schema.clean({ rememberMapLayer: true, peakMapLayerFallback: entry.id })).id, entry.id);
+        }
+    }
+    for (const id of ['L_AU', 'L_RO', 'L_AL', 'L_MK', 'L_KO', 'G_SA', 'B_B1']) {
+        assert.equal(Schema.clean({ rememberMapLayer: true, mapLastLayer: id }).mapLastLayer, id);
+        assert.equal(Schema.clean({ rememberMapLayer: true, peakMapLayerFallback: id }).peakMapLayerFallback, '');
     }
 });
 

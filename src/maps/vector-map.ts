@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 import { MAPTOOLKIT_BASEMAP, RESTORE_MAPTOOLKIT, VECTOR_BASEMAPS, VECTOR_MESSAGE, readVectorView, readVectorPaint, vectorBasemap } from './vector-basemap.ts';
+import { REGIONAL_BASEMAPS } from './basemap-codes.ts';
 import type { VectorBasemap, VectorPaint } from './vector-basemap.ts';
 import { createPageLifecycle } from '../ui/page-lifecycle.ts';
 import { readRetryAt } from '../net/rate-limit.ts';
@@ -47,9 +48,7 @@ type LeafletWindow = Window & typeof globalThis & {
     maptype?: unknown; MapChange?: unknown;
 };
 interface VectorBinding { dispose(options?: { mapRemoved?: boolean }): void; reset(): void; select: HTMLSelectElement; map: LeafletMap; }
-// Peakbagger codes that rebuild its map in another projection.
-const REGIONAL_CODES = new Set(['L_RO', 'L_MK', 'L_AL', 'L_KO']);
-const leafletCode = (value: string) => /^L_[A-Z0-9]+$/.test(value) && !REGIONAL_CODES.has(value);
+const leafletCode = (value: string) => /^L_[A-Z0-9]+$/.test(value) && !REGIONAL_BASEMAPS.has(value);
 
 // A choice made on a map Peakbagger then replaced continues on its successor
 // under the same id: the isolated bridge authorized that id for that choice.

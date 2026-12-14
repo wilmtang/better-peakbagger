@@ -22,6 +22,7 @@ export interface PointReadoutState {
 
 export interface PeakMapState {
     settings: SettingsData | null;
+    settingsPending: boolean;
     authorized: boolean;
     webgl: 'idle' | 'starting' | 'ready' | 'unavailable' | 'lost' | 'error';
     basemap: BasemapStatus | null;
@@ -71,7 +72,7 @@ export const coordinateLabel = (latitude: number, longitude: number) =>
     `${latitude.toFixed(4)}°, ${longitude.toFixed(4)}°`;
 
 export interface MapControlActions {
-    basemap(id: string): void;
+    basemap(id: string, event: Event): void;
     zoom(delta: number): void;
     terrain(event: MouseEvent): void;
     exitTerrain(): void;

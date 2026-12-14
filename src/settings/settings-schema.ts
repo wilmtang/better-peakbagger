@@ -16,11 +16,14 @@
 
 import { photoToolPreferences as ToolPreferences } from '../photos/photo-tool-preferences.ts';
 import { customOverlaySchema } from '../maps/custom-overlay-schema.ts';
+import { MAPTOOLKIT_CODE, REGIONAL_BASEMAPS } from '../maps/basemap-codes.ts';
 
 // Stored and bridged values are untrusted until they pass through this schema.
 const fields = (value: unknown) => (value && typeof value === 'object' ? value : {}) as Record<string, unknown>;
 
-const MAP_LAYERS = new Set(['L_CT', 'L_MT', 'L_FS', 'L_3D', 'L_SN', 'L_AG', 'L_OT', 'L_OS', 'L_AI', 'B_B1', 'G_SA']);
+const PEAK_MAP_LAYERS = new Set(['L_AG', 'L_OT', 'L_AI']);
+const peakMapRaster = (value: unknown) => typeof value === 'string' && PEAK_MAP_LAYERS.has(value);
+const MAP_LAYERS = new Set([...PEAK_MAP_LAYERS, ...REGIONAL_BASEMAPS, 'L_AU', 'L_CT', 'L_MT', 'L_FS', 'L_3D', 'L_SN', 'L_OS', 'B_B1', 'G_SA']);
 const CHART_DEFAULT_SERIES = Object.freeze(['both', 'distance', 'time']);
 const FAVORITES_SOURCES = Object.freeze(['buddies', 'custom']);
 const MAP_PROVIDERS = Object.freeze(['gaia', 'onx', 'alltrails', 'caltopo']);
@@ -152,9 +155,10 @@ const DEFAULTS = {
     // The standalone peak map's side panel, in CSS px; null follows the window.
     peakMapPanelWidth: null as number | null,
     rememberMapLayer: false, mapLastLayer: '',
-    // A successful local choice can restore this provider on ascent maps.
-    // Never treat the portable native layer ID as permission to do that.
-    rememberedAscentMaptoolkit: false,
+    // Retain the existing local key for users who already chose Maptoolkit.
+    // The standalone map shares that choice and can also keep the last
+    // compatible layer when an ascent uses a regional provider.
+    rememberedAscentMaptoolkit: false, peakMapLayerFallback: '',
     mapProviderOrder: MAP_PROVIDERS,
     mapProvidersEnabled: MAP_PROVIDERS,
     peakLinkOrder: PEAK_LINK_ORDER,
@@ -177,7 +181,8 @@ const DEFAULTS = {
 // These values describe this installation, never another device.
 const DEVICE_KEYS = Object.freeze(['mapViewportWidth', 'mapViewportHeight', 'terrainCacheLimitMb', 'peakMapPanelWidth',
     'enableGithubBackup', 'autoGithubBackup', 'removeGithubBackupOnDelete',
-    'autoSettingsBackup', 'autoFavoritesBackup', 'autoPhotoLibraryBackup', 'loadInstagramAutomatically', 'rememberedAscentMaptoolkit']);
+    'autoSettingsBackup', 'autoFavoritesBackup', 'autoPhotoLibraryBackup', 'loadInstagramAutomatically',
+    'rememberedAscentMaptoolkit', 'peakMapLayerFallback']);
 const TRANSFER_KEYS = Object.freeze(DEVICE_KEYS.filter(key => !['mapViewportWidth', 'mapViewportHeight', 'terrainCacheLimitMb', 'peakMapPanelWidth'].includes(key)));
 const PERSONAL_KEYS = Object.freeze(Object.keys(DEFAULTS).filter(key => key.startsWith('bpb')));
 const PORTABLE_KEYS = Object.freeze(Object.keys(DEFAULTS).filter(key => !DEVICE_KEYS.includes(key)));
@@ -333,7 +338,10 @@ const clean = (raw: unknown): typeof DEFAULTS => {
     s.peakMapPanelWidth = peakMapPanelWidth(s.peakMapPanelWidth);
     if (typeof s.rememberMapLayer !== 'boolean') s.rememberMapLayer = DEFAULTS.rememberMapLayer;
     s.rememberedAscentMaptoolkit = s.rememberMapLayer && s.rememberedAscentMaptoolkit === true;
-    if (!MAP_LAYERS.has(s.mapLastLayer as string)) s.mapLastLayer = DEFAULTS.mapLastLayer;
+    if (!s.rememberMapLayer || !MAP_LAYERS.has(s.mapLastLayer as string)) s.mapLastLayer = DEFAULTS.mapLastLayer;
+    if (!s.rememberMapLayer || (!peakMapRaster(s.peakMapLayerFallback) && s.peakMapLayerFallback !== MAPTOOLKIT_CODE)) {
+        s.peakMapLayerFallback = DEFAULTS.peakMapLayerFallback;
+    }
     const beta = betaDefinitionFromSettings(s);
     s.betaTr = beta.tr;
     s.betaTrMinWords = beta.trMinWords;
@@ -358,7 +366,14 @@ const clean = (raw: unknown): typeof DEFAULTS => {
     return s as typeof DEFAULTS;
 };
 
+function peakMapLayer(settings: typeof DEFAULTS) {
+    if (!settings.rememberMapLayer) return '';
+    if (settings.rememberedAscentMaptoolkit) return MAPTOOLKIT_CODE;
+    return peakMapRaster(settings.mapLastLayer) ? settings.mapLastLayer : settings.peakMapLayerFallback;
+}
+
 const API = {
+    peakMapLayer, peakMapRaster,
     customOverlay: customOverlaySchema,
     DEVICE_KEYS, TRANSFER_KEYS, PERSONAL_KEYS, PORTABLE_KEYS,
     MAP_OVERLAY_IDS,

@@ -55,6 +55,7 @@ import { trustedActions as TrustedActions } from './trusted-actions.ts';
 import { createTerrainPrefetch } from './terrain-prefetch.ts';
 import { publicErrors as PublicErrors } from './public-errors.ts';
 import { settings as Settings } from '../settings/settings.ts';
+import { settingsSchema } from '../settings/settings-schema.ts';
 import { peakbaggerAccount as PeakbaggerAccount } from '../peakbagger/peakbagger-account.ts';
 import { peakbaggerError as PeakbaggerError, type PeakbaggerErrorCode, type PeakbaggerFailure } from '../peakbagger/peakbagger-error.ts';
 import {
@@ -3648,7 +3649,7 @@ type DraftMap = Record<string, DraftRecord>;
             return failure.retryAt;
         },
     });
-    const peakMapSettings = new Set(['enable3dMap', 'mapLastLayer', 'bpbMapOverlayOpacityV1', 'peakMapPanelWidth']);
+    const peakMapSettings = new Set(['enable3dMap', 'bpbMapOverlayOpacityV1', 'peakMapPanelWidth']);
     const isCustomMapSender = (sender: Sender | null | undefined) => isPeakbaggerSender(sender) || isPeakMapSender(sender);
     const isCustomOptionsParent = (value: unknown) => {
         try { const actual = new URL(value as string), expected = new URL(ext.runtime.getURL('options/options.html'));
@@ -4048,7 +4049,10 @@ type DraftMap = Record<string, DraftRecord>;
                 // The map can consent to terrain and remember its layer controls.
                 const keys = message.patch && typeof message.patch === 'object' && !Array.isArray(message.patch)
                     ? Object.keys(message.patch) : [];
-                const standalonePatch = isPeakMapSender(sender) && keys.length > 0 && keys.every(key => peakMapSettings.has(key));
+                const patch = message.patch as Record<string, unknown>;
+                const standalonePatch = isPeakMapSender(sender) && keys.length > 0 && keys.every(key =>
+                    peakMapSettings.has(key) || (key === 'mapLastLayer' && settingsSchema.peakMapRaster(patch[key]))
+                    || (key === 'rememberedAscentMaptoolkit' && patch[key] === true));
                 if (!isExtensionPage(sender) && !isPeakbaggerSender(sender) && !standalonePatch) {
                     return {
                         ok: false,

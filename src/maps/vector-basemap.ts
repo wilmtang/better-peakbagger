@@ -1,6 +1,8 @@
 // Copyright (C) 2026 wilmtang <wilm.tang@outlook.com>
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
+import { MAPTOOLKIT_CODE } from './basemap-codes.ts';
+
 export interface VectorBasemap {
     readonly id: string; readonly code: string; readonly name: string; readonly provider: string;
     readonly styleUrl: string; readonly origins: readonly string[];
@@ -10,7 +12,7 @@ export interface VectorPaint { view: VectorView; width: number; height: number; 
 
 export const MAPTOOLKIT_BASEMAP: VectorBasemap = Object.freeze({
     id: 'maptoolkit',
-    code: 'BPB_MAPTOOLKIT',
+    code: MAPTOOLKIT_CODE,
     name: 'Maptoolkit Hiking (BPB experiment)',
     provider: 'Maptoolkit',
     styleUrl: 'https://styles.maptoolkit.org/hiking.json',

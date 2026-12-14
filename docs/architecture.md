@@ -1083,7 +1083,11 @@ and the stored preference intact. A trusted Maptoolkit selection or retry
 saves a device-only override after the renderer produces a valid paint.
 Restoring it uses the same isolated vector bridge and one-use worker
 authorization as a direct selection. The private code stays out of native
-change events and portable settings. Settings pushes never switch open maps.
+change events and portable settings. The standalone map shares all four of
+its basemaps with ascents. The worker keeps the last compatible choice in
+the local device record when an ascent-only layer supersedes it. Settings
+pushes never switch open maps. The standalone page waits for the settings
+read to settle and discloses the provider before enabling **Load map**.
 
 ## Deep dive: opt-in 3D terrain
 
