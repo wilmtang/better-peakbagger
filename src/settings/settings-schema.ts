@@ -20,7 +20,7 @@ import { customOverlaySchema } from '../maps/custom-overlay-schema.ts';
 // Stored and bridged values are untrusted until they pass through this schema.
 const fields = (value: unknown) => (value && typeof value === 'object' ? value : {}) as Record<string, unknown>;
 
-const MAP_LAYERS = new Set(['L_CT', 'L_MT', 'L_FS', 'L_3D', 'L_SN', 'L_AG', 'L_OT', 'L_OS', 'L_AI', 'L_XX', 'B_B1', 'G_SA']);
+const MAP_LAYERS = new Set(['L_CT', 'L_MT', 'L_FS', 'L_3D', 'L_SN', 'L_AG', 'L_OT', 'L_OS', 'L_AI', 'B_B1', 'G_SA']);
 const CHART_DEFAULT_SERIES = Object.freeze(['both', 'distance', 'time']);
 const FAVORITES_SOURCES = Object.freeze(['buddies', 'custom']);
 const MAP_PROVIDERS = Object.freeze(['gaia', 'onx', 'alltrails', 'caltopo']);

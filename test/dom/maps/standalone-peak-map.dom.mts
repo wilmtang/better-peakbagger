@@ -1277,6 +1277,7 @@ export const standaloneGpuSuite = defineDomSuite({
     cases: atDefaultStart([pointForecast(false), graphicsActions(false), graphicsActions(true), locateOnHardware, webGlDenial, liveSupplement(false), liveSupplement(true), liveSupplement(true, true), ...outdoorSearchCases, {
         name: 'native overlay choices, exact search inspections and coverage reset',
         viewport: { width: 1280, height: 800 },
+        stub: { settings: { rememberMapLayer: true, mapLastLayer: 'L_XX' } },
         async run(context) {
             const { page } = context;
             await prepare(context);
@@ -1289,7 +1290,8 @@ export const standaloneGpuSuite = defineDomSuite({
             await rainier.click();
             const picker = page.getByRole('combobox', { name: 'Base map' });
             assert.deepEqual(await picker.locator('option').allTextContents(),
-                ['Esri Topographic', 'Esri Satellite', 'Esri Light Gray', 'OpenTopoMap', 'Maptoolkit Hiking (BPB experiment)']);
+                ['Esri Topographic', 'Esri Satellite', 'OpenTopoMap', 'Maptoolkit Hiking (BPB experiment)']);
+            assert.equal(await picker.inputValue(), 'L_AG', 'a retired saved layer opens on Esri Topographic');
             const overlays = page.locator('.bpb-layers-trigger');
             await overlays.click();
             assert.deepEqual(await page.locator('.bpb-layers-row:not([hidden])').evaluateAll(rows =>

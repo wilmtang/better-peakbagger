@@ -159,6 +159,10 @@ const active = (mapWin: LeafletMapWindow | null | undefined, map: BasemapMap | n
         const drape = drapeFromCode(select.value, option.textContent);
         if (drape) return drape;
 
+        // Don't rediscover Light Gray through Leaflet. Google and Bing also
+        // leave the previous Leaflet layer underneath their own map.
+        if (select.value === 'L_XX' || mapWin.maptype === 'GG' || mapWin.maptype === 'BB') return null;
+
         // Otherwise read the live Leaflet layer, so a national basemap we
         // carry no spec for still drapes when it is the active choice.
         const selectedLayer = typeof select.value === 'string' ? mapWin[select.value] as LeafletTileLayer | null | undefined : null;

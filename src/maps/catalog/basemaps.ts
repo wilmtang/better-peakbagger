@@ -60,9 +60,6 @@ export const BASEMAPS: readonly CatalogBasemap[] = Object.freeze([
     raster({ id: 'L_AI', name: 'Esri Satellite', provider: 'Esri',
         credits: esri('Esri, Vantor, Earthstar Geographics, and the GIS User Community'), surfaces: ['standalone', 'drape'], remember: 'native',
         tiles: 'https://services.arcgisonline.com/arcgis/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}', minzoom: 0, maxzoom: same(19), lod: 'standard' }),
-    raster({ id: 'L_XX', name: 'Esri Light Gray', provider: 'Esri',
-        credits: esri('Esri, HERE, Garmin, © OpenStreetMap contributors, and the GIS User Community'), surfaces: ['standalone', 'drape'], remember: 'native',
-        tiles: 'https://services.arcgisonline.com/ArcGIS/rest/services/Canvas/World_Light_Gray_Base/MapServer/tile/{z}/{y}/{x}', minzoom: 0, maxzoom: same(16), lod: 'standard' }),
     // Volunteer-run under a tile usage policy: thrifty drape LOD.
     // The 3D drape stays at 15, the ceiling docs/3d-map.md measured; the 2D
     // standalone map asks for the service's full depth.

@@ -63,6 +63,19 @@ test('active prefers the known-code spec for the selected layer', () => {
     assert.equal(drape!.tiles![0], B.TERRAIN_DRAPE_LAYERS.L_MT.tiles);
 });
 
+test('Light Gray stays out of 3D whether the native Leaflet map is active or covered', () => {
+    const select = makeSelect([option('L_XX', 'Esri Light Gray'), option('L_AI', 'Satellite')]);
+    const mapWin = { location: { href: 'https://www.peakbagger.com/map/MasterMap.aspx' } };
+    const layer = { _url: 'https://services.arcgisonline.com/ArcGIS/rest/services/Canvas/World_Light_Gray_Base/MapServer/tile/{z}/{y}/{x}' };
+    const map = { _layers: { active: layer } };
+    assert.deepEqual(terrainBasemap.enumerate(select).map(entry => entry.name), ['Satellite']);
+    assert.equal(terrainBasemap.active(mapWin, map, select), null);
+    for (const [maptype, code] of [['GG', 'G_SA'], ['BB', 'B_B1']] as const) {
+        const cover = makeSelect([option(code, 'Satellite')]);
+        assert.equal(terrainBasemap.active({ ...mapWin, maptype }, map, cover), null, code);
+    }
+});
+
 test('active falls back to the live Leaflet layer for a code it carries no spec for', () => {
     const B = load();
     // National basemap code with no built-in spec, but its live Leaflet layer is
@@ -137,7 +150,7 @@ test('drape specs use the thrifty LOD for OpenTopoMap and unknown live layers', 
     assert.equal(B.drapeFromCode('L_OT', 'OpenTopoMap')!.thriftyLod, true,
         'OpenTopoMap takes the cheaper LOD to respect its tile usage policy');
 
-    for (const code of ['L_CT', 'L_FS', 'L_MT', 'L_OS', 'L_AG', 'L_AI', 'L_XX', 'L_AU']) {
+    for (const code of ['L_CT', 'L_FS', 'L_MT', 'L_OS', 'L_AG', 'L_AI', 'L_AU']) {
         assert.equal(B.drapeFromCode(code, code)!.thriftyLod, false,
             `${code} is hosted on infrastructure that tolerates the volume, so it takes the tuned LOD`);
     }

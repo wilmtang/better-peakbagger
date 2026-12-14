@@ -641,7 +641,7 @@ online search is turned off or the page is left. Only an online
 rate-limit deadline can be shared with other map tabs for the browser session.
 
 **Load map** starts the named starting basemap, usually Esri Topographic.
-Other choices are Esri Satellite, Esri Light Gray, OpenTopoMap and the
+Other choices are Esri Satellite, OpenTopoMap and the
 experimental Maptoolkit Hiking map. The selected provider
 receives tile coordinates for the visible area, with no cookies or referrer.
 Because the request comes from the extension page, the provider also sees its

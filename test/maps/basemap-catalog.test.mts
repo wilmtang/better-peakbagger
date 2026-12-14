@@ -67,6 +67,12 @@ test('legacy IDs resolve to canonical entries and the standalone picker comes fr
     assert.equal(initialPeakBasemap('L_AI').id, 'L_AI');
 });
 
+test('a retired Light Gray selection falls back to Esri Topographic and cannot request tiles', () => {
+    assert.equal(initialPeakBasemap('L_XX').id, 'L_AG');
+    assert.equal(Schema.clean({ rememberMapLayer: true, mapLastLayer: 'L_XX' }).mapLastLayer, '');
+    assert.throws(() => peakMapRequest('bpb-raster://L_XX/12/654/1432'), /Unapproved raster tile/);
+});
+
 test('the standalone map fetches catalog rasters only through the raster protocol', () => {
     for (const entry of PEAK_BASEMAPS) {
         if (entry.kind !== 'raster') continue;
@@ -87,10 +93,9 @@ test('zoom ceilings, LOD policies and drape attribution are pinned', () => {
     // Esri's attribution terms: "Powered by Esri" with Esri linked, then the
     // service's own data-provider names.
     const esri = (sources: string) => `Powered by <a href="https://www.esri.com" target="_blank" rel="noopener noreferrer">Esri</a> · Sources: ${sources}`;
-    assert.deepEqual(Object.fromEntries(['L_AG', 'L_AI', 'L_XX', 'L_AU', 'L_CT', 'L_MT', 'L_OS'].map(id => [id, creditsHtml(rasterById(id)!.credits)])), {
+    assert.deepEqual(Object.fromEntries(['L_AG', 'L_AI', 'L_AU', 'L_CT', 'L_MT', 'L_OS'].map(id => [id, creditsHtml(rasterById(id)!.credits)])), {
         L_AG: esri('Esri, HERE, Garmin, Intermap, increment P Corp., GEBCO, USGS, FAO, NPS, NRCAN, GeoBase, IGN, Kadaster NL, Ordnance Survey, Esri Japan, METI, Esri China (Hong Kong), © OpenStreetMap contributors, and the GIS User Community'),
         L_AI: esri('Esri, Vantor, Earthstar Geographics, and the GIS User Community'),
-        L_XX: esri('Esri, HERE, Garmin, © OpenStreetMap contributors, and the GIS User Community'),
         L_AU: esri('© 2013 National Geographic Society, i-cubed'),
         L_CT: '&copy; <a href="https://caltopo.com" target="_blank" rel="noopener noreferrer">CalTopo</a>',
         L_MT: '&copy; <a href="https://mytopo.com" target="_blank" rel="noopener noreferrer">MyTopo</a>',
