@@ -351,6 +351,7 @@
         "https://peakbagger.com/List.aspx*",
         "https://peakbagger.com/list.aspx*"
       ],
+      "css": ["css/column-resize.css"],
       "js": [
         "content/ascent-filter.js"
       ],

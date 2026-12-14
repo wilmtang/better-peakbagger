@@ -237,18 +237,27 @@ try {
     await options.locator('#theme').selectOption('light');
 
     await providerList.getByRole('button', { name: 'Reorder onX Backcountry', exact: true }).press('ArrowUp');
-    await waitForCondition(async () => options.evaluate(() => document.activeElement?.getAttribute('aria-label') === 'Reorder onX Backcountry' && !(document.activeElement as HTMLButtonElement).disabled), { description: 'keyboard focus preserved at the first position' });
+    await waitForCondition(async () => options.evaluate(() => document.activeElement?.getAttribute('aria-label') === 'Reorder onX Backcountry'
+        && document.activeElement.getAttribute('aria-disabled') === 'false'
+        && document.querySelector('#map-provider-order > li:first-child')?.getAttribute('data-order-item') === 'onx'),
+    { description: 'keyboard focus preserved at the first position after saving' });
     await providerList.getByRole('button', { name: 'Reorder onX Backcountry', exact: true }).press('ArrowDown');
     await waitForCondition(async () => (await source.locator('.bpb-map-handoff-button').evaluateAll(items => items.map(item => item.dataset.provider))).join() === 'gaia,onx,alltrails,caltopo', { description: 'provider order restored before the transfer check' });
 
     const caltopoGrip = providerList.getByRole('button', { name: 'Reorder CalTopo', exact: true });
-    await caltopoGrip.scrollIntoViewIfNeeded();
+    // A grip barely inside the scrollport will auto-scroll during the drag.
+    // Center the whole list before measuring the drop point and capturing it.
+    await providerList.evaluate(list => list.scrollIntoView({ block: 'center', behavior: 'instant' }));
+    await options.waitForFunction(() => [...document.querySelectorAll('#map-provider-order .order-grip')]
+        .every(grip => grip.getAttribute('aria-disabled') === 'false' && !grip.parentElement!.getAnimations().length));
     const gripBox = (await caltopoGrip.boundingBox())!;
     const targetBox = (await providerList.locator('[data-order-item="alltrails"]').boundingBox())!;
     await options.mouse.move(gripBox.x + gripBox.width / 2, gripBox.y + gripBox.height / 2);
     await options.mouse.down();
     await options.mouse.move(gripBox.x + gripBox.width / 2, targetBox.y + targetBox.height / 2 - 8, { steps: 8 });
     assert.equal(await providerList.getAttribute('data-reordering'), '');
+    assert.deepEqual(await providerList.locator('li').evaluateAll(items => items.map(item => item.dataset.orderItem)),
+        ['gaia', 'onx', 'caltopo', 'alltrails']);
     await providerList.screenshot({ path: path.join(evidenceDir, 'provider-settings-dragging.png') });
     await options.mouse.up();
     await waitForCondition(async () => (await source.locator('.bpb-map-handoff-button').evaluateAll(items => items.map(item => item.dataset.provider))).join() === 'gaia,onx,caltopo,alltrails', { description: 'provider order applied to the open ascent' });
@@ -261,9 +270,15 @@ try {
     await beta.locator('#pbaf-bar').waitFor();
     const betaKeys = () => beta.locator('.pbaf-filter-item').evaluateAll(items => items.map(item => item.dataset.filterKey));
     await options.locator('#beta-peak-order').getByRole('button', { name: 'Reorder Has beta', exact: true }).press('ArrowUp');
-    await waitForCondition(async () => (await betaKeys()).join() === 'fav,gps,tr,beta,link', { description: 'settings filter order applied to the open list' });
+    await waitForCondition(async () => (await betaKeys()).join() === 'fav,gps,tr,beta,link,month', { description: 'settings filter order applied to the open list' });
     await beta.locator('[data-filter-key="beta"] .pbaf-chip').press('Alt+ArrowLeft');
-    await waitForCondition(async () => (await options.locator('#beta-peak-order > li').evaluateAll(items => items.map(item => item.dataset.orderItem))).join() === 'fav,gps,beta,tr,link', { description: 'page keyboard order reflected in Settings' });
+    const optionKeys = () => options.locator('#beta-peak-order > li').evaluateAll(items => items.map(item => item.dataset.orderItem));
+    await waitForCondition(async () => (await optionKeys()).join() === 'fav,gps,beta,tr,link,month', { description: 'page keyboard order reflected in Settings' });
+    await options.locator('#beta-peak-order').getByRole('button', { name: 'Reorder Ascent month' }).press('ArrowUp');
+    await waitForCondition(async () => (await betaKeys()).join() === 'fav,gps,beta,tr,month,link', { description: 'Settings moves the month selector on the open list' });
+    await beta.getByRole('button', { name: 'Reorder Ascent month' }).click();
+    await beta.getByRole('button', { name: 'Move earlier' }).click();
+    await waitForCondition(async () => (await optionKeys()).join() === 'fav,gps,beta,month,tr,link', { description: 'month position reflected in Settings' });
     await options.locator('#beta-peak-order').screenshot({ path: path.join(evidenceDir, 'beta-order-settings-light.png') });
 
     const downloadEvent = options.waitForEvent('download');
@@ -274,13 +289,13 @@ try {
     const exported = JSON.parse(await readFile(exportedPath, 'utf8'));
     assert.deepEqual(exported.settings.mapProviderOrder, ['gaia', 'onx', 'caltopo', 'alltrails']);
     assert.deepEqual(exported.settings.mapProvidersEnabled, ['onx', 'alltrails', 'caltopo']);
-    assert.deepEqual(exported.settings.betaPeakFilterOrder, ['fav', 'gps', 'beta', 'tr', 'link']);
+    assert.deepEqual(exported.settings.betaPeakFilterOrder, ['fav', 'gps', 'beta', 'month', 'tr', 'link']);
     await worker.evaluate(() => chrome.storage.sync.set({ bpbSettings: { mapProvidersEnabled: [], theme: 'dark' } }));
     await source.locator('.bpb-map-handoff-control').waitFor({ state: 'hidden' });
     await options.locator('#settings-backup-file').setInputFiles(exportedPath);
     await options.locator('#settings-backup-confirm').click();
     await waitForCondition(async () => (await source.locator('.bpb-map-handoff-button:visible').evaluateAll(items => items.map(item => item.dataset.provider))).join() === 'onx,caltopo,alltrails', { description: 'imported settings restore provider visibility and order' });
-    await waitForCondition(async () => (await betaKeys()).join() === 'fav,gps,beta,tr,link', { description: 'imported settings restore filter order' });
+    await waitForCondition(async () => (await betaKeys()).join() === 'fav,gps,beta,month,tr,link', { description: 'imported settings restore filter order' });
     await worker.evaluate(() => chrome.storage.sync.set({ bpbSettings: { theme: 'dark' } }));
     await options.setViewportSize({ width: 430, height: 760 });
     await options.locator('#map-handoffs').screenshot({ path: path.join(evidenceDir, 'provider-settings-dark-narrow.png') });

@@ -396,6 +396,7 @@ test('peak planning links are isolated to Peak.aspx in the extension world', () 
 test('the ascent sorter also reaches the Buddy List and Peak List endpoints', () => {
     const sorter = contentEntry('content/ascent-filter.js');
     assert.ok(sorter);
+    assert.ok(sorter.css?.includes('css/column-resize.css'), 'load the shared move menu styles');
     assert.equal(sorter.run_at, 'document_start');
     assert.equal(sorter.world, undefined);
     assert.deepEqual(bundleSources('content/ascent-filter.js'),

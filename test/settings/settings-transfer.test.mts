@@ -334,13 +334,16 @@ test('settings signature depends only on cleaned known settings in schema order'
 
 test('provider visibility and both filter orders survive settings transfer', () => {
     const settings = { mapProviderOrder: ['caltopo', 'onx', 'gaia', 'alltrails'], mapProvidersEnabled: [],
-        betaPeakFilterOrder: ['beta', 'link', 'tr', 'gps', 'fav'], betaPersonalFilterOrder: ['link', 'beta', 'gps', 'tr'] };
+        betaPeakFilterOrder: ['month', 'beta', 'link', 'tr', 'gps', 'fav'], betaPersonalFilterOrder: ['link', 'beta', 'month', 'gps', 'tr'] };
     const result = Transfer.parse(Transfer.serialize(Transfer.buildPayload(settings)));
     assert.equal(result.ok, true);
     for (const [key, value] of Object.entries(settings)) assert.deepEqual(result.settings[key], value);
     const defaults = Transfer.buildPayload({}).settings;
     assert.deepEqual(defaults.betaPeakFilterOrder, Schema.PEAK_FILTER_ORDER);
     assert.deepEqual(defaults.betaPersonalFilterOrder, Schema.PERSONAL_FILTER_ORDER);
+    const legacy = Transfer.buildPayload({});
+    Object.assign(legacy.settings, { betaPeakFilterOrder: ['link', 'beta', 'gps', 'tr', 'fav'] });
+    assert.deepEqual(parsePayload(legacy).settings.betaPeakFilterOrder, ['link', 'beta', 'gps', 'tr', 'fav', 'month']);
 });
 
 test('GPX timestamp privacy survives export/import and changes the GitHub settings signature', () => {

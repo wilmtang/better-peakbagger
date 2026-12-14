@@ -27,8 +27,8 @@ const MAP_LAYERS = new Set([...PEAK_MAP_LAYERS, ...REGIONAL_BASEMAPS, 'L_AU', 'L
 const CHART_DEFAULT_SERIES = Object.freeze(['both', 'distance', 'time']);
 const FAVORITES_SOURCES = Object.freeze(['buddies', 'custom']);
 const MAP_PROVIDERS = Object.freeze(['gaia', 'onx', 'alltrails', 'caltopo']);
-const PEAK_FILTER_ORDER = Object.freeze(['fav', 'gps', 'tr', 'link', 'beta']);
-const PERSONAL_FILTER_ORDER = Object.freeze(['gps', 'tr', 'link', 'beta']);
+const PEAK_FILTER_ORDER = Object.freeze(['fav', 'gps', 'tr', 'link', 'beta', 'month']);
+const PERSONAL_FILTER_ORDER = Object.freeze(['gps', 'tr', 'link', 'beta', 'month']);
 const PEAK_CARD_ORDER = Object.freeze(['sun', 'weather', 'cloud', 'snow']);
 // The first forecast slot follows the user's preference across countries.
 // Border peaks can have up to eight distinct sources (one per Nation entry).

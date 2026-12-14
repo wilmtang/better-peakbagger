@@ -5226,7 +5226,7 @@ try {
                 && liftedDragState.movingNeighbors > 0
                 && liftedDragState.pointerDelta! <= 3
                 && dragState.betaPressed === 'false'
-                && /Has beta moved to position 1 of 5/.test(dragState.announcement || '')
+                && /Has beta moved to position 1 of 6/.test(dragState.announcement || '')
                 && JSON.stringify(persistedOrder) === JSON.stringify(dragState.labels)
                 && before.settingsControl === 'BUTTON'
                 && linkedOptionsState.href.endsWith('/options/options.html#beta')

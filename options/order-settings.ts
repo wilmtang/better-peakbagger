@@ -48,6 +48,7 @@ export const initOrderSettings = ({ save }: OrderSettingsOptions): OrderSettings
         tr: 'Trip report',
         link: 'Link',
         beta: 'Has beta',
+        month: 'Ascent month',
     };
     const definitions: readonly OrderDefinition[] = [
         { id: 'map-provider-order', key: 'mapProviderOrder', defaults: Schema.MAP_PROVIDERS, enabledKey: 'mapProvidersEnabled' },

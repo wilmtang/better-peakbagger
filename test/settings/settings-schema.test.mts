@@ -271,7 +271,7 @@ test('provider and filter lists validate duplicates, unknown IDs, and explicit a
     const clean = Schema.clean({ mapProviderOrder: ['caltopo', 'caltopo', 'unknown'], mapProvidersEnabled: [], betaPeakFilterOrder: ['beta', 'gps', 'bad', 'gps'] });
     assert.deepEqual(clean.mapProviderOrder, ['caltopo', 'gaia', 'onx', 'alltrails']);
     assert.deepEqual(clean.mapProvidersEnabled, []);
-    assert.deepEqual(clean.betaPeakFilterOrder, ['beta', 'gps', 'fav', 'tr', 'link']);
+    assert.deepEqual(clean.betaPeakFilterOrder, ['beta', 'gps', 'fav', 'tr', 'link', 'month']);
     assert.equal(clean.betaPersonalFilterOrder, null);
     assert.deepEqual(Schema.clean(clean), clean);
     assert.deepEqual(Schema.clean({}).mapProvidersEnabled, Schema.MAP_PROVIDERS);

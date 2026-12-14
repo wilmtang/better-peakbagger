@@ -18,10 +18,12 @@ import { reportStyle, utilityButton, paintReveal, accountRecovery } from '../fav
 import { authorInCell } from '../favorites/report-adapters.ts';
 import { numericParam, ownerClimberId } from '../profile/profile-backup-core.ts';
 import { dom } from '../ui/dom.ts';
+import { createLayoutMenu } from '../ui/layout-menu.ts';
 import { trustedAction as TrustedAction } from '../ui/trusted-action.ts';
 import { beginBuddyCacheRead, publishBuddyCache } from '../favorites/buddy-cache.ts';
 
-type BetaFilterKey = 'beta' | 'tr' | 'gps' | 'link' | 'fav';
+type ChipKey = 'beta' | 'tr' | 'gps' | 'link' | 'fav';
+type BetaFilterKey = ChipKey | 'month';
 type SortDirection = 'asc' | 'desc';
 type SortValue = number | string | (number | string)[];
 
@@ -104,7 +106,8 @@ interface PointerDragState {
     translateY: number;
     startOrder: BetaFilterKey[];
     dragging: boolean;
-    chip: HTMLButtonElement;
+    handle: HTMLButtonElement;
+    surface: HTMLElement;
 }
 
 const pageParams = new URLSearchParams(location.search);
@@ -184,12 +187,14 @@ const defaultState = (): FilterState => ({
     personalOrder: [...PERSONAL_FILTER_ORDER],
 });
 
-const cleanOrder = (value: unknown, expected: readonly BetaFilterKey[]): BetaFilterKey[] => Array.isArray(value)
-        && value.length === expected.length
-        && new Set(value).size === expected.length
-        && value.every((key): key is BetaFilterKey => typeof key === 'string' && (expected as readonly string[]).includes(key))
-    ? [...value]
-    : [...expected];
+const cleanOrder = (value: unknown, expected: readonly BetaFilterKey[]): BetaFilterKey[] => {
+    if (!Array.isArray(value)) return [...expected];
+    // Older local orders contain every chip but predate the movable month control.
+    const order = value.includes('month') ? value : [...value, 'month'];
+    return order.length === expected.length && new Set(order).size === expected.length
+        && order.every((key): key is BetaFilterKey => typeof key === 'string' && (expected as readonly string[]).includes(key))
+        ? [...order] : [...expected];
+};
 
 const cleanState = (saved: unknown): FilterState => {
     if (!saved || typeof saved !== 'object' || Array.isArray(saved)) return defaultState();
@@ -683,10 +688,11 @@ html[data-bpb-theme="dark"] {
 .pbaf-chip { appearance: none; display: inline-flex; align-items: center; gap: 5px; padding: 3px 11px;
     border: 1px solid var(--pbaf-chip-border); border-radius: 999px; background: var(--pbaf-chip-bg); color: var(--pbaf-chip-text); font: inherit; cursor: grab; touch-action: pan-y;
     transition: border-color .12s, background .12s, color .12s, box-shadow .16s, transform .16s cubic-bezier(.2,.8,.2,1); user-select: none; }
-#pbaf-bar[data-pbaf-reordering] .pbaf-chip { cursor: grabbing; }
-.pbaf-filter-item[data-pbaf-dragging] .pbaf-chip { box-shadow: var(--pbaf-drag-shadow); transform: scale(1.045);
+#pbaf-bar[data-pbaf-reordering] :is(.pbaf-chip, .pbaf-month-grip) { cursor: grabbing; }
+.pbaf-filter-item[data-pbaf-dragging] .pbaf-chip { transform: scale(1.045); }
+.pbaf-filter-item[data-pbaf-dragging] > :is(.pbaf-chip, .pbaf-month-group) { box-shadow: var(--pbaf-drag-shadow);
     translate: var(--pbaf-drag-x, 0) var(--pbaf-drag-y, 0); will-change: translate; }
-.pbaf-filter-item[data-pbaf-dragging] > :not(.pbaf-chip) { opacity: 0; }
+.pbaf-filter-item[data-pbaf-dragging] > :not(.pbaf-chip, .pbaf-month-group) { opacity: 0; transition: none; }
 .pbaf-chip:hover { border-color: var(--pbaf-hover-border); color: var(--pbaf-hover-text); }
 .pbaf-chip:focus-visible { outline: 2px solid var(--pbaf-focus); outline-offset: 2px; }
 .pbaf-chip[aria-pressed="true"] { background: var(--pbaf-chip-on-bg); border-color: var(--pbaf-chip-on-border); color: var(--pbaf-chip-on-text); }
@@ -712,6 +718,16 @@ html[data-bpb-theme="dark"] {
 .pbaf-words[hidden] { display: none; }
 .pbaf-words input { width: 4.6em; padding: 2px 5px; border: 1px solid var(--pbaf-chip-border); border-radius: 6px; font: inherit; color: var(--pbaf-input-text); background: var(--pbaf-chip-bg); }
 .pbaf-words input:focus-visible { outline: 2px solid var(--pbaf-focus); outline-offset: 1px; }
+.pbaf-month-group { display: inline-flex; align-items: center; border-radius: 6px; background: var(--pbaf-bar-bg); }
+.pbaf-month-grip { display: grid; place-items: center; flex: none; width: 24px; height: 26px; margin: 0; padding: 0;
+    border: 0; border-radius: 5px; background: transparent; color: var(--pbaf-muted); cursor: grab; touch-action: none; user-select: none; }
+.pbaf-month-grip::before { content: ""; width: 10px; height: 15px;
+    background-image: radial-gradient(circle, currentColor 1.2px, transparent 1.5px); background-size: 5px 5px; }
+@media (forced-colors: active) {
+    .pbaf-month-grip::before { forced-color-adjust: preserve-parent-color; }
+}
+.pbaf-month-grip:is(:hover, [aria-expanded="true"]) { background: var(--pbaf-chip-border); color: var(--pbaf-bar-text); }
+.pbaf-month-grip:focus-visible { outline: 2px solid var(--pbaf-focus); outline-offset: 1px; }
 .pbaf-month { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 4px 6px; color: var(--pbaf-muted); }
 .pbaf-month select { font: inherit; cursor: pointer; padding: 3px 6px; min-height: 26px; border-radius: 6px;
     border: 1px solid var(--pbaf-chip-border); background: var(--pbaf-chip-bg); color: var(--pbaf-input-text); }
@@ -719,6 +735,11 @@ html[data-bpb-theme="dark"] {
 .pbaf-month select:focus-visible { outline: 2px solid var(--pbaf-focus); outline-offset: 2px; }
 .pbaf-month select[data-active] { background: var(--pbaf-chip-on-bg); color: var(--pbaf-chip-on-text); border-color: var(--pbaf-chip-on-border); }
 .pbaf-month option, .pbaf-month optgroup { background: var(--pbaf-chip-bg); color: var(--pbaf-input-text); }
+.pbaf-month-group select { padding-inline: 3px; }
+@media (max-width: 300px) {
+    .pbaf-month-group .pbaf-month { font-size: 12px; }
+    .pbaf-month-group select { padding-inline: 2px; }
+}
 .pbaf-spacer { flex: 1 1 auto; }
 .pbaf-status { color: var(--pbaf-muted); white-space: nowrap; }
 .pbaf-status b, .pbaf-status-slot b { color: var(--pbaf-strong); font-weight: 600; font-variant-numeric: tabular-nums;
@@ -1098,7 +1119,7 @@ const init = async () => {
     }
 
     const total = dataRows.length;
-    const counts: Record<BetaFilterKey, number> = {
+    const counts: Record<ChipKey, number> = {
         beta: dataRows.filter(r => r.beta).length,
         tr: dataRows.filter(r => r.words > 0).length,
         gps: dataRows.filter(r => r.gps).length,
@@ -1177,24 +1198,36 @@ const init = async () => {
     };
     let renderFrame: number | null = null;
     const bar = buildBarShell();
-    const chips: Partial<Record<BetaFilterKey, HTMLButtonElement>> = {};
+    const chips: Partial<Record<ChipKey, HTMLButtonElement>> = {};
     const filterItems: Partial<Record<BetaFilterKey, HTMLSpanElement>> = {};
     const orderKey = isPeakAscentsPage ? 'peakOrder' : 'personalOrder';
     let confirmedOrder = [...state[orderKey]];
-    let suppressChipClick: { key: BetaFilterKey; until: number } | null = null;
-    let moveFilterByKeyboard: ((key: BetaFilterKey, event: KeyboardEvent) => void) | null = null;
+    let suppressClick: { key: BetaFilterKey; until: number } | null = null;
 
-    const makeChip = (key: BetaFilterKey, label: string, tooltip: string) => {
+    const bindReorder = (button: HTMLButtonElement, key: BetaFilterKey, activate: () => void) => {
+        button.setAttribute('aria-description',
+            'Drag to reorder. With the keyboard, press Alt plus an arrow key.');
+        button.setAttribute('aria-keyshortcuts',
+            'Alt+ArrowLeft Alt+ArrowRight Alt+ArrowUp Alt+ArrowDown');
+        button.addEventListener('click', event => {
+            if (suppressClick?.key === key && Date.now() <= suppressClick.until) {
+                event.preventDefault();
+                return;
+            }
+            activate();
+        });
+        button.addEventListener('keydown', event => {
+            suppressClick = null;
+            moveFilterByKeyboard(key, event);
+        });
+    };
+
+    const makeChip = (key: ChipKey, label: string, tooltip: string) => {
         const button = document.createElement('button');
         button.type = 'button';
         button.className = 'pbaf-chip pbaf-control';
         button.title = tooltip;
         button.dataset.filterKey = key;
-        button.setAttribute('aria-description',
-            'Drag to reorder. With the keyboard, press Alt plus an arrow key.');
-        button.setAttribute('aria-keyshortcuts',
-            'Alt+ArrowLeft Alt+ArrowRight Alt+ArrowUp Alt+ArrowDown');
-
         const labelEl = document.createElement('span');
         labelEl.className = 'pbaf-chip-label';
         labelEl.textContent = label;
@@ -1203,20 +1236,13 @@ const init = async () => {
         count.textContent = String(counts[key]);
         button.append(labelEl, count);
 
-        button.addEventListener('click', event => {
-            const suppressed = suppressChipClick;
-            if (suppressed && suppressed.key === key && Date.now() <= suppressed.until) {
-                event.preventDefault();
-                suppressChipClick = null;
-                return;
-            }
+        bindReorder(button, key, () => {
             endFullList();
             state[key] = !state[key];
             saveState(state);
             render();
             if (key === 'fav' && state.fav) void refreshBuddyCache();
         });
-        button.addEventListener('keydown', event => moveFilterByKeyboard?.(key, event));
         chips[key] = button;
         return button;
     };
@@ -1407,6 +1433,35 @@ const init = async () => {
     makeFilterItem('link', makeChip('link', 'Link',
         'Only ascents with an external link (blog, Strava, forum, ...).'));
 
+    const visibleOrder = () => state[orderKey].filter(key => filterItems[key]);
+    const filterLabel = (key: BetaFilterKey) => key === 'month' ? 'Ascent month'
+        : chips[key]?.querySelector('.pbaf-chip-label')?.textContent || 'Filter';
+    let closeMonthMenu: (() => void) | undefined;
+    if (monthFilter) {
+        const grip = dom.element('button', {
+            type: 'button', class: 'pbaf-month-grip pbaf-control', 'aria-label': 'Reorder Ascent month',
+            title: 'Drag to reorder, click for move options, or press Alt + an arrow key.',
+        });
+        makeFilterItem('month', dom.element('span', { class: 'pbaf-month-group' }, [grip, monthFilter.label]));
+        const menu = createLayoutMenu({
+            handle: grip, label: 'Move Ascent month',
+            actions: () => {
+                const order = visibleOrder();
+                return [
+                    { label: 'Move earlier', disabled: order[0] === 'month', run: () => moveFilter('month', -1) },
+                    { label: 'Move later', disabled: order.at(-1) === 'month', run: () => moveFilter('month', 1) },
+                ];
+            },
+        });
+        bindReorder(grip, 'month', menu.toggle);
+        closeMonthMenu = () => {
+            if (grip.getAttribute('aria-expanded') === 'true' && document.activeElement?.closest('.bpb-layout-menu')) {
+                grip.focus({ preventScroll: true });
+            }
+            menu.close();
+        };
+    }
+
     const reorderAnimations = new Map<HTMLElement, Animation>();
     const reducedMotion = () => window.matchMedia?.('(prefers-reduced-motion: reduce)').matches === true;
     const applyFilterOrder = ({ animate = false, draggedItem = null }: { animate?: boolean; draggedItem?: HTMLElement | null } = {}) => {
@@ -1421,9 +1476,13 @@ const init = async () => {
                 reorderAnimations.delete(item);
             }
         }
+        // Move siblings around the active control so it retains focus and pointer capture.
+        const anchor = draggedItem || document.activeElement?.closest('.pbaf-filter-item');
+        let reference = anchor && bar.contains(anchor) ? anchor : spacer;
         for (const key of state[orderKey]) {
             const item = filterItems[key];
-            if (item) bar.insertBefore(item, monthFilter?.label ?? spacer);
+            if (item === anchor) reference = spacer;
+            else if (item) bar.insertBefore(item, reference);
         }
         if (!before) return;
         for (const [item, first] of before) {
@@ -1448,12 +1507,14 @@ const init = async () => {
         }
     };
     const announceFilterPosition = (key: BetaFilterKey) => {
-        const order = state[orderKey];
-        const label = chips[key]?.querySelector('.pbaf-chip-label')?.textContent || 'Filter';
+        const order = visibleOrder();
+        const label = filterLabel(key);
         orderStatusEl.textContent = `${label} moved to position ${order.indexOf(key) + 1} of ${order.length}.`;
     };
+    // A sync notification can reach an older tab after a different tab changed the month.
+    const saveLocalOrder = () => saveState({ ...loadState(), [orderKey]: [...state[orderKey]] });
     const persistFilterOrder = () => {
-        saveState(state);
+        saveLocalOrder();
         void S.set({ [orderSetting]: [...state[orderKey]] }).catch(() => {
             orderStatusEl.textContent = 'Order could not be saved to Settings. Try moving a filter again.';
         });
@@ -1486,32 +1547,34 @@ const init = async () => {
         draggedItem?: HTMLElement | null;
     }) => {
         if (key === targetKey) return false;
-        const order = state[orderKey];
+        const order = visibleOrder();
         if (!order.includes(key) || !order.includes(targetKey)) return false;
         const next = order.filter(itemKey => itemKey !== key);
         const targetIndex = next.indexOf(targetKey);
         next.splice(targetIndex + (after ? 1 : 0), 0, key);
-        return setFilterOrder(next, options);
+        // Missing date columns hide the selector without changing its saved slot.
+        let index = 0;
+        return setFilterOrder(state[orderKey].map(item => filterItems[item] ? next[index++] : item), options);
     };
 
-    moveFilterByKeyboard = (key, event) => {
+    const moveFilter = (key: BetaFilterKey, direction: number) => {
+        const order = visibleOrder();
+        const from = order.indexOf(key);
+        const to = from + direction;
+        if (from < 0 || to < 0 || to >= order.length) {
+            orderStatusEl.textContent = `${filterLabel(key)} is already ${direction < 0 ? 'first' : 'last'}.`;
+            return;
+        }
+        moveFilterBeside(key, order[to], direction > 0, { announce: key, animate: true });
+    };
+    const moveFilterByKeyboard = (key: BetaFilterKey, event: KeyboardEvent) => {
         if (!event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
         const direction = event.key === 'ArrowLeft' || event.key === 'ArrowUp' ? -1
             : event.key === 'ArrowRight' || event.key === 'ArrowDown' ? 1
                 : 0;
         if (!direction) return;
         event.preventDefault();
-        const order = state[orderKey];
-        const from = order.indexOf(key);
-        const to = from + direction;
-        if (from < 0 || to < 0 || to >= order.length) {
-            const label = chips[key]?.querySelector('.pbaf-chip-label')?.textContent || 'Filter';
-            orderStatusEl.textContent = `${label} is already ${direction < 0 ? 'first' : 'last'}.`;
-            return;
-        }
-        const next = [...order];
-        [next[from], next[to]] = [next[to], next[from]];
-        setFilterOrder(next, { announce: key, animate: true });
+        moveFilter(key, direction);
     };
 
     let pointerDrag: PointerDragState | null = null;
@@ -1531,12 +1594,12 @@ const init = async () => {
         item.style.removeProperty('--pbaf-drag-x');
         item.style.removeProperty('--pbaf-drag-y');
         const finish = () => item.removeAttribute('data-pbaf-settling');
-        if (reducedMotion() || typeof drag.chip.animate !== 'function'
+        if (reducedMotion() || typeof drag.surface.animate !== 'function'
                 || (Math.abs(drag.translateX || 0) < .5 && Math.abs(drag.translateY || 0) < .5)) {
             finish();
             return;
         }
-        const animation = drag.chip.animate([
+        const animation = drag.surface.animate([
             { translate: from },
             { translate: '0px 0px' },
         ], {
@@ -1551,9 +1614,9 @@ const init = async () => {
         const drag = pointerDrag;
         pointerDrag = null;
         if (!drag.dragging) return;
-        try { drag.chip.releasePointerCapture?.(drag.pointerId); } catch { /* capture may already be released */ }
+        try { drag.handle.releasePointerCapture?.(drag.pointerId); } catch { /* capture may already be released */ }
         bar.removeAttribute('data-pbaf-reordering');
-        suppressChipClick = { key: drag.key, until: Date.now() + 500 };
+        suppressClick = { key: drag.key, until: Date.now() + 500 };
         if (cancelled) {
             state[orderKey] = drag.startOrder;
             applyFilterOrder({ animate: true, draggedItem: drag.item });
@@ -1570,10 +1633,11 @@ const init = async () => {
         if (pointerDrag || event.isPrimary === false
                 || (event.pointerType === 'mouse' && event.button !== 0)) return;
         const target = event.target instanceof Element ? event.target : null;
-        const chip = target?.closest<HTMLButtonElement>('.pbaf-chip');
-        const item = chip?.closest<HTMLSpanElement>('.pbaf-filter-item');
+        const handle = target?.closest<HTMLButtonElement>('.pbaf-chip, .pbaf-month-grip');
+        const item = handle?.closest<HTMLSpanElement>('.pbaf-filter-item');
         const key = item?.dataset.filterKey as BetaFilterKey | undefined;
-        if (!chip || !item || !key || !state[orderKey].includes(key)) return;
+        if (!handle || !item || !key || !state[orderKey].includes(key)) return;
+        suppressClick = null;
         pointerDrag = {
             pointerId: event.pointerId,
             key,
@@ -1588,7 +1652,8 @@ const init = async () => {
             translateY: 0,
             startOrder: [...state[orderKey]],
             dragging: false,
-            chip,
+            handle,
+            surface: handle.closest<HTMLElement>('.pbaf-month-group') ?? handle,
         };
     }, true);
     window.addEventListener('pointermove', event => {
@@ -1598,10 +1663,11 @@ const init = async () => {
             const dx = event.clientX - drag.startX;
             const dy = event.clientY - drag.startY;
             if (Math.hypot(dx, dy) < 6) return;
+            closeMonthMenu?.();
             drag.dragging = true;
             drag.item.setAttribute('data-pbaf-dragging', '');
             bar.setAttribute('data-pbaf-reordering', '');
-            try { drag.chip.setPointerCapture?.(drag.pointerId); } catch { /* pointer may already be gone */ }
+            try { drag.handle.setPointerCapture?.(drag.pointerId); } catch { /* pointer may already be gone */ }
         }
         if (event.cancelable) event.preventDefault();
         updateDraggedItemPosition(drag, event.clientX, event.clientY);
@@ -1684,7 +1750,6 @@ const init = async () => {
     if (isPeakAscentsPage) table.append(emptyBody);
     bar.append(
         ...state[orderKey].map(key => filterItems[key]).filter((item): item is HTMLSpanElement => Boolean(item)),
-        ...(monthFilter ? [monthFilter.label] : []),
         spacer, ...(isPeakAscentsPage ? [results] : [statusSlot, resetSlot]), orderStatusEl,
     );
     refreshBeta();
@@ -1695,7 +1760,7 @@ const init = async () => {
             cancelAnimationFrame(renderFrame);
             renderFrame = null;
         }
-        for (const [key, chip] of Object.entries(chips) as [BetaFilterKey, HTMLButtonElement | undefined][]) {
+        for (const [key, chip] of Object.entries(chips) as [ChipKey, HTMLButtonElement | undefined][]) {
             if (!chip) continue;
             const active = !!state[key];
             chip.setAttribute('aria-pressed', String(active));
@@ -1745,7 +1810,7 @@ const init = async () => {
             emptyBody.hidden = shown > 0;
             emptyCell.textContent = ignoreError.textContent || (result.ignored.length === total && !revealIgnored
                 ? `All ${total} loaded ascents are from ignored climbers.` : 'No ascents match your filters.');
-            for (const [key, chip] of Object.entries(chips) as [BetaFilterKey, HTMLButtonElement | undefined][]) {
+            for (const [key, chip] of Object.entries(chips) as [ChipKey, HTMLButtonElement | undefined][]) {
                 if (!chip) continue;
                 const matches = dataRows.filter(record => key === 'tr' ? record.words > 0 : Boolean(record[key]));
                 const count = matches.filter(record => revealIgnored || (record.climberId == null || !ids.has(record.climberId))).length;
@@ -1816,9 +1881,14 @@ const init = async () => {
         const nextOrder = cleanOrder(rawOrder, isPeakAscentsPage ? PEAK_FILTER_ORDER : PERSONAL_FILTER_ORDER);
         if (nextOrder.some((key, index) => confirmedOrder[index] !== key)) {
             confirmedOrder = [...nextOrder];
-            finishPointerReorder(true);
-            setFilterOrder(nextOrder, { persist: false });
-            saveState(state);
+            // An echo of our last move must not interrupt the next drag or open menu.
+            const committedOrder = pointerDrag?.startOrder ?? state[orderKey];
+            if (nextOrder.some((key, index) => committedOrder[index] !== key)) {
+                closeMonthMenu?.();
+                finishPointerReorder(true);
+                setFilterOrder(nextOrder, { persist: false });
+                saveLocalOrder();
+            }
         }
         const nextBeta = betaCfgFrom(settings);
         const nextSource = Schema.favoritesSource(settings.favoritesSource);

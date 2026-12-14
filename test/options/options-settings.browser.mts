@@ -487,8 +487,17 @@ test('provider and filter order controls save independently and reflect remote c
     const peak = el(dom, 'beta-peak-order');
     peak.querySelector('[data-order-item="beta"] .order-grip').dispatchEvent(new dom.window.KeyboardEvent('keydown', { key: 'ArrowUp', bubbles: true }));
     await waitFor(dom, () => (dom.chrome._store.bpbSettings.betaPeakFilterOrder as string[] | undefined)?.[3] === 'beta');
-    assert.deepEqual(ids(el(dom, 'beta-personal-order')), ['gps', 'tr', 'link', 'beta']);
-    await dom.chrome.storage.sync.set({ bpbSettings: settingsSchema.clean({ mapProviderOrder: ['caltopo'], mapProvidersEnabled: [] }) });
+    const personal = el(dom, 'beta-personal-order');
+    assert.deepEqual(ids(personal), ['gps', 'tr', 'link', 'beta', 'month']);
+    const month = personal.querySelector('[data-order-item="month"] .order-grip');
+    assert.equal(month.getAttribute('aria-label'), 'Reorder Ascent month');
+    month.dispatchEvent(new dom.window.KeyboardEvent('keydown', { key: 'ArrowUp', bubbles: true }));
+    await waitFor(dom, () => (dom.chrome._store.bpbSettings.betaPersonalFilterOrder as string[] | undefined)?.[3] === 'month');
+    assert.deepEqual(ids(peak), ['fav', 'gps', 'tr', 'beta', 'link', 'month']);
+    await dom.chrome.storage.sync.set({ bpbSettings: settingsSchema.clean({
+        mapProviderOrder: ['caltopo'], mapProvidersEnabled: [], betaPeakFilterOrder: ['month'],
+    }) });
+    assert.deepEqual(ids(peak), ['month', 'fav', 'gps', 'tr', 'link', 'beta']);
     assert.equal(ids(providers)[0], 'caltopo');
     assert.equal(providers.querySelectorAll('input:checked').length, 0);
 });

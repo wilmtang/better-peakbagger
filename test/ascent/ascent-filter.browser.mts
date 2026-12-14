@@ -42,6 +42,8 @@ const chip = (dom: Dom, label: string): PageElement =>
 const chipCount = (dom: Dom, label: string) => chip(dom, label).querySelector('.pbaf-count').textContent;
 const filterLabels = (dom: Dom) => [...bar(dom).querySelectorAll('.pbaf-chip-label')]
     .map(label => label.textContent);
+const filterKeys = (dom: Dom) => [...bar(dom).querySelectorAll<HTMLElement>('.pbaf-filter-item')]
+    .map(item => item.dataset.filterKey);
 
 // Same row classification the content script uses: table.rows skips rows of
 // nested icon tables; >1 cells excludes year-separator and stray empty rows.
@@ -175,13 +177,21 @@ test('personal lists restore the month, locate a moved date column and never app
     assert.equal(status(personal), 'Showing 37 of 38 ascents');
     chooseMonth(personal, 'September');
     assert.deepEqual(visibleRows(personal).map(row => row.cells[0]!.textContent), ['2024-09-01']);
-    const missing = await loadPageWithBar(SMALL, { url: SMALL_URL, prepare: page => {
-        page.window.localStorage.setItem('pbAscentBetaFilter.v1', saved);
-        for (const row of table(page).rows) if (row.cells.length > 1) row.deleteCell(1);
-    } });
+    const missing = await loadPageWithBar(SMALL, { url: SMALL_URL,
+        settings: { betaPeakFilterOrder: ['fav', 'gps', 'tr', 'link', 'month', 'beta'] },
+        prepare: page => {
+            page.window.localStorage.setItem('pbAscentBetaFilter.v1', saved);
+            for (const row of table(page).rows) if (row.cells.length > 1) row.deleteCell(1);
+        },
+    });
     assert.equal(monthSelect(missing), null);
     assert.equal(visibleRows(missing).length, dataRows(missing).length);
     assert.equal(bar(missing).querySelector('.pbaf-reset').hidden, true);
+    chip(missing, 'Has beta').dispatchEvent(new missing.window.KeyboardEvent('keydown', { key: 'ArrowLeft', altKey: true }));
+    assert.deepEqual(filterKeys(missing), ['fav', 'gps', 'tr', 'beta', 'link']);
+    assert.equal(bar(missing).querySelector('.pbaf-order-status').textContent, 'Has beta moved to position 4 of 5.');
+    assert.deepEqual(JSON.parse(missing.window.localStorage.getItem('pbAscentBetaFilter.v1')!).peakOrder,
+        ['fav', 'gps', 'tr', 'beta', 'month', 'link']);
 });
 
 test('a remembered pre-change filter state still applies on the next visit', async () => {
@@ -434,13 +444,76 @@ test('Alt+Arrow reorders a focused filter without toggling it', async () => {
 
     assert.equal(move.defaultPrevented, true);
     assert.deepEqual(filterLabels(dom), ['Climbing buddies', 'GPS track', 'Trip report', 'Has beta', 'Link']);
-    assert.equal(bar(dom).querySelector('.pbaf-month').previousElementSibling?.dataset.filterKey, 'link');
+    assert.deepEqual(filterKeys(dom), ['fav', 'gps', 'tr', 'beta', 'link', 'month']);
     assert.equal(hasBeta.getAttribute('aria-pressed'), 'false');
     const saved = JSON.parse(dom.window.localStorage.getItem('pbAscentBetaFilter.v1')!);
-    assert.deepEqual(saved.peakOrder, ['fav', 'gps', 'tr', 'beta', 'link']);
+    assert.deepEqual(saved.peakOrder, ['fav', 'gps', 'tr', 'beta', 'link', 'month']);
     assert.equal(saved.beta, false);
     assert.equal(dom.window.document.querySelector('.pbaf-order-status').textContent,
-        'Has beta moved to position 4 of 5.');
+        'Has beta moved to position 4 of 6.');
+});
+
+test('month grip moves a personal filter without taking over the native dropdown or changing the month', async () => {
+    const dom = await loadPageWithBar('climber-ascents.html', {
+        fixtures: PAGE_FIXTURES, url: 'https://www.peakbagger.com/climber/ClimbListC.aspx?cid=40786',
+        settings: { betaPersonalFilterOrder: ['gps', 'month', 'tr', 'link', 'beta'] },
+    });
+    chooseMonth(dom, 'Dec–Feb');
+    const select = monthSelect(dom);
+    const grip = bar(dom).querySelector('.pbaf-month-grip');
+    assert.deepEqual(filterKeys(dom), ['gps', 'month', 'tr', 'link', 'beta']);
+    const alt = (key: string) => new dom.window.KeyboardEvent('keydown', { key, altKey: true, bubbles: true, cancelable: true });
+    assert.equal(select.dispatchEvent(alt('ArrowDown')), true);
+    assert.equal(select.dispatchEvent(alt('ArrowLeft')), true);
+    grip.focus();
+    assert.equal(grip.dispatchEvent(alt('ArrowLeft')), false);
+    assert.equal(dom.window.document.activeElement, grip);
+    assert.equal(bar(dom).querySelector('.pbaf-order-status').textContent, 'Ascent month moved to position 1 of 5.');
+    grip.click();
+    await waitFor(dom, () => (dom.chrome._store.bpbSettings!.betaPersonalFilterOrder as string[])?.[0] === 'month');
+    assert.equal(grip.getAttribute('aria-expanded'), 'true', 'a sync acknowledgement must leave the menu open');
+    const moves = dom.window.document.querySelectorAll<HTMLButtonElement>('.bpb-layout-menu:not([hidden]) button');
+    assert.equal(moves[0]!.disabled, true);
+    moves[1]!.click();
+    assert.equal(dom.window.document.activeElement, grip);
+    assert.deepEqual(filterKeys(dom), ['gps', 'month', 'tr', 'link', 'beta']);
+    assert.equal(select.value, 'dec-feb');
+    await waitFor(dom, () => (dom.chrome._store.bpbSettings!.betaPersonalFilterOrder as string[])?.[1] === 'month');
+    // Simulate a newer month chosen in a separate list tab before sync arrives.
+    rememberFilterState(dom, { month: '9' });
+    select.focus();
+    await dom.chrome.storage.sync.set({ bpbSettings: { betaPersonalFilterOrder: ['link', 'beta', 'month', 'tr', 'gps'] } });
+    await waitFor(dom, () => filterKeys(dom)[2] === 'month');
+    assert.equal(dom.window.document.activeElement, select);
+    assert.equal(select.value, 'dec-feb');
+    assert.equal(JSON.parse(dom.window.localStorage.getItem('pbAscentBetaFilter.v1')!).month, '9');
+    grip.click();
+    await dom.chrome.storage.sync.set({ bpbSettings: { betaPersonalFilterOrder: ['month', 'link', 'beta', 'tr', 'gps'] } });
+    await waitFor(dom, () => filterKeys(dom)[0] === 'month');
+    assert.equal(grip.getAttribute('aria-expanded'), 'false');
+    assert.equal(dom.window.document.activeElement, grip, 'sync returns focus from the closed move menu');
+});
+
+test('dragging the month grip carries the selector and saves the new order without opening its menu', async () => {
+    const dom = await loadPageWithBar(SMALL, { url: SMALL_URL });
+    chooseMonth(dom, 'September');
+    const select = monthSelect(dom);
+    const grip = bar(dom).querySelector('.pbaf-month-grip');
+    const start = grip.getBoundingClientRect();
+    const offset = select.getBoundingClientRect().left - start.left;
+    const first = chip(dom, 'Climbing buddies').getBoundingClientRect();
+    const x = first.left + 4, y = first.top + first.height / 2;
+    await fireTrustedEvent(grip, { type: 'mouse', action: 'down' });
+    await fireTrustedEvent(grip, { type: 'mouse', action: 'move', x, y });
+    const lifted = grip.getBoundingClientRect();
+    assert.ok(Math.abs(lifted.left + lifted.width / 2 - x) <= 1);
+    assert.ok(Math.abs(select.getBoundingClientRect().left - lifted.left - offset) <= 1);
+    await fireTrustedEvent(grip, { type: 'mouse', action: 'up', x, y });
+    assert.equal(grip.getAttribute('aria-expanded'), 'false');
+    assert.equal(select.value, '9');
+    assert.deepEqual(filterKeys(dom), ['month', 'fav', 'gps', 'tr', 'link', 'beta']);
+    await waitFor(dom, () => (dom.chrome._store.bpbSettings!.betaPeakFilterOrder as string[])?.[0] === 'month');
+    assert.equal(bar(dom).querySelector('.pbaf-order-status').textContent, 'Ascent month moved to position 1 of 6.');
 });
 
 test('pointer drag lifts and follows a filter while neighbors ease into place', async () => {
@@ -486,9 +559,8 @@ test('pointer drag lifts and follows a filter while neighbors ease into place', 
     `displaced neighbors ease into their new slots: ${JSON.stringify(animations.map(({ frames, options }) => [frames, options]))}`);
 
     await fireTrustedEvent(hasBeta, { type: 'mouse', action: 'up', x: targetX, y });
-    // The lifted chip ignores pointer events, so neither engine delivers a
-    // click on release; a click that follows the drag must still not toggle
-    // the filter.
+    // Engines differ on captured pointer release. Neither the release nor a
+    // trailing click should toggle a chip without a new pointer or key action.
     hasBeta.click();
 
     assert.equal(hasBetaItem.hasAttribute('data-pbaf-dragging'), false);
@@ -497,10 +569,10 @@ test('pointer drag lifts and follows a filter while neighbors ease into place', 
     assert.equal(hasBetaItem.style.getPropertyValue('--pbaf-drag-y'), '');
     assert.deepEqual(filterLabels(dom), ['Has beta', 'Climbing buddies', 'GPS track', 'Trip report', 'Link']);
     const saved = JSON.parse(dom.window.localStorage.getItem('pbAscentBetaFilter.v1')!);
-    assert.deepEqual(saved.peakOrder, ['beta', 'fav', 'gps', 'tr', 'link']);
+    assert.deepEqual(saved.peakOrder, ['beta', 'fav', 'gps', 'tr', 'link', 'month']);
     assert.equal(saved.beta, false, 'finishing a drag must not activate the filter');
     assert.equal(dom.window.document.querySelector('.pbaf-order-status').textContent,
-        'Has beta moved to position 1 of 5.');
+        'Has beta moved to position 1 of 6.');
 });
 
 test('Escape returns a lifted filter to its starting slot without toggling it', async () => {
@@ -1524,13 +1596,14 @@ test('legacy orders migrate, synced orders win, and keyboard changes reach setti
     const dom = await loadPageWithBar(SMALL, { url: SMALL_URL,
         prepare: page => rememberFilterState(page, { peakOrder: ['beta', 'tr', 'gps', 'link', 'fav'], personalOrder: ['beta', 'link', 'tr', 'gps'] }) });
     await waitFor(dom, () => (dom.chrome._store.bpbSettings!.betaPeakFilterOrder as string[] | undefined)?.[0] === 'beta');
-    assert.deepEqual(Array.from(dom.chrome._store.bpbSettings!.betaPersonalFilterOrder as string[]), ['beta', 'link', 'tr', 'gps']);
+    assert.deepEqual(Array.from(dom.chrome._store.bpbSettings!.betaPeakFilterOrder as string[]), ['beta', 'tr', 'gps', 'link', 'fav', 'month']);
+    assert.deepEqual(Array.from(dom.chrome._store.bpbSettings!.betaPersonalFilterOrder as string[]), ['beta', 'link', 'tr', 'gps', 'month']);
     await dom.chrome.storage.sync.set({ bpbSettings: { betaPeakFilterOrder: ['gps', 'fav', 'tr', 'link', 'beta'] } });
     await waitFor(dom, () => filterLabels(dom)[0] === 'GPS track');
     assert.deepEqual(filterLabels(dom), ['GPS track', 'Climbing buddies', 'Trip report', 'Link', 'Has beta']);
     chip(dom, 'Has beta').dispatchEvent(new dom.window.KeyboardEvent('keydown', { key: 'ArrowLeft', altKey: true, bubbles: true }));
     await waitFor(dom, () => (dom.chrome._store.bpbSettings!.betaPeakFilterOrder as string[] | undefined)?.[3] === 'beta');
-    assert.deepEqual(Array.from(dom.chrome._store.bpbSettings!.betaPeakFilterOrder as string[]), ['gps', 'fav', 'tr', 'beta', 'link']);
+    assert.deepEqual(Array.from(dom.chrome._store.bpbSettings!.betaPeakFilterOrder as string[]), ['gps', 'fav', 'tr', 'beta', 'link', 'month']);
 });
 
 const ignoredStore = (cids: number[]) => ({ schemaVersion: 1, revision: 1,
@@ -1670,6 +1743,7 @@ test('compact month filtering respects ignored climbers without applying or clea
         },
     });
     assert.equal(monthSelect(dom).selectedOptions[0]!.label, 'Sep–Nov');
+    assert.equal(bar(dom).querySelector('.pbaf-month-grip'), null);
     assert.equal(visibleRows(dom).length, 0);
     const height = bar(dom).getBoundingClientRect().height;
     utility(dom, 'Show ignored').click();

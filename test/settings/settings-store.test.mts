@@ -208,13 +208,13 @@ test('conditional settings restore yields to a newer queued patch', async () => 
 test('legacy order migration fills missing lists without overwriting a newer choice', async () => {
     const area = makeArea();
     const store = createSettingsStore({ localArea: makeArea(), area, sendMessage: null });
-    const selected = ['beta', 'gps', 'tr', 'link', 'fav'];
+    const selected = ['beta', 'month', 'gps', 'tr', 'link', 'fav'];
     await Promise.all([
         store.applyPatch({ betaPeakFilterOrder: selected }),
         store.applyPatch({ betaPeakFilterOrder: ['fav', 'gps', 'tr', 'link', 'beta'], betaPersonalFilterOrder: ['beta', 'link', 'tr', 'gps'] }, { onlyIfUnset: true }),
     ]);
     assert.deepEqual(record(area, STORAGE_KEY)?.betaPeakFilterOrder, selected);
-    assert.deepEqual(record(area, STORAGE_KEY)?.betaPersonalFilterOrder, ['beta', 'link', 'tr', 'gps']);
+    assert.deepEqual(record(area, STORAGE_KEY)?.betaPersonalFilterOrder, ['beta', 'link', 'tr', 'gps', 'month']);
 });
 
 test('two devices share personal preferences while keeping geometry and transfer consent local', async () => {

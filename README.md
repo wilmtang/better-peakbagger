@@ -109,6 +109,11 @@ Filter ascents by trip report, GPS track, external link, favorite climber, or
 combine filters and sort without reloading the page. **All months** includes
 ascents with an unknown month.
 
+Drag the grip beside **Ascent month**, click it for move options, or focus it
+and press **Alt + an arrow key**. In **Settings → Ascent beta filter**, you
+can arrange peak and personal lists separately. The order syncs across devices.
+The selected month stays on this site in this browser.
+
 ![Ascent beta filters and in-page sorting](store-assets/showcase-2-beta-filter.png)
 
 Keep trusted climbers close with your Peakbagger Buddy List or a searchable
