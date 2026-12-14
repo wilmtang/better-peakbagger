@@ -23,7 +23,7 @@ const screenshots = process.env.BPB_POPUP_SCREENSHOTS;
 const resources = createResourceStack();
 const profile = await createVerificationRoot(resources, 'bpb-popup-photo-verification-', 'popup photo profile');
 const ENTRY = '#open-photo-editor', STATUS = '#header-launch-status';
-const ANCHORS = [ENTRY, '#open-settings', '.brand', '#state'];
+const ANCHORS = ['#open-peak-map', ENTRY, '#open-settings', '.brand', '#state'];
 let failure: unknown = null;
 
 const geometry = (page: Page) => page.evaluate(selectors => selectors.map(selector => {
@@ -95,8 +95,11 @@ try {
         const shot = (state: string) => screenshots
             ? page.screenshot({ path: path.join(screenshots, `popup-photo-${theme}-${zoom}x-${state}.png`) }) : null;
         const entry = page.locator(ENTRY);
-        await entry.focus();
         const before = await geometry(page);
+        const [map, editor, settings] = before;
+        assert.ok(map.x < editor.x && editor.x < settings.x, 'Expected peak map, photo editor, then Settings from left to right');
+        await page.locator('#open-peak-map').focus();
+        await page.keyboard.press('Tab');
         const stable = async (state: string) => {
             assert.deepEqual(await geometry(page), before, `${theme} ${zoom}x ${state} moved the entry`);
             assert(await entry.evaluate(element => document.activeElement === element), `${state} lost focus`);
