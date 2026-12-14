@@ -1068,6 +1068,7 @@ test('3D terrain frame validates coordinate-only routes before loading public DE
             this.sources.set(id, stored);
         }
         addLayer(layer: StubLayer) { this.layers.push(layer); }
+        getLayersOrder() { return this.layers.map(layer => layer.id); }
         getLayer(id: string) { return this.layers.find(layer => layer.id === id); }
         removeLayer(id: string) { this.layers = this.layers.filter(layer => layer.id !== id); }
         getSource(id: string) { return this.sources.get(id); }
@@ -1597,6 +1598,7 @@ test('the 3D drape picker offers every layer and swaps the draped raster live', 
         on(type: string, callback: Handler) { this.handlers.set(type, callback); }
         addSource(id: string, source: StubSource) { this.sources.set(id, { ...source, setData() {} }); }
         addLayer(layer: StubLayer) { this.layers.push(layer); }
+        getLayersOrder() { return this.layers.map(layer => layer.id); }
         getLayer(id: string) { return this.layers.find(layer => layer.id === id); }
         removeLayer(id: string) { this.layers = this.layers.filter(layer => layer.id !== id); }
         getSource(id: string) { return this.sources.get(id); }
@@ -1695,6 +1697,7 @@ test('re-entering 3D drapes the raster layer chosen in 2D, without rebuilding an
         on(type: string, callback: Handler) { this.handlers.set(type, callback); }
         addSource(id: string, source: StubSource) { if (id === 'basemap') added++; this.sources.set(id, { ...source, setData() {} }); }
         addLayer(layer: StubLayer) { this.layers.push(layer); }
+        getLayersOrder() { return this.layers.map(layer => layer.id); }
         getLayer(id: string) { return this.layers.find(layer => layer.id === id); }
         removeLayer(id: string) { this.layers = this.layers.filter(layer => layer.id !== id); }
         getSource(id: string) { return this.sources.get(id); }
@@ -1768,6 +1771,7 @@ test('the extension-provided vector entry grafts the provider style under the ex
             if (index >= 0) this.layers.splice(index, 0, layer);
             else this.layers.push(layer);
         }
+        getLayersOrder() { return this.layers.map(layer => layer.id); }
         getLayer(id: string) { return this.layers.find(layer => layer.id === id); }
         removeLayer(id: string) {
             if (this.failRemoveLayerId === id) {
@@ -1950,6 +1954,7 @@ test('Maptoolkit terrain preserves its mesh and route, restores named sprites an
         addSource(id: string, source: StubSource) { this.sources.set(id, { ...source, setData() {} }); }
         getSource(id: string) { return this.sources.get(id); } removeSource(id: string) { this.sources.delete(id); }
         addLayer(layer: StubLayer, before: string) { const index = this.layers.findIndex(item => item.id === before); this.layers.splice(index < 0 ? this.layers.length : index, 0, layer); }
+        getLayersOrder() { return this.layers.map(layer => layer.id); }
         getLayer(id: string) { return this.layers.find(item => item.id === id); } removeLayer(id: string) { this.layers = this.layers.filter(item => item.id !== id); }
         getStyle() { return { ...this.options.style, sprite: this.sprites, glyphs: this.glyphs || null }; }
         setGlyphs(value: string | null) { this.glyphs = value; } setSprite(value: unknown) { this.sprites = typeof value === 'string' ? [{ id: 'default', url: value }] : []; }
@@ -2035,6 +2040,7 @@ test('a lent 2D paint drapes above the loading vector map, retires once its tile
         addSource(id: string, source: StubSource) { this.sources.set(id, { ...source, setData() {} }); }
         getSource(id: string) { return this.sources.get(id); } removeSource(id: string) { this.sources.delete(id); }
         addLayer(layer: StubLayer, before: string) { const index = this.layers.findIndex(item => item.id === before); this.layers.splice(index < 0 ? this.layers.length : index, 0, layer); }
+        getLayersOrder() { return this.layers.map(layer => layer.id); }
         getLayer(id: string) { return this.layers.find(item => item.id === id); } removeLayer(id: string) { this.layers = this.layers.filter(item => item.id !== id); }
         moveLayer(id: string, before: string) { this.moved.push(id); const layer = this.getLayer(id)!; this.removeLayer(id); this.addLayer(layer, before); }
         isSourceLoaded() { return sourcesLoaded; } getStyle() { return { ...this.options.style, sprite: null, glyphs: null }; } setGlyphs() {} setSprite() {} addSprite() {}
@@ -2297,6 +2303,7 @@ test('terrain warming cancels for gestures and suspension without restarting fro
         addSource(id: string, source: StubSource) { this.sources.set(id, { ...source, setData() {} }); }
         getSource(id: string) { return this.sources.get(id); }
         addLayer(layer: StubLayer) { this.layers.push(layer); }
+        getLayersOrder() { return this.layers.map(layer => layer.id); }
         getLayer(id: string) { return this.layers.find(layer => layer.id === id); }
         setPaintProperty() {}
         setLayoutProperty() {}
