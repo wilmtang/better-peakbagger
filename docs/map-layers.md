@@ -35,6 +35,13 @@ provider activation, permissions and retained preferences.
 
 ## Vector basemap in 2D
 
+With **Remember map layer** on, choosing Maptoolkit Hiking on an ascent
+saves it on this device once the map draws. Opening or refreshing an ascent
+then loads Maptoolkit and Mapterhorn for that map area. A failed first load
+leaves the previous choice in place. A successful **Retry** saves the choice.
+Choose a native basemap to switch back, or turn off the setting to forget
+both choices. Other open maps keep their current view.
+
 **Maptoolkit Hiking (BPB experiment)** is available in the native basemap
 picker. It uses Maptoolkit's keyless Hiking style, including
 its contour lines, relief, labels and icons. Maptoolkit requests go directly to
@@ -64,8 +71,9 @@ The current native basemap remains visible while the vector map loads. Once
 usable cartography is painted, its raster layers are removed while remaining
 vector tiles continue loading; switching back restores them. Failure restores
 the previous native selection and offers
-**Retry**. Selecting another basemap cancels a pending load. Selection is local
-to the current map and is cleared on back/forward-cache suspension. Deselection
+**Retry**. Selecting another basemap cancels a pending load. Outside ascent
+maps, the vector choice lasts only for the current map. Back/forward-cache
+suspension clears the active renderer without automatically restarting it. Deselection
 clears provider sources and aborts requests. Up to one initialized renderer per
 provider may remain parked for 60 seconds, retaining only renderer/worker setup
 and the accepted style for faster reselection. A fresh capability is required
@@ -90,7 +98,8 @@ does not prevent selecting the other vector basemap.
 
 MapLibre and its module worker remain packaged in an extension-origin frame.
 The MAIN-world Leaflet adapter owns camera/pane placement; the isolated bridge
-requires a trusted picker choice or Retry before authorizing provider work.
+requires a trusted picker choice, Retry or an enabled, locally remembered
+ascent choice before authorizing provider work.
 The frame transfers rendered cartography as an in-memory image paired with
 its camera. Leaflet replaces that image and its transform together, keeping
 the previous view geographically aligned during animated zooms and delayed

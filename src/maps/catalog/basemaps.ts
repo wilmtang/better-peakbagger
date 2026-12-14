@@ -23,8 +23,8 @@ interface Common {
     readonly credits: readonly Credit[];
     readonly license?: License;
     readonly surfaces: readonly Surface[];
-    // Only a real #selmap code can become mapLastLayer: the ascent page
-    // overwrites a remembered layer its native picker does not list.
+    // Only supported native codes can become the portable mapLastLayer.
+    // The ascent picker keeps its Maptoolkit choice on this device.
     readonly remember: 'native' | 'none';
 }
 export interface RasterBasemap extends Common {

@@ -152,6 +152,9 @@ const DEFAULTS = {
     // The standalone peak map's side panel, in CSS px; null follows the window.
     peakMapPanelWidth: null as number | null,
     rememberMapLayer: false, mapLastLayer: '',
+    // A successful local choice can restore this provider on ascent maps.
+    // Never treat the portable native layer ID as permission to do that.
+    rememberedAscentMaptoolkit: false,
     mapProviderOrder: MAP_PROVIDERS,
     mapProvidersEnabled: MAP_PROVIDERS,
     peakLinkOrder: PEAK_LINK_ORDER,
@@ -174,7 +177,7 @@ const DEFAULTS = {
 // These values describe this installation, never another device.
 const DEVICE_KEYS = Object.freeze(['mapViewportWidth', 'mapViewportHeight', 'terrainCacheLimitMb', 'peakMapPanelWidth',
     'enableGithubBackup', 'autoGithubBackup', 'removeGithubBackupOnDelete',
-    'autoSettingsBackup', 'autoFavoritesBackup', 'autoPhotoLibraryBackup', 'loadInstagramAutomatically']);
+    'autoSettingsBackup', 'autoFavoritesBackup', 'autoPhotoLibraryBackup', 'loadInstagramAutomatically', 'rememberedAscentMaptoolkit']);
 const TRANSFER_KEYS = Object.freeze(DEVICE_KEYS.filter(key => !['mapViewportWidth', 'mapViewportHeight', 'terrainCacheLimitMb', 'peakMapPanelWidth'].includes(key)));
 const PERSONAL_KEYS = Object.freeze(Object.keys(DEFAULTS).filter(key => key.startsWith('bpb')));
 const PORTABLE_KEYS = Object.freeze(Object.keys(DEFAULTS).filter(key => !DEVICE_KEYS.includes(key)));
@@ -329,6 +332,7 @@ const clean = (raw: unknown): typeof DEFAULTS => {
     s.terrainCacheLimitMb = terrainCacheLimitMb(s.terrainCacheLimitMb);
     s.peakMapPanelWidth = peakMapPanelWidth(s.peakMapPanelWidth);
     if (typeof s.rememberMapLayer !== 'boolean') s.rememberMapLayer = DEFAULTS.rememberMapLayer;
+    s.rememberedAscentMaptoolkit = s.rememberMapLayer && s.rememberedAscentMaptoolkit === true;
     if (!MAP_LAYERS.has(s.mapLastLayer as string)) s.mapLastLayer = DEFAULTS.mapLastLayer;
     const beta = betaDefinitionFromSettings(s);
     s.betaTr = beta.tr;

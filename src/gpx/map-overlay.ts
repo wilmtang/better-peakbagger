@@ -2,8 +2,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 //
 // Better Peakbagger — the extension's route overlay on Peakbagger's MasterMap
-// frame, and the remembered map-layer preference. Extracted from
-// src/gpx/gpx-analyzer.js.
+// frame. Extracted from src/gpx/gpx-analyzer.ts.
 //
 // Everything here reaches into a same-origin frame the extension does not own,
 // so every path fails closed: if Peakbagger renames its globals, replaces the
@@ -11,20 +10,14 @@
 // AGENTS.md the overlay must not mutate Peakbagger's own layers and must stay
 // behind its native route and markers.
 //
-// Runs in the page's MAIN world, so it takes its settings access, the shared
-// route-style resolver, and the map-invalidate callback as dependencies rather
-// than importing anything with extension-API reach.
+// Runs in the page's MAIN world, so the analyzer supplies its settings access
+// and the shared route-style resolver.
 
 import type { MapFrameLifecycle } from './map-frame-lifecycle.ts';
 import type { ActiveBasemap, BasemapDrape, LeafletMapWindow, LeafletTileLayer, terrainBasemap as TerrainBasemapModule } from '../terrain/terrain-basemap.ts';
 
 export type RoutePoint = readonly number[] | { lat: number; lng: number };
 export type RouteSegment = readonly RoutePoint[];
-
-export interface MapOverlaySettings {
-    rememberMapLayer: boolean;
-    mapLastLayer: string;
-}
 
 export interface RouteStyle {
     color: string;
@@ -62,18 +55,15 @@ interface OverlayLeaflet {
 }
 
 type OverlayFrameWindow = Window & LeafletMapWindow & {
-    Event?: typeof Event;
     mapsPlaceholder?: OverlayMap;
     L?: OverlayLeaflet;
 };
 
-export interface MapOverlayOptions<TSettings extends MapOverlaySettings = MapOverlaySettings> {
+export interface MapOverlayOptions<TSettings> {
     frameLifecycle?: Pick<MapFrameLifecycle, 'current'> | null;
     getSettings(): TSettings;
-    setSettings(patch: Partial<MapOverlaySettings>): void;
     getRouteSegments(): readonly RouteSegment[];
     routeStyleFor(settings: TSettings): RouteStyle;
-    scheduleInvalidate(): void;
     terrainBasemap?: Pick<typeof TerrainBasemapModule, 'fromWindow'> | null;
     onFrameReload?(): void;
 }
@@ -82,26 +72,21 @@ export interface MapOverlay {
     dispose(): void;
     removeRouteOverlay(): void;
     scheduleRouteOverlay(): void;
-    scheduleMapLayerSync(): void;
     handleFrameChange(): void;
     ensureRouteOverlay(): boolean;
     getTerrainBasemap(): ActiveBasemap | null;
     enumerateTerrainBasemaps(): BasemapDrape[];
 }
 
-export const createMapOverlay = <TSettings extends MapOverlaySettings = MapOverlaySettings>({
+export const createMapOverlay = <TSettings>({
     frameLifecycle,
     getSettings,
-    setSettings,
     getRouteSegments,
     routeStyleFor,
-    scheduleInvalidate,
     terrainBasemap,
     onFrameReload = () => {},
 }: MapOverlayOptions<TSettings>): MapOverlay => {
     let routeOverlay: { map: OverlayMap; layers: OverlayLayer[] } | null = null;
-    let boundMapLayerSelect: HTMLSelectElement | null = null;
-    let mapLayerChangeHandler: (() => void) | null = null;
     // Leaving Google, Bing or a regional basemap makes Peakbagger replace its
     // Leaflet map, and the route with it. Discovery announces the new map.
     let boundMapWindow: Window | null = null;
@@ -123,17 +108,6 @@ export const createMapOverlay = <TSettings extends MapOverlaySettings = MapOverl
         routeOverlay = null;
     };
 
-    const findMapLayerSelect = (): HTMLSelectElement | null => {
-        try {
-            const iframe = findMapIframe();
-            const iframeWin = iframe && iframe.contentWindow;
-            const select = iframeWin && iframeWin.document && iframeWin.document.getElementById('selmap');
-            return select && select.tagName === 'SELECT' ? select as HTMLSelectElement : null;
-        } catch (e) {
-            return null;
-        }
-    };
-
     // Drape/basemap logic is shared with the Full Screen BigMap via
     // src/terrain/terrain-basemap.js (terrainBasemap) so the 2D layer
     // menu and the 3D drape picker cannot diverge. These wrappers only
@@ -148,46 +122,6 @@ export const createMapOverlay = <TSettings extends MapOverlaySettings = MapOverl
     };
     const getTerrainBasemap = (): ActiveBasemap | null => nativeBasemaps().basemap;
     const enumerateTerrainBasemaps = (): BasemapDrape[] => nativeBasemaps().basemaps;
-
-    const mapLayerExists = (select: HTMLSelectElement, value: string) =>
-        !!value && Array.from(select.options).some(option => option.value === value);
-
-    const syncMapLayerPreference = (): boolean => {
-        const select = findMapLayerSelect();
-        if (!select) return false;
-
-        if (select !== boundMapLayerSelect) {
-            if (boundMapLayerSelect && mapLayerChangeHandler) {
-                try { boundMapLayerSelect.removeEventListener('change', mapLayerChangeHandler); } catch (e) { /* old frame discarded */ }
-            }
-            boundMapLayerSelect = select;
-            mapLayerChangeHandler = () => {
-                const settings = getSettings();
-                if (!settings.rememberMapLayer || !mapLayerExists(select, select.value) || settings.mapLastLayer === select.value) return;
-                setSettings({ mapLastLayer: select.value });
-            };
-            select.addEventListener('change', mapLayerChangeHandler);
-            try { boundMapWindow?.removeEventListener('bpb-map-ready', mapReady); } catch (e) { /* old frame discarded */ }
-            boundMapWindow = select.ownerDocument.defaultView;
-            boundMapWindow?.addEventListener('bpb-map-ready', mapReady);
-        }
-
-        const settings = getSettings();
-        if (!settings.rememberMapLayer) return true;
-
-        if (mapLayerExists(select, settings.mapLastLayer)) {
-            if (select.value !== settings.mapLastLayer) {
-                select.value = settings.mapLastLayer;
-                const iframeWin = select.ownerDocument && select.ownerDocument.defaultView;
-                const ChangeEvent = iframeWin && iframeWin.Event ? iframeWin.Event : window.Event;
-                select.dispatchEvent(new ChangeEvent('change', { bubbles: true }));
-                scheduleInvalidate();
-            }
-        } else if (mapLayerExists(select, select.value)) {
-            setSettings({ mapLastLayer: select.value });
-        }
-        return true;
-    };
 
     const ensureRouteOverlay = (): boolean => {
         if (!getRouteSegments().length) return false;
@@ -251,11 +185,6 @@ export const createMapOverlay = <TSettings extends MapOverlaySettings = MapOverl
     };
 
     const resetFrameBindings = () => {
-        if (boundMapLayerSelect && mapLayerChangeHandler) {
-            try { boundMapLayerSelect.removeEventListener('change', mapLayerChangeHandler); } catch (e) { /* old frame discarded */ }
-        }
-        boundMapLayerSelect = null;
-        mapLayerChangeHandler = null;
         try { boundMapWindow?.removeEventListener('bpb-map-ready', mapReady); } catch (e) { /* old frame discarded */ }
         boundMapWindow = null;
     };
@@ -264,24 +193,14 @@ export const createMapOverlay = <TSettings extends MapOverlaySettings = MapOverl
         onFrameReload();
         removeRouteOverlay();
         resetFrameBindings();
+        try {
+            boundMapWindow = findMapIframe()?.contentWindow ?? null;
+            boundMapWindow?.addEventListener('bpb-map-ready', mapReady);
+        } catch { /* The frame may no longer be same-origin. */ }
         scheduleRouteOverlay();
-        scheduleMapLayerSync();
     }
 
-    // Both of these used to retry exactly 20 times at 250 ms and then stop.
-    // On a slow load that budget expired before Peakbagger's map frame was
-    // usable, so the route overlay never appeared and the remembered map
-    // layer was never applied — with no error, no retry, and no signal that
-    // a feature silently did not run. AGENTS.md makes this argument about
-    // test fixtures ("gate on the condition, never on a fixed sleep"); it
-    // applies at least as strongly here.
-    //
-    // So: gate on the condition. The shared frame lifecycle calls
-    // handleFrameChange() for insertion, replacement, and load; this interval
-    // is only a backstop for a frame element whose Peakbagger-owned globals
-    // become usable without another lifecycle event. A later lifecycle event
-    // starts a fresh bounded attempt, so the ceiling does not define
-    // correctness.
+    // A bounded retry covers Leaflet becoming usable between lifecycle events.
     const CONDITION_RETRY_MS = 250;
     const CONDITION_CEILING_MS = 30000;
 
@@ -323,14 +242,8 @@ export const createMapOverlay = <TSettings extends MapOverlaySettings = MapOverl
         return { start, stop };
     };
 
-    const mapLayerRetry = createConditionRetry(
-        'the Peakbagger map frame’s layer picker', syncMapLayerPreference);
     const routeOverlayRetry = createConditionRetry(
         'the Peakbagger map frame to accept the route overlay', ensureRouteOverlay);
-
-    function scheduleMapLayerSync() {
-        mapLayerRetry.start();
-    }
 
     function scheduleRouteOverlay() {
         if (!getRouteSegments().length) return;
@@ -339,7 +252,6 @@ export const createMapOverlay = <TSettings extends MapOverlaySettings = MapOverl
 
     const dispose = () => {
         routeOverlayRetry.stop();
-        mapLayerRetry.stop();
         removeRouteOverlay();
         resetFrameBindings();
     };
@@ -348,7 +260,6 @@ export const createMapOverlay = <TSettings extends MapOverlaySettings = MapOverl
         dispose,
         removeRouteOverlay,
         scheduleRouteOverlay,
-        scheduleMapLayerSync,
         handleFrameChange,
         // The chart's hover handler re-asserts the overlay before drawing its
         // marker, so a frame that reloaded mid-hover still shows the route.

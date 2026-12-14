@@ -402,14 +402,16 @@ test('map layer memory is opt-in and disabling it forgets the saved layer', asyn
     const invalidDom = await loadOptions({ rememberMapLayer: true, mapLastLayer: 'javascript:bad' });
     assert.equal(settingsSchema.clean(invalidDom.chrome._store.bpbSettings).mapLastLayer, '');
 
-    const dom = await loadOptions({ rememberMapLayer: true, mapLastLayer: 'L_OT' });
+    const dom = await loadOptions({ rememberMapLayer: true, mapLastLayer: 'L_OT', rememberedAscentMaptoolkit: true });
     const checkbox = el(dom, 'remember-map-layer');
     assert.equal(checkbox.checked, true);
+    assert.equal(dom.chrome._localStore.bpbDeviceSettings.settings.rememberedAscentMaptoolkit, true);
     checkbox.checked = false;
     checkbox.dispatchEvent(new dom.window.Event('change'));
-    await new Promise(r => dom.window.setTimeout(r, 10));
+    await waitFor(dom, () => dom.chrome._store.bpbSettings.rememberMapLayer === false);
     assert.equal(dom.chrome._store.bpbSettings.rememberMapLayer, false);
     assert.equal(dom.chrome._store.bpbSettings.mapLastLayer, '');
+    assert.equal(dom.chrome._localStore.bpbDeviceSettings.settings.rememberedAscentMaptoolkit, false);
 });
 
 test('3D terrain cache stays hidden until enabled and reports current device usage', async () => {

@@ -1073,17 +1073,13 @@ const run = async () => {
 
         syncTerrainAvailability(BPB.get());
 
-        // The route overlay and the remembered map layer live in
-        // src/gpx/map-overlay.js. Both reach into a frame the extension does
-        // not own, so keeping them together — and behind one narrow interface —
-        // makes their shared fail-closed contract reviewable in one place.
+        // The isolated MasterMap bridge owns the picker. This overlay only
+        // follows Leaflet replacements to keep the route and hover marker.
         const overlay = MapOverlay.create({
             frameLifecycle,
             getSettings: () => BPB.get(),
-            setSettings: patch => BPB.set(patch),
             getRouteSegments: () => mapRouteSegments,
             routeStyleFor: resolveMapRouteStyle,
-            scheduleInvalidate: scheduleMapInvalidate,
             terrainBasemap,
             // The chart's hover marker belongs to a map that no longer exists.
             onFrameReload: () => {
@@ -1093,7 +1089,6 @@ const run = async () => {
         });
         const removeRouteOverlay = overlay.removeRouteOverlay;
         const scheduleRouteOverlay = overlay.scheduleRouteOverlay;
-        const scheduleMapLayerSync = overlay.scheduleMapLayerSync;
         const ensureRouteOverlay = overlay.ensureRouteOverlay;
         const getTerrainBasemap = overlay.getTerrainBasemap;
         const enumerateTerrainBasemaps = overlay.enumerateTerrainBasemaps;
@@ -1152,7 +1147,6 @@ const run = async () => {
                 BPB.refresh();
                 const frame = frameLifecycle.refresh();
                 if (frame) viewport.attach(frame);
-                scheduleMapLayerSync();
                 scheduleRouteOverlay();
                 scheduleMapInvalidate();
                 coordinator.update();
@@ -2011,7 +2005,6 @@ const run = async () => {
                     });
                 }
             }
-            if (changed(['rememberMapLayer', 'mapLastLayer'])) scheduleMapLayerSync();
             if (changed(['units', 'distanceUnits', 'elevationUnits', 'theme', 'chartDefaultSeries'])) {
                 unitSelect.value = unitPreference(settings);
                 if (metrics.routePoints?.length) {
@@ -2075,7 +2068,6 @@ const run = async () => {
         });
 
         // 5. Native DOM XML Extraction Engine
-        scheduleMapLayerSync();
         const RETRYABLE_GPX_ERRORS = new Set([
             'cloudflare', 'signed-out', 'network', 'timeout', 'response-read', 'rate-limit', 'server'
         ]);

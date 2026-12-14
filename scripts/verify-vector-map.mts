@@ -6,12 +6,13 @@ import { mkdir, cp, readFile, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import type { Frame } from 'playwright';
 import { fromGeojsonVt } from '@maplibre/vt-pbf';
-import { createBrowserFixtureServer, waitForCondition as waitForValue, resolveFixtureFile } from './browser-verification-fixtures.mts';
+import { createBrowserFixtureServer, patchVerificationSettings, waitForCondition as waitForValue, resolveFixtureFile } from './browser-verification-fixtures.mts';
 import { snowMapDocument } from './verify-snow-map-fixture.mts';
 import { createVerificationRoot, launchVerificationChrome, launchVerificationFirefox, PEAKBAGGER_HOST_RULE } from './verification-launch.mts';
 import { createResourceStack } from './resource-stack.mts';
 import { decodePng } from './browser-verification-png.mts';
-import { MAPTOOLKIT_BASEMAP } from '../src/maps/vector-basemap.ts';
+import { MAPTOOLKIT_BASEMAP, RESTORE_MAPTOOLKIT } from '../src/maps/vector-basemap.ts';
+import { makeChromeStub } from '../test/helpers/chrome-stub.mts';
 
 
 // Browser-side fixture globals these evaluated callbacks read; node strips the
@@ -46,12 +47,13 @@ declare global {
 const waitForCondition = waitForValue as unknown as <T>(read: () => T | Promise<T>, options?: { description?: string; intervalMs?: number; timeoutMs?: number; isReady?: (value: T) => unknown }) => Promise<NonNullable<T>>;
 
 const args = process.argv.slice(2);
-assert.ok(new Set(args).size === args.length && args.every(arg => ['--firefox', '--terrain', '--preflight', '--live', '--camera-only', '--recovery-only', '--cooldown-only', '--layout-only', '--performance-only', '--zoom-only'].includes(arg))
-    && args.filter(arg => ['--preflight', '--live', '--camera-only', '--recovery-only', '--cooldown-only', '--layout-only', '--performance-only', '--zoom-only'].includes(arg)).length <= 1,
-'Usage: node scripts/verify-vector-map.mts [--firefox] [--terrain] [--preflight | --live | --camera-only | --recovery-only | --cooldown-only | --layout-only | --performance-only | --zoom-only]');
+const modes = ['--preflight', '--live', '--camera-only', '--recovery-only', '--cooldown-only', '--layout-only', '--performance-only', '--zoom-only', '--memory-only'];
+assert.ok(new Set(args).size === args.length && args.every(arg => ['--firefox', '--terrain', ...modes].includes(arg))
+    && args.filter(arg => modes.includes(arg)).length <= 1,
+`Usage: node scripts/verify-vector-map.mts [--firefox] [--terrain] [${modes.join(' | ')}]`);
 const terrainMode = args.includes('--terrain');
 const zoomMode = args.includes('--zoom-only');
-assert.ok(!terrainMode || !args.some(arg => ['--camera-only', '--recovery-only', '--cooldown-only', '--layout-only', '--performance-only', '--zoom-only'].includes(arg)), 'Terrain selection requires the full, live or preflight mode');
+assert.ok(!terrainMode || !args.some(arg => arg.endsWith('-only')), 'Terrain selection requires the full, live or preflight mode');
 const instrumentMap = (source: string) => {
     assert.ok(source.includes('startTerrainFrame(maplibre);'), 'Packaged frame exposes its expected startup call');
     return source.replace('startTerrainFrame(maplibre);', `startTerrainFrame({ ...maplibre, Map: new Proxy(maplibre.Map, {
@@ -83,6 +85,7 @@ const root = path.resolve(import.meta.dirname, '..'), resources = createResource
 let failure, summary, failurePage, failureContext;
 try {
     const profile = await createVerificationRoot(resources, 'bpb-vector-map-', 'vector profile');
+    console.log(`Hidden vector profile ${profile}`);
     let html = await snowMapDocument();
     html = html.replace('html,body,#map{height:100%;margin:0}', 'html,body{margin:0}#map{height:440px}h1,p{margin:12px;font:16px Arial}')
         .replace('#selmap{position:absolute;top:10px;right:10px;z-index:1000}', '#map{position:relative}#selboxdiv{font:11px Tahoma,Verdana,Arial Narrow;padding:5px;top:10px;right:10px;width:170px;position:absolute;z-index:1000;background:white;border:2px solid black}')
@@ -91,6 +94,15 @@ try {
         .replace('</select>', '<option value="L_SECOND">Other native map</option></select></div></div><p id="following">Following native content</p>')
         .replace('</script></body>', `window.nativeChanges=0;
         window.nativeSelections=[];
+        if (parent !== window && new URLSearchParams(location.search).get('t') === 'A') {
+            const picker = document.getElementById('selmap');
+            document.querySelector('h1').hidden=true;
+            document.getElementById('following').hidden=true;
+            document.getElementById('map').style.height='100vh';
+            mapsPlaceholder.invalidateSize();
+            picker.add(new Option('ArcGIS Gray Canvas', 'L_XX', true, true));
+            picker.add(new Option('Topographic (OpenTopoMap)', 'L_OT'));
+        }
         document.getElementById('selmap').onchange=event=>{window.nativeChanges++;window.nativeSelections.push(event.target.value);};
         window.nativeTiles=L.tileLayer('/vector-native/{z}/{x}/{y}.png').addTo(mapsPlaceholder);
         </script></body>`);
@@ -799,7 +811,143 @@ try {
         assert.deepEqual(errors, []);
         return { verification: liveMode ? 'terrain-vector-live' : 'terrain-vector', provider: basemap.provider, cases, renderer, browser: context.browser()!.version(), hidden: true, realExtension: !firefoxMode, instrumentedMapOnly: true };
     };
-    if (terrainMode) summary = await verifyTerrain();
+    const verifyAscentMemory = async () => {
+        const options = await context.newPage();
+        const stub = makeChromeStub();
+        if (firefoxMode) {
+            // The fixture uses the production settings store across reloads.
+            await page.exposeFunction('writeFixtureSettings', (message: { type: string; patch?: unknown }) =>
+                stub.runtime.sendMessage(message));
+        } else {
+            const worker = await waitForCondition(() => context.serviceWorkers()[0], { description: 'settings worker' });
+            await options.goto(new URL('/options/options.html#map-chart-map', worker.url()).href);
+        }
+        const configure = async (enabled: boolean) => {
+            const patch = { rememberMapLayer: enabled, ...(!enabled && { mapLastLayer: '' }),
+                showWeather: false, showSummitCloud: false, showSnotel: false };
+            if (firefoxMode) await stub.runtime.sendMessage({ type: 'SETTINGS_PATCH', patch });
+            else await patchVerificationSettings(options, patch);
+        };
+        const remembered = (expected: boolean) => waitForCondition(async () => {
+            const flag = firefoxMode ? stub._localStore.bpbDeviceSettings?.settings.rememberedAscentMaptoolkit
+                : await options.evaluate(async () => {
+                    const result = await chrome.storage.local.get('bpbDeviceSettings');
+                    return (result.bpbDeviceSettings as { settings?: Record<string, unknown> })?.settings?.rememberedAscentMaptoolkit;
+                });
+            return { flag };
+        }, { description: `device-local Maptoolkit memory ${expected}`, isReady: result => result.flag === expected });
+        const ascent = async (reload = false) => {
+            if (reload) await page.reload();
+            else await page.goto(`${origin}/climber/Ascent.aspx?aid=2296`);
+            await page.bringToFront();
+            if (!firefoxMode) await page.locator('#bpb-map-viewport iframe').waitFor();
+            const frame = await waitForCondition(() => page.frames().find(item => item.url().includes('MasterMap.aspx')), { description: 'ascent map' });
+            if (firefoxMode) {
+                await frame.evaluate(stored => {
+                    chrome.storage.sync.get = chrome.storage.local.get = (async () => stored) as typeof chrome.storage.local.get;
+                    const send = chrome.runtime.sendMessage;
+                    const write = (window as unknown as { writeFixtureSettings(patch: unknown): Promise<unknown> }).writeFixtureSettings;
+                    chrome.runtime.sendMessage = ((message: { type: string; patch?: unknown }) => message.type === 'SETTINGS_PATCH'
+                        ? write(message) : send(message)) as typeof chrome.runtime.sendMessage;
+                }, { bpbSettings: stub._store.bpbSettings, bpbDeviceSettings: stub._localStore.bpbDeviceSettings });
+                await frame.addStyleTag({ path: path.join(extensionRoot, 'css/vector-map.css') });
+                for (const bundle of ['vector-map-bridge', 'vector-map']) await frame.addScriptTag({ path: path.join(extensionRoot, `content/${bundle}.js`) });
+            }
+            await frame.locator(`#selmap option[value="${basemap.code}"]`).waitFor({ state: 'attached' });
+            return frame;
+        };
+        const visible = (frame: Frame, expected: string) => waitForCondition(() => frame.evaluate(() => ({
+            picker: document.querySelector<HTMLSelectElement>('#selmap')!.value,
+            painted: document.querySelector<HTMLElement>('.bpb-vector-slot')?.style.opacity === '1',
+            native: mapsPlaceholder.hasLayer(nativeTiles),
+            changes: window.nativeSelections,
+        })), { description: `ascent shows ${expected}`, isReady: state => state.picker === expected
+            && state.painted === (expected === basemap.code) && state.native !== state.painted });
+        const choose = async (frame: Frame, key: string) => {
+            await frame.locator('#selmap').focus();
+            await page.keyboard.press(key);
+        };
+        const shot = async (name: string) => {
+            if (!process.env.BPB_VECTOR_SCREENSHOTS) return;
+            await mkdir(process.env.BPB_VECTOR_SCREENSHOTS, { recursive: true });
+            await page.screenshot({ path: path.join(process.env.BPB_VECTOR_SCREENSHOTS, `${firefoxMode ? 'firefox' : 'chrome'}-ascent-${name}.png`) });
+        };
+        const geometry = (frame: Frame) => frame.evaluate(() => {
+            const { x, y, width, height } = document.querySelector('.leaflet-control-zoom')!.getBoundingClientRect();
+            const boxes = ['#map', '#selboxdiv', '#selmap'].map(selector => {
+                const r = document.querySelector(selector)!.getBoundingClientRect();
+                return [r.x, r.y, r.width, r.height];
+            });
+            return { zoomTop: y, fixed: { boxes, zoom: [x, width, height], scroll: [scrollX, scrollY, parent.scrollX, parent.scrollY] } };
+        });
+        await page.setViewportSize({ width: 1280, height: 800 });
+        await configure(true);
+        mode = 'ready';
+        let embedded = await ascent();
+        await visible(embedded, 'L_XX');
+        await embedded.locator('#selmap').evaluate((select, type) => select.dispatchEvent(new Event(type)), RESTORE_MAPTOOLKIT);
+        assert.equal(await embedded.locator('#selmap').inputValue(), 'L_XX', 'the page cannot spoof a saved selection');
+        await remembered(false);
+        await choose(embedded, 'M');
+        await visible(embedded, basemap.code);
+        await remembered(true);
+        await shot('selected');
+        mode = 'hold';
+        embedded = await ascent(true);
+        await embedded.locator('#selmap[aria-busy=true]').waitFor();
+        await waitForCondition(() => held.size, { description: 'restored provider waiting on style' });
+        const pending = await geometry(embedded);
+        await shot('loading');
+        mode = 'ready'; release();
+        const restored = await visible(embedded, basemap.code);
+        assert.ok(!restored.changes.includes(basemap.code), 'Native MapChange never receives the private layer code');
+        const drawn = await geometry(embedded);
+        // Leaflet's bottom-anchored zoom control can round its top to the
+        // nearest CSS pixel when the provider attribution changes.
+        assert.ok(Math.abs(drawn.zoomTop - pending.zoomTop) <= 0.5, `Zoom control moved from ${pending.zoomTop} to ${drawn.zoomTop}`);
+        assert.deepEqual(drawn.fixed, pending.fixed, 'a restored vector paint keeps the native picker and scroll position stable');
+        await shot('restored');
+        await choose(embedded, 'T');
+        await visible(embedded, 'L_OT');
+        await remembered(false);
+        embedded = await ascent(true);
+        assert.deepEqual((await visible(embedded, 'L_OT')).changes, ['L_OT'], 'native restoration runs MapChange once');
+        mode = 'error';
+        await choose(embedded, 'M');
+        const retry = embedded.locator('.bpb-vector-status button[data-bpb-vector-map]');
+        await retry.waitFor();
+        await visible(embedded, 'L_OT');
+        await remembered(false);
+        mode = 'ready'; await retry.press('Enter');
+        await visible(embedded, basemap.code);
+        await remembered(true);
+        embedded = await ascent(true);
+        await visible(embedded, basemap.code);
+        await choose(embedded, 'A');
+        await visible(embedded, 'L_XX');
+        await remembered(false);
+        embedded = await ascent(true);
+        await visible(embedded, 'L_XX');
+        await choose(embedded, 'M');
+        await visible(embedded, basemap.code);
+        await remembered(true);
+        await configure(false);
+        await remembered(false);
+        embedded = await ascent(true);
+        await visible(embedded, 'L_XX');
+        await choose(embedded, 'M');
+        await visible(embedded, basemap.code);
+        await configure(true);
+        await remembered(false);
+        embedded = await ascent(true);
+        await visible(embedded, 'L_XX');
+        await options.close();
+        assert.deepEqual(errors, []);
+        return 6;
+    };
+    if (args.includes('--memory-only')) summary = { verification: 'ascent-basemap-memory', cases: await verifyAscentMemory(), renderer,
+        browser: context.browser()!.version(), hidden: true, realExtension: !firefoxMode };
+    else if (terrainMode) summary = await verifyTerrain();
     else if (args.includes('--layout-only')) summary = { verification: 'vector-picker-layout', cases: await verifyPickerLayouts(), renderer, browser: context.browser()!.version(), hidden: true };
     else if (args.includes('--performance-only')) summary = { verification: 'vector-progressive', ...await verifyProgressive(), renderer, browser: context.browser()!.version(), hidden: true };
     else if (args.includes('--zoom-only')) summary = { verification: 'vector-zoom', ...await verifyZoomContinuity(), renderer, browser: context.browser()!.version(), hidden: true };
@@ -967,9 +1115,10 @@ try {
         const cameraCases = await verifyCameraAlignment();
         const recoveryCases = await verifyProviderRecovery();
         const cooldownCases = await verifyProviderCooldown();
+        const memoryCases = await verifyAscentMemory();
         assert.deepEqual(errors, []);
         summary = { verification: '2d-vector-map', hidden: true, browser: context.browser()!.version(), renderer, provider: basemap.provider,
-            cases: cases + (firefoxMode ? 4 : 5) + cameraCases + recoveryCases + cooldownCases, viewports: '1280/375 × 800, light/dark, 200% CSS zoom', realExtension: !firefoxMode,
+            cases: cases + (firefoxMode ? 4 : 5) + cameraCases + recoveryCases + cooldownCases + memoryCases, viewports: '1280/375 × 800, light/dark, 200% CSS zoom', realExtension: !firefoxMode,
             syntheticProvider: true, loadingSuccessErrorRetryCancellation: true, stableGeometry: true, nativeMarkerInteraction: true };
     }
 } catch (error) {

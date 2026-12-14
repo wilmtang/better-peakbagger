@@ -1,7 +1,8 @@
 // Copyright (C) 2026 wilmtang <wilm.tang@outlook.com>
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-import { VECTOR_MESSAGE, VECTOR_KEEPALIVE_MS, readVectorView, readVectorPaint, vectorBasemap } from './vector-basemap.ts';
+import { MAPTOOLKIT_BASEMAP, RESTORE_MAPTOOLKIT, VECTOR_MESSAGE, VECTOR_KEEPALIVE_MS, readVectorView, readVectorPaint, vectorBasemap } from './vector-basemap.ts';
+import { createAscentLayerMemory } from './ascent-layer-memory.ts';
 import type { VectorBasemap, VectorView } from './vector-basemap.ts';
 import { createPageLifecycle } from '../ui/page-lifecycle.ts';
 import { readRetryAt } from '../net/rate-limit.ts';
@@ -88,22 +89,34 @@ export function installVectorMapBridge(win: Window & typeof globalThis = window,
         entry.timer = createVisibleDeadline(win.document, 20000, () => fail(entry));
         slot.append(frame);
     };
-    const trusted = (event: Event) => {
-        if (!active || !event.isTrusted) return;
-        const control = (event.target as Element | null)?.closest?.('[data-bpb-vector-map]') as VectorControl | null | undefined;
-        if (!control
-            || event.type === 'click' && (control.tagName !== 'BUTTON' || control.getAttribute('aria-disabled') === 'true')) return;
-        const basemap = vectorBasemap(event.type === 'change' ? control.value : control.dataset.bpbVectorBasemap);
-        if (!basemap) return;
-        const id = control.dataset.bpbVectorMap as string;
-        if (!/^[a-z0-9-]{1,80}$/i.test(id || '')) return;
+    const authorize = (id: string, basemap: VectorBasemap) => {
+        if (!active || !/^[a-z0-9-]{1,80}$/i.test(id || '')) return false;
         park(id);
-        if (retryAt(basemap)) { post(id, 'error', { retryAt: retryAt(basemap), basemap: basemap.id }); return; }
+        if (retryAt(basemap)) { post(id, 'error', { retryAt: retryAt(basemap), basemap: basemap.id }); return false; }
         // Authority stays in this isolated-world entry for the selected layer's
         // lifetime. Page messages can update/pause it, never create authority.
         const cached = parked.get(`${id}:${basemap.id}`);
         if (cached) { parked.delete(key(cached)); win.clearTimeout(cached.expiry); cached.view = null; cached.paused = false; }
         entries.set(id, cached || { id, basemap, frame: null, view: null, paused: false, revision: 0 });
+        return true;
+    };
+    // Only allow the exact event we dispatch through to the page adapter.
+    // A forged restore would otherwise leave a picker waiting for a renderer
+    // that the isolated bridge never authorized.
+    let restoring: Event | null = null;
+    const guardRestore = (event: Event) => { if (event !== restoring) event.stopImmediatePropagation(); };
+    const memory = createAscentLayerMemory(win, select => {
+        if (!authorize(select.dataset.bpbVectorMap!, MAPTOOLKIT_BASEMAP)) return;
+        restoring = new win.Event(RESTORE_MAPTOOLKIT);
+        try { select.dispatchEvent(restoring); } finally { restoring = null; }
+    });
+    const trusted = (event: Event) => {
+        if (!active || !event.isTrusted) return;
+        const control = (event.target as Element | null)?.closest?.('[data-bpb-vector-map], select#selmap') as VectorControl | null | undefined;
+        if (!control || event.type === 'click' && (control.tagName !== 'BUTTON' || control.getAttribute('aria-disabled') === 'true')) return;
+        const basemap = vectorBasemap(event.type === 'change' ? control.value : control.dataset.bpbVectorBasemap);
+        if (basemap && !authorize(control.dataset.bpbVectorMap!, basemap)) return;
+        memory?.choose(control, basemap === MAPTOOLKIT_BASEMAP);
     };
     const receive = async (event: MessageEvent) => {
         const data = event.data;
@@ -117,6 +130,7 @@ export function installVectorMapBridge(win: Window & typeof globalThis = window,
                     || !paint
                     || bitmap.width < 1 || bitmap.height < 1 || bitmap.width > 16384 || bitmap.height > 16384) { bitmap.close(); return; }
                 post(entry.id, 'painted', { ...paint, bitmap, basemap: entry.basemap.id }, [bitmap]);
+                memory?.painted(entry.id);
                 entry.loaded = true;
                 entry.timer?.clear();
                 return;
@@ -173,13 +187,16 @@ export function installVectorMapBridge(win: Window & typeof globalThis = window,
         entry.view = view;
         ensure(entry); send(entry, 'view', { view });
     };
+    win.document.addEventListener(RESTORE_MAPTOOLKIT, guardRestore, true);
     win.document.addEventListener('change', trusted, true);
     win.document.addEventListener('click', trusted, true);
     win.addEventListener('message', receive);
     return createPageLifecycle({ ownerWindow: win,
-        onSuspend() { active = false; for (const id of entries.keys()) stop(id); for (const entry of [...parked.values()]) remove(entry); },
+        onSuspend() { active = false; memory?.cancel(); for (const id of entries.keys()) stop(id); for (const entry of [...parked.values()]) remove(entry); },
         onResume() { active = true; },
         onDispose() {
+            memory?.dispose();
+            win.document.removeEventListener(RESTORE_MAPTOOLKIT, guardRestore, true);
             active = false; for (const id of entries.keys()) stop(id); for (const entry of [...parked.values()]) remove(entry);
             win.document.removeEventListener('change', trusted, true); win.document.removeEventListener('click', trusted, true);
             win.removeEventListener('message', receive);

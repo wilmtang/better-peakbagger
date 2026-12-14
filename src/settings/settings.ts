@@ -122,6 +122,9 @@ export const createSettingsStore = ({
 }: CreateSettingsStoreOptions = {}) => {
     let mutationQueue: Promise<unknown> = Promise.resolve();
     let firstRead: SettingsData | undefined;
+    // Order competing picks by the interaction, not the first vector paint.
+    // This only arbitrates in-flight writes. Never store or sync the time.
+    let latestMapChoice = 0;
 
     const readSnapshot = async (
         syncedOverride?: Record<string, unknown>,
@@ -141,10 +144,11 @@ export const createSettingsStore = ({
         const connected = hasLegacyGithubConnection(local);
         const merged: Record<string, unknown> = { ...raw };
         const defaultsRecord = DEFAULTS as Record<string, unknown>;
-        for (const key of Schema.DEVICE_KEYS) merged[key] = device
-            ? device[key]
-            : Schema.TRANSFER_KEYS.includes(key) && !connected ? defaultsRecord[key]
-                : raw[key] ?? defaultsRecord[key];
+        for (const key of Schema.DEVICE_KEYS) {
+            // There was never a synced Maptoolkit opt-in to migrate.
+            const legacy = key !== 'rememberedAscentMaptoolkit' && (connected || !Schema.TRANSFER_KEYS.includes(key));
+            merged[key] = device ? device[key] : legacy ? raw[key] ?? defaultsRecord[key] : defaultsRecord[key];
+        }
         for (const key of Schema.PERSONAL_KEYS) {
             if (!Object.hasOwn(raw, key) && local?.[key] !== undefined) merged[key] = local[key];
         }
@@ -224,8 +228,10 @@ export const createSettingsStore = ({
     // strict mutation path without pretending a worker exists.
     const applyPatch = (
         patch: unknown,
-        { onlyIfUnset = false, migration = false }: { onlyIfUnset?: boolean; migration?: boolean } = {},
+        { onlyIfUnset = false, migration = false, mapChoiceAt }: { onlyIfUnset?: boolean; migration?: boolean; mapChoiceAt?: number } = {},
     ): Promise<SettingsData> => {
+        const receivedAt = Date.now();
+        const chosenAt = typeof mapChoiceAt === 'number' && Number.isFinite(mapChoiceAt) ? Math.min(mapChoiceAt, receivedAt) : receivedAt;
         const operation = mutationQueue.then(async () => {
             const snapshot = await readSnapshot(undefined, true);
             const { current } = snapshot;
@@ -235,10 +241,22 @@ export const createSettingsStore = ({
                 : {};
             const updates = Object.fromEntries(Object.entries(proposed).filter(([key]) => !onlyIfUnset || currentRecord[key] == null));
             if (onlyIfUnset && !Object.keys(updates).length) return current;
+            // A picker write may arrive after the user turned memory off.
+            // Resolve it against the worker queue, including same-layer picks.
+            const pickerWrite = !Object.hasOwn(updates, 'rememberMapLayer') && ('mapLastLayer' in updates || 'rememberedAscentMaptoolkit' in updates);
+            if (pickerWrite) {
+                if (!current.rememberMapLayer || chosenAt < latestMapChoice) {
+                    delete updates.mapLastLayer;
+                    delete updates.rememberedAscentMaptoolkit;
+                    if (!Object.keys(updates).length) return current;
+                }
+                if ('mapLastLayer' in updates) updates.rememberedAscentMaptoolkit = false;
+            }
             const next = clean({ ...currentRecord, ...updates });
             // Local edits can race the initial download just like installation.
             const deviceOnly = Object.keys(updates).every(key => Schema.DEVICE_KEYS.includes(key));
             await write(next, snapshot, migration ? 'migration' : deviceOnly ? 'device' : 'full');
+            if ((pickerWrite && current.rememberMapLayer) || updates.rememberMapLayer === false) latestMapChoice = Math.max(latestMapChoice, chosenAt);
             return next;
         });
         mutationQueue = operation.catch(() => {});
@@ -268,7 +286,7 @@ export const createSettingsStore = ({
 
     const set = async (
         patch: Partial<SettingsData> | Record<string, unknown>,
-        { onlyIfUnset = false }: { onlyIfUnset?: boolean } = {},
+        { onlyIfUnset = false, mapChoiceAt }: { onlyIfUnset?: boolean; mapChoiceAt?: number } = {},
     ): Promise<SettingsData> => {
         if (typeof sendMessage !== 'function') {
             throw new Error('The settings worker route is unavailable.');
@@ -277,6 +295,7 @@ export const createSettingsStore = ({
             type: 'SETTINGS_PATCH',
             patch,
             ...(onlyIfUnset ? { onlyIfUnset: true } : {}),
+            ...(mapChoiceAt !== undefined ? { mapChoiceAt } : {}),
         }) as SettingsPatchResponse | undefined;
         if (response?.ok && response.settings) return clean(response.settings);
         const message = response?.error?.message || 'The setting could not be saved.';

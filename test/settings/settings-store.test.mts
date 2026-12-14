@@ -21,6 +21,33 @@ const makeArea = (initial: Values = {}) => {
 // A stored record, read as the fields these cases assert.
 const record = (area: { data: Values }, key: string) => area.data[key] as Values | undefined;
 
+test('restoring Maptoolkit requires a local choice and cannot be enabled by sync, migration or import', async () => {
+    const area = makeArea({ bpbSettings: { rememberMapLayer: true, mapLastLayer: 'L_OT', rememberedAscentMaptoolkit: true } });
+    const localArea = makeArea({ bpbGithubAuth: { token: 'existing', repo: { name: 'backup' } } });
+    const store = createSettingsStore({ area, localArea });
+    assert.equal((await store.migrate()).rememberedAscentMaptoolkit, false);
+    const native = structuredClone(area.data);
+    const selected = await store.applyPatch({ rememberedAscentMaptoolkit: true });
+    assert.equal(selected.rememberedAscentMaptoolkit, true);
+    assert.deepEqual(area.data, native, 'selecting Maptoolkit leaves the portable native choice alone');
+    assert.equal((await createSettingsStore({ area, localArea: makeArea() }).requireCurrent()).rememberedAscentMaptoolkit, false);
+    const file = Transfer.buildPayload(selected);
+    assert.equal(Object.hasOwn(file.settings, 'rememberedAscentMaptoolkit'), false);
+    file.settings.rememberedAscentMaptoolkit = true;
+    const parsed = Transfer.parse(Transfer.serialize(file));
+    assert.ok(parsed.ok);
+    assert.equal(Object.hasOwn(parsed.settings, 'rememberedAscentMaptoolkit'), false);
+    assert.equal((await store.applyPatch({ mapLastLayer: 'L_OT' })).rememberedAscentMaptoolkit, false,
+        'switching back to the same native ID supersedes the local choice');
+    await store.applyPatch({ rememberedAscentMaptoolkit: true });
+    await store.applyPatch({ rememberMapLayer: false, mapLastLayer: '' });
+    await store.applyPatch({ rememberedAscentMaptoolkit: true });
+    await store.applyPatch({ mapLastLayer: 'L_AI' });
+    const enabled = await store.applyPatch({ rememberMapLayer: true });
+    assert.equal(enabled.rememberedAscentMaptoolkit, false, 'a late vector paint after opt-out is ignored');
+    assert.equal(enabled.mapLastLayer, '', 'a late native choice after opt-out is ignored');
+});
+
 test('migrated SNOTEL opt-outs persist independently through later weather changes', async () => {
     const area = makeArea({ [STORAGE_KEY]: { showWeather: false } });
     const store = createSettingsStore({ localArea: makeArea(), area, sendMessage: null });

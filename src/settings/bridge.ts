@@ -46,8 +46,7 @@ type IncomingBridgeMessage = {
 const WRITABLE_KEYS = new Set([
     'units',
     'mapRouteColor', 'mapRouteCasingColor',
-    'mapViewportWidth', 'mapViewportHeight',
-    'mapLastLayer'
+    'mapViewportWidth', 'mapViewportHeight'
 ]);
 
 // The page-world panel rolls its inline controls back on a rejected write.

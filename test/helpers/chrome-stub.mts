@@ -140,7 +140,10 @@ export const makeChromeStub = (initial: Record<string, Values | undefined> = {},
         } else if (message?.type && DRAFT_MUTATION_TYPES.has(message.type)) {
             operation = draftHandlers[message.type]!(message, getSender());
         } else if (message?.type === 'SETTINGS_PATCH') {
-            operation = settingsStore.applyPatch(message.patch, { onlyIfUnset: message.onlyIfUnset as boolean | undefined }).then(settings => ({ ok: true, settings }));
+            operation = settingsStore.applyPatch(message.patch, {
+                onlyIfUnset: message.onlyIfUnset as boolean | undefined,
+                mapChoiceAt: typeof message.mapChoiceAt === 'number' ? message.mapChoiceAt : undefined,
+            }).then(settings => ({ ok: true, settings }));
         } else if (message?.type === 'TERRAIN_ACTIVATION_ISSUE'
             && (message.action === 'init' || message.action === 'prefetch')) {
             terrainActivationSequence++;

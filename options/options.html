@@ -439,11 +439,11 @@
                     <div class="row">
                         <div class="label">
                             <span class="title">Remember map layer</span>
-                            <span class="desc">Load the layer you last selected on an ascent map. Turning this off forgets the saved layer.</span>
+                            <span class="desc" id="remember-map-layer-desc">Restore the last basemap you chose on an ascent. Only this device remembers Maptoolkit. Restoring it shares the map area with Maptoolkit and Mapterhorn. Turn this off to forget the layer.</span>
                         </div>
                         <div class="control">
                             <label class="check" for="remember-map-layer">
-                                <input type="checkbox" id="remember-map-layer">
+                                <input type="checkbox" id="remember-map-layer" aria-describedby="remember-map-layer-desc">
                                 <span>Use last selected</span>
                             </label>
                         </div>

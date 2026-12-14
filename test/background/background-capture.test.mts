@@ -82,6 +82,7 @@ interface LocalValues extends Values {
     bpbPeakReportFilter?: { favoritesOnly: boolean };
 }
 interface Reply extends CaptureReplyFields {
+    settings: Values;
     error: CaptureError;
     fields: DraftFields;
     matches: Match[];
@@ -1745,12 +1746,25 @@ test('worker settings patches serialize and reject unrelated senders', async () 
         'a rejected sender must not reach the feature gate');
 });
 
+test('a slow Maptoolkit paint cannot undo a newer native choice in another tab', async () => {
+    const harness = createHarness({ settings: { rememberMapLayer: true, mapLastLayer: 'L_OT' } });
+    const pick = (tab: number, mapChoiceAt: number, patch: Values) => harness.send({
+        type: 'SETTINGS_PATCH', mapChoiceAt, patch,
+    }, { tab: { id: tab }, url: 'https://www.peakbagger.com/map/MasterMap.aspx?t=A' });
+    await pick(2, 200, { mapLastLayer: 'L_OT' });
+    const late = await pick(1, 100, { rememberedAscentMaptoolkit: true });
+    assert.equal(late.settings.rememberedAscentMaptoolkit, false);
+    const newer = await pick(1, 300, { rememberedAscentMaptoolkit: true });
+    assert.equal(newer.settings.rememberedAscentMaptoolkit, true);
+});
+
 test('the top-level standalone map can change its four map preferences', async () => {
-    const harness = createHarness({ settings: { enable3dMap: false, units: 'imperial' } });
+    const harness = createHarness({ settings: { enable3dMap: false, units: 'imperial', rememberMapLayer: true } });
     const map = { url: 'chrome-extension://test-extension/map/peak-map.html', tab: { id: 8 }, frameId: 0 };
     const patch = (value: Values) => ({ type: 'SETTINGS_PATCH', patch: value });
     for (const [request, sender] of [
         [patch({ enable3dMap: true, units: 'metric' }), map],
+        [patch({ rememberedAscentMaptoolkit: true }), map],
         [patch({ enable3dMap: true }), { ...map, frameId: 1 }],
         [patch({ enable3dMap: true }), { ...map, url: map.url + '.other' }],
     ] as const) {

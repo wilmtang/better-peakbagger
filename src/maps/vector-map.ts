@@ -1,7 +1,7 @@
 // Copyright (C) 2026 wilmtang <wilm.tang@outlook.com>
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-import { MAPTOOLKIT_BASEMAP, VECTOR_BASEMAPS, VECTOR_MESSAGE, readVectorView, readVectorPaint, vectorBasemap } from './vector-basemap.ts';
+import { MAPTOOLKIT_BASEMAP, RESTORE_MAPTOOLKIT, VECTOR_BASEMAPS, VECTOR_MESSAGE, readVectorView, readVectorPaint, vectorBasemap } from './vector-basemap.ts';
 import type { VectorBasemap, VectorPaint } from './vector-basemap.ts';
 import { createPageLifecycle } from '../ui/page-lifecycle.ts';
 import { readRetryAt } from '../net/rate-limit.ts';
@@ -261,12 +261,16 @@ export function bindVectorMap(win: LeafletWindow, map: LeafletMap, select: HTMLS
         paused = false; pending(retrying); layer = new VectorLayer().addTo(map) as VectorLayerInstance;
     };
     const change = (event: Event) => {
+        // This event only controls the picker. The isolated bridge has to
+        // authorize a saved choice independently before any provider work.
+        const restoring = event.type === RESTORE_MAPTOOLKIT;
+        if (restoring) select.value = MAPTOOLKIT_BASEMAP.code;
         const selected = vectorBasemap(select.value);
         if (selected) {
             // Peakbagger's switch has no such code. Do not let it remove its
             // native basemap or serialize an unsupported layer into its links.
             event.stopImmediatePropagation();
-            if (!event.isTrusted) { if (!layer) select.value = previous; return; }
+            if (!event.isTrusted && !restoring) { if (!layer) select.value = previous; return; }
             // Google and Bing are separate maps stacked over Leaflet, which this
             // layer draws on. Let Peakbagger bring its Leaflet map back first.
             const nativeMap = () => win.maptype;
@@ -345,6 +349,7 @@ export function bindVectorMap(win: LeafletWindow, map: LeafletMap, select: HTMLS
     };
     // Capture runs before the native select's inline onchange handler.
     select.addEventListener('change', change, true); retry.addEventListener('click', retryClick);
+    select.addEventListener(RESTORE_MAPTOOLKIT, change);
     const dismissError = () => { status.hidden = true; select.focus({ preventScroll: true }); };
     dismiss.addEventListener('click', dismissError);
     win.addEventListener('message', receive);
@@ -363,6 +368,7 @@ export function bindVectorMap(win: LeafletWindow, map: LeafletMap, select: HTMLS
         }
         if (previousId === undefined) delete select.dataset.bpbVectorMap; else select.dataset.bpbVectorMap = previousId;
         select.removeEventListener('change', change, true); retry.removeEventListener('click', retryClick); win.removeEventListener('message', receive);
+        select.removeEventListener(RESTORE_MAPTOOLKIT, change);
         select.removeEventListener('keydown', pickerKey);
         dismiss.removeEventListener('click', dismissError);
         try { win.parent.removeEventListener('message', terrain); } catch { /* Standalone map. */ }

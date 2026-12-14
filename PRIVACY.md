@@ -799,8 +799,14 @@ frame, which shows it until its own tiles arrive and then discards it. The last
 displayed buffer stays in memory, hidden, while 3D is open so returning to 2D is
 immediate, and is cleared on deselection or when the camera moved off it. At most one image capture is in flight.
 
-**Maptoolkit Hiking (BPB experiment)** is an optional basemap in both 2D and 3D. A
-trusted selection sends
+**Maptoolkit Hiking (BPB experiment)** is an optional basemap in both 2D and 3D.
+If **Remember map layer** is on when you choose Maptoolkit on a 2D ascent
+map, the extension remembers a successful choice in this browser profile.
+Opening or refreshing an ascent then loads Maptoolkit automatically.
+This preference stays out of sync and settings backups. Select a native
+basemap or turn off **Remember map layer** to stop automatic loading.
+
+Selecting or restoring Maptoolkit sends
 direct style, vector/raster tile, glyph and sprite requests to
 `styles.maptoolkit.org`, `tiles.maptoolkit.org`, `fonts.maptoolkit.org` and
 `icons.maptoolkit.org`. Its elevation shading also requests tiles from

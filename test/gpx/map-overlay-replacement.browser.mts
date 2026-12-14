@@ -26,12 +26,11 @@ test('the GPX route returns when Peakbagger replaces its map on a basemap switch
         const frame = { contentWindow: win } as unknown as HTMLIFrameElement;
         const overlay = createMapOverlay({
             frameLifecycle: { current: () => frame },
-            getSettings: () => ({ rememberMapLayer: false, mapLastLayer: '' }), setSettings() {},
+            getSettings: () => ({}),
             getRouteSegments: () => [[[46.85, -121.76], [46.86, -121.75]]],
             routeStyleFor: () => ({ color: '#e00', width: 4, casingColor: '#fff', casingWidth: 7 }),
-            scheduleInvalidate() {},
         });
-        overlay.scheduleRouteOverlay(); overlay.scheduleMapLayerSync();
+        overlay.handleFrameChange();
         assert.equal(win.mapsPlaceholder.layers.size, 2, 'route and casing are drawn');
         // Google → Open Topo: `lmap.off(); lmap.remove(); LeafletInit()`; discovery announces the new map.
         const replacement = leafletMap(); win.mapsPlaceholder = replacement;

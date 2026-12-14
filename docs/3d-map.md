@@ -198,7 +198,8 @@ budget. When Peakbagger inserts, reloads, or replaces MasterMap, BigMap restores
 old route styles, removes stale extension casings and handlers, invalidates the
 old peak client, discards stale terrain camera state, and rebuilds against the
 new Leaflet realm. The analyzer applies the same identity event to its viewport,
-overlay, hover marker, remembered layer, peak client, and terrain visibility.
+overlay, hover marker, peak client, and terrain visibility. The isolated
+MasterMap bridge restores the saved ascent basemap on each new document.
 
 Single-ascent maps may use the configured route color. Group maps preserve
 each native route color. A group route may carry one validated ascent id and a

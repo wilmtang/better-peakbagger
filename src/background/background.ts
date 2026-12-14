@@ -4058,7 +4058,10 @@ type DraftMap = Record<string, DraftRecord>;
                         },
                     };
                 }
-                return { ok: true, settings: await Settings.applyPatch(message.patch, { onlyIfUnset: message.onlyIfUnset === true }) };
+                return { ok: true, settings: await Settings.applyPatch(message.patch, {
+                    onlyIfUnset: message.onlyIfUnset === true,
+                    mapChoiceAt: typeof message.mapChoiceAt === 'number' ? message.mapChoiceAt : undefined,
+                }) };
             }
             case FavoritesStore.MESSAGE_TYPE:
                 if (!isExtensionPage(sender) && !isPeakbaggerSender(sender)) {

@@ -684,18 +684,18 @@ test('GPX analyzer adds a thick, segment-preserving route casing behind native L
         rememberMapLayer: true, mapLastLayer: 'L_OT', enable3dMap: true,
     });
     await waitFor(dom, () => polylineCalls.length === 4);
-    await waitFor(dom, () => layerSelect.value === 'L_OT');
+    assert.equal(layerSelect.value, 'L_MT', 'a settings push cannot switch the map being viewed');
     assert.deepEqual(polylineCalls.slice(-2).map(call => [call.options.color, call.options.weight]), [
         ['#f1eadc', 13],
         ['#2457a7', 7],
     ]);
     assert.equal(mapViewport.style.width, '700px');
     assert.equal(mapViewport.style.height, '616px');
-    assert.ok(nativeLayerChanges >= 2, 'the saved layer should be applied through the native change handler');
+    assert.equal(nativeLayerChanges, 1, 'the analyzer leaves picker events to the isolated map bridge');
 
     layerSelect.value = 'L_OS';
     layerSelect.dispatchEvent(new win.Event('change'));
-    assert.equal(sentPatches.at(-1)!.mapLastLayer, 'L_OS');
+    assert.equal(sentPatches.some(patch => 'mapLastLayer' in patch), false, 'the page cannot save synthetic choices');
     assert.equal(polylineCalls.length, 4, 'changing the native basemap should not rebuild the route overlay');
 
     mapResizeHandle.dispatchEvent(new win.KeyboardEvent('keydown', { key: 'ArrowDown' }));
