@@ -139,7 +139,7 @@ Other local state has separate owners and does not belong in a settings file:
 | Climber-list sync consent and baselines | `bpbFavoritesSyncState`, `bpbIgnoredSyncState` in `storage.local`; [sync controller](../src/background/climber-list-sync.ts) | Device connection, reviewed merge baseline and interrupted-transfer state; new consent defaults off |
 | Photo canvas dimensions | `bpbPhotoViewport` in `storage.local`; [photo editor](../photos/photos.ts) | Device layout |
 | Peak report favorites-only filter | `bpbPeakReportFilter.favoritesOnly` in `storage.local`; [ignored store](../src/background/ignored-store.ts) | Current viewing preference, separate from list membership |
-| Active ascent chips and Trip report chip threshold | `pbAscentBetaFilter.v1` in Peakbagger `localStorage`; [ascent filter](../src/ascent/ascent-filter.ts) | Current page-view state; chip order and “Has beta” definition are portable |
+| Active ascent chips, ascent month and Trip report chip threshold | `pbAscentBetaFilter.v1` in Peakbagger `localStorage` ([ascent filter](../src/ascent/ascent-filter.ts)) | Shared across visits on the same site. Chip order and “Has beta” definition are portable. |
 | Ascent and peak table splits | `pbAscentTableSplit.v1`, `pbPeakTableSplit.v1`; [column persistence](../src/ui/column-resize.ts) | Device layout |
 | Peak-page map dimensions | `pbPeakMapViewport.v1`; [peak map](../src/maps/peak-map.ts) | Device layout |
 | Theme startup mirrors | `bpbThemePref` in page/panel `localStorage`; [theme](../src/theme/theme.ts), [panel theme](../src/theme/panel-theme.ts) | Mirror of portable `theme`, not a separate theme choice |

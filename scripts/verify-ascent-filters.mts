@@ -99,7 +99,7 @@ export async function verifyAscentFilters(
         const grayTable = document.querySelector<HTMLTableElement>('table.gray')!;
         const header = [...grayTable.rows].find(row => row.cells[0]?.tagName === 'TH')!;
         return { bar: box(document.getElementById('pbaf-bar')!), heading: box(document.querySelector('h1')!),
-            chips: [...document.querySelectorAll('.pbaf-chip')].map(box), columns: [...header.cells].map(box),
+            filters: [...document.querySelectorAll('.pbaf-chip, .pbaf-month select')].map(box), columns: [...header.cells].map(box),
             table: box(grayTable), following: box(document.getElementById('filter-following')!),
             scrollY: window.scrollY, scrollWidth: document.documentElement.scrollWidth, viewport: window.innerWidth };
     });
@@ -108,7 +108,7 @@ export async function verifyAscentFilters(
         const after = await snapshot();
         for (const [name, previous, current] of [
             ['toolbar', [before.bar], [after.bar]], ['heading', [before.heading], [after.heading]],
-            ['filter', before.chips, after.chips], ['column', before.columns, after.columns],
+            ['filter', before.filters, after.filters], ['column', before.columns, after.columns],
         ] as const) for (let i = 0; i < previous.length; i++) for (const key of ['x', 'y', 'width', 'height'] as const) {
             assert.ok(Math.abs(previous[i][key] - current[i][key]) <= 1,
                 `${label}: ${name} ${i} ${key} jumped ${current[i][key] - previous[i][key]}px`);
@@ -123,6 +123,29 @@ export async function verifyAscentFilters(
     };
     await capture(page, `${variant.name}-ascent-filters-idle`);
     const before = await snapshot();
+    const month = page.getByRole('combobox', { name: 'Ascent month' });
+    await month.evaluate((control: HTMLElement) => control.focus({ preventScroll: true }));
+    await page.keyboard.press('f');
+    await page.waitForFunction(() => document.querySelector('.pbaf-status')?.textContent === 'Showing 2 of 60 ascents');
+    assert.equal(await month.inputValue(), '2', 'keyboard selection finds both February ascents');
+    assert.equal(await month.evaluate(control => document.activeElement === control), true);
+    await stable(before, 'February by keyboard');
+    await month.selectOption({ label: 'Sep–Nov' });
+    await stable(before, 'month range');
+    await month.selectOption({ label: 'September' });
+    await stable(before, 'long month name');
+    // Stable grid boxes can still let the count paint over the reset action.
+    const overlap = await page.locator('.pbaf-status').evaluate(status => {
+        const text = document.createRange();
+        text.selectNodeContents(status);
+        const resetBounds = document.querySelector('.pbaf-reset')!.getBoundingClientRect();
+        return [...text.getClientRects()].some(rect => rect.right > resetBounds.left && rect.left < resetBounds.right
+            && rect.bottom > resetBounds.top && rect.top < resetBounds.bottom);
+    });
+    assert.equal(overlap, false, 'the ascent count must not overlap Clear filters');
+    await capture(page, `${variant.name}-ascent-filters-month`);
+    await month.selectOption({ label: 'All months' });
+    await stable(before, 'all months');
     for (const key of ['fav', 'gps', 'link', 'beta']) {
         const chip = page.locator(`.pbaf-chip[data-filter-key="${key}"]`);
         await chip.evaluate((button: HTMLElement) => button.focus({ preventScroll: true }));
@@ -153,7 +176,7 @@ export async function verifyAscentFilters(
     if (variant.width === 1280 && variant.zoom === 1) {
         await page.setViewportSize({ width: 2048, height: 900 });
         const wide = await snapshot();
-        const target = wide.chips[0];
+        const target = wide.filters[0];
         // Click the same physical point twice: selection must not move the
         // active pointer target, including on the user's wider screenshot size.
         for (const pressed of ['true', 'false']) {

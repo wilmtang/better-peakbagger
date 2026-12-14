@@ -59,6 +59,14 @@ const defaultBetaRows = (dom: Dom) => dataRows(dom).filter(row =>
     rowHasTripReport(row) || rowHasGps(row) || rowHasLink(row));
 const dateTexts = (dom: Dom) => dataRows(dom).map(r => r.cells[1]!.textContent.trim());
 const sectionLabels = (dom: Dom) => sectionRows(dom).map(r => r.textContent.trim());
+const monthSelect = (dom: Dom) => bar(dom).querySelector<HTMLSelectElement>('.pbaf-month select');
+const chooseMonth = (dom: Dom, label: string) => {
+    const select = monthSelect(dom);
+    const option = [...select.options].find(item => item.label === label);
+    assert.ok(option, `missing ascent month option ${label}`);
+    select.value = option.value;
+    select.dispatchEvent(new dom.window.Event('change', { bubbles: true }));
+};
 const tableSortControl = (dom: Dom, label: string): PageElement =>
     [...dom.window.document.querySelectorAll('.pbaf-table-sort')]
         .find(control => control.firstChild?.textContent?.trim() === label)!;
@@ -100,6 +108,82 @@ test('a first visit preserves every host row until the user chooses a filter', a
     assert.ok(sectionRows(dom).every(r => r.style.display === ''));
 });
 
+test('ascent month ranges use displayed months across years and keep undated rows only under All months', async () => {
+    const dates = [
+        '2023-12-31', '2024-01', '(2024-02-29 a)', '2024-03-01', '2024-4-9', '(2024-05)',
+        '1915-06 09', '2024-07-01 b', '2024-08-31', '2024-09', '2024-10-01', '2024-11-30',
+        '2024', '1941 l', '2024-00', '2024-13', '2024-123', '(Unknown)',
+    ];
+    const dom = await loadPageWithBar(SMALL, { url: SMALL_URL, prepare: page => {
+        dataRows(page).forEach((row, index) => { row.cells[1]!.textContent = dates[index] ?? 'Unknown'; });
+    } });
+    const rows = dataRows(dom);
+    const select = monthSelect(dom);
+    assert.equal(select.labels[0]!.firstChild!.textContent, 'Ascent month');
+    assert.equal(select.selectedOptions[0]!.label, 'All months');
+    assert.equal(visibleRows(dom).length, rows.length);
+    for (const [index, label] of ['Dec–Feb', 'Mar–May', 'Jun–Aug', 'Sep–Nov'].entries()) {
+        chooseMonth(dom, label);
+        assert.deepEqual(visibleRows(dom).map(row => row.cells[1]!.textContent), dates.slice(index * 3, index * 3 + 3));
+        assert.equal(status(dom), `Showing 3 of ${rows.length} ascents`);
+        assert.equal(bar(dom).querySelector('.pbaf-reset').hidden, false);
+    }
+    chooseMonth(dom, 'February');
+    assert.deepEqual(visibleRows(dom).map(row => row.cells[1]!.textContent), [dates[2]]);
+    chooseMonth(dom, 'All months');
+    assert.equal(visibleRows(dom).length, rows.length);
+    assert.equal(bar(dom).querySelector('.pbaf-reset').hidden, true);
+});
+
+test('ascent month combines with GPS and sorting, and full-list recovery preserves the selection', async () => {
+    const dom = await loadPageWithBar(SMALL, { url: SMALL_URL });
+    const all = dataRows(dom).length;
+    chooseMonth(dom, 'Sep–Nov');
+    chip(dom, 'GPS track').click();
+    const dates = () => visibleRows(dom).map(row => row.cells[1]!.textContent.trim());
+    assert.deepEqual(dates(), ['2019-11-02', '2024-09-22']);
+    sortControl(dom).click();
+    assert.deepEqual(dates(), ['2024-09-22', '2019-11-02']);
+    assert.deepEqual(sectionRows(dom).filter(row => !row.style.display).map(row => row.textContent.trim()), ['2024', '2019']);
+    chooseMonth(dom, 'December');
+    assert.equal(visibleRows(dom).length, 0);
+    assert.ok(sectionRows(dom).every(row => row.style.display === 'none'));
+    utility(dom, 'View full list').click();
+    assert.equal(visibleRows(dom).length, all);
+    utility(dom, 'Restore filters').click();
+    assert.equal(visibleRows(dom).length, 0);
+    assert.equal(monthSelect(dom).selectedOptions[0]!.label, 'December');
+    bar(dom).querySelector('.pbaf-reset').click();
+    assert.equal(monthSelect(dom).selectedOptions[0]!.label, 'All months');
+    assert.equal(visibleRows(dom).length, all);
+    assert.equal(JSON.parse(dom.window.localStorage.getItem('pbAscentBetaFilter.v1')!).month, '');
+});
+
+test('personal lists restore the month, locate a moved date column and never apply a missing control', async () => {
+    const peak = await loadPageWithBar(SMALL, { url: SMALL_URL });
+    chooseMonth(peak, 'Dec–Feb');
+    const saved = peak.window.localStorage.getItem('pbAscentBetaFilter.v1')!;
+    const personal = await loadPageWithBar('climber-ascents.html', {
+        fixtures: PAGE_FIXTURES, url: 'https://www.peakbagger.com/climber/ClimbListC.aspx?cid=40786',
+        prepare: page => {
+            page.window.localStorage.setItem('pbAscentBetaFilter.v1', saved);
+            dataRows(page)[0]!.cells[1]!.textContent = '2024-09-01';
+            for (const row of table(page).rows) if (row.cells.length > 1) row.prepend(row.cells[1]!);
+        },
+    });
+    assert.equal(monthSelect(personal).selectedOptions[0]!.label, 'Dec–Feb');
+    assert.equal(status(personal), 'Showing 37 of 38 ascents');
+    chooseMonth(personal, 'September');
+    assert.deepEqual(visibleRows(personal).map(row => row.cells[0]!.textContent), ['2024-09-01']);
+    const missing = await loadPageWithBar(SMALL, { url: SMALL_URL, prepare: page => {
+        page.window.localStorage.setItem('pbAscentBetaFilter.v1', saved);
+        for (const row of table(page).rows) if (row.cells.length > 1) row.deleteCell(1);
+    } });
+    assert.equal(monthSelect(missing), null);
+    assert.equal(visibleRows(missing).length, dataRows(missing).length);
+    assert.equal(bar(missing).querySelector('.pbaf-reset').hidden, true);
+});
+
 test('a remembered pre-change filter state still applies on the next visit', async () => {
     const dom = await loadPageWithBar(SMALL, {
         url: SMALL_URL,
@@ -119,7 +203,7 @@ test('malformed remembered filter types fail to the all-off first-use state', as
         url: SMALL_URL,
         prepare: page => page.window.localStorage.setItem('pbAscentBetaFilter.v1', JSON.stringify({
             beta: 'false', tr: 1, minWords: '100', gps: null, link: {}, fav: [],
-            peakOrder: ['beta', 'beta'], personalOrder: ['link'],
+            peakOrder: ['beta', 'beta'], personalOrder: ['link'], month: '13',
         }))
     });
 
@@ -128,6 +212,7 @@ test('malformed remembered filter types fail to the all-off first-use state', as
     assert.ok([...bar(dom).querySelectorAll('.pbaf-chip')]
         .every(control => control.getAttribute('aria-pressed') === 'false'));
     assert.equal(dom.window.document.querySelector('.pbaf-words input').value, '1');
+    assert.equal(monthSelect(dom).selectedOptions[0]!.label, 'All months');
     assert.deepEqual(filterLabels(dom), ['Climbing buddies', 'GPS track', 'Trip report', 'Link', 'Has beta']);
 });
 
@@ -349,6 +434,7 @@ test('Alt+Arrow reorders a focused filter without toggling it', async () => {
 
     assert.equal(move.defaultPrevented, true);
     assert.deepEqual(filterLabels(dom), ['Climbing buddies', 'GPS track', 'Trip report', 'Has beta', 'Link']);
+    assert.equal(bar(dom).querySelector('.pbaf-month').previousElementSibling?.dataset.filterKey, 'link');
     assert.equal(hasBeta.getAttribute('aria-pressed'), 'false');
     const saved = JSON.parse(dom.window.localStorage.getItem('pbAscentBetaFilter.v1')!);
     assert.deepEqual(saved.peakOrder, ['fav', 'gps', 'tr', 'beta', 'link']);
@@ -1555,6 +1641,49 @@ test('compact PeakAscents ignores authors while preserving its beta guidance', a
     utility(dom, 'Show ignored').click();
     assert.equal(visibleRows(dom).length, dataRows(dom).length);
     dom.window.close();
+});
+
+test('changing the month ends a full-list override but respects an explicit Show ignored', async () => {
+    const dom = await loadPageWithBar(SMALL, { url: SMALL_URL,
+        local: { bpbIgnoredClimbers: ignoredStore([customCids[0]!]) } });
+    const total = dataRows(dom).length;
+    const ordinary = visibleRows(dom).length;
+    assert.ok(ordinary < total);
+    chooseMonth(dom, 'December');
+    utility(dom, 'View full list').click();
+    assert.equal(visibleRows(dom).length, total);
+    chooseMonth(dom, 'All months');
+    assert.equal(visibleRows(dom).length, ordinary, 'the temporary reveal ends with the override');
+    utility(dom, 'Show ignored').click();
+    chooseMonth(dom, 'September');
+    chooseMonth(dom, 'All months');
+    assert.equal(visibleRows(dom).length, total, 'an explicit reveal survives month changes');
+});
+
+test('compact month filtering respects ignored climbers without applying or clearing hidden chips', async () => {
+    const dom = await loadPageWithBar('ascent-ignored-compact.html', {
+        url: 'https://www.peakbagger.com/climber/PeakAscents.aspx?pid=2296', fixtures: PAGE_FIXTURES,
+        local: { bpbIgnoredClimbers: ignoredStore([38769]) },
+        prepare: page => {
+            rememberFilterState(page, { gps: true, month: 'sep-nov' });
+            dataRows(page)[1]!.cells[1]!.textContent = '2026-12-01';
+        },
+    });
+    assert.equal(monthSelect(dom).selectedOptions[0]!.label, 'Sep–Nov');
+    assert.equal(visibleRows(dom).length, 0);
+    const height = bar(dom).getBoundingClientRect().height;
+    utility(dom, 'Show ignored').click();
+    assert.deepEqual(visibleRows(dom).map(rowCid), [38769]);
+    // Another tab changed the trip-report threshold after this page loaded.
+    rememberFilterState(dom, { gps: true, minWords: 120, month: 'sep-nov' });
+    chooseMonth(dom, 'Dec–Feb');
+    assert.deepEqual(visibleRows(dom).map(rowCid), [900003]);
+    assert.equal(bar(dom).getBoundingClientRect().height, height, 'ignored match detail must not rewrap the toolbar');
+    chooseMonth(dom, 'All months');
+    assert.equal(visibleRows(dom).length, 2);
+    const saved = JSON.parse(dom.window.localStorage.getItem('pbAscentBetaFilter.v1')!);
+    assert.equal(saved.gps, true);
+    assert.equal(saved.minWords, 120);
 });
 
 test('choosing custom favorites while the Buddy account is unavailable updates the current list', async t => {

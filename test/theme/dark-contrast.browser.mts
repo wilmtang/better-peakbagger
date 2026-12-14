@@ -138,6 +138,9 @@ const PAIRS: [string, string, string, number][] = [
     ['chip count pressed',   barFg('.pbaf-chip[aria-pressed="true"] .pbaf-count'), barBg('.pbaf-chip[aria-pressed="true"]'), NORMAL],
     ['filter words',         barFg('.pbaf-words'),                          barBg('#pbaf-bar'),                            NORMAL],
     ['filter words input',   barFg('.pbaf-words input'),                    barBg('.pbaf-words input'),                    NORMAL],
+    ['month label',          barFg('.pbaf-month'),                          barBg('#pbaf-bar'),                            NORMAL],
+    ['month selection',      barFg('.pbaf-month select'),                   barBg('.pbaf-month select'),                   NORMAL],
+    ['active month',         barFg('.pbaf-month select[data-active]'),      barBg('.pbaf-month select[data-active]'),      NORMAL],
     ['filter status',        barFg('.pbaf-status'),                         barBg('#pbaf-bar'),                            NORMAL],
     ['filter status bold',   barFg('.pbaf-status b'),                       barBg('#pbaf-bar'),                            NORMAL],
     ['filter reset',         barFg('.pbaf-reset'),                          barBg('#pbaf-bar'),                            NORMAL],
@@ -186,10 +189,12 @@ const FOCUS_PAIRS: [string, string, string][] = [
     ['chip focus ring',        outline('.pbaf-chip:focus-visible'),        barBg('#pbaf-bar')],
     ['reset focus ring',       outline('.pbaf-reset:focus-visible'),       barBg('#pbaf-bar')],
     ['words input focus ring', outline('.pbaf-words input:focus-visible'), barBg('#pbaf-bar')],
+    ['month focus ring',       outline('.pbaf-month select:focus-visible'), barBg('#pbaf-bar')],
     ['sort control focus ring', outline('.pbaf-table-sort:focus-visible'), bg('table.gray')],
     ['light chip focus ring',  outline('.pbaf-chip:focus-visible', LIGHT_TOKENS),  barBg('#pbaf-bar', LIGHT_TOKENS)],
     ['light reset focus ring', outline('.pbaf-reset:focus-visible', LIGHT_TOKENS), barBg('#pbaf-bar', LIGHT_TOKENS)],
     ['light words focus ring', outline('.pbaf-words input:focus-visible', LIGHT_TOKENS), barBg('#pbaf-bar', LIGHT_TOKENS)],
+    ['light month focus ring', outline('.pbaf-month select:focus-visible', LIGHT_TOKENS), barBg('#pbaf-bar', LIGHT_TOKENS)],
     ['light sort focus ring',  outline('.pbaf-table-sort:focus-visible', LIGHT_TOKENS), '#ffffff'],
 ];
 

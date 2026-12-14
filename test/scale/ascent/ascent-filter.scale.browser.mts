@@ -66,6 +66,16 @@ test('the full Rainier table filters and sorts completely', async () => {
         'first use must preserve every production-scale host row');
     assert.ok(sectionRows(dom).every(row => row.style.display === ''));
 
+    const month = dom.window.document.querySelector<HTMLSelectElement>('.pbaf-month select');
+    month.value = 'jun-aug';
+    month.dispatchEvent(new dom.window.Event('change'));
+    const summer = visibleRows(dom).map(row => row.cells[1].textContent.trim());
+    assert.equal(summer.length, 3340);
+    assert.ok(!summer.includes('(2006 07)'), 'a numeric suffix on a year-only date is not July');
+    assert.ok(summer.includes('(1987-08)'), 'count month-only ascents even when parenthesized');
+    dom.window.document.querySelector('.pbaf-reset').click();
+    assert.equal(visibleRows(dom).length, 4145);
+
     chip(dom, 'Has beta')!.click();
     assert.equal(visibleRows(dom).length, 1339);
     assert.ok(sectionRows(dom).some(row => row.style.display === 'none'));

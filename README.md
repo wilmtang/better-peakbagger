@@ -104,9 +104,10 @@ not account for terrain shadows.
 
 ### Find useful ascent beta faster
 
-Get to the reports and tracks you came for. Filter ascents by trip report, GPS
-track, external link, or favorite climber, combine filters, and sort lists
-without reloading the page.
+Filter ascents by trip report, GPS track, external link, favorite climber, or
+**Ascent month**. Choose one month or a three-month range across years, then
+combine filters and sort without reloading the page. **All months** includes
+ascents with an unknown month.
 
 ![Ascent beta filters and in-page sorting](store-assets/showcase-2-beta-filter.png)
 

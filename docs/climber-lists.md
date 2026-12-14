@@ -138,8 +138,9 @@ edit updates membership and counts without changing this page's reveal choice.
 
 On peak pages, **Favorites** or **Climbing buddies** is one independent toggle,
 remembered on this device across peak visits. It preserves Peakbagger's ordering.
-On full ascent lists, the existing beta, report, GPS, link and favorites filters
-combine. Reveal continues to respect those filters. **Clear filters** clears
+On full ascent lists, the month, beta, report, GPS, link and favorites filters
+combine. Condensed peak lists also support **Ascent month**. Reveal continues
+to respect those filters. **Clear filters** clears
 ordinary filters and keeps ignores concealed. If nothing matches, **View full
 list** temporarily bypasses ordinary filters and includes ignored rows; **Restore
 filters**, **Hide ignored**, or changing an ordinary filter ends that override.

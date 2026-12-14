@@ -17,6 +17,7 @@ import { createFavoriteSource } from '../favorites/favorite-source.ts';
 import { reportStyle, utilityButton, paintReveal, accountRecovery } from '../favorites/report-controls.ts';
 import { authorInCell } from '../favorites/report-adapters.ts';
 import { numericParam, ownerClimberId } from '../profile/profile-backup-core.ts';
+import { dom } from '../ui/dom.ts';
 import { trustedAction as TrustedAction } from '../ui/trusted-action.ts';
 import { beginBuddyCacheRead, publishBuddyCache } from '../favorites/buddy-cache.ts';
 
@@ -46,6 +47,7 @@ interface AscentRecord {
     row: HTMLTableRowElement;
     climberId: number | null;
     originalDisplay: string;
+    month: number;
     words: number;
     gps: boolean;
     link: boolean;
@@ -69,6 +71,7 @@ interface FilterState {
     gps: boolean;
     link: boolean;
     fav: boolean;
+    month: string;
     peakOrder: BetaFilterKey[];
     personalOrder: BetaFilterKey[];
 }
@@ -151,10 +154,22 @@ const favoriteSource = isPeakAscentsPage ? makeFavoriteSource({ api: chrome, doc
     }) },
     onState: (state: FavoriteSourceState) => { favoriteSourceState = state; updateFavoriteSource(); } }) : null;
 
-// Chip toggles and the word threshold remain page-local. Order is synced;
+// Chip toggles, month and the word threshold remain page-local. Order is synced;
 // existing page-local orders seed the settings on the first list visit.
 
 const STORAGE_KEY = 'pbAscentBetaFilter.v1';
+const MONTH_RANGES = [
+    { value: 'dec-feb', label: 'Dec–Feb', months: [12, 1, 2] },
+    { value: 'mar-may', label: 'Mar–May', months: [3, 4, 5] },
+    { value: 'jun-aug', label: 'Jun–Aug', months: [6, 7, 8] },
+    { value: 'sep-nov', label: 'Sep–Nov', months: [9, 10, 11] },
+];
+const MONTHS = [
+    'January', 'February', 'March', 'April', 'May', 'June',
+    'July', 'August', 'September', 'October', 'November', 'December',
+].map((label, index) => ({ value: String(index + 1), label, months: [index + 1] }));
+const MONTH_CHOICES = [...MONTH_RANGES, ...MONTHS];
+const monthChoice = (value: unknown) => MONTH_CHOICES.find(choice => choice.value === value);
 const PEAK_FILTER_ORDER = Schema.PEAK_FILTER_ORDER as readonly BetaFilterKey[];
 const PERSONAL_FILTER_ORDER = Schema.PERSONAL_FILTER_ORDER as readonly BetaFilterKey[];
 const defaultState = (): FilterState => ({
@@ -164,6 +179,7 @@ const defaultState = (): FilterState => ({
     gps: false,
     link: false,
     fav: false,
+    month: '',
     peakOrder: [...PEAK_FILTER_ORDER],
     personalOrder: [...PERSONAL_FILTER_ORDER],
 });
@@ -185,6 +201,7 @@ const cleanState = (saved: unknown): FilterState => {
     if (typeof record.minWords === 'number' && Number.isSafeInteger(record.minWords) && record.minWords > 0) {
         state.minWords = record.minWords;
     }
+    state.month = monthChoice(record.month)?.value ?? '';
     state.peakOrder = cleanOrder(record.peakOrder, PEAK_FILTER_ORDER);
     state.personalOrder = cleanOrder(record.personalOrder, PERSONAL_FILTER_ORDER);
     return state;
@@ -695,6 +712,13 @@ html[data-bpb-theme="dark"] {
 .pbaf-words[hidden] { display: none; }
 .pbaf-words input { width: 4.6em; padding: 2px 5px; border: 1px solid var(--pbaf-chip-border); border-radius: 6px; font: inherit; color: var(--pbaf-input-text); background: var(--pbaf-chip-bg); }
 .pbaf-words input:focus-visible { outline: 2px solid var(--pbaf-focus); outline-offset: 1px; }
+.pbaf-month { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 4px 6px; color: var(--pbaf-muted); }
+.pbaf-month select { font: inherit; cursor: pointer; padding: 3px 6px; min-height: 26px; border-radius: 6px;
+    border: 1px solid var(--pbaf-chip-border); background: var(--pbaf-chip-bg); color: var(--pbaf-input-text); }
+.pbaf-month select:hover { border-color: var(--pbaf-hover-border); }
+.pbaf-month select:focus-visible { outline: 2px solid var(--pbaf-focus); outline-offset: 2px; }
+.pbaf-month select[data-active] { background: var(--pbaf-chip-on-bg); color: var(--pbaf-chip-on-text); border-color: var(--pbaf-chip-on-border); }
+.pbaf-month option, .pbaf-month optgroup { background: var(--pbaf-chip-bg); color: var(--pbaf-input-text); }
 .pbaf-spacer { flex: 1 1 auto; }
 .pbaf-status { color: var(--pbaf-muted); white-space: nowrap; }
 .pbaf-status b, .pbaf-status-slot b { color: var(--pbaf-strong); font-weight: 600; font-variant-numeric: tabular-nums;
@@ -709,10 +733,14 @@ html[data-bpb-theme="dark"] {
 .pbaf-results .pbaf-status { white-space:normal; }
 .pbaf-results > .pbaf-status-slot { min-block-size:32px; }
 #pbaf-bar .pbaf-results > .bpb-report-tools { margin:0; }
-.pbaf-results > .pbaf-ignore-tools { display:grid; gap:0; }
+.pbaf-ignore-tools:not([hidden]) { display:grid; gap:0; }
 #pbaf-bar .pbaf-results > .bpb-report-tools[hidden] { display:none; }
 .pbaf-result-utilities { grid-column:1 / -1; }
 #pbaf-bar .pbaf-result-utilities[hidden] { display:none; }
+@media (max-width: 360px) {
+    .pbaf-results { display: flex; flex-wrap: wrap; }
+    .pbaf-result-utilities { flex-basis: 100%; }
+}
 .pbaf-table-scroll { max-inline-size:calc(100vw - 24px); overflow-x:auto; }
 .pbaf-table-scroll:focus-visible { outline:2px solid var(--pbaf-focus); outline-offset:2px; }
 .pbaf-reset { appearance: none; border: none; background: none; padding: 0; font: inherit; color: var(--pbaf-reset-text);
@@ -751,6 +779,28 @@ const buildBarShell = () => {
     label.textContent = 'Beta filter';
     bar.appendChild(label);
     return bar;
+};
+
+const buildMonthFilter = (state: FilterState, onChange: () => void) => {
+    const option = ({ value, label }: { value: string; label: string }) => dom.element('option', { value, text: label });
+    const select = dom.element('select', { class: 'pbaf-control' }, [
+        option({ value: '', label: 'All months' }),
+        ...MONTH_RANGES.map(option),
+        dom.element('optgroup', { label: 'Single month' }, MONTHS.map(option)),
+    ]);
+    const label = dom.element('label', { class: 'pbaf-month', text: 'Ascent month' }, select);
+    select.addEventListener('change', () => {
+        state.month = monthChoice(select.value)?.value ?? '';
+        // A condensed list cannot reflect changes to the other filters in another tab.
+        saveState({ ...loadState(), month: state.month });
+        onChange();
+    });
+    const sync = () => {
+        if (select.value !== state.month) select.value = state.month;
+        select.toggleAttribute('data-active', !!state.month);
+        return monthChoice(state.month)?.months;
+    };
+    return { label, sync };
 };
 
 // A wide revealed row must not widen the legacy page's enclosing table and
@@ -818,8 +868,8 @@ const cacheRenderedBuddyList = async () => {
     await publishBuddyCache(chrome, snapshot, cache);
 };
 
-// The compact view (no y= in the URL) only renders Climber + Date columns,
-// so there is nothing to filter on. Point the user at the full table instead.
+// Condensed lists can still filter by month and climber. Link to the full
+// table for the report, GPS and link columns that are missing here.
 const renderCompactNotice = (table: HTMLTableElement) => {
     const params = new URLSearchParams(location.search);
     const pid = params.get('pid');
@@ -843,7 +893,7 @@ const renderCompactNotice = (table: HTMLTableElement) => {
     containAscentTable(table);
 };
 
-const mountCompactIgnores = (table: HTMLTableElement, records: AscentRecord[], sections: AscentSection[]) => {
+const mountCompactFilters = (table: HTMLTableElement, records: AscentRecord[], sections: AscentSection[], hasDate: boolean) => {
     reportStyle(document);
     const tools = document.createElement('span'); tools.className = 'bpb-report-tools';
     const status = document.createElement('span'); status.className = 'pbaf-status'; status.setAttribute('role', 'status');
@@ -855,11 +905,18 @@ const mountCompactIgnores = (table: HTMLTableElement, records: AscentRecord[], s
     const button = utilityButton(document, 'Show ignored', () => { reveal = !reveal; render(); });
     button.setAttribute('aria-controls', table.id);
     const retry = utilityButton(document, 'Retry', () => { void ignoredReader?.refresh(); });
-    tools.append(status, button, detail, error, retry);
-    document.getElementById('pbaf-bar')?.append(tools);
+    const disclosure = dom.element('span', { class: 'pbaf-ignore-tools' }, [
+        button, reservedCaption(detail, 'None match filters', 'pbaf-ignored-detail'),
+    ]);
+    tools.append(status, disclosure, error, retry);
+    const bar = document.getElementById('pbaf-bar');
+    const monthFilter = bar && hasDate ? buildMonthFilter(loadState(), () => render()) : null;
+    if (monthFilter) bar?.insertBefore(monthFilter.label, bar.querySelector('.pbaf-note'));
+    bar?.append(tools);
     const render = () => {
         const ids = new Set(ignoredState.list?.entries.map(entry => entry.cid) || []);
-        const result = I.visibility(records, ids, () => true, reveal);
+        const months = monthFilter?.sync();
+        const result = I.visibility(records, ids, record => !months || months.includes(record.month), reveal);
         const visible = new Set<AscentRecord>(result.visible);
         for (const record of records) {
             record.visible = visible.has(record);
@@ -873,6 +930,7 @@ const mountCompactIgnores = (table: HTMLTableElement, records: AscentRecord[], s
         const total = document.createElement('b'); total.textContent = String(records.length);
         status.replaceChildren(shown, ' of ', total, ' ascents shown');
         paintReveal(button, detail, result, reveal, 'ascents');
+        disclosure.hidden = button.hidden;
         error.textContent = ignoredState.error; retry.hidden = !ignoredState.error;
     };
     updateIgnored = render;
@@ -935,6 +993,7 @@ const init = async () => {
         return index === -1 ? null : index;
     };
     const columns = {
+        date: isAscentListPage ? findColumn(text => /^ascent\s+date\b/.test(text)) : null,
         tr: findColumn(text => text.startsWith('tr-words')),
         gps: findColumn(text => text === 'gps'),
         link: findColumn(text => text === 'link'),
@@ -969,8 +1028,13 @@ const init = async () => {
         const gps = !!(gpsCell && gpsCell.querySelector('img'));
         const linkCell = cell('link');
         const link = !!(linkCell && linkCell.querySelector('a[href]'));
+        // Read the displayed month once, including partial and parenthesized
+        // dates. Unknown and year-only dates match only the unfiltered list.
+        const date = cell('date');
+        const month = date && /^\(?\s*\d{4}-(\d{1,2})\b/.exec(normalize(date.textContent));
         const record: AscentRecord = {
             row,
+            month: month ? Number(month[1]) : 0,
             climberId: columns.climber == null ? null : authorInCell(row.cells[columns.climber]),
             originalDisplay: row.style.display,
             words,
@@ -1029,7 +1093,7 @@ const init = async () => {
     if (columns.tr === null && columns.gps === null && columns.link === null) {
         await autoSortPromise;
         renderCompactNotice(table);
-        if (isPeakAscentsPage) mountCompactIgnores(table, dataRows, sections);
+        if (isPeakAscentsPage) mountCompactFilters(table, dataRows, sections, columns.date !== null);
         return;
     }
 
@@ -1106,6 +1170,11 @@ const init = async () => {
     if (favoriteSource) { await favoriteSource.ready; favoriteSource.reconcile(); }
     let favoritesSource = favoriteSourceState?.mode || Schema.favoritesSource(currentSettings?.favoritesSource);
     let revealIgnored = false, fullList = false;
+    const endFullList = () => {
+        // Only the full-list override forces ignored ascents into the results.
+        if (fullList) revealIgnored = false;
+        fullList = false;
+    };
     let renderFrame: number | null = null;
     const bar = buildBarShell();
     const chips: Partial<Record<BetaFilterKey, HTMLButtonElement>> = {};
@@ -1141,7 +1210,7 @@ const init = async () => {
                 suppressChipClick = null;
                 return;
             }
-            fullList = false;
+            endFullList();
             state[key] = !state[key];
             saveState(state);
             render();
@@ -1197,13 +1266,17 @@ const init = async () => {
     wordsInput.value = String(Math.max(1, parseInt(String(state.minWords), 10) || 1));
     wordsWrap.append('Trip report filter: ≥ ', wordsInput, ' words');
     wordsInput.addEventListener('input', () => {
-        fullList = false;
+        endFullList();
         const value = parseInt(wordsInput.value, 10);
         state.minWords = Number.isFinite(value) && value > 0 ? value : 1;
         saveState(state);
         scheduleRender();
     });
 
+    const monthFilter = columns.date === null ? null : buildMonthFilter(state, () => {
+        endFullList();
+        render();
+    });
     const spacer = document.createElement('span');
     spacer.className = 'pbaf-spacer';
 
@@ -1230,6 +1303,7 @@ const init = async () => {
         state.gps = false;
         state.link = false;
         state.fav = false;
+        state.month = '';
         saveState(state);
         render();
     });
@@ -1349,7 +1423,7 @@ const init = async () => {
         }
         for (const key of state[orderKey]) {
             const item = filterItems[key];
-            if (item) bar.insertBefore(item, spacer);
+            if (item) bar.insertBefore(item, monthFilter?.label ?? spacer);
         }
         if (!before) return;
         for (const [item, first] of before) {
@@ -1610,6 +1684,7 @@ const init = async () => {
     if (isPeakAscentsPage) table.append(emptyBody);
     bar.append(
         ...state[orderKey].map(key => filterItems[key]).filter((item): item is HTMLSpanElement => Boolean(item)),
+        ...(monthFilter ? [monthFilter.label] : []),
         spacer, ...(isPeakAscentsPage ? [results] : [statusSlot, resetSlot]), orderStatusEl,
     );
     refreshBeta();
@@ -1632,8 +1707,10 @@ const init = async () => {
         // load the climber filter. Preserve its preference without applying it
         // invisibly on a personal ascent list.
         const favoritesActive = isPeakAscentsPage && state.fav;
+        const months = monthFilter?.sync();
         const ids = new Set(ignoredState.list?.entries.map(entry => entry.cid) || []);
         const ordinary = (record: AscentRecord) => fullList || ((!state.beta || record.beta)
+            && (!months || months.includes(record.month))
             && (!state.tr || record.words >= minWords) && (!state.gps || record.gps)
             && (!state.link || record.link) && (!favoritesActive || Boolean(record.fav)));
         const computeVisibility = I.visibility as unknown as (
@@ -1689,8 +1766,8 @@ const init = async () => {
             }
         }
 
-        const anyActive = state.beta || state.tr || state.gps || state.link
-                || favoritesActive || (isPeakAscentsPage && result.ignored.length > 0) || fullList;
+        const filtersActive = state.beta || state.tr || state.gps || state.link || favoritesActive || !!months || fullList;
+        const anyActive = filtersActive || (isPeakAscentsPage && result.ignored.length > 0);
         statusEl.textContent = '';
         const strong = document.createElement('b');
         if (anyActive) {
@@ -1702,7 +1779,7 @@ const init = async () => {
             strong.textContent = String(total);
             statusEl.append(strong, ` ascent${total === 1 ? '' : 's'}`);
         }
-        resetButton.hidden = !(state.beta || state.tr || state.gps || state.link || favoritesActive || fullList);
+        resetButton.hidden = !filtersActive;
         resultUtilities.hidden = auxiliaryControls.every(control => control.hidden || !control.textContent);
     };
 
