@@ -134,15 +134,17 @@ export async function verifyAscentFilters(
     await stable(before, 'month range');
     await month.selectOption({ label: 'September' });
     await stable(before, 'long month name');
-    // Stable grid boxes can still let the count paint over the reset action.
+    // Stable grid boxes can still let the count paint over an adjacent action.
     const overlap = await page.locator('.pbaf-status').evaluate(status => {
         const text = document.createRange();
         text.selectNodeContents(status);
-        const resetBounds = document.querySelector('.pbaf-reset')!.getBoundingClientRect();
-        return [...text.getClientRects()].some(rect => rect.right > resetBounds.left && rect.left < resetBounds.right
-            && rect.bottom > resetBounds.top && rect.top < resetBounds.bottom);
+        return [...document.querySelectorAll('.pbaf-reset, .bpb-report-reveal')].some(action => {
+            const bounds = action.getBoundingClientRect();
+            return [...text.getClientRects()].some(rect => rect.right > bounds.left && rect.left < bounds.right
+                && rect.bottom > bounds.top && rect.top < bounds.bottom);
+        });
     });
-    assert.equal(overlap, false, 'the ascent count must not overlap Reset filters');
+    assert.equal(overlap, false, 'the ascent count must not overlap Reset filters or Show ignored');
     await capture(page, `${variant.name}-ascent-filters-month`);
     await month.selectOption({ label: 'All months' });
     await stable(before, 'all months');
@@ -176,7 +178,7 @@ export async function verifyAscentFilters(
     if (variant.width === 1280 && variant.zoom === 1) {
         await page.setViewportSize({ width: 2048, height: 900 });
         const wide = await snapshot();
-        const target = wide.filters[0];
+        const target = (await page.locator('.pbaf-chip[data-filter-key="fav"]').boundingBox())!;
         // Click the same physical point twice: selection must not move the
         // active pointer target, including on the user's wider screenshot size.
         for (const pressed of ['true', 'false']) {

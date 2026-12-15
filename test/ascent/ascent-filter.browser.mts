@@ -63,6 +63,14 @@ const dateTexts = (dom: Dom) => dataRows(dom).map(r => r.cells[1]!.textContent.t
 const sectionLabels = (dom: Dom) => sectionRows(dom).map(r => r.textContent.trim());
 const monthSelect = (dom: Dom) => bar(dom).querySelector<HTMLSelectElement>('.pbaf-month select');
 const resetButton = (dom: Dom) => bar(dom).querySelector<HTMLButtonElement>('.pbaf-reset');
+const assertResetPlacement = (dom: Dom) => {
+    const reset = resetButton(dom);
+    const label = bar(dom).querySelector('.pbaf-label').getBoundingClientRect();
+    const box = reset.getBoundingClientRect();
+    assert.ok(box.left >= label.right && box.left - label.right <= 12 && box.top < label.bottom && box.bottom > label.top,
+        'Reset filters stays beside the Beta filter label on the first line');
+    assert.equal(bar(dom).querySelector('button, select, input, a'), reset, 'Reset leads the toolbar in keyboard order');
+};
 const chooseMonth = (dom: Dom, label: string) => {
     const select = monthSelect(dom);
     const option = [...select.options].find(item => item.label === label);
@@ -99,6 +107,7 @@ test('a first visit preserves every host row until the user chooses a filter', a
     assert.ok([...bar(dom).querySelectorAll('.pbaf-chip')]
         .every(control => control.getAttribute('aria-pressed') === 'false'));
     const reset = resetButton(dom);
+    assertResetPlacement(dom);
     assert.equal(reset.textContent, 'Reset filters');
     assert.ok(reset.getBoundingClientRect().height >= 24);
     assert.equal(reset.getAttribute('aria-disabled'), 'true');
@@ -522,6 +531,7 @@ test('dragging the month grip carries the selector and saves the new order witho
     assert.equal(grip.getAttribute('aria-expanded'), 'false');
     assert.equal(select.value, '9');
     assert.deepEqual(filterKeys(dom), ['month', 'fav', 'gps', 'tr', 'link', 'beta']);
+    assertResetPlacement(dom);
     await waitFor(dom, () => (dom.chrome._store.bpbSettings!.betaPeakFilterOrder as string[])?.[0] === 'month');
     assert.equal(bar(dom).querySelector('.pbaf-order-status').textContent, 'Ascent month moved to position 1 of 6.');
 });
@@ -963,7 +973,7 @@ test('reset clears remembered filters across visits without changing sort or fil
     const key = 'pbAscentBetaFilter.v1';
     const peakOrder = ['month', 'tr', 'beta', 'gps', 'link', 'fav'];
     const dom = await loadPageWithBar(SMALL, {
-        url: SMALL_URL,
+        url: SMALL_URL, width: 1280,
         prepare: page => rememberFilterState(page, { tr: true, minWords: 1_000_000, month: '3', gps: true, peakOrder })
     });
 
@@ -974,8 +984,12 @@ test('reset clears remembered filters across visits without changing sort or fil
     const sorted = dateTexts(dom);
     const reset = resetButton(dom);
     assert.equal(reset.getAttribute('aria-disabled'), 'false');
+    const before = reset.getBoundingClientRect();
     reset.focus();
     reset.click();
+    const after = reset.getBoundingClientRect();
+    assert.ok(Math.abs(after.x - before.x) <= 1 && Math.abs(after.y - before.y) <= 1,
+        'Reset stays in place when the word count and empty-list recovery close');
     assert.equal(dom.window.document.activeElement, reset);
     assert.equal(reset.getAttribute('aria-disabled'), 'true');
     assert.equal(monthSelect(dom).value, '');
@@ -1353,6 +1367,7 @@ test('personal ascent lists ignore remembered climber filters across visits and 
         'a climber filter with no control on My Ascents must not hide any rows');
     assert.equal(status(personal), `${total} ascents`);
     assert.equal(resetButton(personal).getAttribute('aria-disabled'), 'true');
+    assertResetPlacement(personal);
     assert.equal(saved(personal).fav, true, 'visiting My Ascents preserves the peak-list preference');
 
     // This legacy personal-list fixture has no GPS column. An explicit GPS
@@ -1796,6 +1811,7 @@ test('compact month filtering respects ignored climbers without applying or clea
     });
     assert.equal(monthSelect(dom).selectedOptions[0]!.label, 'Sep–Nov');
     assert.equal(bar(dom).querySelector('.pbaf-month-grip'), null);
+    assertResetPlacement(dom);
     assert.equal(visibleRows(dom).length, 0);
     const height = bar(dom).getBoundingClientRect().height;
     utility(dom, 'Show ignored').click();

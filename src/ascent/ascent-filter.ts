@@ -681,8 +681,10 @@ html[data-bpb-theme="dark"] {
     display: flex; flex-wrap: wrap; align-items: center; gap: 6px;
     font: 13px/1.4 -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif; color: var(--pbaf-bar-text); }
 #pbaf-bar * { box-sizing: border-box; }
-.pbaf-label { font-size: 10px; font-weight: 700; letter-spacing: .08em; color: var(--pbaf-label); text-transform: uppercase; margin-right: 2px; }
-.pbaf-filter-item { position: relative; display: inline-flex; flex-wrap: wrap; align-items: center; gap: 5px 7px; }
+/* The count and ignored-climber detail can wrap onto another line independently. */
+.pbaf-label, .pbaf-reset, .pbaf-filter-item { align-self: flex-start; }
+.pbaf-label { font-size: 10px; line-height: 28px; font-weight: 700; letter-spacing: .08em; color: var(--pbaf-label); text-transform: uppercase; margin-right: 2px; }
+.pbaf-filter-item { position: relative; display: inline-flex; flex-wrap: wrap; align-items: center; gap: 5px 7px; margin-block-start: 1px; }
 .pbaf-filter-item[data-pbaf-dragging] { z-index: 2; pointer-events: none; }
 .pbaf-filter-item[data-pbaf-settling] { z-index: 2; pointer-events: none; }
 .pbaf-chip { appearance: none; display: inline-flex; align-items: center; gap: 5px; padding: 3px 11px;
@@ -748,7 +750,7 @@ html[data-bpb-theme="dark"] {
 .pbaf-status-slot > *, .pbaf-ignored-detail > * { grid-area:1 / 1; }
 .pbaf-reservation { visibility:hidden; pointer-events:none; }
 .pbaf-ignored-detail { font-size:12px; }
-.pbaf-results { display:grid; grid-template-columns:minmax(0,1fr) auto auto; align-items:start; align-self:flex-start;
+.pbaf-results { display:grid; grid-template-columns:minmax(0,1fr) auto; align-items:start; align-self:flex-start;
     gap:4px 8px; min-inline-size:0; max-inline-size:100%; }
 .pbaf-results .pbaf-status { white-space:normal; }
 .pbaf-results > .pbaf-status-slot { min-block-size:32px; }
@@ -765,7 +767,7 @@ html[data-bpb-theme="dark"] {
 .pbaf-table-scroll:focus-visible { outline:2px solid var(--pbaf-focus); outline-offset:2px; }
 .pbaf-reset { appearance: none; min-height: 28px; margin: 0; padding: 3px 5px; border-radius: 6px;
     border: 1px solid var(--pbaf-hover-border); background: var(--pbaf-bar-bg); color: var(--pbaf-hover-text);
-    align-self: center; font: inherit; font-weight: 500; white-space: nowrap; cursor: pointer; }
+    font: inherit; font-weight: 500; white-space: nowrap; cursor: pointer; }
 .pbaf-reset:hover { background: var(--pbaf-chip-on-bg); color: var(--pbaf-chip-on-text); }
 .pbaf-reset[aria-disabled="true"] { background: transparent; border-color: var(--pbaf-chip-border);
     color: var(--pbaf-reset-text); cursor: default; }
@@ -955,8 +957,8 @@ const mountCompactFilters = (table: HTMLTableElement, records: AscentRecord[], s
         render();
     });
     const note = bar?.querySelector('.pbaf-note');
-    if (monthFilter) note?.before(monthFilter.label);
     note?.before(resetButton);
+    if (monthFilter) note?.before(monthFilter.label);
     bar?.append(tools);
     const render = () => {
         const ids = new Set(ignoredState.list?.entries.map(entry => entry.cid) || []);
@@ -1768,7 +1770,7 @@ const init = async () => {
     const results = document.createElement('span'); results.className = 'pbaf-results';
     if (isPeakAscentsPage) {
         resultUtilities.append(...auxiliaryControls);
-        results.append(statusSlot, resetButton, ignoreTools, resultUtilities);
+        results.append(statusSlot, ignoreTools, resultUtilities);
     }
     const emptyBody = document.createElement('tbody'); emptyBody.dataset.bpbEmpty = 'true';
     const emptyRow = document.createElement('tr'); const emptyCell = document.createElement('td');
@@ -1776,8 +1778,9 @@ const init = async () => {
     emptyRow.append(emptyCell); emptyBody.append(emptyRow);
     if (isPeakAscentsPage) table.append(emptyBody);
     bar.append(
+        resetButton,
         ...state[orderKey].map(key => filterItems[key]).filter((item): item is HTMLSpanElement => Boolean(item)),
-        spacer, ...(isPeakAscentsPage ? [results] : [statusSlot, resetButton]), orderStatusEl,
+        spacer, isPeakAscentsPage ? results : statusSlot, orderStatusEl,
     );
     refreshBeta();
     refreshFavorites();
