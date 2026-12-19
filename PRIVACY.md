@@ -668,7 +668,7 @@ calculates locally. Existing weather key and SNOTEL catalog policies apply.
 Map center, zoom, coordinate input, selection, disclosure and results live in
 the tab. Overlay opacity and land types use their existing settings. With
 **Remember map layer** on, the standalone map shares your last compatible
-basemap with ascent maps. If you choose an ascent-only layer, the previous
+basemap with Peakbagger’s 2D maps. If you choose a Peakbagger-only layer, the previous
 compatible choice stays in this browser profile for the standalone map.
 The standalone map still waits for **Load map** before loading imagery.
 A side-panel width you choose stays in this
@@ -807,9 +807,12 @@ displayed buffer stays in memory, hidden, while 3D is open so returning to 2D is
 immediate, and is cleared on deselection or when the camera moved off it. At most one image capture is in flight.
 
 **Maptoolkit Hiking (BPB experiment)** is an optional basemap in both 2D and 3D.
-If **Remember map layer** is on when you choose Maptoolkit on a 2D ascent
+If **Remember map layer** is on when you choose Maptoolkit on a Peakbagger 2D
 map or the standalone peak map, the extension remembers a successful choice in this browser profile.
-Opening or refreshing an ascent then loads Maptoolkit automatically.
+Opening or refreshing a compatible Peakbagger map then loads Maptoolkit automatically,
+including on peak pages, ascents and Full Screen maps. Older choices made when
+only ascents and the standalone map were supported retain that scope until
+you choose Maptoolkit again.
 This preference stays out of sync and settings backups. Select a native
 basemap or turn off **Remember map layer** to stop automatic loading.
 

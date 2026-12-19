@@ -146,7 +146,7 @@ export const createSettingsStore = ({
         const defaultsRecord = DEFAULTS as Record<string, unknown>;
         for (const key of Schema.DEVICE_KEYS) {
             // There was never a synced Maptoolkit opt-in to migrate.
-            const legacy = key !== 'rememberedAscentMaptoolkit' && key !== 'peakMapLayerFallback'
+            const legacy = key !== 'rememberedAscentMaptoolkit' && key !== 'maptoolkitAllMaps' && key !== 'peakMapLayerFallback'
                 && (connected || !Schema.TRANSFER_KEYS.includes(key));
             merged[key] = device ? device[key] : legacy ? raw[key] ?? defaultsRecord[key] : defaultsRecord[key];
         }
@@ -253,10 +253,11 @@ export const createSettingsStore = ({
                 }
                 if ('mapLastLayer' in updates) {
                     // Preserve the last compatible choice across any number
-                    // of ascent-only selections, including regional maps.
+                    // of native-only selections, including regional maps.
                     updates.peakMapLayerFallback = Schema.peakMapRaster(updates.mapLastLayer) ? '' : Schema.peakMapLayer(current);
                     updates.rememberedAscentMaptoolkit = false;
                 } else if (updates.rememberedAscentMaptoolkit === true) {
+                    updates.maptoolkitAllMaps = true;
                     updates.peakMapLayerFallback = '';
                 }
             }

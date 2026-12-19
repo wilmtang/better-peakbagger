@@ -94,7 +94,8 @@ try {
         .replace('</select>', '<option value="L_SECOND">Other native map</option></select></div></div><p id="following">Following native content</p>')
         .replace('</script></body>', `window.nativeChanges=0;
         window.nativeSelections=[];
-        if (parent !== window && new URLSearchParams(location.search).get('t') === 'A') {
+        const mapType = new URLSearchParams(location.search).get('t');
+        if (parent !== window || mapType === 'G') {
             const picker = document.getElementById('selmap');
             document.querySelector('h1').hidden=true;
             document.getElementById('following').hidden=true;
@@ -102,10 +103,15 @@ try {
             mapsPlaceholder.invalidateSize();
             picker.add(new Option('ArcGIS Gray Canvas', 'L_XX', true, true));
             picker.add(new Option('Topographic (OpenTopoMap)', 'L_OT'));
-            picker.add(new Option('Regional map', 'L_RO'));
+            picker.add(new Option('Esri Satellite', 'L_AI'));
+            if (mapType === 'A') picker.add(new Option('Regional map', 'L_RO'));
         }
-        document.getElementById('selmap').onchange=event=>{window.nativeChanges++;window.nativeSelections.push(event.target.value);};
-        window.nativeTiles=L.tileLayer('/vector-native/{z}/{x}/{y}.png').addTo(mapsPlaceholder);
+        const tilesFor = code => '/vector-native/'+code+'/{z}/{x}/{y}.png';
+        document.getElementById('selmap').onchange=event=>{
+            window.nativeChanges++;window.nativeSelections.push(event.target.value);
+            window.nativeTiles.setUrl(tilesFor(event.target.value));
+        };
+        window.nativeTiles=L.tileLayer(tilesFor(document.getElementById('selmap').value)).addTo(mapsPlaceholder);
         </script></body>`);
     const fixture = await createBrowserFixtureServer({ temporaryRoot: profile, masterMapDocument: html, peakMapDocument: html, bigMapDocument: html } as Parameters<typeof createBrowserFixtureServer>[0]);
     resources.defer('vector HTTPS fixture', () => fixture.close());
@@ -823,26 +829,28 @@ try {
             const worker = await waitForCondition(() => context.serviceWorkers()[0], { description: 'settings worker' });
             await options.goto(new URL('/options/options.html#map-chart-map', worker.url()).href);
         }
-        const configure = async (enabled: boolean) => {
-            const patch = { rememberMapLayer: enabled, ...(!enabled && { mapLastLayer: '' }),
-                showWeather: false, showSummitCloud: false, showSnotel: false };
+        const patchSettings = async (patch: Record<string, unknown>) => {
             if (firefoxMode) await stub.runtime.sendMessage({ type: 'SETTINGS_PATCH', patch });
             else await patchVerificationSettings(options, patch);
         };
+        const configure = (enabled: boolean) => patchSettings({ rememberMapLayer: enabled, ...(!enabled && { mapLastLayer: '' }),
+            showWeather: false, showSummitCloud: false, showSnotel: false });
         const remembered = (expected: boolean) => waitForCondition(async () => {
-            const flag = firefoxMode ? stub._localStore.bpbDeviceSettings?.settings.rememberedAscentMaptoolkit
+            const device = firefoxMode ? stub._localStore.bpbDeviceSettings?.settings
                 : await options.evaluate(async () => {
                     const result = await chrome.storage.local.get('bpbDeviceSettings');
-                    return (result.bpbDeviceSettings as { settings?: Record<string, unknown> })?.settings?.rememberedAscentMaptoolkit;
+                    return (result.bpbDeviceSettings as { settings?: Record<string, unknown> })?.settings;
                 });
-            return { flag };
-        }, { description: `device-local Maptoolkit memory ${expected}`, isReady: result => result.flag === expected });
-        const ascent = async (reload = false) => {
-            if (reload) await page.reload();
-            else await page.goto(`${origin}/climber/Ascent.aspx?aid=2296`);
+            return { flag: device?.rememberedAscentMaptoolkit, all: device?.maptoolkitAllMaps };
+        }, { description: `device-local Maptoolkit memory ${expected}`, isReady: result => result.flag === expected && result.all === expected });
+        const ascentPath = '/climber/Ascent.aspx?aid=2296';
+        const peakPath = '/peak.aspx?pid=2829';
+        const openMap = async (target?: string) => {
+            if (target) await page.goto(origin + target);
+            else await page.reload();
             await page.bringToFront();
-            if (!firefoxMode) await page.locator('#bpb-map-viewport iframe').waitFor();
-            const frame = await waitForCondition(() => page.frames().find(item => item.url().includes('MasterMap.aspx')), { description: 'ascent map' });
+            if (!firefoxMode && page.url().endsWith(ascentPath)) await page.locator('#bpb-map-viewport iframe').waitFor();
+            const frame = await waitForCondition(() => page.frames().find(item => item.url().includes('MasterMap.aspx')), { description: 'native map' });
             if (firefoxMode) {
                 await frame.evaluate(stored => {
                     chrome.storage.sync.get = chrome.storage.local.get = (async () => stored) as typeof chrome.storage.local.get;
@@ -861,9 +869,11 @@ try {
             picker: document.querySelector<HTMLSelectElement>('#selmap')!.value,
             painted: document.querySelector<HTMLElement>('.bpb-vector-slot')?.style.opacity === '1',
             native: mapsPlaceholder.hasLayer(nativeTiles),
+            tiles: document.querySelector<HTMLImageElement>('.leaflet-tile-loaded[src*="/vector-native/"]')?.src,
             changes: window.nativeSelections,
-        })), { description: `ascent shows ${expected}`, isReady: state => state.picker === expected
-            && state.painted === (expected === basemap.code) && state.native !== state.painted });
+        })), { description: `${page.url()} shows ${expected}`, isReady: state => state.picker === expected
+            && state.painted === (expected === basemap.code) && state.native !== state.painted
+            && (state.painted || state.tiles?.includes(`/vector-native/${expected}/`)) });
         const choose = async (frame: Frame, key: string) => {
             await frame.locator('#selmap').focus();
             await page.keyboard.press(key);
@@ -884,7 +894,7 @@ try {
         await page.setViewportSize({ width: 1280, height: 800 });
         await configure(true);
         mode = 'ready';
-        let embedded = await ascent();
+        let embedded = await openMap(ascentPath);
         await visible(embedded, 'L_XX');
         await embedded.locator('#selmap').evaluate((select, type) => select.dispatchEvent(new Event(type)), RESTORE_MAPTOOLKIT);
         assert.equal(await embedded.locator('#selmap').inputValue(), 'L_XX', 'the page cannot spoof a saved selection');
@@ -894,7 +904,7 @@ try {
         await remembered(true);
         await shot('selected');
         mode = 'hold';
-        embedded = await ascent(true);
+        embedded = await openMap();
         await embedded.locator('#selmap[aria-busy=true]').waitFor();
         await waitForCondition(() => held.size, { description: 'restored provider waiting on style' });
         const pending = await geometry(embedded);
@@ -911,8 +921,36 @@ try {
         await choose(embedded, 'T');
         await visible(embedded, 'L_OT');
         await remembered(false);
-        embedded = await ascent(true);
+        embedded = await openMap();
         assert.deepEqual((await visible(embedded, 'L_OT')).changes, ['L_OT'], 'native restoration runs MapChange once');
+        embedded = await openMap(peakPath);
+        assert.deepEqual((await visible(embedded, 'L_OT')).changes, ['L_OT'], 'the peak page uses the saved native layer');
+        await shot('peak-native');
+        // A choice from before support for peak maps cannot start new provider requests there.
+        await patchSettings({ rememberMapLayer: true, rememberedAscentMaptoolkit: true, maptoolkitAllMaps: false });
+        embedded = await openMap(ascentPath);
+        await visible(embedded, basemap.code);
+        const priorLoads = requests.filter(url => url === basemap.styleUrl).length;
+        embedded = await openMap(peakPath);
+        await visible(embedded, 'L_OT');
+        assert.equal(requests.filter(url => url === basemap.styleUrl).length, priorLoads);
+        const peakGeometry = await geometry(embedded);
+        await choose(embedded, 'M');
+        await visible(embedded, basemap.code);
+        await remembered(true);
+        assert.deepEqual((await geometry(embedded)).fixed, peakGeometry.fixed, 'the peak picker stays in place while switching');
+        await shot('peak-vector');
+        embedded = await openMap('/map/BigMap.aspx?t=P&d=2829');
+        await visible(embedded, basemap.code);
+        await choose(embedded, 'E');
+        await visible(embedded, 'L_AI');
+        await remembered(false);
+        embedded = await openMap('/map/MasterMap.aspx?t=G&d=2829');
+        assert.deepEqual((await visible(embedded, 'L_AI')).changes, ['L_AI'], 'a direct group map uses the Full Screen choice');
+        await choose(embedded, 'T');
+        await visible(embedded, 'L_OT');
+        embedded = await openMap(ascentPath);
+        await visible(embedded, 'L_OT');
         mode = 'error';
         await choose(embedded, 'M');
         const retry = embedded.locator('.bpb-vector-status button[data-bpb-vector-map]');
@@ -922,12 +960,12 @@ try {
         mode = 'ready'; await retry.press('Enter');
         await visible(embedded, basemap.code);
         await remembered(true);
-        embedded = await ascent(true);
+        embedded = await openMap();
         await visible(embedded, basemap.code);
         await choose(embedded, 'A');
         await visible(embedded, 'L_XX');
         await remembered(false);
-        embedded = await ascent(true);
+        embedded = await openMap();
         await visible(embedded, 'L_XX');
         await choose(embedded, 'M');
         await visible(embedded, basemap.code);
@@ -963,7 +1001,7 @@ try {
             assert.equal(styles(), before, 'no vector traffic before Load map');
             await load.click();
             assert.equal(await active(), basemap.code, 'standalone map reopens on Maptoolkit');
-            embedded = await ascent(true);
+            embedded = await openMap();
             await visible(embedded, basemap.code);
             await choose(embedded, 'R');
             await visible(embedded, 'L_RO');
@@ -978,26 +1016,28 @@ try {
             await load.click();
             assert.equal(await active(), 'L_OT', 'standalone remembers a subsequent raster');
             await standalone.close();
-            embedded = await ascent(true);
+            embedded = await openMap();
             await visible(embedded, 'L_OT');
         }
         await configure(false);
         await remembered(false);
-        embedded = await ascent(true);
+        embedded = await openMap();
         await visible(embedded, 'L_XX');
         await choose(embedded, 'M');
         await visible(embedded, basemap.code);
         await configure(true);
         await remembered(false);
-        embedded = await ascent(true);
+        embedded = await openMap();
         await visible(embedded, 'L_XX');
         await choose(embedded, 'R');
         await visible(embedded, 'L_RO');
-        embedded = await ascent(true);
+        embedded = await openMap(peakPath);
+        assert.deepEqual((await visible(embedded, 'L_XX')).changes, [], 'an unavailable layer leaves the native default intact');
+        embedded = await openMap(ascentPath);
         assert.deepEqual((await visible(embedded, 'L_RO')).changes, ['L_RO']);
         await options.close();
         assert.deepEqual(errors, []);
-        return firefoxMode ? 7 : 9;
+        return firefoxMode ? 12 : 14;
     };
     if (args.includes('--memory-only')) summary = { verification: 'basemap-memory', cases: await verifyBasemapMemory(), renderer,
         browser: context.browser()!.version(), hidden: true, realExtension: !firefoxMode };

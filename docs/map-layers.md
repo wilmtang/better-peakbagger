@@ -8,10 +8,10 @@ Choose Esri Topographic, Esri Satellite, OpenTopoMap or Maptoolkit
 Hiking at the upper right. Zoom to 11 to see bundled peaks and any additional live
 summits from Peakbagger. [Summit sources and catalog updates](standalone-peak-markers.md)
 
-With **Remember map layer** on, the standalone and ascent maps share the
-last compatible basemap. All four standalone choices count once the map
-draws, including after a successful retry. If you choose an ascent-only
-layer, the standalone map keeps your previous compatible choice on this
+With **Remember map layer** on, the standalone map and Peakbagger’s 2D maps
+share the last compatible basemap. All four standalone choices count once
+the map draws, including after a successful retry. If you choose a layer
+only available on Peakbagger, the standalone map keeps your previous choice on this
 device. **Load map** shows the provider before any map requests begin.
 Returning to the page or
 rebuilding graphics restores the tab's imagery without changing the default.
@@ -39,15 +39,18 @@ provider activation, permissions and retained preferences.
 
 ## Vector basemap in 2D
 
-With **Remember map layer** on, choosing Maptoolkit Hiking on an ascent
-or the standalone peak map saves it on this device once the map draws.
-Opening or refreshing an ascent
-then loads Maptoolkit and Mapterhorn for that map area. A failed first load
+With **Remember map layer** on, choosing Maptoolkit Hiking on a Peakbagger
+2D map or the standalone peak map saves it on this device once the map draws.
+Opening or refreshing a compatible Peakbagger map then loads Maptoolkit and
+Mapterhorn for that map area. If you saved Maptoolkit when only ascents and
+the standalone map were supported, choose it again to use it on other maps.
+A failed first load
 leaves the previous choice in place. A successful **Retry** saves the choice.
 Choose another shared basemap to switch both back, or turn off the setting
 to forget all saved choices. Other open maps keep their current view.
-USA Topo Maps and regional layers restore only on ascents where Peakbagger
-offers them. Gray Canvas remains excluded from saved layers.
+Peak pages, ascents, Full Screen maps and direct map links restore a saved
+native layer only when Peakbagger offers it. Otherwise the site’s default
+stays in place and the saved choice is kept. Gray Canvas remains excluded.
 
 **Maptoolkit Hiking (BPB experiment)** is available in the native basemap
 picker. It uses Maptoolkit's keyless Hiking style, including

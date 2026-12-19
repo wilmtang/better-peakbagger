@@ -111,7 +111,7 @@ export default defineDomSuite({
             assert.equal(stored.removeGpxTimestamps, false, 'page-world writes cannot change timestamp privacy');
             assert.equal(stored.retainWaypoints, true, 'page-world writes cannot change capture privacy options');
             assert.equal(stored.fillAscentDetails, true, 'page-world writes cannot change capture autofill options');
-            const forged = await sendPatch(page, { mapLastLayer: 'L_AI', rememberedAscentMaptoolkit: true, rememberMapLayer: true }, 2);
+            const forged = await sendPatch(page, { mapLastLayer: 'L_AI', rememberedAscentMaptoolkit: true, maptoolkitAllMaps: true, rememberMapLayer: true }, 2);
             assert.equal(forged.ok, false, 'only the isolated map picker may remember a layer');
         },
     }, {

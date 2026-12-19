@@ -6,21 +6,31 @@ import { MAPTOOLKIT_BASEMAP } from './vector-basemap.ts';
 
 type MapWindow = Window & typeof globalThis;
 
-function ascentMap(win: MapWindow) {
+// The native picker belongs to MasterMap, regardless of the subject in
+// its t parameter. Full Screen can also host the picker directly.
+function mapContext(win: MapWindow) {
     try {
-        return win !== win.parent && win.parent === win.top && win.location.origin === win.parent.location.origin
-            && /^\/climber\/ascent\.aspx$/i.test(win.parent.location.pathname)
-            && /^\/map\/mastermap\.aspx$/i.test(win.location.pathname)
+        if (win === win.top) {
+            if (/^\/map\/mastermap\.aspx$/i.test(win.location.pathname)) return 'map';
+            // A BigMap wrapper leaves restoration to its own MasterMap frame.
+            return /^\/map\/bigmap\.aspx$/i.test(win.location.pathname) && win.document.querySelector('select#selmap') ? 'map' : null;
+        }
+        if (win.parent !== win.top || win.location.origin !== win.parent.location.origin
+            || !/^\/map\/mastermap\.aspx$/i.test(win.location.pathname)
+            || !win.frameElement?.matches('iframe[src*="MasterMap.aspx" i]')) return null;
+        // Older Maptoolkit choices only authorized automatic ascent loads.
+        return /^\/climber\/ascent\.aspx$/i.test(win.parent.location.pathname)
             && new URLSearchParams(win.location.search).get('t')?.toUpperCase() === 'A'
-            && win.frameElement === win.parent.document.querySelector('iframe[src*="MasterMap.aspx" i]');
-    } catch { return false; }
+            && win.frameElement === win.parent.document.querySelector('iframe[src*="MasterMap.aspx" i]') ? 'ascent' : 'map';
+    } catch { return null; }
 }
 
 // Only the isolated MasterMap bridge sees both the trusted picker event and
 // the actual renderer. Never infer a choice from the initial menu, a page
 // message, or another tab's settings push.
-export function createAscentLayerMemory(win: MapWindow, restoreVector: (picker: HTMLSelectElement) => void) {
-    if (!ascentMap(win)) return null;
+export function createBasemapMemory(win: MapWindow, restoreVector: (picker: HTMLSelectElement) => void) {
+    const context = mapContext(win);
+    if (!context) return null;
     const picker = () => win.document.querySelector<HTMLSelectElement>('select#selmap');
     let current: SettingsData | undefined;
     let restoring = true;
@@ -29,9 +39,9 @@ export function createAscentLayerMemory(win: MapWindow, restoreVector: (picker: 
     const stopRestore = () => { restoring = false; observer.disconnect(); };
     const cancel = () => { stopRestore(); pending = undefined; };
     const restore = () => {
-        if (!restoring || !current?.rememberMapLayer || !ascentMap(win)) return;
+        if (!restoring || !current?.rememberMapLayer || mapContext(win) !== context) return;
         const select = picker();
-        const vector = current.rememberedAscentMaptoolkit;
+        const vector = current.rememberedAscentMaptoolkit && (context === 'ascent' || current.maptoolkitAllMaps);
         const code = vector ? MAPTOOLKIT_BASEMAP.code : current.mapLastLayer;
         if (!code) { cancel(); return; }
         if (!select || select.disabled || !Array.from(select.options).some(option => option.value === code && !option.disabled)
@@ -57,7 +67,8 @@ export function createAscentLayerMemory(win: MapWindow, restoreVector: (picker: 
         // the next vector load. Only opt-out cancels that pending save.
         if (!next.rememberMapLayer) cancel();
         else if (current && (next.mapLastLayer !== current.mapLastLayer
-            || next.rememberedAscentMaptoolkit !== current.rememberedAscentMaptoolkit)) stopRestore();
+            || next.rememberedAscentMaptoolkit !== current.rememberedAscentMaptoolkit
+            || next.maptoolkitAllMaps !== current.maptoolkitAllMaps)) stopRestore();
         current = next;
     });
     void settings.requireCurrent().then(snapshot => {
@@ -65,7 +76,7 @@ export function createAscentLayerMemory(win: MapWindow, restoreVector: (picker: 
         restore();
     }, cancel);
     const save = (patch: Partial<SettingsData>, mapChoiceAt = Date.now()) => {
-        if (current?.rememberMapLayer === false || !ascentMap(win)) return;
+        if (current?.rememberMapLayer === false || mapContext(win) !== context) return;
         void settings.set(patch, { mapChoiceAt }).catch(error => console.warn('Better Peakbagger: could not remember the map layer', error));
     };
     return {

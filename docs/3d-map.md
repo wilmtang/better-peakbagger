@@ -199,7 +199,8 @@ old route styles, removes stale extension casings and handlers, invalidates the
 old peak client, discards stale terrain camera state, and rebuilds against the
 new Leaflet realm. The analyzer applies the same identity event to its viewport,
 overlay, hover marker, peak client, and terrain visibility. The isolated
-MasterMap bridge restores the saved ascent basemap on each new document.
+MasterMap bridge restores the remembered 2D basemap on each new map document
+where that layer is available.
 
 Single-ascent maps may use the configured route color. Group maps preserve
 each native route color. A group route may carry one validated ascent id and a

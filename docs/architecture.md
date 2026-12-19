@@ -163,7 +163,7 @@ There is no parallel raw-source worker list and no `importScripts` fallback.
 | Ascent editor | `src/ascent/ascent-draft.ts`, `src/ascent/ascent-upload.ts`, `src/reports/report-editor.ts` | Isolated-world form fill, local-file processing, report editing |
 | Photo topo editor and library | `photos/photos.ts`, `photos/guide.html`, `photos/guide.ts`, `src/photos/photo-project.ts`, `src/photos/photo-renderer.ts`, `src/photos/photo-library.ts`, `src/photos/photo-store.ts`, `src/photos/photo-archive.ts` | Extension-page editing/export, authoritative local catalog, blobs, operation journal, per-photo delete capability, CSP-safe project download and import, and the packaged user guide |
 | Ascent analysis | `src/gpx/gpx-analyzer.ts`, `src/gpx/gpx-segment-diagnostics.ts` | MAIN-world GPX/chart/native-map integration; pure saved-ascent segment interpretation, separate from shared capture metrics |
-| 2D vector basemap | `src/maps/ascent-layer-memory.ts`, `src/maps/vector-map.ts`, `src/maps/vector-map-bridge.ts`, `src/maps/vector-map-frame.ts`, `src/maps/vector-map-request.ts`, `src/maps/vector-map-availability.ts`, `src/maps/vector-basemap.ts` | Native Leaflet pane/camera ownership with packaged MapLibre in an extension-origin frame; trusted selection or a local ascent preference, isolated bridge and separate one-use worker authorization before direct Maptoolkit requests. Camera-coupled cartography bitmaps are committed atomically to a page canvas below native overlays, with one capture in flight and parent-clock redraws. 3D keeps the last page pixels for an immediate return, and discards them if the camera moved off them. A provider-scoped MapLibre protocol retains rate-limit headers; the isolated document owns the bounded cooldown. A narrow MapLibre 6 tile-manager adapter checks settled viewport availability. |
+| 2D vector basemap | `src/maps/basemap-memory.ts`, `src/maps/vector-map.ts`, `src/maps/vector-map-bridge.ts`, `src/maps/vector-map-frame.ts`, `src/maps/vector-map-request.ts`, `src/maps/vector-map-availability.ts`, `src/maps/vector-basemap.ts` | Native Leaflet pane/camera ownership with packaged MapLibre in an extension-origin frame; trusted selection or a scoped local preference, isolated bridge and separate one-use worker authorization before direct Maptoolkit requests. Camera-coupled cartography bitmaps are committed atomically to a page canvas below native overlays, with one capture in flight and parent-clock redraws. 3D keeps the last page pixels for an immediate return, and discards them if the camera moved off them. A provider-scoped MapLibre protocol retains rate-limit headers; the isolated document owns the bounded cooldown. A narrow MapLibre 6 tile-manager adapter checks settled viewport availability. |
 | Standalone peak map | [Page and components](../src/maps/standalone/PeakMapPage.svelte) · [Summit sources](standalone-peak-markers.md) · [Renderer](../src/maps/standalone/peak-map-renderer.ts) | Packaged Svelte page with one WebGL 2 MapLibre renderer for flat maps and 3D terrain. The zoom-gated catalog paints first. A bounded worker route adds live Peakbagger markers after the viewport settles. Shares planning-card content, overlay renderers, the coordinate parser and point queries. [Place search](../src/maps/standalone/PlaceSearch.svelte) searches the bundled summit names and aliases before graphics load. Builds configured for local service testing can add online results after separate consent. The popup-only worker route reuses one tab per window. |
 | Historical ascent weather | `src/ascent/ascent-weather.ts`, `src/ascent/ascent-weather-subject.ts`, `src/weather/` | Independent isolated card, strict native summit/date, bounded credential-free Open-Meteo CORS requests, pure model/day policy, tab-memory results; weather requests have no GPX or worker dependency |
 | Peak weather | `src/weather/peak-weather.ts`, `src/weather/peak-weather-subject.ts`, `src/weather/weather-week.ts` | Independent isolated card beneath the native right-column map, current-page summit metadata, up to sixteen past/forecast days, independent named-model choices saved in portable settings, bounded combined requests and tab-memory results |
@@ -1076,16 +1076,18 @@ The map and Analyzer share a wrapping flex layout: when the chosen map width
 leaves enough room for a usable chart they sit side by side, and enlarging the
 map (or narrowing the page) naturally moves the Analyzer below it. In the split
 layout the map stays sticky while the Analyzer scrolls.
-The isolated `src/maps/ascent-layer-memory.ts` reads the saved preference
-once on the ascent's MasterMap frame. It restores supported native layers
+The isolated `src/maps/basemap-memory.ts` reads the saved preference once
+in each MasterMap document or Full Screen page with its own picker. It restores supported native layers
 through Peakbagger's selector. Missing choices leave the native default
 and the stored preference intact. A trusted Maptoolkit selection or retry
 saves a device-only override after the renderer produces a valid paint.
+Pre-existing Maptoolkit choices cover only ascents and the standalone map
+until a new selection sets `maptoolkitAllMaps` locally.
 Restoring it uses the same isolated vector bridge and one-use worker
 authorization as a direct selection. The private code stays out of native
 change events and portable settings. The standalone map shares all four of
-its basemaps with ascents. The worker keeps the last compatible choice in
-the local device record when an ascent-only layer supersedes it. Settings
+its basemaps with Peakbagger’s 2D maps. The worker keeps the last compatible choice in
+the local device record when a Peakbagger-only layer supersedes it. Settings
 pushes never switch open maps. The standalone page waits for the settings
 read to settle and discloses the provider before enabling **Load map**.
 

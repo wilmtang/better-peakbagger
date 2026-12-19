@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 import { MAPTOOLKIT_BASEMAP, RESTORE_MAPTOOLKIT, VECTOR_MESSAGE, VECTOR_KEEPALIVE_MS, readVectorView, readVectorPaint, vectorBasemap } from './vector-basemap.ts';
-import { createAscentLayerMemory } from './ascent-layer-memory.ts';
+import { createBasemapMemory } from './basemap-memory.ts';
 import type { VectorBasemap, VectorView } from './vector-basemap.ts';
 import { createPageLifecycle } from '../ui/page-lifecycle.ts';
 import { readRetryAt } from '../net/rate-limit.ts';
@@ -105,7 +105,7 @@ export function installVectorMapBridge(win: Window & typeof globalThis = window,
     // that the isolated bridge never authorized.
     let restoring: Event | null = null;
     const guardRestore = (event: Event) => { if (event !== restoring) event.stopImmediatePropagation(); };
-    const memory = createAscentLayerMemory(win, select => {
+    const memory = createBasemapMemory(win, select => {
         if (!authorize(select.dataset.bpbVectorMap!, MAPTOOLKIT_BASEMAP)) return;
         restoring = new win.Event(RESTORE_MAPTOOLKIT);
         try { select.dispatchEvent(restoring); } finally { restoring = null; }

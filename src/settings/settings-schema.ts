@@ -156,10 +156,9 @@ const DEFAULTS = {
     // The standalone peak map's side panel, in CSS px; null follows the window.
     peakMapPanelWidth: null as number | null,
     rememberMapLayer: false, mapLastLayer: '',
-    // Retain the existing local key for users who already chose Maptoolkit.
-    // The standalone map shares that choice and can also keep the last
-    // compatible layer when an ascent uses a regional provider.
-    rememberedAscentMaptoolkit: false, peakMapLayerFallback: '',
+    // A legacy local selection covers ascents and the standalone map.
+    // Only a new choice can authorize other maps to contact Maptoolkit.
+    rememberedAscentMaptoolkit: false, maptoolkitAllMaps: false, peakMapLayerFallback: '',
     mapProviderOrder: MAP_PROVIDERS,
     mapProvidersEnabled: MAP_PROVIDERS,
     peakLinkOrder: PEAK_LINK_ORDER,
@@ -183,7 +182,7 @@ const DEFAULTS = {
 const DEVICE_KEYS = Object.freeze(['mapViewportWidth', 'mapViewportHeight', 'terrainCacheLimitMb', 'peakMapPanelWidth',
     'enableGithubBackup', 'autoGithubBackup', 'removeGithubBackupOnDelete',
     'autoSettingsBackup', 'autoFavoritesBackup', 'autoPhotoLibraryBackup', 'loadInstagramAutomatically',
-    'rememberedAscentMaptoolkit', 'peakMapLayerFallback']);
+    'rememberedAscentMaptoolkit', 'maptoolkitAllMaps', 'peakMapLayerFallback']);
 const TRANSFER_KEYS = Object.freeze(DEVICE_KEYS.filter(key => !['mapViewportWidth', 'mapViewportHeight', 'terrainCacheLimitMb', 'peakMapPanelWidth'].includes(key)));
 const PERSONAL_KEYS = Object.freeze(Object.keys(DEFAULTS).filter(key => key.startsWith('bpb')));
 const PORTABLE_KEYS = Object.freeze(Object.keys(DEFAULTS).filter(key => !DEVICE_KEYS.includes(key)));
@@ -339,6 +338,7 @@ const clean = (raw: unknown): typeof DEFAULTS => {
     s.peakMapPanelWidth = peakMapPanelWidth(s.peakMapPanelWidth);
     if (typeof s.rememberMapLayer !== 'boolean') s.rememberMapLayer = DEFAULTS.rememberMapLayer;
     s.rememberedAscentMaptoolkit = s.rememberMapLayer && s.rememberedAscentMaptoolkit === true;
+    s.maptoolkitAllMaps = s.rememberedAscentMaptoolkit && s.maptoolkitAllMaps === true;
     if (!s.rememberMapLayer || !MAP_LAYERS.has(s.mapLastLayer as string)) s.mapLastLayer = DEFAULTS.mapLastLayer;
     if (!s.rememberMapLayer || (!peakMapRaster(s.peakMapLayerFallback) && s.peakMapLayerFallback !== MAPTOOLKIT_CODE)) {
         s.peakMapLayerFallback = DEFAULTS.peakMapLayerFallback;
