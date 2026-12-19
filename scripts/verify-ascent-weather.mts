@@ -657,6 +657,7 @@ async function runWeatherVerification() {
             return { width: box.width, overflow, gpsOverflow, cardCount: document.querySelectorAll('#bpb-ascent-weather').length,
                 summaryHeight: card.querySelector<Field>('.bpb-weather-hourly')!.getBoundingClientRect().top - box.top,
                 metricColumns: getComputedStyle(card.querySelector<Field>('.bpb-weather-metrics')!).gridTemplateColumns.split(' ').length,
+                headingFits: headingBox.height <= Math.ceil(2 * parseFloat(getComputedStyle(header.querySelector('h2')!).lineHeight)),
                 dateWithHeading: Math.abs(dateBox.left - dateStart) <= 1,
                 inSummaryColumn: card.parentElement === column, belowSummary: box.top >= summaryBox.bottom,
                 gpsBeforeWeather: !gps || (gps.parentElement === column && gps.nextElementSibling === card && gpsBox.bottom <= box.top),
@@ -668,6 +669,7 @@ async function runWeatherVerification() {
         const assertPlacement = (geometry: ReturnType<typeof geometryForCard>) => {
             assert.deepEqual(geometry.overflow, [], JSON.stringify(geometry));
             assert.deepEqual(geometry.gpsOverflow, [], JSON.stringify(geometry));
+            if (geometry.width >= 150) assert.ok(geometry.headingFits, `archive title splits a word: ${JSON.stringify(geometry)}`);
             // Extreme divider positions must let text wrap, even into a taller card.
             if (geometry.width >= 300) assert.ok(geometry.summaryHeight <= ({ 1: 700, 2: 500, 4: 310 } as Record<number, number>)[geometry.metricColumns], `archive summary is too tall: ${JSON.stringify(geometry)}`);
             for (const key of ['dateWithHeading', 'inSummaryColumn', 'belowSummary', 'gpsBeforeWeather', 'withinColumn', 'besideReport'] as const) assert.equal(geometry[key], true, JSON.stringify(geometry));
@@ -727,6 +729,25 @@ async function runWeatherVerification() {
             } else {
                 const output = process.env.BPB_VERIFY_WEATHER_SCREENSHOT_DIR;
                 if (output) await mkdir(output, { recursive: true });
+                const archiveToggle = '#bpb-ascent-weather-heading button';
+                const waitForCollapse = (collapsed: boolean) => waitForCondition(async () => (await readSettings()).ascentWeatherCollapsed === collapsed,
+                    { description: `saved archive collapse = ${collapsed}` });
+                const beforeCollapse = evidence.length;
+                await click(archiveToggle);
+                await waitForCollapse(true);
+                await setZoom(2);
+                await wait(() => window.innerWidth < 1000 && document.querySelector('#bpb-ascent-weather-heading button')?.getAttribute('aria-expanded') === 'false',
+                    'collapsed archive at double zoom');
+                assert.ok(await evaluate(() => document.querySelector('#bpb-ascent-weather-heading button')!.getBoundingClientRect().right
+                    < document.querySelector('#bpb-ascent-weather .bpb-card-drag-handle')!.getBoundingClientRect().left));
+                if (output) await screenshotPage(path.join(output, `${browserName}-light-archive-collapsed-zoom.png`));
+                await setZoom(1);
+                await wait(() => window.innerWidth >= 1400, 'restore archive zoom');
+                await click(archiveToggle);
+                await waitForCollapse(false);
+                await wait(() => document.querySelector('.bpb-weather-result')?.getClientRects().length
+                    && document.querySelector('#bpb-ascent-weather')?.getAttribute('aria-busy') === 'false', 'cached archive reopened');
+                assert.equal(evidence.length, beforeCollapse, 'reopening a fresh archive does not redownload weather');
                 await verifyAscentWeatherModelMemory({ evaluate, navigate, resize, wait, setSettings, readLocal, writeLocal,
                     evidence, origin, screenshotPage, output, firefoxMode } as Parameters<typeof verifyAscentWeatherModelMemory>[0]);
                 await verifyWeatherCardDrag({ evaluate, navigate, click, press, resize, movePointer, pointerDown, pointerUp, wait, readLocal,
@@ -922,12 +943,37 @@ async function runWeatherVerification() {
                     }
                 }
                 assert.equal(evidence.length, coldRequests, 'formatting and unit changes reuse the loaded cold weather');
+                await click(archiveToggle);
+                await waitForCollapse(true);
                 mode = 'loading'; await navigate(`${origin}/climber/ascent.aspx?aid=7654321&weather=no-map`);
-                await evaluate(() => (document.getElementById('bpb-ascent-weather') as Field).scrollIntoView());
+                await wait(() => document.querySelector('#bpb-ascent-weather-heading button')?.getAttribute('aria-expanded') === 'false',
+                    'another ascent restores the collapsed archive');
+                await evaluate(() => {
+                    const toggle = document.querySelector<HTMLElement>('#bpb-ascent-weather-heading button')!;
+                    toggle.scrollIntoView({ block: 'center', behavior: 'instant' }); toggle.focus({ preventScroll: true });
+                });
+                const toggleGeometry = () => {
+                    const button = document.querySelector('#bpb-ascent-weather-heading button')!;
+                    const { left, top, width, height } = button.getBoundingClientRect();
+                    return { left, top, width, height, scroll: window.scrollY, focused: document.activeElement === button };
+                };
+                const collapsedBox = await evaluate(toggleGeometry);
+                assert.ok(collapsedBox.height >= 44 && collapsedBox.focused);
+                assert.ok(await evaluate(() => [...document.querySelectorAll('#bpb-ascent-weather-days, #bpb-ascent-weather-body')]
+                    .every(node => !node.getClientRects().length)));
+                if (output) await screenshotPage(path.join(output, `${browserName}-dark-archive-collapsed-375.png`));
+                assert.equal(evidence.length, coldRequests, 'saved collapse avoids provider reads');
+                await press(firefoxMode ? '\uE007' : 'Enter');
+                await waitForCondition(() => held.length === 1, { description: 'one deferred archive request after expansion' });
                 await wait(() => document.querySelector<Field>('.bpb-weather-status')!.textContent.includes('Loading'), 'visible loading feedback');
-                if (output) await screenshot(path.join(output, `${firefoxMode ? 'firefox' : 'chrome'}-loading.png`));
+                assert.deepEqual(await evaluate(toggleGeometry), collapsedBox, 'expansion keeps the keyboard target anchored');
+                // An element screenshot scrolls a tall pending card into view, moving the heading.
+                if (output) await screenshotPage(path.join(output, `${firefoxMode ? 'firefox' : 'chrome'}-loading.png`));
                 mode = 'complete'; held.splice(0).forEach(resolve => resolve());
                 await wait(() => document.querySelector<Field>('.bpb-weather-model-description')!.textContent.includes('Using Best Match'), 'loading settles');
+                await waitForCollapse(false);
+                assert.deepEqual(await evaluate(toggleGeometry), collapsedBox, 'archive arrival keeps the keyboard target anchored');
+                assert.equal(evidence.length, coldRequests + 1);
                 await evaluate(() => { const select = document.querySelector<Field>('.bpb-weather-model select')!; select.value = 'ecmwf_ifs_analysis_long_window'; select.dispatchEvent(new Event('change')); });
                 await wait(() => document.querySelector<Field>('.bpb-weather-model-description')!.textContent.includes('Using IFS Assimilation'), 'explicit model without precipitation');
                 assert.equal(await evaluate(() => document.querySelector<Field>('[data-weather-value="precipitation"]')!.textContent), '—');
@@ -1003,7 +1049,7 @@ async function runWeatherVerification() {
                 await evaluate(() => (document.getElementById('bpb-ascent-weather') as Field).scrollIntoView());
                 await wait(() => document.querySelector<Field>('.bpb-weather-model-description')?.textContent.includes('Using Best Match'), 'weather after verification navigation');
                 assert.deepEqual(networkErrors, []);
-                summary = { browser: firefoxMode ? 'firefox' : 'chromium', version, hidden: true, viewports: [375, 681, 768, 1440], themes: ['light', 'dark'], fixtures: ['local-model-memory', 'model-refresh-layout', 'negative-temperature', 'archive-day-navigation', 'gpx-container-reflow', 'hourly-conditions', 'conditions-without-model-field', 'gpx-hover-selection-cursor', 'no-gpx', 'no-map', 'long-report', 'divider-resize', 'loading', 'long-model', 'partial', 'rate-limit', 'invalid', 'challenge-navigation'], requests: evidence, profile: temporaryRoot };
+                summary = { browser: firefoxMode ? 'firefox' : 'chromium', version, hidden: true, viewports: [375, 681, 768, 1440], themes: ['light', 'dark'], fixtures: ['archive-collapse', 'local-model-memory', 'model-refresh-layout', 'negative-temperature', 'archive-day-navigation', 'gpx-container-reflow', 'hourly-conditions', 'conditions-without-model-field', 'gpx-hover-selection-cursor', 'no-gpx', 'no-map', 'long-report', 'divider-resize', 'loading', 'long-model', 'partial', 'rate-limit', 'invalid', 'challenge-navigation'], requests: evidence, profile: temporaryRoot };
             }
         }
         assert.deepEqual(networkErrors, []);

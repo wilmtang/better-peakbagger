@@ -238,6 +238,12 @@ and elevation. Invalid/partial/impossible dates and conflicting identity fail
 closed. Report prose and native weather fields are neither observations nor
 fallback dates. Backup's best-effort reader is a separate contract.
 
+Click **Weather archive** to collapse or expand the card. It starts expanded
+and remembers the choice across saved ascents independently of **Summit weather**.
+Both the summit lookup and weather request wait for an expanded card near the
+viewport. Collapsing cancels pending reads. Reopening resumes the requested
+day and reuses fresh data from the page cache.
+
 The card works without GPX, map, Chart.js, terrain or ownership. It defaults
 after Summary Total Data and recognized GPS details in the split summary column.
 Header/grip dragging, arrow/Home/End keys and the move menu choose explicit

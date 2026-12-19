@@ -585,6 +585,113 @@ test('numeric hourly readings work by keyboard without GPX, preserve missing slo
     } finally { env.close(); }
 });
 
+test('saved archive collapse waits for expansion before either request and survives page restoration', async () => {
+    const storedSettings = { ascentWeatherCollapsed: true, peakWeatherCollapsed: false };
+    const env = setup({ storedSettings });
+    try {
+        const card = env.doc.getElementById('bpb-ascent-weather');
+        await waitFor(() => !card.hidden);
+        env.win.dispatchEvent(new env.win.PageTransitionEvent('pagehide', { persisted: true }));
+        env.win.dispatchEvent(new env.win.PageTransitionEvent('pageshow', { persisted: true }));
+        await pause();
+        assert.equal(env.requests.length, 0, 'even a visible collapsed archive must skip the summit lookup');
+        const toggle = card.querySelector('h2 button');
+        assert.equal(toggle.getAttribute('aria-expanded'), 'false');
+        assert.equal(card.querySelector('.bpb-weather-date-navigation').getClientRects().length, 0);
+        assert.equal(card.querySelector('footer').getClientRects().length, 0);
+        assert.equal(card.querySelector('.bpb-card-drag-handle').hidden, false);
+        assert.equal(env.positionWrites.length, 0, 'mounting does not save a default');
+        toggle.click();
+        await openChart(env);
+        assert.equal(storedSettings.ascentWeatherCollapsed, false);
+        assert.equal(env.requests.length, 2);
+        toggle.click();
+        await waitFor(() => storedSettings.ascentWeatherCollapsed);
+        assert.equal(storedSettings.peakWeatherCollapsed, false);
+        assert.equal(card.querySelector('.bpb-weather-chart-frame').getClientRects().length, 0);
+        toggle.click();
+        await waitFor(() => !storedSettings.ascentWeatherCollapsed);
+        assert.equal(card.querySelector('.bpb-weather-disclosure').getAttribute('aria-expanded'), 'true');
+        assert.equal(card.querySelector('[data-metric="temperature"]').getAttribute('aria-selected'), 'true');
+        assert.equal(env.requests.length, 2, 'reopening reuses the displayed result');
+    } finally { env.close(); }
+});
+
+test('collapsing the archive cancels the summit lookup and resumes the interrupted day only on expansion', async () => {
+    let releasePeak!: (response: Response) => void, releaseDay!: (response: Response) => void;
+    let holdPeak = true, holdDay = false;
+    const peakResponse = () => new Response(peak, { headers: { 'content-type': 'text/html' } });
+    const env = setup({ fetchPeak: () => holdPeak ? new Promise(resolve => { releasePeak = resolve; }) : peakResponse(),
+        fetchWeather: url => holdDay ? new Promise(resolve => { releaseDay = resolve; }) : archiveResponse(url) });
+    try {
+        await waitFor(() => env.requests.length === 1);
+        const card = env.doc.getElementById('bpb-ascent-weather'), toggle = card.querySelector('h2 button');
+        toggle.click();
+        assert.equal(env.requests[0].init!.signal!.aborted, true);
+        holdPeak = false; releasePeak(peakResponse()); await pause();
+        assert.equal(env.requests.length, 1);
+        toggle.click(); await openChart(env);
+        holdDay = true;
+        card.querySelector('[aria-label="Previous day"]').click();
+        await waitFor(() => env.requests.length === 4);
+        toggle.click();
+        assert.equal(env.requests[3].init!.signal!.aborted, true);
+        assert.equal(card.getAttribute('aria-busy'), 'false');
+        holdDay = false; releaseDay(archiveResponse(env.requests[3].url)); await pause();
+        assert.equal(env.requests.length, 4);
+        assert.match(card.querySelector('.bpb-weather-date').textContent, /July 12/);
+        toggle.click();
+        await waitFor(() => card.querySelector('.bpb-weather-date').textContent.includes('July 11'));
+        assert.equal(env.requests.length, 5);
+    } finally { env.close(); }
+});
+
+test('archive rechecks freshness on expansion and a saved collapse on a frozen page before resuming', async () => {
+    const storedSettings = { ascentWeatherCollapsed: false };
+    let now = Date.parse('2024-07-12T23:00:00Z');
+    const env = setup({ storedSettings, configureWindow: win => { win.Date.now = () => now; } });
+    try {
+        await openChart(env);
+        const card = env.doc.getElementById('bpb-ascent-weather'), toggle = card.querySelector('h2 button');
+        assert.match(card.querySelector('.bpb-weather-status').textContent, /Partial day/);
+        toggle.click();
+        await waitFor(() => storedSettings.ascentWeatherCollapsed);
+        now += 12 * 3600_000;
+        assert.equal(env.requests.length, 2);
+        toggle.click();
+        await waitFor(() => !storedSettings.ascentWeatherCollapsed && card.getAttribute('aria-busy') === 'false');
+        assert.equal(env.requests.length, 3, 'an expired partial day should refresh when reopened');
+        assert.doesNotMatch(card.querySelector('.bpb-weather-status').textContent, /Partial day/);
+        // This old expanded notification is still awaiting the device settings.
+        env.listeners.forEach(fn => fn({ bpbSettings: { newValue: { ascentWeatherCollapsed: false } } }, 'sync'));
+        env.win.dispatchEvent(new env.win.PageTransitionEvent('pagehide', { persisted: true }));
+        now += 12 * 3600_000;
+        storedSettings.ascentWeatherCollapsed = true;
+        env.win.dispatchEvent(new env.win.PageTransitionEvent('pageshow', { persisted: true }));
+        await waitFor(() => card.getAttribute('aria-busy') === 'false');
+        assert.equal(toggle.getAttribute('aria-expanded'), 'false', 'a pre-suspension update cannot reopen the archive');
+        assert.equal(env.requests.length, 3, 'another page collapsed the archive while this page was frozen');
+    } finally { env.close(); }
+});
+
+test('a pending or failed archive collapse wins over an older settings echo', async () => {
+    let fail!: (reason: Error) => void;
+    const env = setup({ savePositions: () => new Promise((_, reject) => { fail = reject; }) });
+    const echo = () => env.listeners.forEach(fn => fn({ bpbSettings: { newValue: { ascentWeatherCollapsed: false, units: 'metric' } } }, 'sync'));
+    try {
+        await openChart(env);
+        const card = env.doc.getElementById('bpb-ascent-weather'), toggle = card.querySelector('h2 button');
+        toggle.click();
+        echo(); await pause();
+        assert.equal(toggle.getAttribute('aria-expanded'), 'false');
+        fail(new Error('Storage unavailable'));
+        await waitFor(() => card.querySelector('.bpb-weather-save-notice').textContent.includes('visit only'));
+        echo(); await pause();
+        assert.equal(toggle.getAttribute('aria-expanded'), 'false');
+        assert.equal(env.requests.length, 2);
+    } finally { env.close(); }
+});
+
 test('weather opt-out hides the archive and skips summit lookup until enabled, including BFCache', async () => {
     const env = setup({ storedSettings: { showWeather: false } });
     const update = (showWeather: boolean) => env.listeners.forEach(fn => fn({ bpbSettings: { newValue: { showWeather } } }, 'sync'));

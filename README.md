@@ -88,6 +88,9 @@ by clicking their headings. Drag their grips to reorder them or move them to
 either column; click a grip for move options. Arrow keys also move a focused
 grip. Card positions and collapse choices are remembered across peak pages.
 
+On saved ascents, click **Weather archive** to collapse it. The archive remembers
+your choice across ascents and waits until you expand it to load weather.
+
 On western US and Alaska peaks, **Nearby snow** adds public NRCS SNOTEL snow
 depth and water-equivalent observations, station distance/elevation, and a
 seven-day trend. The compact **Overlays** menu adds station markers and NRCS links to ascent,

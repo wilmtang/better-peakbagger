@@ -535,17 +535,20 @@ pending requests, and prevents new weather requests and the archive's
 Peakbagger summit lookup until enabled again. Weather requests wait for the
 current setting to be read successfully.
 
-On saved ascent pages, the weather card automatically reads the matching peak
-page on Peakbagger, then requests model estimates from Open-Meteo when the card
-approaches the viewport. This works without a GPX and for other climbers’
-viewable ascents. Invalid or incomplete dates make no weather request.
+On saved ascents, **Weather archive** waits until it is expanded and near the
+viewport before reading the matching Peakbagger peak page and requesting model
+estimates from Open-Meteo. Collapsing it cancels pending reads. The card starts
+expanded and remembers your choice separately from the peak weather card.
+This works without a GPX and for other climbers’ viewable ascents. Invalid or
+incomplete dates make no weather request.
 The ascent weather card remembers the last explicitly selected archive model
 as a portable preference, separately from peak-page forecast/history choices.
 Only a packaged model identifier is saved, not an ascent ID, date, coordinates or
 weather data. An unsupported model uses Best Match for that visit without
 erasing the saved preference. The card can also move between the report and
-summary columns. The model identifier, column and placement slot use
-`storage.sync` and are included in settings exports and GitHub settings backups.
+summary columns. The collapse preference, model identifier, column and placement
+slot use `storage.sync` and are included in settings exports and GitHub settings
+backups.
 Moving the card reuses the loaded weather and sends no new request.
 
 On peak pages, **Summit weather** reads summit coordinates and elevation

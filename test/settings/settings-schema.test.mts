@@ -72,13 +72,13 @@ test('summit cloud preserves weather opt-outs and independently saves model and 
     assert.equal(Schema.clean({ bpbSummitCloudModel: 'auto' }).bpbSummitCloudModel, 'auto');
 });
 
-test('peak-card layout uses bounded identities and independent boolean disclosures', async () => {
+test('card layout uses bounded peak identities and independent boolean disclosures', async () => {
     const clean = Schema.clean({ peakCardOrder: ['snow', 'unknown', 'snow', 'weather'], peakSunCollapsed: true, peakSnowCollapsed: 'true' });
     assert.deepEqual(clean.peakCardOrder, ['snow', 'weather', 'sun', 'cloud']);
     assert.equal(clean.peakSunCollapsed, true); assert.equal(clean.peakSnowCollapsed, false);
     assert.deepEqual(Schema.clean(clean), clean);
     assert.notEqual(Schema.clean({}).peakCardOrder, Schema.DEFAULTS.peakCardOrder);
-    for (const key of ['peakSunCollapsed', 'peakWeatherCollapsed', 'peakSnowCollapsed', 'peakCloudCollapsed'] as const) {
+    for (const key of ['peakSunCollapsed', 'peakWeatherCollapsed', 'ascentWeatherCollapsed', 'peakSnowCollapsed', 'peakCloudCollapsed'] as const) {
         assert.equal(Schema.clean({ [key]: true })[key], true);
         for (const value of [null, 0, 'false', [], {}]) assert.equal(Schema.clean({ [key]: value })[key], Schema.DEFAULTS[key]);
     }

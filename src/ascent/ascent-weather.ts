@@ -88,7 +88,10 @@ export function mountAscentWeather(): { card: HTMLElement; lifecycle: PageLifecy
     const subjectError = 'reason' in rawSubject ? rawSubject.reason : null;
     const validSubject = 'reason' in rawSubject ? null : rawSubject;
     const card = element('section', { id: ID, hidden: '', 'data-bpb-card': 'weather', 'aria-labelledby': `${ID}-heading`, 'aria-busy': 'false' });
-    const heading = element('h2', { id: `${ID}-heading`, text: 'Weather archive' });
+    const toggle = element('button', { type: 'button', class: 'bpb-weather-toggle', text: 'Weather archive',
+        'aria-expanded': 'true', 'aria-controls': `${ID}-body ${ID}-days` });
+    const heading = element('h2', { id: `${ID}-heading` }, [toggle]);
+    const saveNotice = element('div', { class: 'bpb-weather-save-notice', role: 'status' });
     const moveHandle = element('button', { type: 'button', class: 'bpb-card-drag-handle', hidden: '',
         'aria-label': 'Move weather below trip report', 'aria-keyshortcuts': 'ArrowUp ArrowDown ArrowLeft ArrowRight Home End' }, [
         element('span', { class: 'bpb-card-drag-dots', 'aria-hidden': 'true' }),
@@ -97,7 +100,7 @@ export function mountAscentWeather(): { card: HTMLElement; lifecycle: PageLifecy
     const date = element('span', { class: 'bpb-weather-date', text: validSubject ? displayDate(validSubject.date) : 'Ascent date unavailable' });
     const previousDay = element('button', { type: 'button', class: 'bpb-weather-day-button', 'aria-label': 'Previous day', text: '‹', hidden: '', 'aria-disabled': 'true' });
     const nextDay = element('button', { type: 'button', class: 'bpb-weather-day-button', 'aria-label': 'Next day', text: '›', hidden: '', 'aria-disabled': 'true' });
-    const dateNavigation = element('div', { class: 'bpb-weather-date-navigation', role: 'group', 'aria-label': 'Archive day' }, [previousDay, date, nextDay]);
+    const dateNavigation = element('div', { id: `${ID}-days`, class: 'bpb-weather-date-navigation', role: 'group', 'aria-label': 'Archive day' }, [previousDay, date, nextDay]);
     const locationLabel = element('div', { class: 'bpb-weather-location', text: validSubject ? `${validSubject.peak.name} · At the summit` : 'At the summit' });
     const status = element('div', { class: 'bpb-weather-status', role: 'status', 'aria-live': 'polite' });
     const retry = element('button', { type: 'button', class: 'bpb-weather-retry', text: 'Retry', hidden: '' });
@@ -161,9 +164,10 @@ export function mountAscentWeather(): { card: HTMLElement; lifecycle: PageLifecy
     modelRow.hidden = true;
     const attribution = element('a', { href: 'https://open-meteo.com/', target: '_blank', rel: 'noopener noreferrer', text: 'Open-Meteo' });
     const header = element('header', {}, [heading, dateNavigation, moveHandle]);
-    card.append(header, moveStatus, locationLabel, element('div', { class: 'bpb-weather-feedback' }, [retry, status]), resultArea, modelRow, detailsArea,
+    const body = element('div', { id: `${ID}-body` }, [locationLabel, element('div', { class: 'bpb-weather-feedback' }, [retry, status]), resultArea, modelRow, detailsArea,
         element('footer', {}, [element('span', { text: 'Model estimate · Route conditions may differ' }),
-            element('span', { class: 'bpb-weather-attribution' }, [document.createTextNode('Powered by '), attribution])]));
+            element('span', { class: 'bpb-weather-attribution' }, [document.createTextNode('Powered by '), attribution])])]);
+    card.append(header, moveStatus, saveNotice, body);
 
     // Keep weather with the right-hand summary, independently of report height
     // or a later GPX explorer. Unrecognized layouts retain the map fallback.
@@ -266,12 +270,17 @@ export function mountAscentWeather(): { card: HTMLElement; lifecycle: PageLifecy
     let candidates: WeatherModel[] = [];
     let current: { model: WeatherModel; day: WeatherDaySummary; data: WeatherData } | null = null;
     let retryDate = validSubject?.date || '', refreshLabel = '';
-    let metric: HourlyTabMetric = 'conditions', started = false;
+    let metric: HourlyTabMetric = 'conditions', loadFailed = false;
     let lifecycle: PageLifecycle | undefined;
     const readGate = createCardReadGate({ card, enabled: () => enabled() && !!validSubject && validSubject.date >= '1940-01-01',
-        active: () => lifecycle?.state === 'active', onChange: eligible => {
+        active: () => lifecycle?.state === 'active', collapsed: () => Boolean(body.hidden), onChange: eligible => {
             if (!eligible) { cancel(); cooldown.suspend(); }
-            else { cooldown.resume(); if (!current && !reads.pending) beginWhenVisible(); }
+            else {
+                cooldown.resume();
+                // Resume the requested day after cancellation. The client reuses fresh
+                // results and expires partial days sooner than historical ones.
+                if (!loadFailed && !reads.pending && !cooldown.active()) readGate.waitForViewport(() => { void load(retryDate); });
+            }
         } });
     let rememberedModel: string = ARCHIVE_BEST_MATCH.id, modelRevision = 0, modelSaveError = '';
     let modelWrites: Promise<unknown> = Promise.resolve();
@@ -427,7 +436,7 @@ export function mountAscentWeather(): { card: HTMLElement; lifecycle: PageLifecy
     });
 
     function drawChart(): void {
-        if (!enabled() || !current || !dayWindow || hourly.hidden || lifecycle?.state !== 'active') return;
+        if (!enabled() || body.hidden || !current || !dayWindow || hourly.hidden || lifecycle?.state !== 'active') return;
         const { model, day, data } = current;
         const currentMetric = metric;
         chartFrame.dataset.weatherMetric = currentMetric;
@@ -590,6 +599,7 @@ export function mountAscentWeather(): { card: HTMLElement; lifecycle: PageLifecy
     const prepare = async (signal: AbortSignal): Promise<void> => {
         if (summit || !validSubject) return;
         const response = await fetchPeakbaggerDocument(validSubject.peak.url, { kind: 'html', signal, init: { referrerPolicy: 'no-referrer' } });
+        if (signal.aborted) return;
         if (response.kind !== 'ok') throw peakbaggerError.exception(response.error);
         summit = readWeatherSummit(response.document, validSubject, response.url);
         const zone = mountainTime.resolve(summit.latitude, summit.longitude);
@@ -603,7 +613,7 @@ export function mountAscentWeather(): { card: HTMLElement; lifecycle: PageLifecy
         retryDate = targetDate;
         refreshLabel = current && dayWindow ? targetDate === dayWindow.date ? `Updating… Showing ${current.model.label}`
             : `Loading ${displayDate(targetDate)}… Showing ${displayDate(dayWindow.date)}.` : '';
-        busy(true); started = true;
+        loadFailed = false; busy(true);
         // Refresh feedback replaces the existing model description. Preserve
         // the result, hourly view and feedback area's footprint until it settles.
         if (!current) {
@@ -649,6 +659,7 @@ export function mountAscentWeather(): { card: HTMLElement; lifecycle: PageLifecy
             retry.hidden = !day.partial && !dayWindow.partial;
         } catch (error: unknown) {
             if (!request.isCurrent()) return;
+            loadFailed = true;
             if (!current) resultArea.hidden = true;
             delete status.dataset.kind;
             const info = weatherErrorInfo(error);
@@ -719,29 +730,80 @@ export function mountAscentWeather(): { card: HTMLElement; lifecycle: PageLifecy
         if (metric !== 'conditions' && chart.getBoundingClientRect().width !== drawnWidth) drawChart();
     }) : null;
     resizeObserver?.observe(chart);
-    const beginWhenVisible = (): void => {
-        readGate.waitForViewport(() => { void load(); });
-    };
+    let collapseOverride: boolean | undefined, collapseRevision = 0;
     const applyPreference = (next: SettingsData): void => {
-        const wasEnabled = enabled();
+        const wasOpen = !card.hidden && !body.hidden;
+        if (!settingsReady) {
+            card.setAttribute('aria-busy', 'false');
+            updateNavigation();
+        }
         preference = next; settingsReady = true;
         card.hidden = !enabled();
+        const collapsed = collapseOverride ?? next.ascentWeatherCollapsed;
+        if (collapsed && (body.contains(document.activeElement) || dateNavigation.contains(document.activeElement))) {
+            toggle.focus({ preventScroll: true });
+        }
+        body.hidden = dateNavigation.hidden = collapsed;
+        toggle.setAttribute('aria-expanded', String(!collapsed));
         if (!enabled()) {
             cardDrag?.cancel(); cardDrag?.refresh();
             restoreGpsDetails();
-            cooldown.suspend(); stopCursor(); cancel();
-            readGate.cancelWait();
-        } else if (lifecycle?.state === 'active') {
-            place();
-            cooldown.resume(); renderResult();
-            if (!wasEnabled) { listenForCursor(); beginWhenVisible(); }
+        } else if (lifecycle?.state === 'active') place();
+        if (!enabled() || collapsed) stopCursor();
+        else if (lifecycle?.state === 'active') {
+            if (!wasOpen) listenForCursor();
+            renderResult();
         }
         readGate.refresh();
     };
-    const unsubscribe = settings.subscribe(applyPreference);
+    toggle.addEventListener('click', () => {
+        if (!enabled() || lifecycle?.state !== 'active') return;
+        // Apply immediately. An earlier settings echo must not reopen the card
+        // while the latest click is being saved, or after a failed save.
+        const revision = ++collapseRevision;
+        collapseOverride = !body.hidden;
+        saveNotice.textContent = '';
+        applyPreference(preference);
+        void settings.set({ ascentWeatherCollapsed: collapseOverride }).then(() => {
+            if (revision === collapseRevision) collapseOverride = undefined;
+        }).catch(() => {
+            if (revision === collapseRevision && lifecycle?.state !== 'disposed') {
+                saveNotice.textContent = 'Couldn’t save this choice. It applies to this visit only.';
+            }
+        });
+    });
+    let unsubscribe = settings.subscribe(applyPreference);
+    // Settings can change in another tab while the document is frozen. Keep
+    // reads gated until this snapshot or a newer subscription update arrives.
+    let settingsRevision = 0;
+    const readPreference = (): void => {
+        const revision = ++settingsRevision;
+        settingsReady = false;
+        void settings.requireCurrent().then(next => {
+            if (revision === settingsRevision && !settingsReady && lifecycle?.state !== 'disposed') applyPreference(next);
+        }).catch(() => {
+            if (revision === settingsRevision && !settingsReady && lifecycle?.state !== 'disposed') {
+                card.hidden = true; stopCursor(); restoreGpsDetails();
+            }
+        });
+    };
     lifecycle = createPageLifecycle({
-        onSuspend: () => { cardDrag?.cancel(); cooldown.suspend(); stopCursor(); cursorState = { ...cursorState, hovering: false, hoverTime: null }; cancel(); placementObserver.disconnect(); readGate.refresh(); },
-        onResume: () => { place(); placementObserver.observe(mountParent, { childList: true, subtree: true }); readGate.refresh(); if (enabled()) { cooldown.resume(); listenForCursor(); drawChart(); if (!current || started) beginWhenVisible(); } },
+        onSuspend: () => {
+            // Drop in-flight notifications from before the page was frozen.
+            unsubscribe(); cardDrag?.cancel(); cooldown.suspend(); stopCursor();
+            cursorState = { ...cursorState, hovering: false, hoverTime: null };
+            cancel(); placementObserver.disconnect(); readGate.refresh();
+        },
+        onResume: () => {
+            unsubscribe = settings.subscribe(applyPreference);
+            place(); placementObserver.observe(mountParent, { childList: true, subtree: true });
+            if (enabled() && !body.hidden) {
+                listenForCursor(); drawChart();
+                card.setAttribute('aria-busy', 'true'); updateNavigation();
+            }
+            if (!current) loadFailed = false;
+            readPreference();
+        },
         onDispose: () => { readGate.dispose(); modelReadDeadline.clear(); cardDrag?.dispose(); cooldown.dispose(); stopCursor(); cancel(); placementObserver.disconnect(); restoreGpsDetails(); resizeObserver?.disconnect(); unsubscribe(); client.clear(); },
     });
     cardDrag = createCardDrag({ card, handle: moveHandle, surface: header, status: moveStatus, name: 'Weather',
@@ -810,8 +872,7 @@ export function mountAscentWeather(): { card: HTMLElement; lifecycle: PageLifecy
     listenForCursor();
     if (subjectError) status.textContent = subjectError;
     else if (validSubject && validSubject.date < '1940-01-01') status.textContent = 'Historical weather is available from 1940.';
-    // A newer sync notification owns the preference if startup's read is late.
-    settings.requireCurrent().then(next => { if (!settingsReady && lifecycle?.state !== 'disposed') applyPreference(next); }).catch(() => {});
+    readPreference();
     return { card, lifecycle };
 }
 

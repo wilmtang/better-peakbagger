@@ -130,7 +130,7 @@ reviewable from mechanical code movement.
 | --- | --- | --- |
 | Standalone peak card | `peak-card-layout.js`; independent table row in the recognized peak table | Shared order, columns, grip, move menu and header collapse |
 | Standalone map planning card | Svelte disclosure and dedicated content host inside the map's selection rail | The map owns visit-local disclosures and typed summit/point subjects. Weather, cloud and snow share feature content with peak pages. |
-| Saved-ascent weather archive | `ascent-weather.js` within the columns from `ascent-table-split.js` | Opt-in `createCardDrag`; weather-owned placement settings; hourly/source disclosures |
+| Saved-ascent weather archive | `ascent-weather.js` within the columns from `ascent-table-split.js` | Opt-in `createCardDrag`; weather-owned placement and header disclosure; hourly/source disclosures |
 | Ascent GPX Analyzer and its Sun & Moon panel | `gpx-analyzer.js` and `sun-calculator.js` | Keep their existing embedded layout, settings bridge and disclosures |
 | Saved-ascent Sun & Moon without a GPS track | `ascent-summit-sun.ts`, called by `gpx-analyzer.js` only when no track link exists | Fixed placement at the end of the summary column; analyzer settings bridge; no drag or collapse preference |
 | Add/edit ascent summit picker or upload feedback | `ascent-upload.ts` beside its native form controls | Form-owned interaction; no automatic registration as a movable page card |
@@ -195,7 +195,7 @@ and cancellation. The feature owns placement and persistence; the helper neither
 discovers other cards nor writes settings. Keep controls within a draggable
 header usable and dispose/cancel the helper with its feature lifecycle.
 
-The archive's settings are `bpbAscentWeatherColumn` (`report` or `summary`) and
+The archive's placement settings are `bpbAscentWeatherColumn` (`report` or `summary`) and
 `bpbAscentWeatherSlot` (`before`, `gps` or `after`). Targets are built from actual
 anchors: before a native table, before dedicated GPS details where available,
 or after the relevant table/details. Other cards need their own schema-owned
@@ -210,10 +210,12 @@ keeps them in the summary column when weather moves left, and restores their
 origins on disposal. The map, report and GPX Analyzer are not draggable weather
 content. Do not copy this exception to other cards.
 
-Ascent cards do not currently have a universal header-collapse controller.
-Keep existing feature disclosures and do not add peak collapse attributes or
-a competing global registry. See [historical ascent weather](weather.md#historical-ascent-weather)
-for the archive's date/model semantics and GPX cursor integration.
+The archive heading controls its body and date navigation. Keep the grip and
+GPS links usable while collapsed. The independent `ascentWeatherCollapsed`
+preference defaults to expanded. Pass the applied disclosure state to
+`createCardReadGate` before starting either the summit lookup or the archive
+request. Other ascent panels retain their own disclosures. See
+[historical ascent weather](weather.md#historical-ascent-weather) for details.
 
 ## Embedded panels and ascent forms
 

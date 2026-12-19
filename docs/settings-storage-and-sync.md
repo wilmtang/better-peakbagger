@@ -12,7 +12,7 @@ records the schema 7 private parameter transfer and validation audit.
 
 ## Current policy
 
-- **71 portable preferences** live in `storage.sync.bpbSettings`, travel in
+- **72 portable preferences** live in `storage.sync.bpbSettings`, travel in
   settings JSON files, and can be backed up to GitHub's `settings.json`.
 - **Thirteen device settings** live in `storage.local.bpbDeviceSettings`. Map size,
   terrain cache budget, the Maptoolkit choice, standalone basemap fallback, GitHub transfer choices and automatic Instagram loading stay on this installation.
@@ -53,7 +53,7 @@ computer. “Settings file” means **Export settings**, not a complete profile 
 
 | Data | Storage | Browser sync | Settings file | GitHub / separate file |
 | --- | --- | --- | --- | --- |
-| 71 portable preferences | `storage.sync.bpbSettings` | Eligible | Yes | `settings.json`: push and explicit restore |
+| 72 portable preferences | `storage.sync.bpbSettings` | Eligible | Yes | `settings.json`: push and explicit restore |
 | Thirteen device settings | `storage.local.bpbDeviceSettings` | No | No | No |
 | Custom map sources and opacity | `storage.local.bpbCustomMapOverlaysV1`, `bpbCustomMapOverlayPreferencesV1` | No | Yes, `customLayers` | `settings.json`: push and explicit restore |
 | Private map definitions and query parameters | IndexedDB `bpb-private-map-sources-v1` (`records`) | No | Yes, `privateCustomLayers` by default | Excluded from GitHub settings backup (restores require local reconnection) |
@@ -85,7 +85,7 @@ This limitation is distinct from the guarded GitHub file replacement below.
 ## Complete portable-settings inventory
 
 Every key below is browser-sync eligible, settings-file exportable, and
-GitHub-settings-backup eligible. The inventory is the 71-key `PORTABLE_KEYS`
+GitHub-settings-backup eligible. The inventory is the 72-key `PORTABLE_KEYS`
 allowlist in the [single settings schema](../src/settings/settings-schema.ts).
 
 | Group | Exact keys |
@@ -103,7 +103,7 @@ allowlist in the [single settings schema](../src/settings/settings-schema.ts).
 | Ascent-list ordering (3) | `betaPeakFilterOrder`, `betaPersonalFilterOrder`, `betaSortDateDesc` |
 | Favorites behavior (2) | `favoritesSource`, `removeFavoriteWhenBuddyRemoved` |
 | Definition of “Has beta” (4) | `betaTr`, `betaTrMinWords`, `betaGps`, `betaLink` |
-| Weather model, metric and placement (7) | `bpbPeakWeatherModelPast`, `bpbPeakWeatherModelForecast`, `bpbSummitCloudModel`, `bpbPeakWeatherHourlyMetric`, `bpbAscentWeatherModel`, `bpbAscentWeatherColumn`, `bpbAscentWeatherSlot` |
+| Weather model, metric and layout (8) | `ascentWeatherCollapsed`, `bpbPeakWeatherModelPast`, `bpbPeakWeatherModelForecast`, `bpbSummitCloudModel`, `bpbPeakWeatherHourlyMetric`, `bpbAscentWeatherModel`, `bpbAscentWeatherColumn`, `bpbAscentWeatherSlot` |
 | Overlay opacity and public-land categories (1) | `bpbMapOverlayOpacityV1` |
 | Photo-tool appearance defaults (10) | `bpbPhotoSharedStyle`, `bpbPhotoTool:route`, `bpbPhotoTool:drawing`, `bpbPhotoTool:bolt`, `bpbPhotoTool:anchor`, `bpbPhotoTool:piton`, `bpbPhotoTool:rappel`, `bpbPhotoTool:belay`, `bpbPhotoTool:pitch`, `bpbPhotoTool:text` |
 
