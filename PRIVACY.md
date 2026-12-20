@@ -810,9 +810,10 @@ immediate, and is cleared on deselection or when the camera moved off it. At mos
 If **Remember map layer** is on when you choose Maptoolkit on a Peakbagger 2D
 map or the standalone peak map, the extension remembers a successful choice in this browser profile.
 Opening or refreshing a compatible Peakbagger map then loads Maptoolkit automatically,
-including on peak pages, ascents and Full Screen maps. Older choices made when
-only ascents and the standalone map were supported retain that scope until
-you choose Maptoolkit again.
+including on peak pages, ascents and Full Screen maps. This includes
+Maptoolkit choices made in earlier versions. The extension keeps the time
+of the latest basemap choice or memory toggle in private browser session
+storage so delayed loads cannot override a newer choice.
 This preference stays out of sync and settings backups. Select a native
 basemap or turn off **Remember map layer** to stop automatic loading.
 

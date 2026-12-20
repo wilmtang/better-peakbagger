@@ -23,25 +23,21 @@ const makeArea = (initial: Values = {}) => {
 const record = (area: { data: Values }, key: string) => area.data[key] as Values | undefined;
 
 test('restoring Maptoolkit requires a local choice and cannot be enabled by sync, migration or import', async () => {
-    const area = makeArea({ bpbSettings: { rememberMapLayer: true, mapLastLayer: 'L_OT', rememberedAscentMaptoolkit: true, maptoolkitAllMaps: true } });
+    const area = makeArea({ bpbSettings: { rememberMapLayer: true, mapLastLayer: 'L_OT', rememberedAscentMaptoolkit: true } });
     const localArea = makeArea({ bpbGithubAuth: { token: 'existing', repo: { name: 'backup' } } });
     const store = createSettingsStore({ area, localArea });
     assert.equal((await store.migrate()).rememberedAscentMaptoolkit, false);
     const native = structuredClone(area.data);
     const selected = await store.applyPatch({ rememberedAscentMaptoolkit: true });
     assert.equal(selected.rememberedAscentMaptoolkit, true);
-    assert.equal(selected.maptoolkitAllMaps, true);
     assert.deepEqual(area.data, native, 'selecting Maptoolkit leaves the portable native choice alone');
     assert.equal((await createSettingsStore({ area, localArea: makeArea() }).requireCurrent()).rememberedAscentMaptoolkit, false);
     const file = Transfer.buildPayload(selected);
     assert.equal(Object.hasOwn(file.settings, 'rememberedAscentMaptoolkit'), false);
-    assert.equal(Object.hasOwn(file.settings, 'maptoolkitAllMaps'), false);
     file.settings.rememberedAscentMaptoolkit = true;
-    file.settings.maptoolkitAllMaps = true;
     const parsed = Transfer.parse(Transfer.serialize(file));
     assert.ok(parsed.ok);
     assert.equal(Object.hasOwn(parsed.settings, 'rememberedAscentMaptoolkit'), false);
-    assert.equal(Object.hasOwn(parsed.settings, 'maptoolkitAllMaps'), false);
     assert.equal((await store.applyPatch({ mapLastLayer: 'L_OT' })).rememberedAscentMaptoolkit, false,
         'switching back to the same native ID supersedes the local choice');
     await store.applyPatch({ rememberedAscentMaptoolkit: true });
@@ -50,23 +46,34 @@ test('restoring Maptoolkit requires a local choice and cannot be enabled by sync
     await store.applyPatch({ mapLastLayer: 'L_AI' });
     const enabled = await store.applyPatch({ rememberMapLayer: true });
     assert.equal(enabled.rememberedAscentMaptoolkit, false, 'a late vector paint after opt-out is ignored');
-    assert.equal(enabled.maptoolkitAllMaps, false);
     assert.equal(enabled.mapLastLayer, '', 'a late native choice after opt-out is ignored');
     const late = await store.applyPatch({ rememberedAscentMaptoolkit: true }, { mapChoiceAt: 1 });
     assert.equal(late.rememberedAscentMaptoolkit, false, 'a pick before opt-in cannot authorize a later automatic load');
 });
 
-test('an existing Maptoolkit choice stays scoped to ascents until the user chooses it again', async () => {
-    const area = makeArea({ bpbSettings: { rememberMapLayer: true, maptoolkitAllMaps: true } });
+test('a legacy device choice survives an upgrade and remains local', async () => {
+    const area = makeArea({ bpbSettings: { rememberMapLayer: true } });
     const localArea = makeArea({ bpbDeviceSettings: { schemaVersion: 1, settings: { rememberedAscentMaptoolkit: true } } });
     const store = createSettingsStore({ area, localArea });
     const legacy = await store.migrate();
     assert.equal(legacy.rememberedAscentMaptoolkit, true);
-    assert.equal(legacy.maptoolkitAllMaps, false);
     assert.equal(Schema.peakMapLayer(legacy), MAPTOOLKIT_BASEMAP.code);
-    assert.equal((await store.applyPatch({ theme: 'dark' })).maptoolkitAllMaps, false);
-    assert.equal((await store.applyPatch({ rememberedAscentMaptoolkit: true })).maptoolkitAllMaps, true);
-    assert.equal((await store.applyPatch({ mapLastLayer: 'L_OT' })).maptoolkitAllMaps, false);
+    assert.equal((await store.applyPatch({ theme: 'dark' })).rememberedAscentMaptoolkit, true);
+    assert.equal((await store.applyPatch({ mapLastLayer: 'L_OT' })).rememberedAscentMaptoolkit, false);
+});
+
+test('an observed opt-out clears only the local basemaps even if sync cannot be read', async () => {
+    const area = makeArea();
+    area.get = async () => { throw new Error('sync unavailable'); };
+    area.set = async () => assert.fail('must not republish settings');
+    const localArea = makeArea({ bpbDeviceSettings: { schemaVersion: 1, settings: {
+        rememberedAscentMaptoolkit: true, peakMapLayerFallback: 'L_OT', peakMapPanelWidth: 512,
+    } } });
+    await createSettingsStore({ area, localArea }).forgetSyncedMapChoice();
+    const device = record(localArea, DEVICE_STORAGE_KEY)!.settings as Values;
+    assert.equal(device.rememberedAscentMaptoolkit, false);
+    assert.equal(device.peakMapLayerFallback, '');
+    assert.equal(device.peakMapPanelWidth, 512);
 });
 
 test('shared basemaps survive regional choices without exporting the standalone fallback', async () => {

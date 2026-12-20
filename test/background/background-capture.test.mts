@@ -295,7 +295,7 @@ const createHarness = ({ peakXml = null, captureResult = null, ownershipResult =
                         : { [key]: structuredClone(localValues[key]) },
                 set: async (patch: Values) => Object.assign(localValues, structuredClone(patch))
             },
-            onChanged: event()
+            onChanged: event<(changes: Values, area: string) => unknown>()
         },
         runtime: {
             id: 'test-extension',
@@ -622,7 +622,7 @@ const createHarness = ({ peakXml = null, captureResult = null, ownershipResult =
         assert.equal(listener(message, actual, resolve), true);
     });
     return {
-        send, values, localValues, syncValues, tabs, grouped, groupUpdates, badgeCalls, fetchCalls, scriptCalls, tabMessages,
+        send, values, localValues, syncValues, storageChanged: browser.storage.onChanged, tabs, grouped, groupUpdates, badgeCalls, fetchCalls, scriptCalls, tabMessages,
         windowCreates, windowUpdates,
         removedTabs, providerCaptureCalls, providerCancelCalls,
         peakbaggerPageCalls, peakbaggerPageCancelCalls,
@@ -1756,6 +1756,52 @@ test('a slow Maptoolkit paint cannot undo a newer native choice in another tab',
     assert.equal(late.settings.rememberedAscentMaptoolkit, false);
     const newer = await pick(1, 300, { rememberedAscentMaptoolkit: true });
     assert.equal(newer.settings.rememberedAscentMaptoolkit, true);
+});
+
+test('a worker restart keeps the newer basemap ahead of an in-flight paint', async () => {
+    const settings = { rememberMapLayer: true, mapLastLayer: 'L_AI' };
+    const first = createHarness({ settings });
+    const sender = { tab: { id: 2 }, url: 'https://www.peakbagger.com/map/MasterMap.aspx?t=P' };
+    await first.send({ type: 'SETTINGS_PATCH', mapChoiceAt: 200, patch: { mapLastLayer: 'L_AI' } }, sender);
+    const restarted = createHarness({ settings, sessionValues: first.values });
+    const paint = (mapChoiceAt: number) => restarted.send({
+        type: 'SETTINGS_PATCH', mapChoiceAt, patch: { rememberedAscentMaptoolkit: true },
+    }, sender);
+    assert.equal((await paint(100)).settings.rememberedAscentMaptoolkit, false);
+    assert.equal((await paint(300)).settings.rememberedAscentMaptoolkit, true);
+});
+
+test('a session read failure blocks a delayed provider activation but allows an explicit native selection', async () => {
+    const h = createHarness({ settings: { rememberMapLayer: true } });
+    h.faults.sessionGet = 'session unavailable';
+    const patch = (update: Values) => h.send({ type: 'SETTINGS_PATCH', patch: update });
+    assert.ok((await patch({ rememberedAscentMaptoolkit: true })).error);
+    h.localValues.bpbDeviceSettings = { schemaVersion: 1, settings: { rememberedAscentMaptoolkit: true } };
+    const saved = await patch({ mapLastLayer: 'L_AI' });
+    assert.equal(saved.ok, true);
+    assert.equal(saved.settings.rememberedAscentMaptoolkit, false);
+    assert.equal(saved.settings.mapLastLayer, 'L_AI');
+});
+
+test('a synced opt-out forgets local basemaps even when sync immediately re-enables memory', async () => {
+    for (const regional of [false, true]) {
+        const h = createHarness({ settings: { rememberMapLayer: true } });
+        const patch = (update: Values) => h.send({ type: 'SETTINGS_PATCH', patch: update });
+        await patch({ rememberedAscentMaptoolkit: true });
+        if (regional) await patch({ mapLastLayer: 'L_RO' });
+        const oldValue = h.syncValues.bpbSettings;
+        const disabled = { ...oldValue, rememberMapLayer: false, mapLastLayer: '' };
+        const enabled = { ...oldValue, mapLastLayer: regional ? 'L_RO' : 'L_AI' };
+        for (const [before, after] of [[oldValue, disabled], [disabled, enabled]] as const) {
+            h.syncValues.bpbSettings = after;
+            for (const notify of h.storageChanged.listeners) notify({ bpbSettings: { oldValue: before, newValue: after } }, 'sync');
+        }
+        // A subsequent worker operation observes both events in queue order.
+        const { settings } = await patch({ theme: 'dark' });
+        assert.equal(settings.rememberedAscentMaptoolkit, false);
+        assert.equal(settings.peakMapLayerFallback, '');
+        assert.equal(settings.mapLastLayer, enabled.mapLastLayer);
+    }
 });
 
 test('the top-level standalone map can remember only its own catalog choices', async () => {

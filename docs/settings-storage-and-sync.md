@@ -120,7 +120,7 @@ that project's separate transfer.
 
 ## Device settings and other local preferences
 
-The versioned device record contains these fourteen schema-owned values:
+The versioned device record contains these thirteen schema-owned values:
 
 | Group | Exact keys | Policy |
 | --- | --- | --- |
@@ -129,7 +129,7 @@ The versioned device record contains these fourteen schema-owned values:
 | Standalone map panel width (1) | `peakMapPanelWidth` | Retain per-device layout; `null` follows the window; never transferred |
 | Ascent/report GitHub backup (3) | `enableGithubBackup`, `autoGithubBackup`, `removeGithubBackupOnDelete` | Default off; `autoGithubBackup` follows `enableGithubBackup`; disabling backup clears deletion mirroring |
 | Companion automatic backup settings (3) | `autoSettingsBackup`, `autoPhotoLibraryBackup`, legacy `autoFavoritesBackup` | Settings and photo backup default off. The old favorites value seeds local sync consent once |
-| Basemaps (3) | `rememberedAscentMaptoolkit`, `maptoolkitAllMaps`, `peakMapLayerFallback` | A new successful Maptoolkit choice applies to all compatible 2D maps in this profile. Older choices cover only ascents and the standalone map. The standalone map keeps its last compatible choice when a Peakbagger-only layer is saved. The native layer ID remains portable. |
+| Basemaps (2) | `rememberedAscentMaptoolkit`, `peakMapLayerFallback` | A successful Maptoolkit choice applies to all compatible 2D maps in this profile, including choices made in earlier versions. A synced opt-out clears both local values. The standalone map keeps its last compatible choice when a Peakbagger-only layer is saved. The native layer ID remains portable. |
 | Instagram loading (1) | `loadInstagramAutomatically` | Default off; only this device may opt into provider contact without a per-post click |
 
 Other local state has separate owners and does not belong in a settings file:
@@ -142,6 +142,7 @@ Other local state has separate owners and does not belong in a settings file:
 | Active ascent chips, selected ascent month and Trip report chip threshold | `pbAscentBetaFilter.v1` in Peakbagger `localStorage` ([ascent filter](../src/ascent/ascent-filter.ts)) | Shared across visits on the same site. Peak and personal filter orders, including the month selector’s position, and the “Has beta” definition are portable. |
 | Ascent and peak table splits | `pbAscentTableSplit.v1`, `pbPeakTableSplit.v1`; [column persistence](../src/ui/column-resize.ts) | Device layout |
 | Peak-page map dimensions | `pbPeakMapViewport.v1`; [peak map](../src/maps/peak-map.ts) | Device layout |
+| Basemap selection time | `bpbMapChoiceAt` in `storage.session`; [settings](../src/settings/settings.ts) | Orders overlapping choices across worker restarts until the browser session ends |
 | Theme startup mirrors | `bpbThemePref` in page/panel `localStorage`; [theme](../src/theme/theme.ts), [panel theme](../src/theme/panel-theme.ts) | Mirror of portable `theme`, not a separate theme choice |
 | Garmin consent and account | `connection.enabled`, `connection.cid` in [Garmin store](../src/garmin/garmin-store.ts) | Per-device authorization; key transfer does not copy it |
 | Custom overlay cleanup debt | `bpbCustomOverlayCleanup` in `storage.local`; [custom overlay store](../src/background/custom-overlay-store.ts) | Pending source IDs for deferred private record cleanup on deletion |

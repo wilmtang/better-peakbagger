@@ -18,6 +18,7 @@ import { storageValue as StorageValue } from '../storage/storage-value.ts';
 
 export const STORAGE_KEY = 'bpbSettings';
 export const DEVICE_STORAGE_KEY = 'bpbDeviceSettings';
+const MAP_CHOICE_TIME = 'bpbMapChoiceAt';
 const { DEFAULTS, clean } = Schema;
 
 export type SettingsData = typeof DEFAULTS;
@@ -54,6 +55,7 @@ type ExtensionApiLike = {
     storage?: {
         sync?: SettingsStorageArea;
         local?: SettingsStorageArea;
+        session?: SettingsStorageArea;
         onChanged?: SettingsStorageOnChanged;
     };
     runtime?: {
@@ -122,9 +124,16 @@ export const createSettingsStore = ({
 }: CreateSettingsStoreOptions = {}) => {
     let mutationQueue: Promise<unknown> = Promise.resolve();
     let firstRead: SettingsData | undefined;
-    // Order competing picks by the interaction, not the first vector paint.
-    // This only arbitrates in-flight writes. Never store or sync the time.
+    // Only the worker uses session storage. A hidden tab can finish painting
+    // after the worker which accepted a newer choice has gone to sleep.
     let latestMapChoice = 0;
+    const recordMapChoice = async (time: number) => {
+        latestMapChoice = Math.max(latestMapChoice, time);
+        // The preference has already committed. A session failure must not
+        // report a failed save or undo opt-out.
+        try { await resolveApi()?.storage?.session?.set({ [MAP_CHOICE_TIME]: latestMapChoice }); }
+        catch (error) { console.warn('Better Peakbagger: could not retain map choice order across worker restarts', error); }
+    };
 
     const readSnapshot = async (
         syncedOverride?: Record<string, unknown>,
@@ -146,7 +155,7 @@ export const createSettingsStore = ({
         const defaultsRecord = DEFAULTS as Record<string, unknown>;
         for (const key of Schema.DEVICE_KEYS) {
             // There was never a synced Maptoolkit opt-in to migrate.
-            const legacy = key !== 'rememberedAscentMaptoolkit' && key !== 'maptoolkitAllMaps' && key !== 'peakMapLayerFallback'
+            const legacy = key !== 'rememberedAscentMaptoolkit' && key !== 'peakMapLayerFallback'
                 && (connected || !Schema.TRANSFER_KEYS.includes(key));
             merged[key] = device ? device[key] : legacy ? raw[key] ?? defaultsRecord[key] : defaultsRecord[key];
         }
@@ -223,6 +232,22 @@ export const createSettingsStore = ({
         }
     };
 
+    // Queue the actual off edge. Reading the current sync flag here can miss
+    // a quick off/on pair. Never publish another device's settings back to sync.
+    const forgetSyncedMapChoice = () => {
+        const disabledAt = Date.now();
+        const operation = mutationQueue.then(async () => {
+            const snapshot = await readSnapshot({});
+            const device = installedDeviceSettings(snapshot.installed);
+            if (device?.rememberedAscentMaptoolkit || device?.peakMapLayerFallback) {
+                await write({ ...snapshot.current, rememberedAscentMaptoolkit: false, peakMapLayerFallback: '' }, snapshot, 'device');
+            }
+            await recordMapChoice(disabledAt);
+        });
+        mutationQueue = operation.catch(() => {});
+        return operation;
+    };
+
     // Background-owned read-modify-write operation. The worker calls this for
     // SETTINGS_PATCH messages, serializing patches from every extension
     // context in one queue. Keeping this public also gives non-browser tests a
@@ -246,6 +271,15 @@ export const createSettingsStore = ({
             // Resolve it against the worker queue, including same-layer picks.
             const pickerWrite = !Object.hasOwn(updates, 'rememberMapLayer') && ('mapLastLayer' in updates || 'rememberedAscentMaptoolkit' in updates);
             if (pickerWrite) {
+                if (!latestMapChoice && current.rememberMapLayer) {
+                    try {
+                        const stored = (await resolveApi()?.storage?.session?.get(MAP_CHOICE_TIME))?.[MAP_CHOICE_TIME];
+                        if (typeof stored === 'number' && Number.isFinite(stored)) latestMapChoice = stored;
+                    } catch (error) {
+                        // Without ordering evidence, only allow a switch away from the provider.
+                        if (!('mapLastLayer' in updates)) throw error;
+                    }
+                }
                 if (!current.rememberMapLayer || chosenAt < latestMapChoice) {
                     delete updates.mapLastLayer;
                     delete updates.rememberedAscentMaptoolkit;
@@ -257,7 +291,6 @@ export const createSettingsStore = ({
                     updates.peakMapLayerFallback = Schema.peakMapRaster(updates.mapLastLayer) ? '' : Schema.peakMapLayer(current);
                     updates.rememberedAscentMaptoolkit = false;
                 } else if (updates.rememberedAscentMaptoolkit === true) {
-                    updates.maptoolkitAllMaps = true;
                     updates.peakMapLayerFallback = '';
                 }
             }
@@ -266,7 +299,7 @@ export const createSettingsStore = ({
             const deviceOnly = Object.keys(updates).every(key => Schema.DEVICE_KEYS.includes(key));
             await write(next, snapshot, migration ? 'migration' : deviceOnly ? 'device' : 'full');
             if ((pickerWrite && current.rememberMapLayer) || current.rememberMapLayer !== next.rememberMapLayer) {
-                latestMapChoice = Math.max(latestMapChoice, chosenAt);
+                await recordMapChoice(chosenAt);
             }
             return next;
         });
@@ -351,6 +384,7 @@ export const createSettingsStore = ({
         requireCurrent: read, legacyFavoritesBackupEnabled, preferences,
         set,
         applyPatch,
+        forgetSyncedMapChoice,
         replaceIfCurrent,
         subscribe,
         resolveTheme: (preference: unknown): ResolvedTheme => ThemeResolve.resolve(preference),

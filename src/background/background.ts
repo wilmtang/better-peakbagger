@@ -4236,6 +4236,14 @@ type DraftMap = Record<string, DraftRecord>;
     });
 
     // A storage event can be the event that wakes the MV3 worker.
+    ext.storage.onChanged.addListener((changes, area) => {
+        const change = changes[Settings.STORAGE_KEY];
+        if (area !== 'sync' || !change) return;
+        const enabled = (value: unknown) => (value as { rememberMapLayer?: unknown } | null)?.rememberMapLayer === true;
+        if (enabled(change.oldValue) && !enabled(change.newValue)) {
+            void Settings.forgetSyncedMapChoice().catch(error => console.error('Better Peakbagger: could not forget the map layer', error));
+        }
+    });
     ext.storage.onChanged.addListener(githubRoutes.onStorageChanged);
     Settings.subscribe(githubRoutes.onSettingsChanged);
     Settings.subscribe(() => { if (globalThis.indexedDB) runDetachedCleanup('Garmin preferences', garminImports.settingsChanged); });

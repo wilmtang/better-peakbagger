@@ -42,10 +42,8 @@ provider activation, permissions and retained preferences.
 With **Remember map layer** on, choosing Maptoolkit Hiking on a Peakbagger
 2D map or the standalone peak map saves it on this device once the map draws.
 Opening or refreshing a compatible Peakbagger map then loads Maptoolkit and
-Mapterhorn for that map area. If you saved Maptoolkit when only ascents and
-the standalone map were supported, choose it again to use it on other maps.
-A failed first load
-leaves the previous choice in place. A successful **Retry** saves the choice.
+Mapterhorn for that map area, including for choices saved in earlier versions.
+A failed first load leaves the previous choice in place. A successful **Retry** saves the choice.
 Choose another shared basemap to switch both back, or turn off the setting
 to forget all saved choices. Other open maps keep their current view.
 Peak pages, ascents, Full Screen maps and direct map links restore a saved

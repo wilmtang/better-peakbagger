@@ -841,8 +841,8 @@ try {
                     const result = await chrome.storage.local.get('bpbDeviceSettings');
                     return (result.bpbDeviceSettings as { settings?: Record<string, unknown> })?.settings;
                 });
-            return { flag: device?.rememberedAscentMaptoolkit, all: device?.maptoolkitAllMaps };
-        }, { description: `device-local Maptoolkit memory ${expected}`, isReady: result => result.flag === expected && result.all === expected });
+            return device?.rememberedAscentMaptoolkit;
+        }, { description: `device-local Maptoolkit memory ${expected}`, isReady: result => result === expected });
         const ascentPath = '/climber/Ascent.aspx?aid=2296';
         const peakPath = '/peak.aspx?pid=2829';
         const openMap = async (target?: string) => {
@@ -926,14 +926,19 @@ try {
         embedded = await openMap(peakPath);
         assert.deepEqual((await visible(embedded, 'L_OT')).changes, ['L_OT'], 'the peak page uses the saved native layer');
         await shot('peak-native');
-        // A choice from before support for peak maps cannot start new provider requests there.
-        await patchSettings({ rememberMapLayer: true, rememberedAscentMaptoolkit: true, maptoolkitAllMaps: false });
+        // The original device key is sufficient on every compatible surface.
+        await patchSettings({ rememberMapLayer: true, rememberedAscentMaptoolkit: true });
         embedded = await openMap(ascentPath);
         await visible(embedded, basemap.code);
-        const priorLoads = requests.filter(url => url === basemap.styleUrl).length;
         embedded = await openMap(peakPath);
+        await visible(embedded, basemap.code);
+        await choose(embedded, 'T');
         await visible(embedded, 'L_OT');
-        assert.equal(requests.filter(url => url === basemap.styleUrl).length, priorLoads);
+        await remembered(false);
+        // Reload verifies the native handoff and resets the select's typeahead
+        // before the next single-letter keyboard choice.
+        embedded = await openMap();
+        await visible(embedded, 'L_OT');
         const peakGeometry = await geometry(embedded);
         await choose(embedded, 'M');
         await visible(embedded, basemap.code);

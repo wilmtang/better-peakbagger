@@ -8,29 +8,20 @@ type MapWindow = Window & typeof globalThis;
 
 // The native picker belongs to MasterMap, regardless of the subject in
 // its t parameter. Full Screen can also host the picker directly.
-function mapContext(win: MapWindow) {
+function isMapPage(win: MapWindow) {
     try {
-        if (win === win.top) {
-            if (/^\/map\/mastermap\.aspx$/i.test(win.location.pathname)) return 'map';
-            // A BigMap wrapper leaves restoration to its own MasterMap frame.
-            return /^\/map\/bigmap\.aspx$/i.test(win.location.pathname) && win.document.querySelector('select#selmap') ? 'map' : null;
-        }
-        if (win.parent !== win.top || win.location.origin !== win.parent.location.origin
-            || !/^\/map\/mastermap\.aspx$/i.test(win.location.pathname)
-            || !win.frameElement?.matches('iframe[src*="MasterMap.aspx" i]')) return null;
-        // Older Maptoolkit choices only authorized automatic ascent loads.
-        return /^\/climber\/ascent\.aspx$/i.test(win.parent.location.pathname)
-            && new URLSearchParams(win.location.search).get('t')?.toUpperCase() === 'A'
-            && win.frameElement === win.parent.document.querySelector('iframe[src*="MasterMap.aspx" i]') ? 'ascent' : 'map';
-    } catch { return null; }
+        if (win === win.top) return /^\/map\/(mastermap|bigmap)\.aspx$/i.test(win.location.pathname);
+        return win.parent === win.top && win.location.origin === win.parent.location.origin
+            && /^\/map\/mastermap\.aspx$/i.test(win.location.pathname)
+            && win.frameElement?.matches('iframe[src*="MasterMap.aspx" i]');
+    } catch { return false; }
 }
 
 // Only the isolated MasterMap bridge sees both the trusted picker event and
 // the actual renderer. Never infer a choice from the initial menu, a page
 // message, or another tab's settings push.
 export function createBasemapMemory(win: MapWindow, restoreVector: (picker: HTMLSelectElement) => void) {
-    const context = mapContext(win);
-    if (!context) return null;
+    if (!isMapPage(win)) return null;
     const picker = () => win.document.querySelector<HTMLSelectElement>('select#selmap');
     let current: SettingsData | undefined;
     let restoring = true;
@@ -39,9 +30,9 @@ export function createBasemapMemory(win: MapWindow, restoreVector: (picker: HTML
     const stopRestore = () => { restoring = false; observer.disconnect(); };
     const cancel = () => { stopRestore(); pending = undefined; };
     const restore = () => {
-        if (!restoring || !current?.rememberMapLayer || mapContext(win) !== context) return;
+        if (!restoring || !current?.rememberMapLayer || !isMapPage(win)) return;
         const select = picker();
-        const vector = current.rememberedAscentMaptoolkit && (context === 'ascent' || current.maptoolkitAllMaps);
+        const vector = current.rememberedAscentMaptoolkit;
         const code = vector ? MAPTOOLKIT_BASEMAP.code : current.mapLastLayer;
         if (!code) { cancel(); return; }
         if (!select || select.disabled || !Array.from(select.options).some(option => option.value === code && !option.disabled)
@@ -67,8 +58,7 @@ export function createBasemapMemory(win: MapWindow, restoreVector: (picker: HTML
         // the next vector load. Only opt-out cancels that pending save.
         if (!next.rememberMapLayer) cancel();
         else if (current && (next.mapLastLayer !== current.mapLastLayer
-            || next.rememberedAscentMaptoolkit !== current.rememberedAscentMaptoolkit
-            || next.maptoolkitAllMaps !== current.maptoolkitAllMaps)) stopRestore();
+            || next.rememberedAscentMaptoolkit !== current.rememberedAscentMaptoolkit)) stopRestore();
         current = next;
     });
     void settings.requireCurrent().then(snapshot => {
@@ -76,7 +66,7 @@ export function createBasemapMemory(win: MapWindow, restoreVector: (picker: HTML
         restore();
     }, cancel);
     const save = (patch: Partial<SettingsData>, mapChoiceAt = Date.now()) => {
-        if (current?.rememberMapLayer === false || mapContext(win) !== context) return;
+        if (current?.rememberMapLayer === false || !isMapPage(win)) return;
         void settings.set(patch, { mapChoiceAt }).catch(error => console.warn('Better Peakbagger: could not remember the map layer', error));
     };
     return {

@@ -1081,8 +1081,9 @@ in each MasterMap document or Full Screen page with its own picker. It restores 
 through Peakbagger's selector. Missing choices leave the native default
 and the stored preference intact. A trusted Maptoolkit selection or retry
 saves a device-only override after the renderer produces a valid paint.
-Pre-existing Maptoolkit choices cover only ascents and the standalone map
-until a new selection sets `maptoolkitAllMaps` locally.
+All compatible maps honor the original device key. The worker clears
+local choices on a synced opt-out and keeps the latest selection time in
+`storage.session` so in-flight loads stay ordered across worker restarts.
 Restoring it uses the same isolated vector bridge and one-use worker
 authorization as a direct selection. The private code stays out of native
 change events and portable settings. The standalone map shares all four of
