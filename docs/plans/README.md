@@ -1,5 +1,9 @@
 # Active plans
 
+- [Faster slope shading from elevation tiles](local-slope-shading.md)
+  — proposed. Compare Mapterhorn and AWS at matching resolution, then verify
+  local shading and right-click readings together before switching providers.
+
 - [Codebase size and redundancy reduction](codebase-reduction-2026-11-13.md)
   — All phases are implemented. Phase 5's prose cuts await owner review.
 
