@@ -130,7 +130,7 @@ export function installVectorMapBridge(win: Window & typeof globalThis = window,
                     || !paint
                     || bitmap.width < 1 || bitmap.height < 1 || bitmap.width > 16384 || bitmap.height > 16384) { bitmap.close(); return; }
                 post(entry.id, 'painted', { ...paint, bitmap, basemap: entry.basemap.id }, [bitmap]);
-                memory?.painted(entry.id);
+                memory?.painted(entry.id, entry.frame?.parentElement);
                 entry.loaded = true;
                 entry.timer?.clear();
                 return;

@@ -1077,10 +1077,13 @@ leaves enough room for a usable chart they sit side by side, and enlarging the
 map (or narrowing the page) naturally moves the Analyzer below it. In the split
 layout the map stays sticky while the Analyzer scrolls.
 The isolated `src/maps/basemap-memory.ts` reads the saved preference once
-in each MasterMap document or Full Screen page with its own picker. It restores supported native layers
-through Peakbagger's selector. Missing choices leave the native default
-and the stored preference intact. A trusted Maptoolkit selection or retry
-saves a device-only override after the renderer produces a valid paint.
+in each MasterMap document or Full Screen page with its own picker. It waits
+for the native switch handler and map before applying a supported layer.
+Missing choices leave the native default and the stored preference intact.
+Only a trusted choice or Retry can start a save. The page adapter confirms
+that a new Leaflet tile belongs to a changed layer or that Peakbagger
+activated the selected Google or Bing map. For Maptoolkit the isolated
+bridge waits for a valid renderer bitmap and its display on the map canvas.
 All compatible maps honor the original device key. The worker clears
 local choices on a synced opt-out and keeps the latest selection time in
 `storage.session` so in-flight loads stay ordered across worker restarts.

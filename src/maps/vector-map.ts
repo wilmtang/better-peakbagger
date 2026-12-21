@@ -1,7 +1,7 @@
 // Copyright (C) 2026 wilmtang <wilm.tang@outlook.com>
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-import { MAPTOOLKIT_BASEMAP, RESTORE_MAPTOOLKIT, VECTOR_BASEMAPS, VECTOR_MESSAGE, readVectorView, readVectorPaint, vectorBasemap } from './vector-basemap.ts';
+import { MAPTOOLKIT_BASEMAP, NATIVE_MAP_ACTIVE, NATIVE_PICKER_READY, RESTORE_MAPTOOLKIT, VECTOR_BASEMAPS, VECTOR_MESSAGE, readVectorView, readVectorPaint, vectorBasemap } from './vector-basemap.ts';
 import { REGIONAL_BASEMAPS } from './basemap-codes.ts';
 import type { VectorBasemap, VectorPaint } from './vector-basemap.ts';
 import { createPageLifecycle } from '../ui/page-lifecycle.ts';
@@ -13,7 +13,12 @@ interface LeafletPoint {
     multiplyBy(factor: number): LeafletPoint; round(): LeafletPoint;
 }
 interface LeafletLatLng { lat: number; lng: number; wrap(): LeafletLatLng; }
-interface LeafletLayer { options?: { bpbVector?: boolean; bpbOverlay?: boolean; pane?: string }; addTo(map: LeafletMap): LeafletLayer; }
+interface LeafletLayer {
+    options?: { bpbVector?: boolean; bpbOverlay?: boolean; pane?: string };
+    addTo(map: LeafletMap): LeafletLayer;
+    getContainer?(): HTMLElement | undefined;
+    _url?: string;
+}
 interface LeafletMap {
     getContainer(): HTMLElement; getPane(name: string): HTMLElement | undefined; createPane(name: string): HTMLElement;
     getSize(): LeafletPoint; getCenter(): LeafletLatLng; getZoom(): number; getZoomScale(to: number, from: number): number;
@@ -47,7 +52,13 @@ type LeafletWindow = Window & typeof globalThis & {
     // Peakbagger MasterMap: 'GG' Google or 'BB' Bing stacked over the Leaflet map, and its switch.
     maptype?: unknown; MapChange?: unknown;
 };
-interface VectorBinding { dispose(options?: { mapRemoved?: boolean }): void; reset(): void; select: HTMLSelectElement; map: LeafletMap; }
+interface VectorBinding {
+    dispose(options?: { mapRemoved?: boolean }): void;
+    reset(): void;
+    heldLayersExcept(code: string): readonly LeafletLayer[];
+    select: HTMLSelectElement;
+    map: LeafletMap;
+}
 const leafletCode = (value: string) => /^L_[A-Z0-9]+$/.test(value) && !REGIONAL_BASEMAPS.has(value);
 
 // A choice made on a map Peakbagger then replaced continues on its successor
@@ -376,16 +387,62 @@ export function bindVectorMap(win: LeafletWindow, map: LeafletMap, select: HTMLS
     const unload = () => dispose({ mapRemoved: true });
     map.on('unload', unload);
     if (handoff) { select.value = handoff.basemap.code; start(false, handoff.basemap); }
-    return { dispose, reset() { stop(); select.value = previous; }, select, map };
+    return {
+        dispose, reset() { stop(); select.value = previous; }, select, map,
+        // stop() reattaches the held base, which is a successful switch only
+        // when the requested layer is the one the user is returning to.
+        heldLayersExcept(code) { return code === previous ? [] : native; },
+    };
 }
 
 export function installVectorMaps(win = window as LeafletWindow) {
     const bindings = new Map<LeafletMap, VectorBinding>(), unloaded = new WeakSet<LeafletMap>(); let timer: number | null = null, active = true;
+    const maps = () => new Set<LeafletMap | undefined>([win.mapsPlaceholder, win.map, ...win[Symbol.for('bpb.leafletMaps')] || []]);
+    const nativeMap = () => {
+        const container = win.document.querySelector('#selmap')?.closest('.leaflet-container') ?? win.document.getElementById('map');
+        return [...maps()].find(map => map?.getContainer && !unloaded.has(map) && map.getContainer() === container);
+    };
+    // Snapshot the active layer before the inline MapChange. Peakbagger can
+    // replace the whole map, replace a layer or switch its URL in place.
+    let previous = new WeakMap<LeafletLayer, string | undefined>();
+    const beforeSwitch = (event: Event) => {
+        const select = event.target;
+        if (!active || !event.isTrusted || !(select instanceof win.HTMLSelectElement) || select.id !== 'selmap') return;
+        previous = new WeakMap();
+        if (select.value.startsWith('L_') && win.maptype !== 'GG' && win.maptype !== 'BB') {
+            const map = nativeMap();
+            if (!map) return;
+            const remember = (layer: LeafletLayer) => previous.set(layer, layer._url);
+            map.eachLayer(remember);
+            bindings.get(map)?.heldLayersExcept(select.value).forEach(remember);
+        }
+    };
+    // Only the page world sees Peakbagger's handler and active map stack.
+    // Answer synchronous yes/no probes, never accept a setting or change a layer.
+    const probe = (event: Event) => {
+        const target = event.target;
+        if (!active) return;
+        if (event.type === NATIVE_MAP_ACTIVE && target instanceof win.HTMLImageElement) {
+            if (win.maptype === 'GG' || win.maptype === 'BB') return;
+            nativeMap()?.eachLayer(layer => {
+                if (layer.options?.bpbOverlay || (previous.has(layer) && previous.get(layer) === layer._url)) return;
+                if (layer.getContainer?.()?.contains(target)) event.preventDefault();
+            });
+            return;
+        }
+        if (!(target instanceof win.HTMLSelectElement) || target.id !== 'selmap') return;
+        if (event.type === NATIVE_MAP_ACTIVE) {
+            if ((target.value === 'G_SA' && win.maptype === 'GG') || (target.value === 'B_B1' && win.maptype === 'BB')) event.preventDefault();
+        } else if (target.onchange && (!target.getAttribute('onchange')?.includes('MapChange') || typeof win.MapChange === 'function')
+            && (win.maptype === 'GG' || win.maptype === 'BB' || nativeMap()?.getPane('tilePane'))) event.preventDefault();
+    };
+    win.document.addEventListener('change', beforeSwitch, true);
+    win.document.addEventListener(NATIVE_PICKER_READY, probe, true);
+    win.document.addEventListener(NATIVE_MAP_ACTIVE, probe, true);
     const scan = (handoff: VectorHandoff | null = null) => {
         if (!active || !win.L?.Layer || !win.L?.GridLayer || !win.L?.CRS?.EPSG3857) return;
         for (const [map, binding] of bindings) if (!map.getContainer().isConnected || !binding.select.isConnected) { binding.dispose(); bindings.delete(map); }
-        const maps = new Set<LeafletMap | undefined>([win.mapsPlaceholder, win.map, ...win[Symbol.for('bpb.leafletMaps')] || []]);
-        for (const map of maps) {
+        for (const map of maps()) {
             if (!map?.getContainer || !map.getContainer().isConnected || bindings.has(map) || unloaded.has(map)
                 || map.options?.crs !== win.L.CRS.EPSG3857) continue;
             const select = (map.getContainer().querySelector('#selmap') || win.document.getElementById('selmap')) as HTMLSelectElement | null;
@@ -411,6 +468,9 @@ export function installVectorMaps(win = window as LeafletWindow) {
         onSuspend() { active = false; for (const binding of bindings.values()) binding.reset(); },
         onResume() { active = true; scan(); },
         onDispose() {
+            win.document.removeEventListener('change', beforeSwitch, true);
+            win.document.removeEventListener(NATIVE_PICKER_READY, probe, true);
+            win.document.removeEventListener(NATIVE_MAP_ACTIVE, probe, true);
             active = false; observer.disconnect(); clearTimeout(timer!); win.removeEventListener('bpb-map-ready', schedule); win.removeEventListener('bpb-map-removed', removed);
             for (const binding of bindings.values()) binding.dispose(); bindings.clear();
         },

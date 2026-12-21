@@ -34,6 +34,8 @@ export function vectorProviderUrl(value: unknown, basemap: VectorBasemap = MAPTO
 }
 export const VECTOR_MESSAGE = '__bpbVectorMap';
 export const RESTORE_MAPTOOLKIT = 'bpb-restore-maptoolkit';
+export const NATIVE_PICKER_READY = 'bpb-native-picker-ready';
+export const NATIVE_MAP_ACTIVE = 'bpb-native-map-active';
 export const VECTOR_KEEPALIVE_MS = 60000;
 
 // The Leaflet adapter sends the camera in MapLibre's 512-pixel zoom convention.

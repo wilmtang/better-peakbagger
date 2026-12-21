@@ -2,7 +2,8 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 import { settings, type SettingsData } from '../settings/settings.ts';
-import { MAPTOOLKIT_BASEMAP } from './vector-basemap.ts';
+import { createVisibleDeadline } from '../ui/visible-deadline.ts';
+import { MAPTOOLKIT_BASEMAP, NATIVE_MAP_ACTIVE, NATIVE_PICKER_READY } from './vector-basemap.ts';
 
 type MapWindow = Window & typeof globalThis;
 
@@ -23,32 +24,56 @@ function isMapPage(win: MapWindow) {
 export function createBasemapMemory(win: MapWindow, restoreVector: (picker: HTMLSelectElement) => void) {
     if (!isMapPage(win)) return null;
     const picker = () => win.document.querySelector<HTMLSelectElement>('select#selmap');
+    const probe = (target: HTMLElement, type: string) => !target.dispatchEvent(new win.Event(type, { cancelable: true }));
     let current: SettingsData | undefined;
     let restoring = true;
     let pending: { id: string; chosenAt: number } | undefined;
+    let stopWatching: (() => void) | undefined;
+    let retry: number | undefined;
+    let deadline: ReturnType<typeof createVisibleDeadline> | undefined;
     const observer = new win.MutationObserver(() => restore());
-    const stopRestore = () => { restoring = false; observer.disconnect(); };
-    const cancel = () => { stopRestore(); pending = undefined; };
+    const stopRestore = () => {
+        restoring = false;
+        observer.disconnect();
+        win.clearTimeout(retry);
+        deadline?.clear();
+    };
+    const cancel = () => {
+        stopRestore();
+        pending = undefined;
+        stopWatching?.();
+        stopWatching = undefined;
+    };
     const restore = () => {
         if (!restoring || !current?.rememberMapLayer || !isMapPage(win)) return;
+        observer.disconnect();
+        win.clearTimeout(retry);
         const select = picker();
         const vector = current.rememberedAscentMaptoolkit;
         const code = vector ? MAPTOOLKIT_BASEMAP.code : current.mapLastLayer;
-        if (!code) { cancel(); return; }
-        if (!select || select.disabled || !Array.from(select.options).some(option => option.value === code && !option.disabled)
+        if (!code || (!select && win.document.querySelector('iframe[src*="MasterMap.aspx" i]'))) { stopRestore(); return; }
+        deadline ??= createVisibleDeadline(win.document, 30000, stopRestore);
+        if (!select || select.matches(':disabled') || !Array.from(select.options).some(option => option.value === code && !option.matches(':disabled'))
             || (vector && !select.dataset.bpbVectorMap)) {
             // Once the menu exists, a missing regional option should not
             // make every tile arriving elsewhere on the map rescan it.
-            observer.disconnect();
             observer.observe(select || win.document.documentElement, {
                 childList: true, subtree: true, attributeFilter: ['value', 'disabled', 'data-bpb-vector-map'],
             });
+            if (select?.parentElement) observer.observe(select.parentElement, { childList: true });
+            return;
+        }
+        // Assigning an onchange property is invisible to MutationObserver.
+        // Wait for the real switch and map, and let the site's load handler finish.
+        if (win.document.readyState !== 'complete' || !probe(select, NATIVE_PICKER_READY)) {
+            retry = win.setTimeout(restore, 100);
             return;
         }
         stopRestore();
         if (vector) {
             restoreVector(select);
-        } else if (select.value !== code) {
+        } else {
+            // Session history may restore the menu without switching the tiles.
             select.value = code;
             select.dispatchEvent(new win.Event('change', { bubbles: true }));
         }
@@ -65,9 +90,37 @@ export function createBasemapMemory(win: MapWindow, restoreVector: (picker: HTML
         current ??= snapshot;
         restore();
     }, cancel);
-    const save = (patch: Partial<SettingsData>, mapChoiceAt = Date.now()) => {
+    const save = (patch: Partial<SettingsData>, mapChoiceAt: number) => {
         if (current?.rememberMapLayer === false || !isMapPage(win)) return;
         void settings.set(patch, { mapChoiceAt }).catch(error => console.warn('Better Peakbagger: could not remember the map layer', error));
+    };
+    const watchNative = (select: HTMLSelectElement, chosenAt: number) => {
+        const code = select.value;
+        const commit = () => {
+            cancel();
+            if (picker() === select && select.value === code) save({ mapLastLayer: code }, chosenAt);
+        };
+        if (!code.startsWith('L_')) {
+            // Google and Bing cover Leaflet with a separate provider map.
+            const task = win.setTimeout(() => {
+                if (probe(select, NATIVE_MAP_ACTIVE)) commit();
+            }, 0);
+            stopWatching = () => win.clearTimeout(task);
+            return;
+        }
+        // Capture precedes MapChange. Neither old tiles, failed images nor
+        // extension overlays in other panes prove the new basemap loaded.
+        const tiles = '.leaflet-tile-pane img.leaflet-tile';
+        const loaded = (event: Event) => {
+            const tile = event.target;
+            if (tile instanceof win.HTMLImageElement && tile.matches(tiles) && tile.naturalWidth && probe(tile, NATIVE_MAP_ACTIVE)) commit();
+        };
+        win.document.addEventListener('load', loaded, true);
+        const limit = createVisibleDeadline(win.document, 20000, cancel);
+        stopWatching = () => {
+            limit.clear();
+            win.document.removeEventListener('load', loaded, true);
+        };
     };
     return {
         choose(control: HTMLElement, vector: boolean) {
@@ -75,22 +128,32 @@ export function createBasemapMemory(win: MapWindow, restoreVector: (picker: HTML
             if (!select || (control !== select && !(control.matches('.bpb-vector-status button[data-bpb-vector-map]')
                 && control.dataset.bpbVectorMap === select.dataset.bpbVectorMap))) return;
             cancel();
+            if (current?.rememberMapLayer === false) return;
             if (vector) {
                 const id = select.dataset.bpbVectorMap;
-                if (id && current?.rememberMapLayer !== false) pending = { id, chosenAt: Date.now() };
+                if (id) pending = { id, chosenAt: Date.now() };
             } else if (control === select) {
-                // The worker validates the code with the current opt-in.
-                save({ mapLastLayer: select.value });
+                watchNative(select, Date.now());
             }
         },
-        painted(id: string) {
-            if (pending?.id !== id) return;
+        painted(id: string, slot: HTMLElement | null | undefined) {
+            if (pending?.id !== id || !slot) return;
             const { chosenAt } = pending;
             pending = undefined;
             const select = picker();
-            if (select?.dataset.bpbVectorMap === id && select.value === MAPTOOLKIT_BASEMAP.code) {
-                save({ rememberedAscentMaptoolkit: true }, chosenAt);
-            }
+            if (select?.dataset.bpbVectorMap !== id || select.value !== MAPTOOLKIT_BASEMAP.code) return;
+            // A real renderer bitmap is necessary but Leaflet can reject it
+            // during a zoom or fail to transfer it to the visible canvas.
+            const shown = new win.MutationObserver(() => {
+                if (slot.hidden || select.value !== MAPTOOLKIT_BASEMAP.code) { cancel(); return; }
+                if (slot.style.opacity !== '1' || select.hasAttribute('aria-busy')) return;
+                cancel();
+                if (slot.isConnected && picker() === select && select.dataset.bpbVectorMap === id) {
+                    save({ rememberedAscentMaptoolkit: true }, chosenAt);
+                }
+            });
+            shown.observe(slot, { attributeFilter: ['style', 'hidden'] });
+            stopWatching = () => shown.disconnect();
         },
         cancel,
         dispose() { cancel(); unsubscribe(); },

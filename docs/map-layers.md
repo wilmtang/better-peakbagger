@@ -48,7 +48,9 @@ Choose another shared basemap to switch both back, or turn off the setting
 to forget all saved choices. Other open maps keep their current view.
 Peak pages, ascents, Full Screen maps and direct map links restore a saved
 native layer only when Peakbagger offers it. Otherwise the site’s default
-stays in place and the saved choice is kept. Gray Canvas remains excluded.
+stays in place and the saved choice is kept. A switch to a Leaflet basemap
+is saved when the new layer displays a tile. Google and Bing are saved
+when Peakbagger activates their map. Gray Canvas remains excluded.
 
 **Maptoolkit Hiking (BPB experiment)** is available in the native basemap
 picker. It uses Maptoolkit's keyless Hiking style, including
