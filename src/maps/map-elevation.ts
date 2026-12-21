@@ -53,9 +53,9 @@ export function elevationTile(latitude: number, longitude: number, zoom: number)
         pixelY: Math.min(511, Math.floor((y - Math.floor(y)) * TILE_SIZE)) };
 }
 
-export function sampleElevation(pixels: ArrayLike<number>, x: number, y: number): number | null {
-    const index = (y * TILE_SIZE + x) * 4;
-    if (pixels.length !== TILE_SIZE * TILE_SIZE * 4 || pixels[index + 3] !== 255) return null;
+export function sampleElevation(pixels: ArrayLike<number>, x: number, y: number, size: 256 | 512 = TILE_SIZE): number | null {
+    const index = (y * size + x) * 4;
+    if (pixels.length !== size * size * 4 || pixels[index + 3] !== 255) return null;
     const meters = pixels[index] * 256 + pixels[index + 1] + pixels[index + 2] / 256 - 32768;
     return meters >= -12000 && meters <= 10000 ? meters : null;
 }
