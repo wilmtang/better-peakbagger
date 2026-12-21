@@ -45,6 +45,7 @@ export interface OverlayTilesOptions {
     onError?: (id: string, error: OverlayTileError) => void;
     onActivity?: (id: string, state: OverlayActivityState) => void;
     retryDelayMs?: number;
+    acquire?: ReturnType<typeof createOverlayQueue>;
 }
 
 export interface OverlayTiles {
@@ -91,10 +92,32 @@ interface TileSource {
 
 const abortError = () => new DOMException('Cancelled.', 'AbortError');
 const tileKey = ({ z, x, y }: OverlayTile) => `${z}/${(x % 2 ** z + 2 ** z) % 2 ** z}/${y}`;
+// Admission is per network input. A derived output waiting on neighbors
+// must never hold a permit while asking for additional permits.
+export function createOverlayQueue() {
+    const queue: QueueEntry[] = []; let running = 0;
+    // Only the four derived-input dispatchers may wait for admission.
+    const pending = new Set<QueueEntry>();
+    const admit = () => {
+        const next = pending.values().next().value;
+        if (next) { pending.delete(next); queue.push(next); }
+    };
+    const acquire = (signal: AbortSignal, waitForSpace = false) => new Promise<() => void>((resolve, reject) => {
+        const entry: QueueEntry = { start: () => { signal.removeEventListener('abort', abort); running++; resolve(() => { running--; queue.shift()?.start(); admit(); }); } };
+        const abort = () => { const index = queue.indexOf(entry); if (index >= 0) { queue.splice(index, 1); admit(); } else pending.delete(entry); reject(abortError()); };
+        if (signal.aborted) { reject(abortError()); return; }
+        if (running < 4) entry.start();
+        else if (queue.length < 128) { queue.push(entry); signal.addEventListener('abort', abort, { once: true }); }
+        else if (waitForSpace && pending.size < 4) { pending.add(entry); signal.addEventListener('abort', abort, {once: true}); }
+        else reject(new Error('Too many overlay tiles. Zoom in.'));
+    });
+    return acquire;
+}
+
 // A renderer lifetime owns bounded tile work. The browser cache may reuse public
 // tiles; decoded images and scene mosaics never survive this owner.
 export function createOverlayTiles({ document: doc, fetchImpl = globalThis.fetch, fetchBCTile, includeBC = true,
-    onError = () => {}, onActivity = () => {}, retryDelayMs = 350 }: OverlayTilesOptions): OverlayTiles {
+    onError = () => {}, onActivity = () => {}, retryDelayMs = 350, acquire = createOverlayQueue() }: OverlayTilesOptions): OverlayTiles {
     let scenes: OverlayScene[] = [], generation = 0, disposed = false;
     let landTypes = Schema.mapLandTypes();
     const flights = new Set<ActiveFlight>(), blocked = new Map<string, OverlayTileError>();
@@ -125,15 +148,6 @@ export function createOverlayTiles({ document: doc, fetchImpl = globalThis.fetch
         const signature = JSON.stringify(state); if (signature === batch.signature) return;
         batch.signature = signature; onActivity(id, state);
     };
-    const queue: QueueEntry[] = []; let running = 0;
-    const acquire = (signal: AbortSignal) => new Promise<() => void>((resolve, reject) => {
-        const entry: QueueEntry = { start: () => { signal.removeEventListener('abort', abort); running++; resolve(() => { running--; queue.shift()?.start(); }); } };
-        const abort = () => { const index = queue.indexOf(entry); if (index >= 0) queue.splice(index, 1); reject(abortError()); };
-        if (signal.aborted) { reject(abortError()); return; }
-        if (running < 4) entry.start();
-        else if (queue.length < 128) { queue.push(entry); signal.addEventListener('abort', abort, { once: true }); }
-        else reject(new Error('Too many overlay tiles. Zoom in.'));
-    });
     const abortFlights = (id?: string) => { for (const flight of flights) if (!id || flight.id === id) flight.controller.abort(); };
     const cancel = (id?: string) => {
         for (const key of [...activity.keys()]) if (!id || key === id) {
