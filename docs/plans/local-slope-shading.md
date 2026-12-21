@@ -1,12 +1,12 @@
 # Faster slope shading from elevation tiles
 
-**Proposed · December 19, 2026. Reviewed December 20.** Implementation has
-not started.
+**Proposed December 19, 2026 · Audited December 21.** Implementation has
+not started. No replacement provider has been selected.
 
-Compute slope in the browser from pre-generated elevation tiles. Keep the
-existing **Slope angle** overlay, colors and right-click reading. Choose one
-elevation source after measuring speed **and** detail. Until those checks pass,
-keep shipping the current USGS path.
+Test whether computing **Slope angle** from static elevation tiles can fill
+the visible map faster while preserving terrain detail, colors and right-click
+readings. Start with a cold pan in the Cascades. Keep USGS in production
+until a single replacement passes the checks below.
 
 ## Why change the data path
 
@@ -29,19 +29,34 @@ before updating. The first experiment measured a stationary view only.
 The comparison used the nine tiles observed after Explorer centered Martin
 Peak (x 673–675, y 1419–1421), four jobs, a 459×545 map and hidden Chrome 159
 at 1280×720 on Apple M3 Pro Metal. It timed the loader and canvas work in an
-HTTPS fixture. The prototype used BPB bands and repeated edge pixels.
-It excluded real map presentation, worker setup, cross-tile samples and
-Firefox. No claim of equivalent accuracy or sustained speed follows from it.
+HTTPS fixture. Some canvases were outside the viewport. The prototype ran
+the math after the loader released its slot, used BPB bands and repeated
+edge pixels. These times exclude map presentation, worker setup, cross-tile
+samples and Firefox. They cannot predict time to a complete visible map.
 One USGS repeat was a CloudFront hit in 82 ms. Three tiles failed after retry
 in the browser. Their precise failure causes remain unconfirmed.
 
 ## 1. Prove feasibility and compare sources
 
-Build a small development-only TypeScript benchmark with deterministic replay
-and a separate, opt-in, rate-limited live mode. Capture a baseline before
-changing production. Use the same output grid and four-request budget across
-all runs. Keep the harness outside the shipping bundles. Run these two
-feasibility checks before choosing a source.
+### Reproduce the slow view first
+
+Build a development-only TypeScript benchmark with deterministic replay and
+separate, opt-in, rate-limited live sampling. Keep it out of shipping bundles.
+Capture current BPB first. Use the same camera, viewport, pixel ratio, four
+shared jobs and overlay settings for each comparison.
+
+- At z12 in a 459×545 map, test both the linked center (48.1494, −120.6329)
+  and Explorer's recentered view (48.2106, −120.7212). The linked view
+  spans x 674–676, y 1420–1422. Record the actual visible set for each
+  renderer. Add a full-screen pan and a pitched view.
+- Separate time waiting for pan end, queueing, requests, retries, decoding,
+  computation, encoding and presentation. Compare cold and cached USGS. If
+  the delay is mostly before requests start or after pixels arrive, test
+  that bottleneck on the current path before building a replacement.
+- Count the full border early. One output can touch nine 256 px PNGs or
+  four 512 px WebPs. The nine Martin Peak outputs need **25 PNGs or nine
+  WebPs** with neighbors. Record unique requests, bytes, peak decoded
+  memory and reuse. A nine-PNG replay understates the cost.
 
 ### Can every map inspect the shaded cell?
 
@@ -49,54 +64,64 @@ Start with synthetic tiles that encode different known angles in parent and
 child tiles. Sample by geographic coordinate. The popup position can be
 offset from a [native search pin](../../src/maps/map-search-target.ts) or
 [terrain pin](../../src/terrain/terrain-search-pin.ts). On Leaflet track the
-live tile record. For MapLibre, `coveringTiles()` describes requested coverage.
-Prototype a small compatibility adapter for the slope source's renderable
-tiles, following [the existing tile manager boundary](../../src/maps/vector-map-availability.ts).
-Validate it against the painted pixels after terrain textures settle.
+live canvas. For MapLibre, [retention](../../src/terrain/terrain-overlays.ts)
+uses `coveringTiles()` without the raster source's zoom rounding. Requested
+tiles can also differ from the parents still on screen. Prototype a small
+[tile manager adapter](../../src/maps/vector-map-availability.ts) that tracks
+live demand for failures and Retry separately from the tiles actually drawn.
+Validate it against painted pixels after terrain textures settle.
 
-Require positive, correct readings on flat and pitched maps, including a
+Require correct numeric readings on flat and pitched maps, including a
 rendered parent, overzoom, wrap, pan away and back, cache eviction, retry,
 renderer switch and graphics recovery. Pin the angle field while its raster
 can draw or restore both together. Fail this phase if valid visible cells
 lose readings, including when a cached raster returns without a new request.
-Brief ambiguity during a transition may resolve to **Unavailable**.
+Brief ambiguity during a transition may resolve to **Unavailable**. Reject
+an implementation that guesses the zoom, reports a new child while the
+parent still shows, or loses a failed child when pruning at fractional zoom.
 
 ### Which source preserves useful terrain detail?
 
 | Candidate | Mapping for a 256 px output tile at zoom z | Decision |
 | --- | --- | --- |
-| [Mapterhorn](https://mapterhorn.com/data-access/) | One 512 px lossless Terrarium WebP at z−1 covers four output tiles. Choose the quadrant from x/y parity. | Prefer if it passes. BPB already decodes these heights and uses this provider for terrain. Check [regional coverage](https://mapterhorn.com/coverage/) above source zoom 12 and [credits](https://mapterhorn.com/attribution/). |
-| [AWS Terrain Tiles](https://registry.opendata.aws/terrain-tiles/) | One 256 px Terrarium PNG at z per output tile. | Measured reference and second choice if it passes and Mapterhorn fails. Verify [source credits](https://github.com/tilezen/joerd/blob/master/docs/attribution.md), vintage, coverage, access and privacy disclosures before selecting it. |
+| [Mapterhorn](https://mapterhorn.com/data-access/) | One 512 px lossless Terrarium WebP at z−1 covers four outputs. Halve x/y, round down and use parity for the quadrant. | Check [regional coverage](https://mapterhorn.com/coverage/) above source z12 and [credits](https://mapterhorn.com/attribution/). Existing terrain use breaks a tie. |
+| [AWS Terrain Tiles](https://registry.opendata.aws/terrain-tiles/) | One 256 px Terrarium PNG at z per output. | Recheck the prototype with real borders. Verify [source credits](https://github.com/tilezen/joerd/blob/master/docs/attribution.md) and vintage. |
 
-- Count all neighbors needed for the one-pixel border. Nine adjacent 256 px
-  tiles can require **25** source PNGs. The same grid above needs nine 512 px
-  WebPs including the border. Measure actual bytes, cache reuse, decoded
-  memory, request count and first useful paint. Equal pixel spacing does not
-  establish equal source resolution. Check direct, credential-free CORS from
-  both the page and extension in Chrome and Firefox.
+- Verify actual tile access, terms, credits and direct credential-free CORS
+  from Peakbagger and extension origins in installed Chrome and Firefox
+  without optional grants. Record dataset dates separately from HTTP dates.
 - Keep BPB's geographic envelope, zoom 8 minimum and 15 native maximum.
   Compare z8, 10, 11, 12, 13, 14, 15 and overzoom. Output z13 maps to
   Mapterhorn z12, the upper limit of its global archive. Test higher zooms
-  for actual availability. Freeze small public samples of the Cascades,
+  for actual availability including neighbors. A missing native level
+  counts as a gap even when MapLibre stretches a parent. Test the Cascades,
   low relief, a high-latitude ridge, a coverage edge and the date line.
-- Before ranking providers, record the reference DEM, date, projection,
-  valid mask and resampling method for each accuracy sample. Align a
-  higher-detail DEM to the same pixel centers and ground spacing, then
-  independently compute reference slopes. Report median and 95th percentile
-  absolute error, changes by band, and missing area per site and zoom.
-  Compare current USGS colors on the same valid cells. A failed USGS
-  request gives no baseline, and a clear pixel alone cannot prove flatness.
-- Proposed screening limits per accuracy sample are median error ≤2°,
-  95th percentile ≤5°, and at most a five percentage point loss versus
-  USGS in the fraction of reference slopes ≥30° that still read ≥30°.
-  Report sample sizes and mark missing comparisons unproven. Inspect ridges
-  and gullies for systematic smoothing and false steep edges even on a pass.
-  These are engineering targets for review, never a terrain safety guarantee.
-- Shortlist a source here. Confirm it with the full border, worker and
-  rendering costs in step 5 before release. Document any loss of coverage,
-  zoom range or detail, or any new permission requirement for an explicit
-  product decision before switching. If neither qualifies, retain USGS.
-  Do not silently mix sources or fall back to a different service.
+- Freeze reference sites, minimum sample counts, digital elevation model (DEM),
+  date, projection, resampling and valid 3×3 neighborhoods **before**
+  scoring candidates. Use the step 2 method in the benchmark and compute
+  reference slopes independently on the matching grid.
+  Also inspect profiles across narrow ridges and gullies at the reference
+  DEM's native detail. Resampling alone can erase the features being tested.
+  At the linked latitude, z12 and z15 pixels span about 25.5 m and 3.2 m.
+  Those spacings say nothing about the underlying survey resolution.
+- For each site and zoom, report missing area, absolute angle errors on
+  paired cells and a band confusion table including missing cells. Divide
+  correctly shaded ≥30° cells by **all** reference cells ≥30°. Missing
+  candidate cells count as misses. Also report false positives below 30°.
+  Designate steep sites in advance. On a planned flat control with no steep
+  reference cells, mark steep detection inapplicable and score false positives.
+  Compare USGS visible bands on the same mask. Clear USGS pixels carry no
+  positive indication of steepness and cannot distinguish flat from absent.
+  Failed exports, insufficient samples or absent reference data leave the
+  affected comparisons unproven.
+- Proposed limits are median error ≤2° and 95th percentile ≤5° per sample.
+  Flag any loss in steep-cell detection versus USGS, increased false
+  positives, systematic smoothing, new gaps or permissions for an explicit
+  decision before switching. No percentage of missed steep terrain is
+  preapproved. These checks provide no avalanche safety assurance.
+- Shortlist by detail and availability. Among qualifying candidates prefer
+  faster complete views, then lower transfer cost. Confirm in step 5.
+  Keep USGS if neither qualifies. Never silently switch or mix providers.
 
 ## 2. Implement the slope calculation once
 
@@ -105,11 +130,13 @@ Extract only the needed Terrarium decoding from
 [map-elevation.ts](../../src/maps/map-elevation.ts). Its separate point
 elevation lookup has a fixed zoom and parent search that must remain intact.
 
-- Decode exact RGB samples with color conversion and premultiplication
-  disabled. Validate dimensions before allocating large buffers, reject
-  malformed images and model provider-specific missing values explicitly.
-  Zero and negative heights can be valid. Test known encoded values through
-  both browsers' real decoders, including any transparency.
+- Branch before the generic compositor scales images to 256 px. Check the
+  bounded PNG or lossless WebP header and dimensions before decoding and
+  verify dimensions again afterward. Reject animation, malformed bytes and
+  unexpected formats. Disable color conversion and premultiplication. Prove
+  exact RGB through both browsers' decoders and canvas readback, including
+  every WebP quadrant. Test transparency, documented missing values,
+  negative elevations and valid zero separately.
 - Use [Horn's 3×3 method](https://gdal.org/en/stable/programs/gdal_raster_slope.html)
   on unexaggerated heights in metres. For each axis take the difference of
   opposite 1–2–1 weighted edges divided by eight times the ground spacing.
@@ -121,8 +148,14 @@ elevation lookup has a fixed zoom and parent search that must remain intact.
   A missing neighbor affects only pixels that need it. Preserve valid
   interiors and surface partial failures. A failed tile and documented
   no-data pixels have distinct outcomes.
-- Generate the angle field and colors from one calculation. Use
-  `SLOPE_BANDS` with inclusive lower bounds at 20°, 30°, 35°, 40° and 45°.
+- Apply [coverage](../../src/maps/map-overlay-providers.ts) at both levels.
+  Tile intersection admits requests. Mask output by cell center and check
+  the selected coordinate too. Outside cells must stay clear and unreadable
+  even inside a shared WebP. Exercise both sides of the boundary and ±180°.
+  Leaving coverage turns slope off. Returning restores availability only.
+- Classify the same stored angle the popup reads, including after buffer
+  transfer or precision conversion. Use `SLOPE_BANDS` with inclusive lower
+  bounds at 20°, 30°, 35°, 40° and 45°.
   Apply the user's opacity once in the renderer. A valid flat reading is
   0°. Clear pixels below 20° still have a reading. No-data pixels do not.
   Classify before formatting. For example, show **<30°** when rounding
@@ -145,21 +178,32 @@ compute adapter. Leave the other overlay sources unchanged.
 - Deduplicate source fetches and decodes by provider, version and canonical
   z/x/y. Check coverage for every neighbor before admission. Skip source
   tiles wholly outside the approved region. Prioritize central visible
-  tiles. Enter the shared queue once per unique source request, bypassing
-  the outer `draw()` slot for slope. Holding that slot while waiting for
-  neighbors could deadlock all four jobs. Admit more work as space opens
-  in the 128-entry queue. Keep demand bounded by live output records,
-  leave room for other layers and abort when the last consumer leaves.
-- Track which outputs use each source. Extend partial-result handling,
+  tiles and the neighbors that finish them. Enter the shared queue once per
+  unique source request, bypassing the outer `draw()` slot for slope.
+  Waiting for neighbors in that slot could deadlock all four jobs.
+  Admit work as space opens in the 128-entry queue. Limit demand to live
+  output records, leave room for other layers and abort when the last
+  consumer leaves.
+- Give each live canvas or renderer tile its own subscription. Two wrapped
+  copies can share bytes and still unload independently. Releasing one
+  must preserve the other's result, error state, retry and request.
+  Track which outputs use each source. Extend partial-result handling,
   currently specific to land, so a failed border fetch affects every
-  dependent output. Retry once per source, then expose manual recovery.
+  dependent output. Retry a transient failure once per source, then expose
+  manual recovery. MapLibre can seek parents on an output 404. Handle a
+  missing input inside the slope adapter, without forwarding its 404 as an
+  output 404, retrying it automatically or substituting a coarser grid.
+  Count any parent requests and fail the detail check on hidden fallback.
   Recompute affected outputs when the missing data arrives. Preserve good
   canvases on Leaflet and reuse successful inputs across MapLibre source
   reloads. Publish the corrected angle field and matching raster together.
 - Use a dedicated memory-only reader per active renderer. Set byte limits
   from measured peak use on full-screen views, counting heights, visible
   angle fields, temporary buffers and in-flight work. Evict unused data
-  first. Measure ordinary browser HTTP reuse separately. The existing
+  first. A Float32 angle field alone costs 256 KiB per output. Cap queued
+  decodes and completed results waiting to paint. Pause admission under
+  pressure and evict cached raster/angle pairs together. Prove bounded use
+  under repeated pans without dropping readings on visible tiles. The existing
   [terrain reader](../../src/terrain/terrain-cache.ts) can follow redirects
   and persist misses, so never call its loader for slope. Reuse pure
   validation helpers where applicable. Defer cross-renderer sharing until
@@ -169,112 +213,194 @@ compute adapter. Leave the other overlay sources unchanged.
   transferable buffers for extension frames and standalone maps. Prove
   startup, cancellation and teardown in installed Chrome and Firefox first.
   Leaflet runs in MAIN and cannot call extension APIs. Test a cooperative,
-  time-sliced version of the same kernel there. Require the interaction
-  budget below before adopting it. If it fails, prove a packaged worker
-  transport before proceeding. No remote code, broader page privileges
+  time-sliced version of the same kernel there. Share a slice budget across
+  tiles and yield to input and paint between slices. If it fails the
+  interaction budget below, prove a packaged worker transport before
+  proceeding. No remote code, broader page privileges
   or reliance on a page permitting blob workers.
 - Construct fixed URLs locally. Omit credentials and referrer, reject
   redirects, cap streamed bytes, validate headers and decoded dimensions.
   Keep the 15 s per-attempt fetch, body and decode deadline and bound
-  compute separately. Honor 429 and the longest provider cooldown across
-  consumers, renderer changes, recovery and Full Screen. Only transient
-  failures qualify for the automatic retry. Discard stale work on pan, disable, zero
-  opacity, suspension, map replacement or disposal. Close bitmaps and
-  terminate workers even on errors.
+  compute separately. Cancel obsolete work on pan, disable, zero opacity,
+  suspension, map replacement or disposal. Close bitmaps and terminate
+  workers even on errors. Never detach an input still shared by a neighbor.
+- Apply the longest valid slope cooldown to the scheduler, including on
+  already-mounted sources. Both adapters currently forward `tiles.cooldown`
+  for snow only. A 429 stops queued requests, in-flight work and delayed
+  retries across the slope consumers of that map. Test incoming deadlines
+  during a pan, renderer replacement, resume and Full Screen handoff.
+  Keep unrelated elevation and terrain clients independent. Verify any
+  provider-wide rate policy before selecting a shared host.
 
-## 4. Switch rendering and inspection together
+## 4. Integrate rendering and inspection in a test build
 
-Keep the new path inactive until all consumers and disclosures agree. Ship
-the switch as one coherent change. Revert that change to restore the prior
-provider, reading and credits if the release gates fail.
+Exercise the candidate with the real manifest and packaged assets before
+changing the release. Keep the comparison harness and alternate provider
+out of the release bundle.
 
 | Owner | Required behavior |
 | --- | --- |
 | [Leaflet](../../src/maps/map-overlay-leaflet.ts) and [page coordinator](../../src/maps/map-layers.ts) | Keep existing panes, native layers, opacity, basemap holds and per-tile cancellation. Retain good canvases during recovery. Measure pan latency before changing `updateWhenIdle`. |
-| [MapLibre overlays](../../src/terrain/terrain-overlays.ts) and [standalone map](../../src/maps/standalone/peak-map-overlays.ts) | Use the same 256 px output and canonical tile coordinates. Account for MapLibre's zoom offset, variable detail under pitch, overzoom, wrapped copies and GPU recovery. Avoid blending categorical colors. Include encoding and upload in the timing. |
+| [MapLibre overlays](../../src/terrain/terrain-overlays.ts) and [standalone map](../../src/maps/standalone/peak-map-overlays.ts) | Use 256 px outputs and canonical tile coordinates. Convert flat camera zoom to the 256 px convention by adding one. Account for variable detail under pitch, overzoom, wrapped copies and GPU recovery. Use nearest raster sampling and include encoding and upload in the timing. |
 | [SlopeLayer](../../src/maps/map-layer-inspection.ts) and [point readings](../../src/maps/map-point-readings.ts) | Keep `InspectableMapLayer.rightClick()`, its factory and `POINT_INSPECTION_DECISIONS`. Replace USGS identify with the angle for the displayed cell. Respect the active map, coverage, zoom, opacity, cancellation and cooldown. Preserve independent elevation and other readings. |
-| [Layer control](../../src/maps/map-layer-control.ts), [standalone controls](../../src/maps/standalone/MapControls.svelte) and [legend](../../src/maps/standalone/MapOverlayControls.svelte) | Share the selected provider, source date where known, resolution caveat, swatches and credits. Make drawing, attribution and inspection agree at fractional zoom boundaries. Keep 60% default opacity, existing controls, loading, partial, busy, Retry and Reload states. Retain the warning that shading is no avalanche forecast. |
+| [Layer control](../../src/maps/map-layer-control.ts), [standalone credits](../../src/maps/standalone/MapControls.svelte) and [legend](../../src/maps/standalone/MapOverlayDetail.svelte) | Share provider, source date where known, resolution caveat, swatches and credits. Align drawing, attribution and inspection at fractional zoom boundaries. Preserve 60% default opacity, loading, partial and busy states. Keep the avalanche forecast disclaimer. |
+
+### Bind each reading to the displayed tile
+
+MapLibre currently uses slope revision zero on creation and reload. The
+loader reports success before PNG encoding. Give source replacements and
+reloads distinct generations, separate from menu snapshot revisions. Guard
+worker replies, canvas writes, `toBlob()`, byte conversion and publication
+against cancellation and replacement, even at identical z/x/y. Keep the
+old raster and reading together until the matching replacement draws.
+Surface encoding and rendering failures instead of reporting completion.
+Recheck or invalidate an open slope reading when its tile changes without
+moving the popup or restarting other requests.
 
 Extend the document-local `LayerInspectionContext` with a renderer-bound
 reader supplied by the page or standalone overlay owner. Keep the control
 presentation-only. `SlopeLayer.rightClick()` should read the displayed sample
 or join already-pending work. Give this path an explicit eight-second
 deadline since the old timeout lives in `QueryLayer.json()`. Return
-**Unavailable** for missing samples and **Service busy** for a blocked
-lookup. Never start a new slope request from a click.
+**Unavailable** for missing samples and **Service busy** when a cooldown
+prevents a pending lookup. A known, displayed value remains readable
+locally. Never start a new slope request from a click or cancel a shared
+tile when dismissing its reading.
 
 For embedded 3D, sample inside the [frame](../../src/terrain/terrain-frame-runtime.ts).
-Send a bounded result with the existing `locationContext` event or correlate
-a later completion with that event's unique inspection ID. Extend the
-[terrain relay](../../src/terrain/terrain-map.ts) and
+Give every `locationContext` event a unique inspection ID, even for a
+ready parent tile. Use it for bounded results and later invalidations.
+Extend the [terrain relay](../../src/terrain/terrain-map.ts) and
 [protocol](../../src/maps/map-layer-protocol.ts) only for bounded inspection
 results. Check frame, origin, generation, layer revision, point identity,
 finite 0–90° angle or explicit absence. Reject stale replies on navigation,
-new clicks, dismissal and resume. Validate both relay hops. Pass the result
-to the [menu](../../src/maps/map-location-menu.ts) separately from its
-coordinate-only point parser. Never send pixels, URLs or a fetch command.
+new clicks, dismissal, layer changes and resume. Validate both relay hops.
+Release listeners on dismissal or replacement. Treat page messages as
+untrusted. Pass results to the [menu](../../src/maps/map-location-menu.ts)
+separately from its coordinate-only point parser. Never send pixels, URLs
+or a fetch command.
 Test keyboard and search-pin inspection as well as pointer activation and
 [standalone resume](../../src/maps/standalone/peak-map-page.ts).
 
-Remove obsolete USGS slope requests and update
-[privacy](../../PRIVACY.md), [map behavior](../map-layers.md),
-[coverage](../map-overlay-coverage.md) and [credits](../../ACKNOWLEDGEMENTS.md)
-in the switch. Disclose enabled-layer tile and border requests, cache scope
-and any changed point disclosure. Keep unrelated USGS services unchanged.
+### Prepare the release dependencies
+
+Replace the [release probe](../../scripts/release-readiness.mts) and its
+[tests](../../test/project/release-readiness.test.mts) alongside the slope
+URL builder. It currently allows only USGS hosts and validates 256 px PNGs.
+Keep the three link probes and PAD-US check. Map the fixed public slope
+coordinate through the selected source builder and check one bounded
+response, its exact host and path, CORS headers, no redirects and the
+correct format and dimensions. Test malformed data and wrong hosts.
+Update [release instructions](../releasing.md). This smoke check cannot
+establish browser CORS or slope rendering.
+
+Remove obsolete USGS slope requests. Update the [service summary](../../README.md),
+[privacy](../../PRIVACY.md), [architecture](../architecture.md),
+[map behavior](../map-layers.md), [coverage](../map-overlay-coverage.md)
+and [credits](../../ACKNOWLEDGEMENTS.md). Disclose enabled-layer tile and
+border requests, cache scope and the end of USGS slope point queries.
+Keep unrelated USGS services and the separate elevation lookup intact.
 Review [bundle entries](../../scripts/build-config.mts) and the
 [manifest](../../manifest.json) for the minimum packaged worker assets.
 
-## 5. Acceptance and handoff
+## 5. Verify before switching
 
-- **Speed.** For the nine-tile view, fix a replay network profile from
-  recorded responses before comparing builds. From activation to actual
-  pixels, target first visible shading within 1 s and all expected valid
-  pixels including borders within 2 s on a fresh browser cache. Target
-  300 ms to complete on a warm pan back. Require at least nine of ten
-  paired replays per browser on the reference device to meet all three
-  times and all ten to finish without holes. Record separate live samples,
-  failures, bytes and time waiting, decoding, computing and painting. Track
-  continuous pan, zoom and toggle with simultaneous overlays. Target ≤4 ms
-  per main-thread compute slice and no slope-attributable task over 50 ms.
-- **Correctness.** Use encoded fixtures with known angles, seams, delayed
-  neighbors, corrupt bytes, missing tiles, 429s, cancellation, rapid retry
-  and stale replies. Match clicked cells to the rendered bands across
-  renderers. Hold a shared border request and verify one retry repairs
-  every dependent output without refetching good inputs. Exercise more
-  than 128 distinct source tiles in a synthetic view with four active jobs,
-  other overlays, rapid cancellation and no starvation or false holes. Assert
-  no slope traffic while disabled, transparent, blocked or out of range.
-  Replace USGS-specific stubs and assertions with equivalent behavior checks.
-  Demonstrate a slow or incomplete visible result on the old path before
-  measuring the candidate. Reject empty runs and unknown selections.
+### Measure what the user sees
+
+Freeze successful responses and the replay profile before comparing builds.
+Use the same connection latency and bandwidth, preserving provider-specific
+server waits, encoded sizes and cache headers. Verify HTTP reuse with the
+fixture server's request log. Alternate run order. Separately
+replay slow and failed exports against current BPB to prove the check detects
+the original symptom. Keep fault injection and live results out of success
+timings. Report incomplete runs explicitly.
+
+| Scenario | Start and finish | Proposed target |
+| --- | --- | --- |
+| Cold activation | From toggle with fresh HTTP and renderer caches to correct shading in a predefined, visible central patch, then the entire expected viewport including borders | ≤1 s to the patch, ≤2 s to complete |
+| Cold pan | Move six z12 tiles east on the same input trace. Verify new center inputs were uncached at gesture start. Time from final input through idle delay and complete paint | ≤2 s to complete |
+| Warm return | Pan far enough to prove original tiles unloaded, then back in the same session. Time from final input. Log HTTP and decoded reuse separately from retained canvases | ≤300 ms to complete |
+
+Require the candidate to meet all targets in at least nine of ten paired
+replays and finish all ten without holes for each z12 flat view, browser
+and renderer on the reference device. For both cold scenarios require a
+negative median paired completion delta (candidate minus USGS).
+
+Report a one-tile pan separately as a reuse test. Moving one tile east at
+Martin Peak still needs exactly the same Mapterhorn columns (336–338).
+Six tiles shift the entire bordered grid to new columns (339–341).
+Log requests during the gesture and total time from first input as well.
+Report full-screen and pitched results separately.
+During continuous pan, zoom and toggles with other overlays, target ≤4 ms
+per main-thread compute slice and no slope-attributable task over 50 ms.
+
+Use distinct known bands and clear valid cells on a controlled basemap.
+Check actual rendered frames against the expected visible mask, including
+current tile generations. Offscreen canvases, a stale parent, an empty
+queue or an all-transparent frame cannot stop the clock. Test exact ground
+cell identity in the angle field. Check painted colors inside uniform bands
+at known opacity and document mixed pixels at filtered edges and under
+pitch. Never infer degrees from blended screen colors.
+
+### Exercise failures and handoffs
+
+- **Correctness.** Use encoded fixtures with known angles, seams, corrupt
+  bytes, missing tiles, 429s, worker crashes, encode failures and late
+  same-coordinate replies. Hold one shared border, fail it through its
+  automatic retry and prove a manual retry repairs all dependent outputs
+  without refetching good inputs. Test fractional zoom during failure and
+  recovery. Exercise over 128 source tiles with four active jobs, other
+  overlays and rapid cancellation. Require no starvation or false holes.
+- **Privacy.** Opening a menu or inspecting a point starts no slope fetch.
+  Assert no slope requests while disabled, transparent, blocked by basemap,
+  cooling down or out of range. Trace initiators in the fixture so independent
+  elevation and 3D requests to the same host cannot mask extra work.
+  Keep tile data and readings out of extension storage.
+  Preserve synced opacity and the [one-use handoff](../../src/background/map-layer-handoff.ts).
 - **Interaction.** Confirm fixture access first. Use guarded, hidden Chrome
   and Firefox on HTTPS Peakbagger fixtures with hardware WebGL verified.
   Inspect desktop and narrow maps, light/dark themes and enlarged text.
   Exercise loading, success, partial failure, cooldown and keyboard retry.
+  Keep focused Reload on native maps and return focus to the disclosure
+  when standalone Retry disappears. Reject duplicate keyboard and pointer
+  activation while busy.
   Compare action, heading, popup, following content, scroll and focus through
   each transition within 1 CSS px of rounding. Wait for visible results.
   Check Full Screen, 2D/3D switching, multiple maps and standalone recovery.
-- **Checks.** Extend [tile tests](../../test/maps/map-overlay-tiles.test.mts),
-  [inspection tests](../../test/maps/map-layer-inspection.browser.mts) and
-  [browser fixtures](../../scripts/verify-map-layers.mts). Follow
-  [local check discipline](../development.md#local-check-discipline).
+
+### Checks and release decision
+
+- Update [tile](../../test/maps/map-overlay-tiles.test.mts),
+  [provider](../../test/maps/map-overlay-providers.test.mts),
+  [inspection](../../test/maps/map-layer-inspection.browser.mts) and
+  [standalone](../../test/dom/maps/standalone-peak-map.dom.mts) cases.
+  Replace USGS routes and identify assertions. Extend the
+  [Full Screen fixture](../../scripts/verify-map-layers.mts) and add
+  installed-extension slope checks in both browsers following the
+  [snow depth verifier](../../scripts/verify-snow-depth.mts).
+- Follow [local check discipline](../development.md#local-check-discipline).
   Run `npm test`, `npm run typecheck`, `npm run lint`, then the relevant
   `npm run verify --` targets individually (`dom`, `map-layers`, `map-location`,
-  `map-handoffs`, `standalone-map`, `terrain chrome`, `terrain firefox`,
-  `browsers` and `terrain cache-owners` if cache ownership changes).
-  Run `node scripts/verify-layer-inspection.mts` separately with `chrome`
-  and `firefox`. Fill any missing Firefox rendering cases. Check staged
-  paths with `npm run check:typescript-policy` before each focused commit.
-  Record browser, renderer, viewport, fixture limits and teardown.
+  `layout-stability --surface=maps`, `standalone-map`, `terrain chrome`,
+  `terrain firefox`, `browsers` and `terrain cache-owners` if ownership changes).
+  Run `node scripts/verify-map-layer-control.mts --firefox`. Run
+  `node scripts/verify-layer-inspection.mts` once with `chrome` and once
+  with `firefox`. Check staged paths with
+  `npm run check:typescript-policy` before each focused commit.
+  Reject unknown selections and empty runs. Record browser, renderer,
+  viewport, fixture limits and teardown.
+- Attach the paired times, coverage and accuracy tables, memory peaks,
+  failure cases and outstanding tradeoffs to the decision. If a required
+  comparison is missing or a gate fails, keep USGS. Once verified, switch
+  drawing, inspection, credits, disclosures and release checks together.
+  Roll back that switch as a unit if a regression appears after release.
 
 ## Evidence ledger
 
-The independent plan review confirmed the zoom mapping and tile counts.
-It led to the memory-only reader, early 3D cell test, shared border recovery
-and checks for rounding at color thresholds. Runtime verification is pending.
-
-- **Fixed and verified** — No runtime fixes yet. The initial measurement
-  establishes the performance problem on one public view.
+- **Fixed and verified** — Plan only. Independent review and grid calculations
+  verified the two z12 views, border counts and cold-pan distance. The audit
+  traced cooldown, tile retention, inspection and release probe assumptions
+  to their owners. No runtime fix has shipped.
 - **Intentionally not changed** — Other overlays, ordinary elevation lookup,
   saved preferences, terrain consent, native map controls and avalanche
   forecasts remain independent.
