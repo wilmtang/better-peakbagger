@@ -1,7 +1,9 @@
 # Faster slope shading from elevation tiles
 
-**Proposed December 19, 2026 · Audited December 21.** Implementation has
-not started. No replacement provider has been selected.
+**December 21, 2026 · Provider switch blocked by measurements.**
+The local renderer runs in the development benchmark. Both sources failed
+the 5° error limit. Keep USGS for shading and point readings.
+See [qualification results](#qualification-results).
 
 Test whether computing **Slope angle** from static elevation tiles can fill
 the visible map faster while preserving terrain detail, colors and right-click
@@ -395,15 +397,110 @@ pitch. Never infer degrees from blended screen colors.
   drawing, inspection, credits, disclosures and release checks together.
   Roll back that switch as a unit if a regression appears after release.
 
+## Qualification results
+
+### Reproduce the checks
+
+After building, run the [benchmark](../../scripts/verify-local-slope.mts)
+with exactly one browser and mode. Use the repository's guarded, hidden
+browser environment outside macOS Seatbelt. Run the browsers separately.
+
+```sh
+node scripts/verify-local-slope.mts chrome --replay
+node scripts/verify-local-slope.mts firefox --replay
+```
+
+Replay loads the hash-pinned Leaflet release from unpkg and uses synthetic
+tiles from a disposable HTTPS Peakbagger fixture. Two opt-in modes contact
+public services at fixed coordinates. Use `--live` for elevation and band
+comparisons and `--views` for a live Leaflet run. Live tile requests use
+four slots and start at least 100 ms apart in the browser. A failed
+comparison or incomplete view requires investigation. The four-sample
+screen exits nonzero if both sources are rejected. A passing source would
+still need the rest of steps 1 and 5.
+
+### Terrain accuracy
+
+The [reference reader](../../test/helpers/slope-reference.mts) requested
+unclassified F32 elevations from the [3DEP ImageServer](https://elevation.nationalmap.gov/arcgis/rest/services/3DEPElevation/ImageServer)
+on December 21, 2026. The [export](https://developers.arcgis.com/rest/services-reference/enterprise/export-image/)
+uses bilinear interpolation, EPSG:3857 and a 258 × 258 grid including the
+one-cell border. Dataset acquisition dates are unknown. The reader checks
+grid alignment and excludes non-finite heights and values outside
+−12,000 to 10,000 m. It assumes no additional in-range no-data sentinel.
+The [independent calculation](../../test/helpers/slope-score.ts) uses
+weighted convolution with row-specific spacing and nearest-rank percentiles.
+This tests agreement with a USGS-derived grid. It cannot establish survey
+accuracy or the fidelity of features smaller than a pixel.
+
+Chrome and Firefox agreed on the figures below. All 65,536 cells per
+tile were paired. The table shows median and 95th-percentile absolute
+error, followed by how many reference cells at least 30° fell below 30°.
+The thresholds are 2° median and 5° at the 95th percentile.
+
+| Site and output tile | Mapterhorn median / p95 | AWS median / p95 | Reference ≥30° | Mapterhorn misses | AWS misses |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Linked center 12/675/1421 | 2.27° / 8.95° | 0.60° / 5.70° | 38,129 | 2,802 | 1,311 |
+| Martin Peak 12/674/1420 | 2.62° / 8.95° | 0.44° / 1.72° | 34,922 | 4,178 | 817 |
+| Linked center 15/5403/11370 | 0.71° / 4.44° | 6.24° / 24.07° | 59,844 | 613 | 9,920 |
+| Martin Peak 15/5395/11361 | 0.43° / 2.08° | 4.37° / 14.62° | 51,814 | 991 | 15,451 |
+
+The USGS colored exports indicated ≥30° for all reference steep cells
+in these four samples. They also showed ≥30° on 4,168, 5,582, 840 and
+1,851 lower-angle cells respectively. The corresponding counts were
+3,712, 5,951, 662 and 1,138 for Mapterhorn and 1,448, 1,051, 3,176
+and 5,546 for AWS. No source is ground truth. The two locations at two zooms are an
+initial rejection screen. The 60,000 paired and 1,000 steep cell floors
+were recorded in the runner after exploration. Neither floor affected
+the outcome. Separate direct probes of Mapterhorn returned HTTP 404 for
+14/1319/4464 near Denali and 14/16372/5415 in the Aleutians.
+
+### Rendering and latency
+
+One live Leaflet comparison in hidden Chromium 159.0.8154.6 used the
+linked center, a 459 × 545 map, 1280 × 720 viewport and Apple M3 Pro.
+The timing ends one frame after nine current tiles become active.
+The move jumped six z12 tiles east, then back. No motion or gesture time
+was simulated. The browser rate limit penalizes the 25-input AWS case.
+These are diagnostic samples, with upstream cache state uncontrolled.
+
+| Path | Activation | Move east | Return | New inputs on activation |
+| --- | ---: | ---: | ---: | ---: |
+| USGS | 7.48 s | 6.68 s | 1.05 s | 9 |
+| Mapterhorn | 1.12 s | 1.13 s | 0.57 s | 9 |
+| AWS | 2.98 s | 2.78 s | 0.58 s | 25 |
+
+A prior attempt stopped at the first USGS error. The completed run
+measured all nine outputs. Local returns needed zero new inputs but still
+missed the proposed 300 ms target. The decoded caches reached 18 MiB
+for Mapterhorn and 12.5 MiB for AWS across the two views. These counts
+exclude live fields, pending work, browser resources and GPU textures.
+
+The [rendering fixture](../../test/helpers/slope-lab.ts) also passed 12
+cases per browser in hidden Chromium 159.0.8154.6 and Firefox 159.0,
+both using ANGLE Metal on Apple M3 Pro at 1280 × 720. Each case checked
+both moves and activation. Synthetic red and yellow slopes distinguish
+the two areas. Screenshots checked over 95% matching pixels in the test
+area after rendering. Local candidates also checked the center reading
+and a 111 × 111 center patch on 40° pitched MapLibre terrain using a
+separate synthetic DEM. The pitched camera moved from red to yellow.
+The [worker](../../test/helpers/slope-worker.ts) ran only in the MapLibre
+fixture. Synthetic delays exercise scheduling and cannot establish live
+speed. Active tile times precede the screenshot assertions.
+
 ## Evidence ledger
 
-- **Fixed and verified** — Plan only. Independent review and grid calculations
-  verified the two z12 views, border counts and cold-pan distance. The audit
-  traced cooldown, tile retention, inspection and release probe assumptions
-  to their owners. No runtime fix has shipped.
-- **Intentionally not changed** — Other overlays, ordinary elevation lookup,
-  saved preferences, terrain consent, native map controls and avalanche
-  forecasts remain independent.
-- **Changed but not fully proven** — The in-memory prototype is evidence
-  only. Provider selection, fidelity, actual visible latency, worker support,
-  point agreement, browser coverage and privacy review remain open.
+- **Fixed and verified** — The [kernel](../../src/maps/slope-grid.ts),
+  [image reader](../../src/maps/slope-image.ts) and [scheduler](../../src/maps/slope-tiles.ts)
+  run in the benchmark. Review found and regression tests cover shared queue
+  saturation, concurrent rate limits, stalled computation during disposal,
+  corrupted PNG data and invalid angles in scoring. Both providers failed
+  qualification. The extension smoke test passed in hidden Chrome.
+- **Intentionally not changed** — The provider switch is withheld. Production
+  still uses USGS shading, identify, controls, credits, permissions and
+  release probes. The local reader and worker are absent from shipped bundles.
+- **Changed but not fully proven** — The benchmark is a prototype. Wider
+  geographic, zoom and native-detail sampling, installed-extension CORS and
+  worker tests, parent/child and recovery transitions, end-to-end menu and
+  frame inspection, memory peaks and the ten paired timing runs remain open.
+  Resume those checks only with a candidate that clears the initial screen.

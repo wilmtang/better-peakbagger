@@ -227,6 +227,9 @@ independent of the existing targets.
 - [verify-signed-out.mts](verify-signed-out.mts) — signed-out recovery and held filter retries in Chrome/Firefox; run with `npm run verify -- signed-out`.
 
 
+- [verify-local-slope.mts](verify-local-slope.mts) — development-only slope comparison
+  in guarded hidden Chrome and Firefox. See the [test protocol](../docs/plans/local-slope-shading.md)
+  before opting into public requests.
 - [verify-layer-inspection.mts](verify-layer-inspection.mts) — hidden Chrome/Firefox
   HTTPS fixtures for compact right-click overlay readings, pending/success/error
   geometry, keyboard retry, layer invalidation and 18-pixel square legend
