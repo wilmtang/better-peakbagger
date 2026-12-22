@@ -621,8 +621,12 @@ credits Open-Meteo; underlying datasets retain their provider licences.
 
 The popup's **Open peak map** button opens or reuses an extension tab. The
 bundled Wikidata catalog supplies peak locations, public metadata and links
-to Peakbagger. Its names, aliases and locality hints can be searched before
-loading the map. Coordinate and link parsing stays on-device.
+to Peakbagger. The extension also includes a compressed worldwide GeoNames
+index of outdoor places. Names, aliases, region filters and **Search this
+area** bounds are matched on-device. Searching needs no connection, stores
+no search history and sends no query to the data providers. Closing search
+releases the index. The current query and results remain in the map tab for
+**Back to results**. Coordinate and link parsing stays on-device.
 After **Load map**, a settled
 view at zoom 11 or higher sends the visible bounds to Peakbagger to check for
 additional summit markers. The browser may attach its existing Peakbagger

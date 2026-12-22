@@ -31,6 +31,7 @@ independent of the existing targets.
 - [generate-map-overlay-regions.mts](generate-map-overlay-regions.mts)
 - [refresh-peak-catalog.mts](refresh-peak-catalog.mts) — Refreshes the bundled catalog, then rebuilds the time-zone start table from it.
 - [build-peak-start-zones.mts](build-peak-start-zones.mts) — Gives each tzdb time zone a nearby start summit from the catalog; rerun after updating scripts/data/tzdb.
+- [build-bundled-places.py](build-bundled-places.py) — Refreshes the [offline worldwide index](../docs/standalone-peak-markers.md#offline-place-search) from GeoNames and Wikidata.
 - [refresh-peak-search.mts](refresh-peak-search.mts) — Builds the bundled summit search aliases and localities against the catalog snapshot.
 - [install-git-hooks.mts](install-git-hooks.mts)
 - [maplibre-terrain-lod-patch.mts](maplibre-terrain-lod-patch.mts)

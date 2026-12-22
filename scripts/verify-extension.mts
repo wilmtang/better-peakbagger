@@ -368,10 +368,13 @@ try {
             await peakMapPage.getByRole('button', { name: 'Load map', exact: true }).waitFor();
             await peakMapPage.getByRole('button', { name: 'Search places or coordinates' }).click();
             const placeField = peakMapPage.getByRole('combobox', { name: 'Search places or coordinates' });
+            await placeField.fill('Emmons Glacier');
+            await peakMapPage.getByRole('option', { name: /^Emmons Glacier Glacier/ }).waitFor();
             await placeField.fill('Tahoma');
             await peakMapPage.getByRole('option', { name: /^Mount Rainier Mountain/ }).waitFor();
             check(await peakMapPage.getByRole('button', { name: 'Search online' }).count() === 0 && markerContexts.length === 0,
                 'Cold summit search on the packaged extension should be offline.');
+            await placeField.and(peakMapPage.locator('[aria-busy="false"]')).waitFor();
             await placeField.press('Enter');
             await peakMapPage.getByRole('heading', { name: 'Mount Rainier', exact: true }).waitFor();
             const mapSettings = await peakMapPage.evaluate(async () => {

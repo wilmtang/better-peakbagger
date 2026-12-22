@@ -50,16 +50,21 @@
     const results = $derived(view?.hits ?? []);
     // Until composition ends the controller still describes the previous query.
     const listOpen = $derived(!editing && expanded && results.length > 0);
-    const feedback = $derived(editing ? null : view?.guidance ?? (
-        view?.online === 'pending' ? 'Searching for more places…'
+    const guidance = $derived(view?.needsScope && !areaAvailable ? 'Add a region, such as Lakes, WA.' : view?.guidance);
+    const ready = $derived(view?.online === 'ready' || view?.bundled === 'ready');
+    const feedback = $derived(editing ? null : guidance ?? (
+        view?.bundled === 'failed' ? 'Place data unavailable. Reopen search to retry.'
+            : view?.bundled === 'pending' ? 'Searching places…'
+            : view?.online === 'pending' ? 'Searching for more places…'
             : view?.online === 'limited' ? 'Online search is busy.'
             : view?.online === 'failed' || view?.online === 'retired' ? 'Online search unavailable.'
-            : view?.online === 'ready' && view.truncated ? 'More matches found. Search this area or add a region.'
-            : view?.online === 'ready' && !results.length && view.localState !== 'loading'
-                ? view.scoped ? 'No matches in this area.' : 'No matches found.'
+            : ready && view?.truncated ? areaAvailable && !view.scoped
+                ? 'More matches found. Search this area or add a region.' : 'More matches found. Refine the name or region.'
+            : ready && !results.length && view?.localState !== 'loading'
+                ? view?.scoped ? 'No matches in this area.' : 'No matches found.'
                 : view?.localState === 'loading' && typed ? 'Loading bundled summits…'
                 : view?.localState === 'failed' ? 'Bundled summits unavailable.'
-                    : typed && !results.length && !view?.offerOnline && !view?.consent ? 'No matching summits. Coordinates also work.'
+                    : typed && !results.length && !view?.bundled && !view?.offerOnline && !view?.consent ? 'No matching summits. Coordinates also work.'
                         : null
     ));
 
@@ -139,7 +144,7 @@
         } else if (event.key === 'Enter') {
             event.preventDefault();
             if (listOpen && index >= 0) { choose(results[index]); return; }
-            search.submitShort();
+            if (search.submitShort()) return;
             const first = results[0];
             if (first?.kind === 'coordinate' || first && first.match < 2 && results.filter(hit => hit.match < 2).length === 1) choose(first);
             else highlight(0);
@@ -180,7 +185,7 @@
     <div class="place-search-toolbar">
         <div class="place-search-field">
             <input type="text" class="place-search-input" role="combobox" aria-label="Search places or coordinates"
-                aria-autocomplete="list" aria-controls={uid + '-results'} aria-expanded={listOpen}
+                aria-autocomplete="list" aria-busy={view?.bundled === 'pending'} aria-controls={uid + '-results'} aria-expanded={listOpen}
                 aria-activedescendant={listOpen && active ? uid + '-option-' + active : undefined}
                 autocomplete="off" autocapitalize="off" spellcheck="false" maxlength="2048"
                 enterkeyhint="search" placeholder="Search places or coordinates" value={typed}

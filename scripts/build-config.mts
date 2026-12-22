@@ -94,6 +94,7 @@ export const ENTRIES: BundleEntry[] = [
     { out: 'content/map-layers.js', sources: ['maps/map-layers.ts'] },
     { out: 'content/vector-map.js', sources: ['maps/vector-map.ts'] },
     { out: 'content/vector-map-bridge.js', sources: ['maps/vector-map-bridge.ts'] },
+    { out: 'map/place-worker.js', sources: ['maps/places-data/bundled-worker.ts'] },
     { out: 'map/peak-map-head.js', sources: ['theme/panel-theme.ts'] },
     { out: 'map/peak-map.js', sources: ['maps/standalone/peak-map-page.ts'], format: 'esm',
         browserImports: { 'maplibre-gl': '../vendor/maplibre-gl.mjs' } },
@@ -168,6 +169,8 @@ export const COPY_FILES = [
     ['src/maps/standalone/peak-map.css', 'map/peak-map.css'],
     ['src/maps/standalone/peak-catalog.json', 'map/peak-catalog.json'],
     ['src/maps/standalone/peak-search.json', 'map/peak-search.json'],
+    ...['areas', 'index', 'names', 'rows'].map(name =>
+        [`src/maps/places-data/bundled/${name}.bin.gz`, `map/places/${name}.bin.gz`]),
     ['src/maps/custom-overlay-editor.html', 'custom-overlay/editor.html'],
     ['src/maps/custom-overlay-editor.css', 'custom-overlay/editor.css'],
     ['src/maps/custom-layer-access.html', 'custom-overlay/access.html'],

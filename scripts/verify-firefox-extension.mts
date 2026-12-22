@@ -259,6 +259,17 @@ async function main() {
         }
         extensionEvidenceBaseUrl = baseUrl;
 
+        // Exercise the worker and compressed assets from the temporary add-on
+        // itself before loading any basemap or contacting any map provider.
+        await driver.get(new URL('map/peak-map.html', baseUrl).href);
+        const search = await driver.wait(until.elementLocated(By.css('button[aria-controls="place-search-panel"]')), 10_000);
+        await search.click();
+        await driver.findElement(By.css('.place-search-input')).sendKeys('Emmons Glacier');
+        await waitForPageFunction(driver, () => ({
+            result: document.querySelector('.place-search-option strong')?.textContent,
+            status: document.querySelector('.place-search-status')?.textContent,
+        }), 'offline search in the Firefox package', 20_000, state => state.result === 'Emmons Glacier');
+
         const optionsUrl = new URL('options/options.html', baseUrl).href;
         const favoritesUrl = new URL('options/favorites.html', baseUrl).href;
         await driver.get(optionsUrl);

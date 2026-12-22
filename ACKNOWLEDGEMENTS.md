@@ -155,6 +155,16 @@ The catalog carries its import date and each Wikidata item ID.
 [Wikidata licensing (CC0)](https://www.wikidata.org/wiki/Wikidata:Licensing) ·
 [Peakbagger mountain ID property](https://www.wikidata.org/wiki/Property:P3109)
 
+### Offline place search
+
+Place data © [GeoNames](https://www.geonames.org/) under
+[CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). Better Peakbagger
+filters the [worldwide extracts](https://download.geonames.org/export/dump/)
+to outdoor features, normalizes names and aliases, adds locality and nearby
+town labels, quantizes coordinates and compresses the result for offline
+search. The 2026-12-22 snapshot includes summit links derived from
+[Wikidata](https://www.wikidata.org/wiki/Wikidata:Licensing) under CC0.
+
 ## Inspiration
 
 ### Peakbagger GPX Ascent Logger

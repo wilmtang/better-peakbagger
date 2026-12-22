@@ -123,3 +123,58 @@ peaks and are accepted.
 
 [Catalog generator and SPARQL query](../scripts/refresh-peak-catalog.mts) ·
 [Search metadata generator](../scripts/refresh-peak-search.mts)
+
+## Offline place search
+
+The standalone map includes the full outdoor snapshot, separate from the
+Wikidata summit catalog and live dots. Search works before **Load map**.
+It includes mountains and volcanoes, passes, lakes, reservoirs, glaciers,
+waterways and waterfalls. Try **Emmons Glacier**, **Lake Serene, WA** or
+**pass: Chinook**. Within a selected area or region a category alone works,
+including **lakes, WA**. Press Enter for a one-character query. Selecting
+a result still leaves loading imagery and requesting weather up to the user.
+
+The 2026-12-22 snapshot contains 2,214,572 places, 977,104 distinct alternate
+spellings and 6,712 validated Peakbagger links in 46,229,708 compressed bytes.
+The first name or category lookup starts a dedicated worker. It verifies each
+packaged file against the built-in length and SHA-256 before bounded inflation.
+The four tables expand to about 107 MB plus lookup offsets and decoded
+localities. Closing the panel releases the worker. The tab keeps the current
+results for navigation. A failed read leaves catalog and coordinate search
+available and never falls back to an online lookup.
+
+The [builder](../scripts/build-bundled-places.py) indexes every normalized
+word and unspaced position under a three-code-point prefix. Each list holds
+delta-coded row numbers. The worker picks the smallest candidate list,
+checks all words against one spelling, applies type, locality and bounds,
+and keeps up to 12 matches. Category-only searches filter compact columns
+directly. No continent filter or popular-key cutoff removes source records.
+
+### Refresh the worldwide snapshot
+
+Ordinary builds and tests use the checked-in files. Refreshes require Python
+3.14 or later and the sibling `places` builder (revision
+`4610ff6a0c0cd68f1608d13de52769b9074f58ee` for this snapshot). Its reader,
+coverage thresholds and Wikidata query define the supported data. Keep raw
+sources outside the extension. From the extension repository, set `DATA` to
+an empty scratch directory and `SNAPSHOT` to the GeoNames extract date in UTC.
+
+```sh
+for file in allCountries.zip alternateNamesV2.zip countryInfo.txt admin1CodesASCII.txt admin2Codes.txt
+do
+    curl -fsSL --remote-time "https://download.geonames.org/export/dump/$file" -o "$DATA/$file" || exit 1
+done
+curl -fsSL -G https://query.wikidata.org/sparql \
+    -H 'Accept: text/tab-separated-values' \
+    -H 'User-Agent: better-peakbagger-places-builder (https://github.com/better-peakbagger/places)' \
+    --data-urlencode query@../places/crosswalk.sparql -o "$DATA/crosswalk.tsv"
+PYTHONPATH=../places python3 scripts/build-bundled-places.py "$DATA" "$DATA/built" --date "$SNAPSHOT"
+```
+
+Check the source hashes, counts and byte totals in `dataset.json`. Replace
+all five files in `src/maps/places-data/bundled/` together, update the date
+in the acknowledgements and record the new sizes here. Run the bundled
+place tests against a fresh build, then the standalone map outdoor search
+cases and real extension checks. The corpus in
+`test/fixtures/place-search/worldwide.json` comes from the sibling builder's
+`acceptance/queries.json`.
