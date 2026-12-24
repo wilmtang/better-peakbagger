@@ -105,6 +105,12 @@ export function createLeafletOverlays({ win, map, onError, onActivity, bridgeWin
             if (records.get(canvas) === record && controllers.get(canvas) === controller && !record.loaded) {
                 // Leaflet's ready callback restarts its tile fade. A canvas
                 // already on screen only needs its pixels replaced, once.
+                // Decide once per canvas. A live :only-child style would
+                // expose Leaflet's unfinished fade as soon as a zoom adds
+                // another level, dimming the pixels already on screen.
+                if (id === 'slope' && canvas.parentElement?.matches('.leaflet-tile-container:only-child')) {
+                    canvas.classList.add('bpb-slope-ready');
+                }
                 record.loaded = true; done(null, canvas);
             }
         }, (error: unknown) => {

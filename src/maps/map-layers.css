@@ -1,5 +1,12 @@
 /* Copyright (C) 2026 wilmtang <wilm.tang@outlook.com>
  * SPDX-License-Identifier: AGPL-3.0-or-later */
+/* Leaflet fades each new tile from zero for 200 ms after it loads.
+   Show finished slope tiles at the grid's selected opacity. Leave
+   transitions between retained zoom levels under Leaflet's control. */
+.leaflet-bpb-overlay-slope-pane canvas.bpb-slope-ready.leaflet-tile-loaded {
+    opacity: 1 !important;
+}
+
 .bpb-map-layers {
     /* Match the shared BPB panel palette without applying its page-wide rules
        to Peakbagger or the map. The theme contrast test pins this relationship. */

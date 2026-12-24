@@ -550,6 +550,19 @@ When a pan changes the scene mosaic, native maps repaint their existing canvases
 and terrain reloads its existing raster source. Already painted imagery remains
 visible while replacement tiles load. Native tile refreshes do not restart
 Leaflet's fade animation; this also applies to slope and public-land retries.
+When only one zoom level is present, a newly loaded slope canvas appears
+immediately at the selected grid opacity and stays there through a zoom.
+Tiles loaded while two zoom levels overlap keep Leaflet's usual fade.
+This removes about 200 ms of fading after the USGS
+response arrives. The 256-pixel exports, classification and separate
+point readings are unchanged. MapLibre already uses zero raster fade.
+
+The slope loader honors a USGS 429 as soon as it reads the headers, even
+if a pan has retired that tile. Concurrent responses and incoming Full Screen
+state can extend the wait. A shorter deadline cannot erase a longer one.
+The wait covers active and queued slope tiles and automatic retries.
+Other overlays keep their independent service limits.
+
 The compositor limits work to four concurrent tiles, a 128-entry waiting queue,
 eight scenes per capture, 4 MiB per encoded image, 1024-pixel decoded dimensions
 and 15-second transport/body/decode deadlines. Decoded bitmaps are closed after

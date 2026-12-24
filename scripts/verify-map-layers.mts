@@ -33,6 +33,7 @@ declare global {
         __membershipLink: HTMLElement; __membershipRequest: string; __membershipStations: { id: string }[];
         __panBasemap: unknown; __panFades: unknown[]; __panLayers: { layer: LeafletLayer; tile: HTMLElement }[]; __panObserver: MutationObserver;
         __panRoute: Element; __panStationMarkers: HTMLElement[]; __slopeGoodTiles: (HTMLCanvasElement & HTMLImageElement)[];
+        __slopeOpacity: number[]; __slopeObserver: MutationObserver;
         __snotelRevealMoves: number; __stationPanSettled: boolean; __bcSetup: { requests: number; notified: number; finish?: (granted: boolean) => void; closed?: boolean };
         scrollFrames: { scrollY: number; x: number; y: number; [edge: string]: number }[]; traceScroll: boolean;
     }
@@ -552,9 +553,27 @@ try {
     await page.goto(`${origin}/Peak.aspx?pid=2296&layersFixture=1`);
     await page.getByRole('button', { name: /^Overlays/ }).click();
     const slopeMap = page.frames().find(frame => frame.url().includes('MasterMap.aspx'))!;
+    // Check the stylesheet in the real embedded document as soon as
+    // Leaflet marks the loaded canvas, before its next animation tick.
+    await slopeMap.evaluate(() => {
+        window.__slopeOpacity = [];
+        window.__slopeObserver = new MutationObserver(records => {
+            for (const {target} of records) {
+                if (target instanceof HTMLCanvasElement && target.classList.contains('leaflet-tile-loaded')) {
+                    window.__slopeOpacity.push(Number(getComputedStyle(target).opacity));
+                }
+            }
+        });
+        window.__slopeObserver.observe(document.getElementById('map')!,{subtree:true,attributes:true,attributeFilter:['class']});
+    });
     slopeMode = 'recover'; slopeRequests.clear();
     await page.getByRole('checkbox', { name: 'Slope angle', exact: true }).check();
     await wait(() => document.querySelector<PageElement>('[data-layer="slope"] .bpb-layers-value')?.hidden === false, 'temporary slope failures recover automatically');
+    const readyOpacity = await slopeMap.evaluate(() => {
+        window.__slopeObserver.disconnect();
+        return window.__slopeOpacity;
+    });
+    assert.ok(readyOpacity.length && readyOpacity.every(value => value === 1), 'ready slope canvases still fade in the embedded map');
     assert.ok([...slopeRequests.values()].some(count => count === 2), 'real transient requests were retried');
     assert.ok([...slopeRequests.values()].every(count => count <= 2), 'slope recovery stays bounded');
     await page.getByRole('checkbox', { name: 'Slope angle', exact: true }).uncheck();

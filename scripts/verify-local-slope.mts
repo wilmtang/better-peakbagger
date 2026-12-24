@@ -22,13 +22,14 @@ import { slopePng } from '../test/helpers/slope-png.mts';
 import type * as Lab from '../test/helpers/slope-lab.ts';
 
 declare global { interface Window { slopeLab: typeof Lab; usgsReplay: typeof Replay; baseline: typeof Replay;
-    checkSlopePaint(cold:boolean, pitch?:boolean):Promise<void> } }
+    checkSlopePaint(cold:boolean, pitch?:boolean, reduced?:boolean):Promise<void> } }
 
 const [kind, mode, ...extra] = process.argv.slice(2);
-const paired = mode === '--usgs-pairs', usgs = paired || mode === '--usgs';
+const fade = mode === '--usgs-fade';
+const paired = fade || mode === '--usgs-pairs', usgs = paired || mode === '--usgs';
 assert.ok(['chrome', 'firefox'].includes(kind) && (usgs || ['--live', '--replay', '--views'].includes(mode))
     && (paired ? extra.length === 1 && /^[0-9a-f]{7,40}$/.test(extra[0]) : !extra.length),
-'Usage: node scripts/verify-local-slope.mts chrome|firefox --live|--replay|--views|--usgs|--usgs-pairs <baseline commit>');
+'Usage: node scripts/verify-local-slope.mts chrome|firefox --live|--replay|--views|--usgs|--usgs-pairs|--usgs-fade <baseline commit>');
 
 function ramp(size: number, rise: number) {
     const data = Buffer.alloc(size * size * 4);
@@ -70,7 +71,7 @@ try {
             // A mostly uniform field keeps the screenshot check independent
             // of engine sampling. Encode tile identity and all bands in a
             // small patch and exercise transparent pixels on all four edges.
-            const pixels = Buffer.alloc(256*256*4,Buffer.from(x * 2 ** (12-z) >= 678 ? [245,220,76,255] : [218,67,51,255]));
+            const pixels = Buffer.alloc(256*256*4,Buffer.from(z === 13 || x * 2 ** (12-z) >= 678 ? [245,220,76,255] : [218,67,51,255]));
             const colors = [0xf5dc4cff,0xf09730ff,0xda4333ff,0x97337eff,0x462d70ff,0];
             const code = z * 2 ** 30 + x * 2 ** 15 + y;
             for (let i=0;i<256;i++) {
@@ -178,12 +179,12 @@ try {
         assert.ok(renderer && !/swiftshader|software|llvmpipe/i.test(renderer), renderer);
         console.log({renderer});
         let cases = 0;
-        await page.exposeFunction('checkSlopePaint', async (cold: boolean, pitch = false) => {
+        await page.exposeFunction('checkSlopePaint', async (cold: boolean, pitch = false, reduced = false) => {
             // Independently read browser-composited pixels after each action.
             // Ignore controls and the two wrap columns of the sawtooth ramp.
             const image = decodePng(await page.screenshot({clip:{x:0,y:0,width:459,height:545}}));
             let matching = 0, total = 0;
-            const expected = cold ? [245,220,76] : [218,67,51];
+            const expected = reduced ? [219,132,117] : cold ? [245,220,76] : [218,67,51];
             for (let y = 4; y < 540; y++) for (let x = 4; x < 455; x++) {
                 if (x > 390 && y < 115 || y > 515) continue;
                 if (pitch && (Math.abs(x - 229) > 55 || Math.abs(y - 272) > 55)) continue;
@@ -195,6 +196,9 @@ try {
         });
         if (usgs) {
             await page.addScriptTag({content:Buffer.from(await js('usgs-replay','usgsReplay')).toString()});
+            const css = await readFile('dist/css/map-layers.css','utf8');
+            const originalCss = paired ? execFileSync('git',['show',extra[0] + ':src/maps/map-layers.css'],{encoding:'utf8'}) : '';
+            const stylesheet = await page.addStyleTag({content:css});
             if (paired) {
                 // Keep PNG compression off the first baseline's critical path.
                 for (let x=674;x<=676;x++) for (let y=1420;y<=1422;y++) fixtureTile(12,x,y);
@@ -208,17 +212,26 @@ try {
                     }}]});
                 await page.addScriptTag({content:baseline.outputFiles[0].text});
             }
+            const times = new Map<string, {center:number; ninety:number; complete:number}[]>();
             for (const engine of ['leaflet','maplibre'] as const) {
-                const scenarios: Replay.Scenario[] = paired ? ['retry'] : ['equal','mixed','retry','expired','competing'];
+                if (fade && engine !== 'leaflet') continue;
+                const scenarios: Replay.Scenario[] = fade ? ['equal','retry'] : paired ? ['retry'] : ['equal','mixed','retry','expired','competing'];
+                if (!paired && engine === 'leaflet') scenarios.unshift('rapid');
                 for (const scenario of scenarios) for (let i=0;i<(paired ? 10 : 1);i++) {
                     const variants = paired ? ['baseline','usgsReplay'] as const : ['usgsReplay'] as const;
                     for (const variant of i%2 ? [...variants].reverse() : variants) {
+                        await stylesheet.evaluate((node,text) => { node.textContent = text; },variant === 'baseline' ? originalCss : css);
                         expectedTiles.clear();
                         const before = served, initial = bytes;
                         const moves = scenario === 'mixed' || scenario === 'expired';
                         const data = await page.evaluate(config => window[config.variant].replay(config.engine,config.run,
                             config.scenario,config.martin,config.moves), {variant,engine,run:String(++cases),scenario,martin:scenario === 'expired',moves});
                         const {hashes,...metrics} = data;
+                        if (variant === 'usgsReplay' && engine === 'leaflet') {
+                            assert.ok(data.readyOpacity.length > 0);
+                            assert.ok(data.readyOpacity.every(value => value === 1),
+                                'A rendered slope tile is still fading at tileload: ' + data.readyOpacity.join(','));
+                        }
                         for (const [id,hash] of hashes) assert.equal(hash,expectedTiles.get(id),'Changed RGBA in tile ' + id);
                         if (scenario === 'retry' || scenario === 'equal') {
                             assert.equal(hashes.length,9);
@@ -233,12 +246,32 @@ try {
                             }
                         }
                         console.log(JSON.stringify({engine,scenario,variant,i,served:served-before,bytes:bytes-initial,...metrics}));
+                        if (fade) {
+                            const key = scenario + variant, samples = times.get(key) || [];
+                            samples.push(data.results[0]);
+                            times.set(key,samples);
+                        }
                         if (scenario === 'retry') assert.equal(served-before,13);
                         if (scenario === 'equal') assert.equal(served-before,9);
                     }
                 }
             }
-            assert.equal(cases,paired ? 40 : 10);
+            assert.equal(cases,paired ? 40 : 11);
+            if (fade) for (const scenario of ['equal','retry']) {
+                for (const metric of ['center','ninety','complete'] as const) {
+                    const summary = (variant:string) => {
+                        const values = times.get(scenario + variant)!.map(row => row[metric]).sort((a,b) => a-b);
+                        assert.equal(values.length,10);
+                        return {median:(values[4]+values[5])/2,worst:values[9]};
+                    };
+                    const before = summary('baseline'), after = summary('usgsReplay');
+                    console.log(JSON.stringify({scenario,metric,before,after}));
+                    if (metric === 'ninety') assert.ok(before.median - after.median >= Math.max(100,before.median*.2),
+                        'Slope time to 90% at full opacity missed the proposed improvement');
+                    for (const stat of ['median','worst'] as const) assert.ok(after[stat] <= before[stat]+Math.max(1000/60,before[stat]*.05),
+                        'Slope regression in ' + metric + ' ' + stat);
+                }
+            }
         } else {
             for (const engine of ['leaflet', 'maplibre'] as const) {
                 if (live && engine === 'maplibre') continue; // Limit live traffic.

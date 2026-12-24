@@ -8,14 +8,16 @@ import { createTerrainOverlays } from '../../src/terrain/terrain-overlays.ts';
 import type { OverlayTile } from '../../src/maps/map-overlay-providers.ts';
 
 export type Engine = 'leaflet' | 'maplibre';
-export type Scenario = 'retry' | 'equal' | 'mixed' | 'expired' | 'competing';
-type Grid = { options?: { pane?: string }; _tiles: Record<string, {
-    coords: OverlayTile; el: HTMLCanvasElement; active: boolean; current: boolean;
-}> };
+export type Scenario = 'retry' | 'equal' | 'mixed' | 'expired' | 'competing' | 'rapid';
+type Grid = {
+    on(type:'tileload',handler:(event:{tile:HTMLCanvasElement})=>void):void;
+    options?: { pane?: string };
+    _tiles: Record<string, {coords: OverlayTile; el: HTMLCanvasElement; current: boolean}>;
+};
 interface NativeMap extends LeafletOverlayMap {
     eachLayer(fn: (layer: Grid) => void): void;
     invalidateSize(): void;
-    setView(center: number[], zoom: number, options: {animate: false}): void;
+    setView(center: number[], zoom: number, options: {animate: boolean}): void;
     panBy(offset: number[], options: {duration: number; animate: true}): void;
     once(event: string, fn: () => void): void;
 }
@@ -31,6 +33,7 @@ export async function replay(engine: Engine, run: string, scenario: Scenario, ma
     const calls: {tile: string; start: number; headers?: number; status?: number}[] = [];
     const canvases = new Map<HTMLCanvasElement,string>();
     const protocolTiles: [string,ArrayBuffer][] = [];
+    const readyOpacity: number[] = [];
     let active = 0, peak = 0, encode = 0, decode = 0, aborted = 0;
     const native = (window as unknown as {mapsPlaceholder: NativeMap}).mapsPlaceholder;
     const leaflet = engine === 'leaflet', host = document.getElementById('map')!;
@@ -102,7 +105,10 @@ export async function replay(engine: Engine, run: string, scenario: Scenario, ma
             }});
             map.on('moveend',() => terrain?.refresh());
         }
-        for (const action of moves ? ['start','jump','return','drag','reverse','zoom','pitch'] : ['start']) {
+        const rapid = scenario === 'rapid';
+        const retained = new Set<HTMLCanvasElement>();
+        let overlappingFrames = 0;
+        for (const action of rapid ? ['start','zoom'] : moves ? ['start','jump','return','drag','reverse','zoom','pitch'] : ['start']) {
             if (action === 'pitch' && !map) continue;
             const shift = action === 'jump' || action === 'pitch' ? 6 : action === 'drag' ? 1 : 0;
             const longitude = lon + shift * 360 / 4096;
@@ -131,6 +137,11 @@ export async function replay(engine: Engine, run: string, scenario: Scenario, ma
                 if (scenario === 'competing') layers?.set('snow',state);
                 layers?.set('slope',state);
                 if (layers) native.eachLayer(layer => { if (layer.options?.pane === 'bpb-overlay-slope') grid = layer; });
+                grid?.on('tileload', ({tile}) => {
+                    const opacity = Number(getComputedStyle(tile).opacity);
+                    if (tile.parentElement?.matches('.leaflet-tile-container:only-child')) readyOpacity.push(opacity);
+                    else if (tile.style.opacity && opacity !== Number(tile.style.opacity)) failures.push('Overrode a zoom transition');
+                });
                 terrain?.update({revision:1,state:{slope:state,...(scenario === 'competing' ? {snow:state} : {})}});
             } else if (action === 'drag') {
                 if (map) await new Promise<void>(resolve => {
@@ -148,7 +159,7 @@ export async function replay(engine: Engine, run: string, scenario: Scenario, ma
                 }
                 map.jumpTo({center:[longitude,lat],zoom:z-1,pitch:action === 'pitch' ? 40 : 0});
             } else {
-                native.setView([lat,longitude],z,{animate:false});
+                native.setView([lat,longitude],z,{animate:rapid});
             }
             const end = now();
             let center = 0, ninety = 0, complete = 0;
@@ -157,7 +168,20 @@ export async function replay(engine: Engine, run: string, scenario: Scenario, ma
                 await frame();
                 const elapsed = now()-start, visible = new Set<string>();
                 if (grid) {
-                    for (const item of Object.values(grid._tiles)) if (item.current && item.active && item.el.isConnected) {
+                    if (rapid && action === 'zoom') {
+                        const old = [...retained].filter(tile => tile.isConnected && !tile.parentElement?.matches(':only-child'));
+                        if (old.some(tile => tile.style.opacity && Number(tile.style.opacity) < 1)) overlappingFrames++;
+                        for (const tile of old) {
+                            const opacity = getComputedStyle(tile).opacity;
+                            if (opacity !== '1') throw new Error('Ready slope canvas dimmed during zoom to ' + opacity);
+                        }
+                    }
+                    for (const item of Object.values(grid._tiles)) {
+                        if (!item.current || !item.el.isConnected || !item.el.classList.contains('leaflet-tile-loaded')) continue;
+                        // Leaflet's internal active bit waits for its fade timer
+                        // even when the browser already paints the final pixels.
+                        const style = getComputedStyle(item.el);
+                        if (style.visibility !== 'visible' || Number(style.opacity) !== 1) continue;
                         visible.add(key(item.coords)); canvases.set(item.el,key(item.coords));
                     }
                 } else if (map) {
@@ -177,11 +201,23 @@ export async function replay(engine: Engine, run: string, scenario: Scenario, ma
                     if (pixels >= 459*545-.01) complete = elapsed;
                 }
                 previous = visible;
+                if (rapid && action === 'start' && center) break;
             } while (!complete);
+            if (rapid && action === 'start') {
+                // Start zooming while Leaflet's inline fade is still running.
+                for (const canvas of canvases.keys()) if (Number(canvas.style.opacity) < 1) retained.add(canvas);
+                continue;
+            }
+            if (rapid && !overlappingFrames) throw new Error('No zoom overlap during the inline fade');
             if (action === 'reverse' && !aborted) throw new Error('Obsolete transfer survived reversal');
             results.push({action,center,ninety,complete,move:end-start,visible:[...previous],
                 requests:calls.slice(before).map(c => [c.tile, Math.round(c.start-start), c.status, c.headers && Math.round(c.headers-c.start)])});
-            await window.checkSlopePaint(shift === 6, action === 'pitch');
+            await window.checkSlopePaint(shift === 6 || action === 'zoom', action === 'pitch');
+        }
+        if (layers && scenario === 'equal') {
+            layers.set('slope',{enabled:true,opacity:60});
+            await frame();
+            await window.checkSlopePaint(false,false,true);
         }
         // Compare after timing to keep synchronous GPU readback out of the trace.
         for (const [id,bytes] of protocolTiles) {
@@ -200,7 +236,7 @@ export async function replay(engine: Engine, run: string, scenario: Scenario, ma
         if (!canvases.size || peak > 4) throw new Error('Invalid replay ' + JSON.stringify({peak,count:canvases.size}));
         const resources = performance.getEntriesByType('resource') as PerformanceResourceTiming[];
         const body = resources.filter(r => r.name.includes('/usgs/' + run + '/')).reduce((sum,r) => sum+r.responseEnd-r.responseStart,0);
-        return {results,encode,decode,body,peak,aborted,checked:canvases.size,hashes};
+        return {results,overlappingFrames,readyOpacity,encode,decode,body,peak,aborted,checked:canvases.size,hashes};
     } finally {
         layers?.dispose(); terrain?.dispose(); map?.remove(); container.remove();
         window.fetch = original; window.createImageBitmap = originalDecode; HTMLCanvasElement.prototype.toBlob = originalEncode;
