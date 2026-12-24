@@ -1,5 +1,9 @@
 # Active plans
 
+- [Serving exact USGS slope tiles from our map server](usgs-slope-server.md)
+  — proposed 18-tile pilot. Freshness, authorized delivery, measured
+  performance and a sustainable refresh budget remain unproven.
+
 - [Faster slope shading from elevation tiles](local-slope-shading.md)
   — local renderer tested. Both sources missed the terrain accuracy limits.
   USGS remains active pending a qualifying source.
