@@ -150,7 +150,7 @@ export function createTerrainOverlays({ map, maplibre, document: doc, post, incl
     });
     const retainOverlays = () => {
         for (const id of ['slope', 'land', 'snow', 'sentinel']) if (snapshot?.state[id].enabled && map.coveringTiles) tiles.retain(id,
-            map.coveringTiles({ tileSize: 256, minzoom: OVERLAY_MIN_ZOOM, maxzoom: id === 'sentinel' ? 14 : id === 'snow' ? SNOW_DEPTH_MAX_ZOOM : 15 }).map(tile => tile.canonical));
+            map.coveringTiles({ tileSize: 256, roundZoom: id === 'slope', minzoom: OVERLAY_MIN_ZOOM, maxzoom: id === 'sentinel' ? 14 : id === 'snow' ? SNOW_DEPTH_MAX_ZOOM : 15 }).map(tile => tile.canonical));
     };
     return {
         async customTask(data: { requestId: string; mapId: string; action: string; id: string; sourceRevision: number }) {
@@ -192,6 +192,7 @@ export function createTerrainOverlays({ map, maplibre, document: doc, post, incl
             if (next.state.wildfire.enabled && Object.keys(wildfireStatus).length) post('layerStatus', { id: 'wildfire', revision: next.revision, ...wildfireStatus });
             tiles.landCooldowns(next.landCooldowns);
             tiles.cooldown('snow', next.cooldowns.snow);
+            tiles.cooldown('slope', next.cooldowns.slope);
             if (tiles.setLandTypes(next.landTypes)) { landRevision++; remove('land'); rasterStatus.land = {}; }
             for (const id of ['land', 'snow', 'slope']) if (!next.state[id].enabled || next.state[id].opacity === 0) rasterStatus[id] = {};
             sentinel.cooldown(next.cooldowns.sentinel);
@@ -217,7 +218,8 @@ export function createTerrainOverlays({ map, maplibre, document: doc, post, incl
             if (action === 'retry' && snapshot?.state[id]?.enabled && !(id === 'land' && !snapshot.landTypes.length) && snapshot.cooldowns[id] <= Date.now()) {
                 if (id === 'sentinel') sentinel.retry(); else if (tiles.retry(id)) {
                     reportRaster(id, { pending: true, error: false, permission: false, retry: true, message: loadingMessage(id) });
-                    const source = map.getSource<RasterTileSource>(layers.get(id)!);
+                    const mounted = layers.get(id);
+                    const source = mounted ? map.getSource<RasterTileSource>(mounted) : undefined;
                     if (source?.setTiles) source.setTiles([`${protocol}://${id}/${id === 'land' ? landRevision : 0}/{z}/{x}/{y}`]);
                     else { remove(id); paint(); }
                 }

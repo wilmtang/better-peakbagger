@@ -373,3 +373,23 @@ test('a regional basemap that replaces the map rebinds overlays to the new map a
         assert.deepEqual([...new Set(env.rasterPaints.slice(painted).map(([id]) => id))], ['slope'], 'the chosen overlay returns on the standard map');
     } finally { env.close(); }
 });
+
+test('a late full-screen slope deadline blocks the mounted grid without replacing local choices', async () => {
+    const env = setup(), retryAt = Date.now()+120000;
+    try {
+        env.win.document.querySelector('[data-layer="slope"] input')!.click();
+        const layer = env.rasterLayers.find(item => item.id === 'slope')!;
+        const before = env.messages.filter(item => item.type === 'handoffState').at(-1)!.snapshot;
+        for (const deadline of [retryAt, retryAt-10000]) {
+            env.send({type:'handoff',snapshot:{revision:1,state:{slope:{enabled:false,opacity:10}},cooldowns:{slope:deadline}}});
+        }
+        const after = env.messages.filter(item => item.type === 'handoffState').at(-1)!.snapshot;
+        assert.equal(after.cooldowns.slope,retryAt);
+        assert.deepEqual(after.state.slope,before.state.slope);
+        assert.equal(after.state.slope.enabled,true);
+        await new Promise<void>((resolve,reject) => layer.createTile({z:12,x:675,y:1421},(error?: {retryAt?:number}) => {
+            if (error?.retryAt === retryAt) resolve();
+            else reject(new Error('Mounted slope layer ignored deadline'));
+        }));
+    } finally { env.close(); }
+});

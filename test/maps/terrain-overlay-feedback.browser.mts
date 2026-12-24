@@ -113,6 +113,14 @@ for (const id of ['slope', 'land', 'snow']) test(`terrain ${id} retry publishes 
         assert.equal(latest()!.pending, false); assert.equal(latest()!.error, false); assert.equal(latest()!.retry, false);
         const count = posts.length; owner.tileError([...sources.keys()][0], new DOMException('Cancelled.', 'AbortError') as Error);
         assert.equal(posts.length, count, 'cancelled renderer work is not a user-visible failure');
+        if (id === 'slope') {
+            const deadline = Date.now()+120000;
+            owner.update({revision:3,state:{slope:{enabled:true,opacity:50}},cooldowns:{slope:deadline}});
+            const blocked = assert.rejects(draw(),{retryAt:deadline});
+            await tick();
+            assert.equal(held.length,0,'a mounted terrain source respects an incoming deadline');
+            await blocked;
+        }
     } finally { owner.dispose(); }
 });
 test('terrain feedback preserves a provider cooldown through first load, opacity changes and resume', () => {
@@ -150,5 +158,25 @@ test('terrain filter changes invalidate old tile identities while opacity and me
         assert.equal(sources.get(land[0]), land[1], 'pan, opacity and disclosure snapshots never remove painted tiles');
         owner.update({ ...value, revision: 4, landTypes: [] });
         assert.equal([...sources.keys()].some(id => id.includes('land')), false, 'empty selection immediately removes old land pixels');
+    } finally { owner.dispose(); }
+});
+
+test('terrain retries an initially blocked slope source after expiry and retains rounded raster zoom', t => {
+    let now = Date.now(), sources = 0, rounded = false;
+    t.mock.method(Date, 'now', () => now);
+    const map = {
+        getLayersOrder: () => [], getLayer() {}, getSource(id:string) { assert.ok(id); },
+        addSource() { sources++; }, addLayer() {}, setPaintProperty() {},
+        coveringTiles(options:{roundZoom?: boolean}) { rounded = options.roundZoom === true; return []; },
+    };
+    const owner = createOverlays({map,document:{},maplibre:{addProtocol() {},removeProtocol() {}},post() {}});
+    try {
+        owner.update({revision:1,state:{slope:{enabled:true,opacity:60}},cooldowns:{slope:now+120000}});
+        owner.action({id:'slope',action:'retry'});
+        assert.equal(sources,0);
+        now += 120001;
+        owner.action({id:'slope',action:'retry'});
+        assert.equal(sources,1);
+        assert.equal(rounded,true);
     } finally { owner.dispose(); }
 });

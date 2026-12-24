@@ -478,9 +478,17 @@ export function installMapLayers(win = window as MapOwnerWindow, { fixedMap = nu
                 }
                 paint(); return;
             }
-            if (data.type === 'handoff' && !touched) {
+            if (data.type === 'handoff') {
                 const next = readLayerSnapshot(data.snapshot);
-                if (next) {
+                if (next && touched) {
+                    // Keep local choices, but a late Full Screen handoff can
+                    // still carry a longer provider deadline for a mounted grid.
+                    if (next.cooldowns.slope > (statuses.slope.retryAt || 0)) {
+                        statuses.slope = { ...statuses.slope, retryAt: next.cooldowns.slope, pending: false,
+                            error: true, retry: true, message: 'Map service is busy. Try again later.' };
+                        apply('slope');
+                    }
+                } else if (next) {
                     statuses.land.providerCooldowns = mergeLandCooldowns(statuses.land.providerCooldowns, next.landCooldowns);
                     custom?.adopt(next.custom); Object.assign(state, next.state); capture = next.capture; landTypes = next.landTypes;
                     for (const id of Schema.MAP_OVERLAY_IDS) if (next.cooldowns[id] > Date.now()) statuses[id] = { ...statuses[id], retryAt: Math.max(statuses[id].retryAt || 0, next.cooldowns[id]), error: true, retry: true, message: 'Map service is busy. Try again later.' };

@@ -161,7 +161,7 @@ export function createLeafletOverlays({ win, map, onError, onActivity, bridgeWin
             }
             if (id === 'snotel') return;
             states.set(id, { ...state });
-            if (id === 'snow') tiles.cooldown(id, state.retryAt);
+            if (id === 'snow' || id === 'slope') tiles.cooldown(id, state.retryAt);
             if (id === 'land') {
                 tiles.landCooldowns(state.providerCooldowns);
                 // An explicit filter change must remove deselected pixels,

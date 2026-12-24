@@ -215,3 +215,18 @@ test('control supplies document-local context; menu cancels stale rows and inval
         menu.show(point, target); assert.equal(node.querySelectorAll('.bpb-map-location-layer').length, 0);
     } finally { menu.dispose(); control.dispose(); win.close(); }
 });
+
+test('slope identify respects both tile and point deadlines and still returns zero', async () => {
+    let calls = 0;
+    const layer = new SlopeLayer(async () => ++calls === 1 ? json({value:0})
+        : new Response('',{status:429,headers:{'retry-after':'120'}}));
+    const c = context();
+    c.statuses.slope = {retryAt:Date.now()+120000};
+    await assert.rejects(layer.rightClick(point,c,signal()),ServiceBusyError);
+    assert.equal(calls,0);
+    c.statuses.slope.retryAt = Date.now()-1;
+    assert.equal((await layer.rightClick(point,c,signal())).value,'≈ 0.0°');
+    await assert.rejects(layer.rightClick(point,c,signal()),ServiceBusyError);
+    await assert.rejects(layer.rightClick(point,c,signal()),ServiceBusyError);
+    assert.equal(calls,2);
+});

@@ -238,3 +238,97 @@ test('changing land types cancels stale pixels and empty selection contacts no p
         assert.equal(held.length, 1); assert.equal(published, 2, 'empty selection commits a clear tile without a request');
     } finally { tiles.dispose(); }
 });
+
+for (const change of ['retain','forget','replace']) test(`a USGS cooldown survives ${change} without attaching the old failure to a new tile`, async t => {
+    mockBitmap(t);
+    let now = Date.now();
+    t.mock.method(Date,'now',() => now);
+    const deadlines: number[] = [], held = deferred<Response>();
+    let requests = 0;
+    const tiles = createOverlayTiles({document, onError: (_id,error) => deadlines.push(error.retryAt!),
+        fetchImpl: async () => ++requests === 1 ? held.promise : new Response('ok',{headers:{'content-type':'image/png'}})});
+    const stale = {z:12,x:675,y:1421}, current = {...stale,x:676};
+    const draw = (id = 'slope', tile = current) => tiles.draw(id,tile,tiles.canvas());
+    try {
+        const first = draw('slope',stale); await tick();
+        if (change === 'replace') await draw('slope',stale);
+        else if (change === 'forget') tiles.forget('slope',stale);
+        else tiles.retain('slope',[current]);
+        held.resolve(new Response('',{status:429,headers:{'retry-after':'120'}}));
+        await assert.rejects(first,rateLimited);
+        const before = requests;
+        await assert.rejects(draw(),rateLimited);
+        assert.equal(requests,before);
+        assert.deepEqual(deadlines,[now+120000]);
+        assert.equal(tiles.failed('slope',stale),false);
+        assert.equal(tiles.retry('slope'),false);
+        await draw('snow'); assert.equal(requests,before+1);
+        now += 120001;
+        assert.equal(tiles.retry('slope'),true);
+        await draw(); assert.equal(requests,before+2);
+    } finally { tiles.dispose(); }
+});
+
+test('simultaneous slope 429s keep the longest deadline and stop the queued fifth request', async t => {
+    const now = Date.now(), held: ResponseRelease[] = [], deadlines: number[] = [];
+    t.mock.method(Date,'now',() => now);
+    const tiles = createOverlayTiles({document,onError: (_id,error) => deadlines.push(error.retryAt!),
+        fetchImpl: () => new Promise(resolve => held.push(resolve))});
+    const draw = (x:number) => tiles.draw('slope',{z:12,x,y:1421},tiles.canvas());
+    try {
+        const results = Promise.allSettled([673,674,675,676,677].map(draw));
+        await tick();
+        for (const [index,resolve] of held.entries()) resolve(new Response('',{status:429,
+            headers:{'retry-after':['10','120','600','5'][index]}}));
+        await results;
+        assert.equal(held.length,4);
+        tiles.cooldown('slope',now+1000);
+        await assert.rejects(draw(678),{retryAt:now+600000});
+        assert.equal(deadlines.at(-1),now+600000);
+        assert.equal(held.length,4);
+    } finally { tiles.dispose(); }
+});
+
+test('disposal silences late slope limits', async () => {
+    const held = deferred<Response>(), errors: string[] = [];
+    const tiles = createOverlayTiles({document,fetchImpl: () => held.promise,onError: id => errors.push(id)});
+    const first = tiles.draw('slope',{z:12,x:675,y:1421},tiles.canvas());
+    await tick(); tiles.dispose();
+    held.resolve(new Response('',{status:429}));
+    await assert.rejects(first);
+    assert.deepEqual(errors,[]);
+});
+
+test('a sibling releasing its permit cannot dispatch more slope work after 429 headers', async () => {
+    const held: ResponseRelease[] = [];
+    const tiles = createOverlayTiles({document,fetchImpl: () => new Promise(resolve => held.push(resolve))});
+    const results = Promise.allSettled([673,674,675,676,677].map(x => tiles.draw('slope',{z:12,x,y:1421},tiles.canvas())));
+    try {
+        await tick();
+        held[0](new Response('',{status:404}));
+        // The first failure is already unwinding through retryTransient
+        // when the second request sees the provider's stop instruction.
+        await Promise.resolve();
+        held[1](new Response('',{status:429}));
+        await tick();
+        assert.equal(held.length,4,'an observed 429 prevents dispatch from a concurrently released slot');
+    } finally {
+        tiles.dispose();
+        for (const resolve of held.slice(2)) resolve(new Response('',{status:404}));
+        await results;
+    }
+});
+
+test('a transferred slope cooldown cancels backoff before a second attempt', async t => {
+    t.mock.timers.enable({apis:['setTimeout']});
+    let requests = 0;
+    const tiles = createOverlayTiles({document,fetchImpl: async () => { requests++; return new Response('',{status:503}); }});
+    try {
+        const work = tiles.draw('slope',{z:12,x:675,y:1421},tiles.canvas());
+        await tick();
+        tiles.cooldown('slope',Date.now()+120000);
+        t.mock.timers.tick(350);
+        await assert.rejects(work,{name:'AbortError'});
+        assert.equal(requests,1);
+    } finally { tiles.dispose(); }
+});

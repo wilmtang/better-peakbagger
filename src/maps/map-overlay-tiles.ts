@@ -148,7 +148,9 @@ export function createOverlayTiles({ document: doc, fetchImpl = globalThis.fetch
         const signature = JSON.stringify(state); if (signature === batch.signature) return;
         batch.signature = signature; onActivity(id, state);
     };
-    const abortFlights = (id?: string) => { for (const flight of flights) if (!id || flight.id === id) flight.controller.abort(); };
+    const abortFlights = (id?: string, except?: AbortSignal) => {
+        for (const flight of flights) if ((!id || flight.id === id) && flight.controller.signal !== except) flight.controller.abort();
+    };
     const cancel = (id?: string) => {
         for (const key of [...activity.keys()]) if (!id || key === id) {
             activity.delete(key); if (!disposed) onActivity(key, { pending: false, error: false, complete: false });
@@ -164,7 +166,20 @@ export function createOverlayTiles({ document: doc, fetchImpl = globalThis.fetch
             response = await deadline.run(bcCoordinates && fetchBCTile
                 ? fetchBCTile(bcCoordinates, { signal: deadline.signal ?? signal, landTypes: selected })
                 : fetchImpl(url, { signal: deadline.signal, credentials: 'omit', redirect: 'error', referrerPolicy: 'no-referrer', ...(id === 'snow' ? { cache: 'no-cache' } : {}) }));
-            if (response.status === 429) throw rateLimitError('Map service', response);
+            if (response.status === 429) {
+                const error = rateLimitError('Map service', response);
+                // Block at header receipt. A sibling may release a permit
+                // before retryTransient propagates this error to draw().
+                // Even a pruned tile can extend the provider's deadline.
+                if (id === 'slope' && !disposed) {
+                    const previous = blocked.get(id)?.retryAt || 0;
+                    const limit = retainLimit(id, error);
+                    abortFlights(id, signal);
+                    if (limit.retryAt! > previous) onError(id, limit);
+                    throw limit;
+                }
+                throw error;
+            }
             if (!response.ok || !response.headers.get('content-type')?.startsWith('image/')) throw Object.assign(new Error('Map tiles unavailable.'),
                 { status: response.status, transient: temporaryHttpStatus(response.status) });
             if (Number(response.headers.get('content-length')) > 4 * 1024 * 1024) throw new Error('Map tile too large.');
@@ -297,11 +312,13 @@ export function createOverlayTiles({ document: doc, fetchImpl = globalThis.fetch
                 return canvas;
             } catch (error) {
                 let err = error as OverlayTileError;
-                if (!controller.signal.aborted && err?.name !== 'AbortError' && (!batch.outcomes || batch.outcomes.get(key) === outcome)) {
+                if (!controller.signal.aborted && err?.name !== 'AbortError' && batch.outcomes.get(key) === outcome) {
                     outcome.state = 'failed';
                     outcome.failures = err?.tileFailures || [err];
-                    if (id !== 'land' && err?.code === 'rate-limit') { err = retainLimit(id, err); abortFlights(id); }
-                    onError(id, err);
+                    if (id !== 'slope' || err?.code !== 'rate-limit') {
+                        if (id !== 'land' && err?.code === 'rate-limit') { err = retainLimit(id, err); abortFlights(id); }
+                        onError(id, err);
+                    }
                 }
                 throw err;
             } finally {
