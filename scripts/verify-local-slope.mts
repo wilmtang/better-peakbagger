@@ -16,6 +16,7 @@ import { closeServer, createResourceStack, listenServer } from './resource-stack
 import { createFixtureCertificate } from './browser-verification-fixtures.mts';
 import { createVerificationRoot, launchVerificationChrome, launchVerificationFirefox, PEAKBAGGER_HOST_RULE } from './verification-launch.mts';
 import { snowMapDocument, snowMapDem } from './verify-snow-map-fixture.mts';
+import { checkTrace, observeSlope, replayDelay, slopeTargets, traceBundle } from './usgs-trace.mts';
 import { decodePng } from './browser-verification-png.mts';
 import { referenceGrid } from '../test/helpers/slope-reference.mts';
 import { slopePng } from '../test/helpers/slope-png.mts';
@@ -26,10 +27,11 @@ declare global { interface Window { slopeLab: typeof Lab; usgsReplay: typeof Rep
 
 const [kind, mode, ...extra] = process.argv.slice(2);
 const fade = mode === '--usgs-fade';
+const tracing = mode === '--usgs-live' || mode === '--usgs-trace';
 const paired = fade || mode === '--usgs-pairs', usgs = paired || mode === '--usgs';
-assert.ok(['chrome', 'firefox'].includes(kind) && (usgs || ['--live', '--replay', '--views'].includes(mode))
+assert.ok(['chrome', 'firefox'].includes(kind) && (tracing || usgs || ['--live', '--replay', '--views'].includes(mode))
     && (paired ? extra.length === 1 && /^[0-9a-f]{7,40}$/.test(extra[0]) : !extra.length),
-'Usage: node scripts/verify-local-slope.mts chrome|firefox --live|--replay|--views|--usgs|--usgs-pairs|--usgs-fade <baseline commit>');
+'Usage: node scripts/verify-local-slope.mts chrome|firefox --live|--replay|--views|--usgs-live|--usgs-trace|--usgs|--usgs-pairs|--usgs-fade <baseline commit>');
 
 function ramp(size: number, rise: number) {
     const data = Buffer.alloc(size * size * 4);
@@ -102,12 +104,21 @@ try {
             attempts.set(url,attempt);
             if (request.headers.cookie || request.headers.referer) errors.push('Unexpected credentials or referrer');
             const central = x === 675 && y === 1420 || x >= 674 && x <= 676 && y === 1421;
+            served++;
+            // Keep siblings pending until the loader aborts them on the 429.
+            if (scenario === 'limited' && !central) errors.push('Dispatched past the rate limit');
+            if (scenario === 'limited' && (x !== 675 || y !== 1421)) return;
+            if (scenario === 'limited' || scenario === 'missing' && x === 676 && y === 1422) {
+                response.writeHead(scenario === 'limited' ? 429 : 404, {'cache-control':'no-store','retry-after':'60'});
+                response.end();
+                return;
+            }
             const transient = scenario === 'retry' && central && attempt === 1;
-            const delay = scenario === 'retry' ? central ? 20 : 155
+            const delay = scenario === 'trace' ? replayDelay(x,y) : scenario === 'retry' ? central ? 20 : 155
                 : scenario === 'mixed' && (x + y)%3 === 0 ? 230 : 55;
             const body = transient ? Buffer.alloc(0) : target.hostname === 'elevation.nationalmap.gov'
                 ? fixtureTile(Math.log2(n),x,y) : patterns[0].usgs;
-            served++; bytes += body.length;
+            bytes += body.length;
             setTimeout(() => {
                 response.writeHead(transient ? 503 : 200, {'content-type':'image/png',
                     'cache-control':transient || scenario === 'expired' ? 'no-cache' : 'public, max-age=600'});
@@ -194,7 +205,49 @@ try {
             }
             assert.ok(matching / total > .95, 'Incomplete painted slope coverage ' + matching / total);
         });
-        if (usgs) {
+        if (tracing) {
+            const targets = slopeTargets(), bundle = await traceBundle();
+            const css = await readFile('dist/css/map-layers.css','utf8');
+            const surfaces = mode === '--usgs-live' ? ['live'] : ['native','embedded','new-tab','maplibre','limited','missing'];
+            for (const surface of surfaces) {
+                const trace:Replay.Trace = {targets,source:surface === 'live' || surface === 'limited' || surface === 'missing' ? surface : 'trace'};
+                const engine = surface === 'maplibre' ? 'maplibre' : 'leaflet';
+                const owner = surface === 'new-tab' ? await context.newPage() : page;
+                if (owner !== page) await owner.goto(page.url());
+                if (surface === 'embedded') await owner.evaluate(() => {
+                    const frame = document.createElement('iframe');
+                    frame.name = 'native'; frame.width = '459'; frame.height = '545';
+                    frame.style.cssText = 'position:absolute;inset:0;z-index:2000';
+                    frame.src = location.href; document.body.append(frame);
+                });
+                const target = surface === 'embedded' ? await (await owner.locator('iframe[name=native]').elementHandle()).contentFrame() : owner;
+                assert.ok(target);
+                await target.waitForFunction(() => !!window.mapsPlaceholder);
+                await target.addScriptTag({content:bundle});
+                await target.addStyleTag({content:css});
+                const finish = kind === 'chrome' ? await observeSlope(owner,trace) : undefined;
+                const before = served, initial = bytes;
+                const data = await target.evaluate(config => window.usgsReplay.replay(config.engine,'shared','mixed',false,true,config.trace),
+                    {engine,trace} as const);
+                const transfers = await finish?.();
+                console.log(JSON.stringify({utc:new Date(),surface,engine,fixtureRequests:served-before,fixtureBytes:bytes-initial,
+                    transfers:transfers ?? 'unknown',...data}));
+                if (surface === 'live') assert.ok(!transfers?.some(row=>row.wire === 429),'USGS rate limit');
+                checkTrace(data,trace);
+                if (trace.source === 'trace') {
+                    assert.equal(served-before,surface === 'native' ? 18 : 0,'Unexpected fixture cache misses on ' + surface);
+                    for (const [id,hash] of data.hashes) assert.equal(hash,expectedTiles.get(id),'Changed pixels for ' + id);
+                }
+                if (transfers && !data.failures.length) {
+                    assert.deepEqual(transfers.map(row=>row.tile).sort(),
+                        data.results.flatMap(result=>result.attempts!.map(call=>call.tile)).sort());
+                }
+                if (surface === 'embedded') await owner.locator('iframe').evaluate(frame => frame.remove());
+                if (owner !== page) await owner.close();
+                cases++;
+            }
+            assert.equal(cases,mode === '--usgs-live' ? 1 : 6);
+        } else if (usgs) {
             await page.addScriptTag({content:Buffer.from(await js('usgs-replay','usgsReplay')).toString()});
             const css = await readFile('dist/css/map-layers.css','utf8');
             const originalCss = paired ? execFileSync('git',['show',extra[0] + ':src/maps/map-layers.css'],{encoding:'utf8'}) : '';

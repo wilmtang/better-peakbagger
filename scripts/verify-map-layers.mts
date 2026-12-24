@@ -14,6 +14,7 @@ import { createResourceStack } from './resource-stack.mts';
 import { createVerificationRoot, launchVerificationChrome, PEAKBAGGER_HOST_RULE } from './verification-launch.mts';
 
 import { snotelStations, snotelFixture } from '../test/helpers/snotel-fixture.mts';
+import { overlayTileUrl } from '../src/maps/map-overlay-providers.ts';
 // Page-world shapes: Leaflet internals and what the fixtures leave on the page.
 type PageElement = HTMLElement & HTMLInputElement & HTMLSelectElement;
 interface LeafletTile { el: HTMLCanvasElement & HTMLImageElement; loaded?: unknown; active?: unknown; current?: unknown }
@@ -158,9 +159,20 @@ try {
         }
     });
     let slopeMode = 'ready', missingSlopeUrl: string | null = null; const slopeRequests = new Map(), heldSlope: (() => void)[] = [];
+    // Routing disables HTTP caching here. Check exact URL identity through
+    // the installed handoff, leaving cache-hit counts to --usgs-trace.
+    const exportsByPage = new WeakMap<typeof page,Set<string>>();
+    let sharedSlopeUrls = 0;
     resources.defer('held slope tiles', () => { slopeMode = 'ready'; heldSlope.splice(0).forEach(resolve => resolve()); });
     await context.route('https://elevation.nationalmap.gov/**', async route => {
         const url = route.request().url(), count = (slopeRequests.get(url) || 0) + 1; slopeRequests.set(url, count);
+        const owner = route.request().frame().page();
+        if (!exportsByPage.has(owner)) exportsByPage.set(owner,new Set());
+        exportsByPage.get(owner)!.add(url);
+        const [west,,east,north] = new URL(url).searchParams.get('bbox')!.split(',').map(Number);
+        const n = Math.round(40075016.68557849 / (east-west));
+        const x = Math.round((.5+west/40075016.68557849)*n), y = Math.round((.5-north/40075016.68557849)*n);
+        if (url !== overlayTileUrl('slope',{z:Math.log2(n),x,y})) errors.push('Noncanonical slope export');
         if (slopeMode === 'partial' || slopeMode === 'network-recover') missingSlopeUrl ??= url;
         if (slopeMode === 'network-recover' && url === missingSlopeUrl && count === 1) return route.abort('failed');
         if (slopeMode === 'hold' && url === missingSlopeUrl) await new Promise(resolve => heldSlope.push(resolve as () => void));
@@ -246,6 +258,7 @@ try {
     await context.route(`${origin}/map/BigMap.aspx?t=OTHER&handoff=1`, route => route.fulfill({contentType:'text/html',body:'<!doctype html><iframe id="if" style="width:100%;height:500px" src="/map/MasterMap.aspx?t=P"></iframe>'}));
     const cases = [];
     for (const pathname of ['/map/MasterMap.aspx?t=P', '/Peak.aspx?pid=2296&layersFixture=1', '/climber/ascent.aspx?aid=1&layersFixture=1', '/map/BigMap.aspx?t=OTHER&layersFixture=1']) {
+        exportsByPage.delete(page);
         if (pathname.includes('layersFixture')) await context.route(`${origin}${pathname}`, route => route.fulfill({ contentType: 'text/html', body: '<!doctype html><style>body{margin:16px;font:14px system-ui}iframe{width:100%;height:360px;border:0}</style><h1>Native map fixture</h1><iframe id="if" src="/map/MasterMap.aspx?t=P"></iframe><h2>Following native content</h2><a id="fullscreen" target="_blank" href="/map/BigMap.aspx?t=OTHER&amp;handoff=1">Full Screen</a>' }));
         await page.goto(origin + pathname);
         await wait(() => document.querySelector<PageElement>('.bpb-layers-trigger') && !document.querySelector<PageElement>('.bpb-map-layers')!.hidden, 'real extension Overlays control');
@@ -453,6 +466,9 @@ try {
             await page.getByRole('button',{name:/^Overlays/}).click();
             const [destination]=await Promise.all([context.waitForEvent('page'),page.locator('#fullscreen').click()]);await destination.waitForLoadState();
             await destination.waitForFunction(()=>document.querySelector<PageElement>('[data-layer="slope"] input')?.checked===true);
+            await destination.waitForFunction(()=>document.querySelector<PageElement>('[data-layer="slope"] .bpb-layers-value')?.hidden===false);
+            sharedSlopeUrls = [...exportsByPage.get(destination) ?? []].filter(url=>exportsByPage.get(page)?.has(url)).length;
+            assert.ok(sharedSlopeUrls,'Embedded and Full Screen must share exact slope export URLs');
             assert.equal(await destination.locator('.bpb-layers-panel').isVisible(),false,'full-screen handoff starts compact');
             assert.equal(await destination.locator('[data-layer="sentinel"] input').isChecked(),true);
             await destination.locator('.bpb-layers-trigger').click();await destination.locator('[data-layer="sentinel"] button').click();
@@ -918,7 +934,7 @@ try {
     cases.push('BC Allow pending/denial/retry without layout shift (native prompt stubbed)', 'BC/Alberta native ownership and opacity on all four surfaces', 'Alberta holes/private/unsupported coverage stay clear', 'BC embedded worker sender and Alberta polygons in hardware 3D');
     cases.push('0/50/100 percent mosaic and BLM/USFS pixels with negative control','one-use Full Screen state and pinned pass','3D capture choices, independent base, suspend/resume','off while parked prevents catalog replay', 'BLM/USFS legend, guidance and native/terrain alpha');
     assert.deepEqual(errors, []);
-    summary = {browser:'chromium', version:context.browser()!.version(), hidden:true, leaflet:'1.9.4', cases, viewports:[[1000,700]], renderer, tileRequests, profile:temporaryRoot};
+    summary = {browser:'chromium', version:context.browser()!.version(), hidden:true, leaflet:'1.9.4', cases, viewports:[[1000,700]], renderer, tileRequests, sharedSlopeUrls, profile:temporaryRoot};
 } catch (error) { primaryError = error; }
 await resources.dispose(primaryError as null);
 console.log(JSON.stringify({...(summary as object), teardown:'passed'}));

@@ -706,6 +706,41 @@ case selections and zero executed cases fail. The
 [SNOTEL camera audit ledger](https://github.com/wilmtang/better-peakbagger/blob/9bcb42a3e0572218f7fe244eeaacf6197fab54f1/docs/archive/snotel-map-camera-audit-2026-10-22.md)
 records the findings and the broader popup-theme verification limitation.
 
+### USGS slope timing
+
+After `npm run build`, run the [slope verifier](../scripts/verify-local-slope.mts)
+in the guarded hidden browser environment outside macOS Seatbelt. Run one
+command at a time. Both modes download hash-pinned Leaflet from unpkg.
+
+```sh
+node scripts/verify-local-slope.mts chrome --usgs-trace
+node scripts/verify-local-slope.mts firefox --usgs-trace
+```
+
+These commands replay recorded request delays with synthetic PNGs over
+local HTTPS. They check native Leaflet, a same-origin iframe, another tab
+and MapLibre using the same browser cache partition. They also test an
+unavailable corner and a 429. The installed map-layer check compares URL
+identity through Full Screen separately. Its routed responses disable
+normal HTTP caching.
+
+For **one live sample**, run `node scripts/verify-local-slope.mts chrome --usgs-live`.
+This sends ordinary 3DEP requests for two fixed public z12 grids. It
+activates slope at 48.1494, −120.6329, jumps six tiles east and returns.
+There are nine tiles per view and at most two attempts per tile per view.
+The probe stops on a 429 or unreadable fetch. Never loop it or add cache
+breakers. A fresh profile can still receive warm upstream responses.
+
+Each JSON observation includes action-relative milliseconds for demand,
+permit, fetch start, headers, last read, decode, canvas copy and two-frame
+readiness. A zero coverage time means the threshold was never reached.
+Inspect missing tile IDs, failed attempts and hashes alongside timings.
+Chrome records passive network events in request order. Match repeated
+tile IDs by occurrence. A cached response may carry an old X-Cache value.
+Firefox reports unknown network attribution. Only the development bundle
+includes timing hooks. The map engine and browser retain normal cache,
+request and rendering behavior.
+
 ## Private request parameters
 
 In the source editor, expand **Private request parameters**, choose **Add

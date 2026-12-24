@@ -9,6 +9,16 @@ import type { OverlayTile } from '../../src/maps/map-overlay-providers.ts';
 
 export type Engine = 'leaflet' | 'maplibre';
 export type Scenario = 'retry' | 'equal' | 'mixed' | 'expired' | 'competing' | 'rapid';
+export interface Trace {
+    targets: Record<string, string>;
+    source: 'live' | 'trace' | 'limited' | 'missing';
+}
+
+export function allowSlopeRequest(trace:Trace,expected:Set<string>,tile:string,url:string,count:number,options?:RequestInit) {
+    return expected.has(tile) && count <= 2 && trace.targets[url] === tile
+        && options?.credentials === 'omit' && options.redirect === 'error' && options.referrerPolicy === 'no-referrer'
+        && (options.method ?? 'GET') === 'GET' && !options.headers && (options.cache ?? 'default') === 'default';
+}
 type Grid = {
     on(type:'tileload',handler:(event:{tile:HTMLCanvasElement})=>void):void;
     options?: { pane?: string };
@@ -27,10 +37,13 @@ const now = () => performance.now();
 
 // Browser-local instrumentation, installed only in this disposable fixture.
 // Keep the actual request options, including cache mode and cancellation.
-export async function replay(engine: Engine, run: string, scenario: Scenario, martin: boolean, moves: boolean) {
+export async function replay(engine: Engine, run: string, scenario: Scenario, martin: boolean, moves: boolean, trace?: Trace) {
     const original = window.fetch, originalEncode = HTMLCanvasElement.prototype.toBlob;
     const originalDecode = window.createImageBitmap;
-    const calls: {tile: string; start: number; headers?: number; status?: number}[] = [];
+    const calls: {tile: string; start: number; headers?: number; status?: number; error?: string}[] = [];
+    let limited = false, stopped = false;
+    const attempts = new Map<string, number>();
+    const expected = new Set<string>();
     const canvases = new Map<HTMLCanvasElement,string>();
     const protocolTiles: [string,ArrayBuffer][] = [];
     const readyOpacity: number[] = [];
@@ -62,10 +75,26 @@ export async function replay(engine: Engine, run: string, scenario: Scenario, ma
             calls.push(call);
             peak = Math.max(peak, ++active);
             try {
-                const response = await original('/usgs/' + run + '/' + scenario + '/' + encodeURIComponent(url.href), options);
+                if (trace) {
+                    // Never turn a changed provider, camera or retry loop into new live traffic.
+                    const count = (attempts.get(tile) ?? 0) + 1;
+                    attempts.set(tile,count);
+                    if (limited || stopped || !allowSlopeRequest(trace,expected,tile,url.href,count,options)) {
+                        stopped = true;
+                        throw new Error('Unexpected slope dispatch');
+                    }
+                }
+                const target = trace?.source === 'live' ? url.href
+                    : '/usgs/' + run + '/' + (trace?.source ?? scenario) + '/' + encodeURIComponent(url.href);
+                const response = await original(target, options);
                 call.headers = now(); call.status = response.status;
+                if (response.status === 429) limited = true;
                 return response;
             } catch (error) {
+                call.error = error instanceof Error ? error.name : 'unknown';
+                // A CORS rejection may conceal a 429. Stop the live session
+                // before retryTransient or a sibling can dispatch again.
+                if (trace?.source === 'live') stopped = true;
                 if (options?.signal?.aborted) aborted++;
                 throw error;
             } finally { active--; }
@@ -108,7 +137,7 @@ export async function replay(engine: Engine, run: string, scenario: Scenario, ma
         const rapid = scenario === 'rapid';
         const retained = new Set<HTMLCanvasElement>();
         let overlappingFrames = 0;
-        for (const action of rapid ? ['start','zoom'] : moves ? ['start','jump','return','drag','reverse','zoom','pitch'] : ['start']) {
+        for (const action of trace ? ['start','jump','return'] : rapid ? ['start','zoom'] : moves ? ['start','jump','return','drag','reverse','zoom','pitch'] : ['start']) {
             if (action === 'pitch' && !map) continue;
             const shift = action === 'jump' || action === 'pitch' ? 6 : action === 'drag' ? 1 : 0;
             const longitude = lon + shift * 360 / 4096;
@@ -122,6 +151,12 @@ export async function replay(engine: Engine, run: string, scenario: Scenario, ma
                 const id = key({z,x,y});
                 areas.set(id,span(cx,x,459)*span(cy,y,545));
                 if (span(cx,x,64)>0 && span(cy,y,64)>0) middle.add(id);
+            }
+            if (trace) {
+                expected.clear();
+                for (const id of areas.keys()) expected.add(id);
+                attempts.clear();
+                performance.clearMarks('usgs');
             }
             const before = calls.length, start = now();
             if (action === 'reverse') {
@@ -163,6 +198,7 @@ export async function replay(engine: Engine, run: string, scenario: Scenario, ma
             }
             const end = now();
             let center = 0, ninety = 0, complete = 0;
+            const readyAt = new Map<string,number>();
             let previous = new Set<string>();
             do {
                 await frame();
@@ -189,18 +225,27 @@ export async function replay(engine: Engine, run: string, scenario: Scenario, ma
                     const manager = source && map.style.tileManagers[source];
                     if (manager) for (const id of manager.getRenderableIds()) visible.add(key(manager.getTileByID(id)!.tileID.canonical));
                 }
-                if (failures.length || elapsed > 12000) throw new Error(JSON.stringify({engine,action,failures,visible:[...visible],wanted:[...areas.keys()],calls}));
+                if (!trace && (failures.length || elapsed > 12000)) throw new Error(JSON.stringify({engine,action,failures,visible:[...visible],wanted:[...areas.keys()],calls}));
                 const ready = (id:string) => visible.has(id) && previous.has(id);
                 if (action === 'pitch') {
                     if (visible.size && [...visible].every(ready) && map!.areTilesLoaded() && map!.loaded()) complete = elapsed;
                 } else {
                     let pixels = 0;
-                    for (const [id,area] of areas) if (ready(id)) pixels += area;
+                    for (const [id,area] of areas) if (ready(id)) {
+                        pixels += area;
+                        if (trace && !readyAt.has(id)) readyAt.set(id,elapsed);
+                    }
                     if (!center && [...middle].every(ready)) center = elapsed;
                     if (!ninety && pixels >= 459*545*.9) ninety = elapsed;
                     if (pixels >= 459*545-.01) complete = elapsed;
                 }
                 previous = visible;
+                if (trace && (limited || stopped || elapsed > 98000)) break;
+                if (trace && failures.length) {
+                    const failed = (performance.getEntriesByName('usgs','mark') as PerformanceMark[])
+                        .filter(mark => mark.detail[0] === 'failed').map(mark => mark.detail[1]);
+                    if ([...areas.keys()].every(id => failed.includes(id) || readyAt.has(id))) break;
+                }
                 if (rapid && action === 'start' && center) break;
             } while (!complete);
             if (rapid && action === 'start') {
@@ -210,9 +255,20 @@ export async function replay(engine: Engine, run: string, scenario: Scenario, ma
             }
             if (rapid && !overlappingFrames) throw new Error('No zoom overlap during the inline fade');
             if (action === 'reverse' && !aborted) throw new Error('Obsolete transfer survived reversal');
+            const marks = performance.getEntriesByName('usgs','mark') as PerformanceMark[];
             results.push({action,center,ninety,complete,move:end-start,visible:[...previous],
+                ...(trace && {
+                    readyAt:Object.fromEntries(readyAt),
+                    missing:[...areas.keys()].filter(id => !readyAt.has(id)),
+                    stages:marks.map(mark => {
+                        const [stage,ref] = mark.detail as [string,string];
+                        return {stage,tile:trace.targets[ref] ?? ref,ms:mark.startTime-start};
+                    }),
+                    attempts:calls.slice(before).map(c => ({...c,start:c.start-start,headers:c.headers === undefined ? undefined : c.headers-start})),
+                }),
                 requests:calls.slice(before).map(c => [c.tile, Math.round(c.start-start), c.status, c.headers && Math.round(c.headers-c.start)])});
-            await window.checkSlopePaint(shift === 6 || action === 'zoom', action === 'pitch');
+            if (!complete || limited || stopped || failures.length) break;
+            if (!trace) await window.checkSlopePaint(shift === 6 || action === 'zoom', action === 'pitch');
         }
         if (layers && scenario === 'equal') {
             layers.set('slope',{enabled:true,opacity:60});
@@ -233,10 +289,10 @@ export async function replay(engine: Engine, run: string, scenario: Scenario, ma
             const digest = await crypto.subtle.digest('SHA-256',pixels);
             return [id,[...new Uint8Array(digest)].map(byte => byte.toString(16).padStart(2,'0')).join('')] as const;
         }));
-        if (!canvases.size || peak > 4) throw new Error('Invalid replay ' + JSON.stringify({peak,count:canvases.size}));
+        if ((!trace && !canvases.size) || peak > 4) throw new Error('Invalid replay ' + JSON.stringify({peak,count:canvases.size}));
         const resources = performance.getEntriesByType('resource') as PerformanceResourceTiming[];
         const body = resources.filter(r => r.name.includes('/usgs/' + run + '/')).reduce((sum,r) => sum+r.responseEnd-r.responseStart,0);
-        return {results,overlappingFrames,readyOpacity,encode,decode,body,peak,aborted,checked:canvases.size,hashes};
+        return {results,overlappingFrames,readyOpacity,encode,decode,body:trace ? undefined : body,peak,aborted,checked:canvases.size,hashes,limited,stopped,failures};
     } finally {
         layers?.dispose(); terrain?.dispose(); map?.remove(); container.remove();
         window.fetch = original; window.createImageBitmap = originalDecode; HTMLCanvasElement.prototype.toBlob = originalEncode;

@@ -229,8 +229,10 @@ independent of the existing targets.
 
 
 - [verify-local-slope.mts](verify-local-slope.mts) — development-only slope comparison
-  in guarded hidden Chrome and Firefox. See the [test protocol](../docs/plans/local-slope-shading.md)
-  before opting into public requests.
+  in guarded hidden Chrome and Firefox. See the [USGS trace](../docs/map-layers.md#usgs-slope-timing)
+  and [provider comparison](../docs/plans/local-slope-shading.md) before opting into public requests.
+- [usgs-trace.mts](usgs-trace.mts) — pins the two public grids, times loader
+  stages in the test bundle and checks cache, coverage and pixel evidence.
 - [verify-layer-inspection.mts](verify-layer-inspection.mts) — hidden Chrome/Firefox
   HTTPS fixtures for compact right-click overlay readings, pending/success/error
   geometry, keyboard retry, layer invalidation and 18-pixel square legend
