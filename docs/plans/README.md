@@ -1,5 +1,9 @@
 # Active plans
 
+- [Faster first visits with USGS slope shading](usgs-live-latency.md)
+  — live measurements isolate delays before response headers. Protect
+  exact tile reuse and investigate slow exports with the provider.
+
 - [Faster slope shading from elevation tiles](local-slope-shading.md)
   — local renderer tested. Both sources missed the terrain accuracy limits.
   USGS remains active pending a qualifying source.

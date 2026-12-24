@@ -8,8 +8,9 @@ decision or verification is complete.
 
 ### USGS slope shading
 
-- Before claiming a live speedup, measure USGS export and cache latency
-  separately from the [replayed display timings](https://github.com/wilmtang/better-peakbagger/blob/e1a9dfe12b46571f5ea5484f730acc6170d6380c/docs/plans/usgs-slope-performance.md#results-and-closure-ledger).
+- The [live baseline](usgs-live-latency.md#where-the-time-went) separates
+  export waits, CDN hits and browser reuse. Compare any candidate under
+  matched cache conditions before claiming a live speedup.
   Further terrain performance work would need projected coverage during
   movement, GPU upload and presentation timings, and peak memory use.
 - The standalone search fixture failed the Load map visibility check with
