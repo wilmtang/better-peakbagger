@@ -3,9 +3,12 @@
 
 /// <reference lib="dom" />
 import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
+import { createHash } from 'node:crypto';
+import type * as Replay from '../test/helpers/usgs-replay.ts';
 import { readFile } from 'node:fs/promises';
 import { createServer } from 'node:https';
-import { join } from 'node:path';
+import { dirname, join, relative } from 'node:path';
 import { build } from 'esbuild';
 // @ts-expect-error playwright-core/lib/coreBundle ships no declarations.
 import { utils } from 'playwright-core/lib/coreBundle';
@@ -18,11 +21,14 @@ import { referenceGrid } from '../test/helpers/slope-reference.mts';
 import { slopePng } from '../test/helpers/slope-png.mts';
 import type * as Lab from '../test/helpers/slope-lab.ts';
 
-declare global { interface Window { slopeLab: typeof Lab } }
+declare global { interface Window { slopeLab: typeof Lab; usgsReplay: typeof Replay; baseline: typeof Replay;
+    checkSlopePaint(cold:boolean, pitch?:boolean):Promise<void> } }
 
 const [kind, mode, ...extra] = process.argv.slice(2);
-assert.ok(['chrome', 'firefox'].includes(kind) && ['--live', '--replay', '--views'].includes(mode) && !extra.length,
-    'Usage: node scripts/verify-local-slope.mts chrome|firefox --live|--replay|--views');
+const paired = mode === '--usgs-pairs', usgs = paired || mode === '--usgs';
+assert.ok(['chrome', 'firefox'].includes(kind) && (usgs || ['--live', '--replay', '--views'].includes(mode))
+    && (paired ? extra.length === 1 && /^[0-9a-f]{7,40}$/.test(extra[0]) : !extra.length),
+'Usage: node scripts/verify-local-slope.mts chrome|firefox --live|--replay|--views|--usgs|--usgs-pairs <baseline commit>');
 
 function ramp(size: number, rise: number) {
     const data = Buffer.alloc(size * size * 4);
@@ -53,13 +59,60 @@ try {
         usgs: slopePng(Buffer.alloc(256 * 256 * 4, Buffer.from(index ? [245,220,76,255] : [218,67,51,255]))),
     }));
     const errors: string[] = [];
-    let served = 0;
+    let served = 0, bytes = 0;
+    const attempts = new Map<string,number>();
+    const fixtureTiles = new Map<string,{png:Buffer; hash:string}>();
+    const expectedTiles = new Map<string,string>();
+    function fixtureTile(z:number,x:number,y:number) {
+        const key = [z,x,y].join('/');
+        let tile = fixtureTiles.get(key);
+        if (!tile) {
+            // A mostly uniform field keeps the screenshot check independent
+            // of engine sampling. Encode tile identity and all bands in a
+            // small patch and exercise transparent pixels on all four edges.
+            const pixels = Buffer.alloc(256*256*4,Buffer.from(x * 2 ** (12-z) >= 678 ? [245,220,76,255] : [218,67,51,255]));
+            const colors = [0xf5dc4cff,0xf09730ff,0xda4333ff,0x97337eff,0x462d70ff,0];
+            const code = z * 2 ** 30 + x * 2 ** 15 + y;
+            for (let i=0;i<256;i++) {
+                const offset = ((i+120)*256+120)*4;
+                if (i<16) for (let j=0;j<16;j++) pixels.writeUInt32BE(colors[Math.floor(code/6**i + j)%6],offset+j*4);
+                if (i%8 === 0) for (const at of [i,255*256+i,256*i,256*i+255]) pixels.writeUInt32BE(0,at*4);
+            }
+            tile = {png:slopePng(pixels),hash:createHash('sha256').update(pixels).digest('hex')};
+            fixtureTiles.set(key,tile);
+        }
+        expectedTiles.set(key,tile.hash);
+        return tile.png;
+    }
     const server = createServer(certificate, (request, response) => {
         const url = request.url!;
         if (url === '/') { response.writeHead(200, {'content-type':'text/html'}); response.end(html); return; }
         if (assets.has(url)) { response.writeHead(200, {'content-type':'text/javascript'}); response.end(assets.get(url)); return; }
         if (url.startsWith('/dem/')) {
             response.writeHead(200, {'content-type':'image/webp'}); response.end(snowMapDem); return;
+        }
+        if (url.startsWith('/usgs/')) {
+            const [,,,scenario,encoded] = url.split('/');
+            const target = new URL(decodeURIComponent(encoded));
+            const [west,,east,north] = target.searchParams.get('bbox')!.split(',').map(Number);
+            const n = Math.round(40075016.68557849/(east-west));
+            const x = Math.round((.5 + west / 40075016.68557849)*n), y = Math.round((.5 - north / 40075016.68557849)*n);
+            const attempt = (attempts.get(url) ?? 0)+1;
+            attempts.set(url,attempt);
+            if (request.headers.cookie || request.headers.referer) errors.push('Unexpected credentials or referrer');
+            const central = x === 675 && y === 1420 || x >= 674 && x <= 676 && y === 1421;
+            const transient = scenario === 'retry' && central && attempt === 1;
+            const delay = scenario === 'retry' ? central ? 20 : 155
+                : scenario === 'mixed' && (x + y)%3 === 0 ? 230 : 55;
+            const body = transient ? Buffer.alloc(0) : target.hostname === 'elevation.nationalmap.gov'
+                ? fixtureTile(Math.log2(n),x,y) : patterns[0].usgs;
+            served++; bytes += body.length;
+            setTimeout(() => {
+                response.writeHead(transient ? 503 : 200, {'content-type':'image/png',
+                    'cache-control':transient || scenario === 'expired' ? 'no-cache' : 'public, max-age=600'});
+                response.end(body);
+            }, delay);
+            return;
         }
         const provider = /^\/tiles\/\w+\/(aws|mapterhorn|usgs)\//.exec(url)?.[1];
         if (!provider) { response.writeHead(404); response.end(); return; }
@@ -140,26 +193,74 @@ try {
             }
             assert.ok(matching / total > .95, 'Incomplete painted slope coverage ' + matching / total);
         });
-        for (const engine of ['leaflet', 'maplibre'] as const) {
-            if (live && engine === 'maplibre') continue; // Limit live traffic.
-            for (const center of [{latitude:48.1494, longitude:-120.6329}, {latitude:48.2106, longitude:-120.7212}]) {
-                for (const source of ['usgs', 'mapterhorn', 'aws'] as const) {
-                    const before = served;
-                    const results = await page.evaluate(config => window.slopeLab.view(config.source, config.engine,
-                        config.center, config.live, config.run), {source, engine, center, live, run:String(++cases)});
-                    console.log(JSON.stringify({engine, center, source, served:served - before, results}));
-                    if (results.length !== 3 || results.some(row => row.errors || row.ready !== 9 || row.tiles !== 9
-                        || (!live && source !== 'usgs' && (row.angle === null || row.angle < (row.scenario === 'cold' ? 20 : 35) || row.angle >= (row.scenario === 'cold' ? 30 : 40))))) process.exitCode = 1;
-                    if (!live) {
-                        const expected = source === 'aws' ? 50 : 18;
-                        if (engine === 'leaflet' || source === 'usgs') assert.equal(served - before, expected);
-                        else assert.ok(served - before >= expected, 'Missing network requests');
+        if (usgs) {
+            await page.addScriptTag({content:Buffer.from(await js('usgs-replay','usgsReplay')).toString()});
+            if (paired) {
+                // Keep PNG compression off the first baseline's critical path.
+                for (let x=674;x<=676;x++) for (let y=1420;y<=1422;y++) fixtureTile(12,x,y);
+                // Only substitute the three owners under test. Both sides run
+                // the same harness, pinned dependencies, fixture and cameras.
+                const baseline = await build({entryPoints:['test/helpers/usgs-replay.ts'],bundle:true,write:false,
+                    globalName:'baseline',format:'iife',plugins:[{name:'baseline',setup(builder) {
+                        builder.onLoad({filter:/\/(map-overlay-tiles|map-overlay-leaflet|terrain-overlays)\.ts$/}, args => ({
+                            contents:execFileSync('git',['show',extra[0] + ':' + relative(process.cwd(),args.path)]),resolveDir:dirname(args.path),loader:'ts',
+                        }));
+                    }}]});
+                await page.addScriptTag({content:baseline.outputFiles[0].text});
+            }
+            for (const engine of ['leaflet','maplibre'] as const) {
+                const scenarios: Replay.Scenario[] = paired ? ['retry'] : ['equal','mixed','retry','expired','competing'];
+                for (const scenario of scenarios) for (let i=0;i<(paired ? 10 : 1);i++) {
+                    const variants = paired ? ['baseline','usgsReplay'] as const : ['usgsReplay'] as const;
+                    for (const variant of i%2 ? [...variants].reverse() : variants) {
+                        expectedTiles.clear();
+                        const before = served, initial = bytes;
+                        const moves = scenario === 'mixed' || scenario === 'expired';
+                        const data = await page.evaluate(config => window[config.variant].replay(config.engine,config.run,
+                            config.scenario,config.martin,config.moves), {variant,engine,run:String(++cases),scenario,martin:scenario === 'expired',moves});
+                        const {hashes,...metrics} = data;
+                        for (const [id,hash] of hashes) assert.equal(hash,expectedTiles.get(id),'Changed RGBA in tile ' + id);
+                        if (scenario === 'retry' || scenario === 'equal') {
+                            assert.equal(hashes.length,9);
+                            assert.deepEqual(new Map(hashes),expectedTiles);
+                            const requests = data.results[0].requests;
+                            const affected = ['12/675/1421','12/675/1420','12/674/1421','12/676/1421'];
+                            assert.deepEqual(requests.slice(0,4).map(r => r[0]).sort(),affected.sort());
+                            for (let x=674;x<=676;x++) for (let y=1420;y<=1422;y++) {
+                                const id = [12,x,y].join('/');
+                                assert.deepEqual(requests.filter(r => r[0] === id).map(r => r[2]),
+                                    scenario === 'retry' && affected.includes(id) ? [503,200] : [200]);
+                            }
+                        }
+                        console.log(JSON.stringify({engine,scenario,variant,i,served:served-before,bytes:bytes-initial,...metrics}));
+                        if (scenario === 'retry') assert.equal(served-before,13);
+                        if (scenario === 'equal') assert.equal(served-before,9);
                     }
                 }
-                if (live) break;
             }
+            assert.equal(cases,paired ? 40 : 10);
+        } else {
+            for (const engine of ['leaflet', 'maplibre'] as const) {
+                if (live && engine === 'maplibre') continue; // Limit live traffic.
+                for (const center of [{latitude:48.1494, longitude:-120.6329}, {latitude:48.2106, longitude:-120.7212}]) {
+                    for (const source of ['usgs', 'mapterhorn', 'aws'] as const) {
+                        const before = served;
+                        const results = await page.evaluate(config => window.slopeLab.view(config.source, config.engine,
+                            config.center, config.live, config.run), {source, engine, center, live, run:String(++cases)});
+                        console.log(JSON.stringify({engine, center, source, served:served - before, results}));
+                        if (results.length !== 3 || results.some(row => row.errors || row.ready !== 9 || row.tiles !== 9
+                        || (!live && source !== 'usgs' && (row.angle === null || row.angle < (row.scenario === 'cold' ? 20 : 35) || row.angle >= (row.scenario === 'cold' ? 30 : 40))))) process.exitCode = 1;
+                        if (!live) {
+                            const expected = source === 'aws' ? 50 : 18;
+                            if (engine === 'leaflet' || source === 'usgs') assert.equal(served - before, expected);
+                            else assert.ok(served - before >= expected, 'Missing network requests');
+                        }
+                    }
+                    if (live) break;
+                }
+            }
+            assert.equal(cases, live ? 3 : 12);
         }
-        assert.equal(cases, live ? 3 : 12);
     }
     assert.deepEqual(errors, []);
 } finally { await resources.dispose(); }
