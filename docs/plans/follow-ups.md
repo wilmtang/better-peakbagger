@@ -6,6 +6,17 @@ decision or verification is complete.
 
 ## Engineering follow-ups
 
+### USGS slope shading
+
+- Before claiming a live speedup, measure USGS export and cache latency
+  separately from the [replayed display timings](https://github.com/wilmtang/better-peakbagger/blob/e1a9dfe12b46571f5ea5484f730acc6170d6380c/docs/plans/usgs-slope-performance.md#results-and-closure-ledger).
+  Further terrain performance work would need projected coverage during
+  movement, GPU upload and presentation timings, and peak memory use.
+- The standalone search fixture failed the Load map visibility check with
+  Mount Everest details open in Chromium at 390 × 790 and 200% text.
+  This also reproduced on `bbb83ff1` before the slope changes. Check the
+  search layout separately.
+
 ### December 12 codebase audit
 
 The [first pass](https://github.com/wilmtang/better-peakbagger/blob/518be4135532c47bd45df666b1aad3e91ea52a39/docs/plans/codebase-audit-2026-12-12.md)

@@ -1,9 +1,5 @@
 # Active plans
 
-- [Faster USGS slope shading](usgs-slope-performance.md)
-  — preserve the current 3DEP pixels and point readings. Measure first visits,
-  pans and returns separately before changing the tile loader.
-
 - [Faster slope shading from elevation tiles](local-slope-shading.md)
   — local renderer tested. Both sources missed the terrain accuracy limits.
   USGS remains active pending a qualifying source.
@@ -74,6 +70,9 @@ execution records, never the source of truth for shipped code.
 Historical weather records are consolidated in the
 [weather closure ledger](../weather.md#audit-closure-ledger).
 
+- [Faster USGS slope shading, 2026-12-24](https://github.com/wilmtang/better-peakbagger/blob/e1a9dfe12b46571f5ea5484f730acc6170d6380c/docs/plans/usgs-slope-performance.md)
+  — Leaflet reached 90% coverage about 215 ms earlier in replay with matching
+  pixels and request counts. See [remaining checks](follow-ups.md#usgs-slope-shading).
 - [Second codebase audit and follow-up review, 2026-12-12](https://github.com/wilmtang/better-peakbagger/blob/d97b0bb2a21ee73caa6b02ca2dfc994728c728d9/docs/plans/codebase-audit-follow-up-2026-12-12.md)
   — Closed the remaining December 1 verifier cases. Covers backup consent,
   map handoffs, Garmin capacity, weather, terrain storage, dark navigation,
