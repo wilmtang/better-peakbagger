@@ -8,9 +8,13 @@ decision or verification is complete.
 
 ### USGS slope shading
 
-- The [live baseline](usgs-live-latency.md#where-the-time-went) separates
-  export waits, CDN hits and browser reuse. Compare any candidate under
-  matched cache conditions before claiming a live speedup.
+- The [USGS report](../usgs-slope-report.md) is an unsent draft. Get owner
+  approval before contacting the provider. Investigate origin waits and
+  reuse of identical requests without changing raster content.
+- The [live audit](https://github.com/wilmtang/better-peakbagger/blob/cc75842098ee7005edbef8ea0820aca52616d956/docs/plans/usgs-live-latency.md#results-and-closure-ledger)
+  found warm edge hits on the repeat. Use the [trace](../map-layers.md#usgs-slope-timing)
+  after natural expiry. Verify actual misses before comparing cold views.
+  Require matching RGBA and paired performance checks for any candidate.
   Further terrain performance work would need projected coverage during
   movement, GPU upload and presentation timings, and peak memory use.
 - The standalone search fixture failed the Load map visibility check with

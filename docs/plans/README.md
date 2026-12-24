@@ -1,9 +1,5 @@
 # Active plans
 
-- [Faster first visits with USGS slope shading](usgs-live-latency.md)
-  — live measurements isolate delays before response headers. Protect
-  exact tile reuse and investigate slow exports with the provider.
-
 - [Faster slope shading from elevation tiles](local-slope-shading.md)
   — local renderer tested. Both sources missed the terrain accuracy limits.
   USGS remains active pending a qualifying source.
@@ -74,6 +70,9 @@ execution records, never the source of truth for shipped code.
 Historical weather records are consolidated in the
 [weather closure ledger](../weather.md#audit-closure-ledger).
 
+- [Live USGS slope timing and reuse audit, 2026-12-24](https://github.com/wilmtang/better-peakbagger/blob/cc75842098ee7005edbef8ea0820aca52616d956/docs/plans/usgs-live-latency.md)
+  — added a [repeatable trace](../map-layers.md#usgs-slope-timing). Retained
+  single exports and recorded [remaining provider checks](follow-ups.md#usgs-slope-shading).
 - [Faster USGS slope shading, 2026-12-24](https://github.com/wilmtang/better-peakbagger/blob/e1a9dfe12b46571f5ea5484f730acc6170d6380c/docs/plans/usgs-slope-performance.md)
   — Leaflet reached 90% coverage about 215 ms earlier in replay with matching
   pixels and request counts. See [remaining checks](follow-ups.md#usgs-slope-shading).
