@@ -1,9 +1,9 @@
 # Faster USGS slope shading
 
-**Proposed · December 24, 2026.** Keep USGS 3DEP. Start by measuring when
-the correct pixels appear. Target time lost behind obsolete requests and
-retries, then test duplicate work and MapLibre encoding only where they
-matter. A first visit with nine unique, slow exports can still take seconds.
+**Completed · December 24, 2026.** The native Leaflet grid reached 90%
+coverage roughly 215 ms earlier in replay. Both renderers now retain USGS
+rate limits across tile changes. See the
+[results and closure ledger](#results-and-closure-ledger).
 
 ## Evidence and limits
 
@@ -190,3 +190,131 @@ Any mismatch, missing proof, extra offscreen area, slower center or larger
 failure impact rules it out. Do not raise concurrency to mask timeouts.
 Ship qualifying changes independently and revert the offending change on
 any parity, traffic, recovery or latency regression.
+
+## Results and closure ledger
+
+### Fixed and verified
+
+- The [USGS replay](../../test/helpers/usgs-replay.ts) exercises the production
+  Leaflet and MapLibre adapters. The HTTPS fixture distinguishes loader calls
+  from server requests. Its PNGs include all five slope bands, a coordinate
+  marker and transparent edge pixels. The reader hashes decoded RGBA by
+  tile identity, including the bytes the real MapLibre protocol returns.
+- [The tile loader](../../src/maps/map-overlay-tiles.ts) now honors a 429 at
+  header receipt. Five regressions failed before their respective fixes.
+  They caught lost limits after pruning, replacement, concurrent waits and
+  a fifth request slipping out as another slot became free. The longest wait
+  survives a late Full Screen handoff. Tests cover mounted layers, expiration,
+  interrupted retry, unrelated services, point inspection and valid zero.
+  A separate virtual-clock check held nine exports until both attempts
+  timed out. It recorded 18 aborts, four simultaneous requests at peak
+  and zero remaining requests after 91,050 ms of simulated time.
+- [Slope styling](../../src/maps/map-layers.css) skips Leaflet's per-tile
+  fade when only one zoom level is present. All nine canvases had computed
+  opacity zero at tile load in the original build. They had opacity one
+  with the new rule. The grid still applies the user's opacity. Separate
+  screenshots checked the 60% blend and distinct colors across zoom levels.
+- Independent review caught a zoom race in the first styling experiment.
+  Starting an animated zoom dropped a visible canvas to 12.5% opacity.
+  [Leaflet now marks each canvas once](../../src/maps/map-overlay-leaflet.ts)
+  when it first draws without an overlapping zoom level. Retained pixels
+  stay visible. Tiles arriving during zoom keep Leaflet's normal fade.
+  The rapid-zoom regression observed 22 overlapping frames in each
+  browser while the earlier tiles still had an unfinished inline fade.
+  Previously visible canvases stayed at full strength throughout.
+
+### Timing evidence
+
+The [runner](../../scripts/verify-local-slope.mts) used hidden Chromium
+159.0.8154.6 and Firefox 159.0 on Apple M3 Pro Metal, a 1280 × 720 viewport
+and a 459 × 545 map at the linked z12 center. Each row represents ten
+alternating pairs against commit `1cd3d0a6`. Times are median milliseconds
+before → after. The center is a 64 × 64 CSS pixel patch. A tile counts
+when connected, loaded, visible and at final opacity on consecutive frames.
+Screenshots confirm the settled result separately. These timings estimate
+readiness, excluding display scanout and real network variability.
+
+| Browser and fixture | Center | 90% area | Full area |
+| --- | ---: | ---: | ---: |
+| Chromium, equal delays | 300 → 86 | 364 → 146 | 418 → 206 |
+| Firefox, equal delays | 309 → 85 | 361 → 147 | 427 → 208 |
+| Chromium, retry | 645 → 429 | 806 → 591 | 968 → 752 |
+| Firefox, retry | 644 → 429 | 812 → 598 | 975 → 761 |
+
+All four comparisons cleared both thresholds for 90% readiness. The
+worst observed time also improved for every metric. Each equal-delay
+view had nine 55 ms exports. In recovery, the same four coordinates first
+returned 503 and then succeeded, each response delayed 20 ms, while five
+other tiles took 155 ms each. Both variants made 13 requests in that case.
+Every paired view returned 9,138 PNG body bytes in total, matched all nine
+expected RGBA hashes and peaked at four simultaneous fetches to headers.
+
+After a build, run the following outside macOS Seatbelt in the guarded
+browser environment, one command at a time. The fixture obtains pinned
+Leaflet from unpkg. USGS responses are synthetic. Paired runs require the
+baseline commit locally.
+
+```sh
+node scripts/verify-local-slope.mts chrome --usgs
+node scripts/verify-local-slope.mts firefox --usgs
+node scripts/verify-local-slope.mts chrome --usgs-fade 1cd3d0a6
+node scripts/verify-local-slope.mts firefox --usgs-fade 1cd3d0a6
+```
+
+### Verification scope
+
+The full Node suite passed 2,469 tests. The map browser suite passed
+540 cases across Chromium and Firefox. After the final zoom adjustment,
+all 236 map Node tests and 28 focused Leaflet browser tests passed.
+The checks also covered type checking,
+lint, the staged TypeScript policy and all 11 replay cases per browser.
+
+- Hidden Chrome loaded the unpacked extension with a 1000 × 760 viewport.
+  The 1000 × 700 map-layer fixture checked native, embedded and Full Screen
+  maps, including a real embedded-document opacity check, held responses,
+  partial shading and retry without clearing good tiles.
+- Both browsers exercised point inspection at 1280 × 900 and 375 × 900,
+  both themes and 100% and 200% text, plus the standalone GPU overlay
+  cases at 1280 × 800. The focused terrain checks covered provider failure,
+  retry and recovery at 800 and 320 pixel map widths with hardware WebGL.
+  These fixtures stub provider responses. Hidden checks do not establish
+  native window placement, OS focus or visible browser chrome.
+- The broader DOM run stopped at the pre-map standalone search screen
+  in Chromium at 390 × 790 with 200% text. With Mount Everest details
+  open, Load map failed the visibility check. A separate build of the
+  original `bbb83ff1` reproduced it. The focused map suites ran separately.
+  The search layout belongs to the standalone map work.
+
+### Intentionally not changed
+
+- Both engines already requested the center and the three largest adjacent
+  tiles first. The replay showed no duplicate concurrent slope transfers
+  worth joining. Browser caching and MapLibre retention remain in charge.
+  The MapLibre return needed zero new fetch calls and reached 90% readiness
+  in 25 ms in Chromium and 13 ms in Firefox in the mixed-delay sample.
+  Even removing the entire encoding step could not save 100 ms there.
+- A disposable Leaflet experiment changed slope to request during a pan.
+  The same six-tile pan in Chromium raised fixture traffic from 18 calls
+  to 21, including activation. Keep the existing pan-end policy.
+- A prototype lent permits to queued work during retry delay. It improved
+  90% readiness by 164–170 ms in the fast recovery replay but failed the
+  cancellation and slow-neighbor checks. A reversal at 100 ms started eight
+  calls instead of four. With slow neighbors occupying those slots, zero
+  retries had painted at 351 ms while the original completed all four in a
+  virtual-clock test. The prototype was removed. The scheduler, service
+  URLs, maximum concurrency, 350 ms delay and single retry stay unchanged.
+- The 3DEP export, inspection, attribution, legend, zoom coverage, permissions
+  and storage remain unchanged. No metatile, local DEM, speculative request
+  or persistent cache was added.
+
+### Changed but not fully proven
+
+- The replay exercises both centers, a jump, return, pan, reversal, zoom,
+  competing snow, expired responses and pitched terrain. The pitched case
+  checks a center patch at rest. It has no projected area timing. No
+  instrumented GPU upload trace, allocation peak or exact compositor
+  presentation timestamp was collected. Movement cases are diagnostics.
+  The paired timing gates apply only to the two Leaflet activation cases.
+- This reduces display latency after data arrives. Live USGS origin and
+  edge-cache latency remain unmeasured for this change. A slow or failed
+  export can still dominate the wait.
