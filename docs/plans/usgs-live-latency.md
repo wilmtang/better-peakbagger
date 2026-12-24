@@ -1,12 +1,10 @@
 # Faster first visits with USGS slope shading
 
-**Proposed · December 24, 2026.** Keep today's USGS 3DEP single-tile
-requests. Target the time to first byte on slow exports and preserve
-existing cache hits. A fresh browser profile reached 90% coverage in
-161 ms when the edge cache had all nine tiles. A first-ever export still
-requires upstream work. Grouping and queue tuning are **blocked** by the
-evidence below. No production change is proposed until a candidate clears
-the performance and pixel checks.
+**Local investigation completed · December 24, 2026.** Keep the existing
+USGS 3DEP single-tile requests. The repeatable probe found no duplicate
+network transfers to eliminate. Slow uncached responses remain open with
+the provider investigation pending. See the
+[results and closure ledger](#results-and-closure-ledger).
 
 ## Where the time went
 
@@ -244,3 +242,71 @@ credentials, blocked redirects and no referrer. No new host, storage,
 speculation, lower zoom preview or [substitute DEM](local-slope-shading.md#terrain-accuracy).
 If no candidate qualifies, keep the existing loader and record the remaining
 provider wait. No external report has been sent.
+
+## Results and closure ledger
+
+### Fixed and verified
+
+- The [development trace](../map-layers.md#usgs-slope-timing) now runs
+  the two fixed cameras through the production loader. A digest pins all
+  18 serialized URLs. The live probe rejects a changed destination, cache
+  mode, credentials or referrer policy and caps attempts per visible tile.
+  Only the test build has timing marks. An unreadable live fetch stops
+  the probe because CORS can hide a rate limit.
+- At 08:37 UTC, hidden Chrome in a new profile reached 90% in **189 ms**
+  on activation, **99 ms** on the east jump and **33 ms** on return.
+  All 18 network fetches were CloudFront hits with Age 873–883 s. The
+  return drew nine matching canvases from disk with zero wire bytes.
+  These are warm measurements. Compare with the initial misses above
+  only to understand the role of cache state.
+- Replaying the initial miss durations produced 90% times of 4,290 and
+  6,149 ms in Chrome and 4,274 and 6,147 ms in Firefox. Each browser
+  made 18 requests to the HTTPS tile fixture. The embedded map, new tab
+  and MapLibre then made zero additional server requests in the same
+  cache partition. MapLibre retained the first grid on return without
+  another loader call. Fixture RGBA hashes matched for all drawn tiles.
+- The [installed extension check](../../scripts/verify-map-layers.mts)
+  found 15 shared export URLs across the embedded and Full Screen maps.
+  It verifies the actual handoff with routed responses. The independent
+  cache fixture preserves HTTP caching. Neither establishes cache reuse
+  across different browser partitions.
+- Independent review exposed premature partial reporting. On a failed
+  corner the first probe counted only four ready canvases while hashing
+  eight. Both browsers now reach 90%, record eight ready tiles and
+  identify only the missing southeast corner. A held-sibling 429 test
+  stopped at four initial dispatches. Negative tests reject a wrong
+  return camera, missing hashes, duplicates and out-of-order timings.
+  The subagent rechecked these fixes and found no remaining blockers.
+
+### Intentionally not changed
+
+- No runtime change qualified. There was no duplicate transfer or cache
+  key drift to fix in the measured views. Preserve four permits, deadlines,
+  USGS single exports, opacity, coverage, legends and separate point
+  inspection. No new cache, prefetch, permissions or third-party host.
+- Grouping still couples failures and replaces warm keys. The southeast
+  single failure leaves 96.7% available. Losing its pair would leave
+  87.5%. No further live group requests or concurrency experiments.
+- The [provider report](../usgs-slope-report.md) is prepared locally.
+  Nothing was sent. External contact requires owner approval.
+
+### Changed but not fully proven
+
+- The new live runner has one Chrome sample on a warm edge. The original
+  cold observations used a disposable probe. No post-expiry sample, origin
+  diagnostics, live Firefox attribution or provider change is available.
+  There is no measured cold-load improvement. Reopen steps 5–6 only with
+  an eligible candidate. The release parity matrix and ten-pair
+  comparison remain conditional on that decision.
+- The trace uses a flat 459 × 545 map in a 1280 × 720 fixture. The installed
+  Chrome fixture uses 1000 × 700. Browsers ran hidden on Apple M3 Pro
+  ANGLE Metal with Chromium 159.0.8154.6 and Firefox 159.0. Readiness
+  estimates do not establish GPU presentation time, OS focus or native
+  window placement. The live sample used real USGS responses and a
+  synthetic map host. All other map provider responses were fixtures.
+- All 240 map tests passed. The full Node run passed 2,471 of 2,473.
+  Both failures identified the missing script inventory entry. After it
+  was added, all 18 tests in the affected suites and documentation checks
+  passed. Typecheck, lint with ten owned warnings, staged policy, both
+  six-case traces, both existing 11-case USGS replays and installed
+  Chrome integration passed.
