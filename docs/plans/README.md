@@ -1,5 +1,9 @@
 # Active plans
 
+- [Faster USGS slope shading](usgs-slope-performance.md)
+  — preserve the current 3DEP pixels and point readings. Measure first visits,
+  pans and returns separately before changing the tile loader.
+
 - [Faster slope shading from elevation tiles](local-slope-shading.md)
   — local renderer tested. Both sources missed the terrain accuracy limits.
   USGS remains active pending a qualifying source.
