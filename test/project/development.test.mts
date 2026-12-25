@@ -95,9 +95,12 @@ test('every page-local bundle source is linted like shared source', async () => 
             assert.equal(config.rules?.['@typescript-eslint/no-unused-vars']?.[0], 2, `${relative} must use typed lint rules`);
         } else assert.equal(config.rules?.['no-undef']?.[0], 2, `${relative} must be checked for undeclared names`);
         assert.equal(config.rules?.eqeqeq?.[0], 2, `${relative} must be checked for loose equality`);
-        assert.equal(config.languageOptions?.globals?.window, false,
+        const globals = config.languageOptions?.globals;
+        assert.ok(globals && typeof globals === 'object' && 'window' in globals && 'chrome' in globals,
+            `${relative} must declare browser and extension globals`);
+        assert.equal(globals.window, false,
             `${relative} must resolve browser globals`);
-        assert.equal(config.languageOptions?.globals?.chrome, false,
+        assert.equal(globals.chrome, false,
             `${relative} must resolve extension globals`);
     }
 });

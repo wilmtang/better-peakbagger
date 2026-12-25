@@ -289,13 +289,22 @@ test('resizing a captioned image updates only its dimensions and undo keeps the 
         const ui = await editorReady(dom);
         const editor = editors(dom).rich;
         selectImage(editor);
+        const photo = ui.querySelector('.bpb-re-image-resize img');
+        // This checks the resize transaction and undo. The fixture does not
+        // load the remote photo, so give the keyboard resize a known size.
+        Object.defineProperties(photo, {
+            offsetWidth: { value: 320 },
+            offsetHeight: { value: 200 },
+        });
         ui.querySelector('[aria-label="Resize image"]').dispatchEvent(new dom.window.KeyboardEvent('keydown', {
             key: 'ArrowRight', bubbles: true, cancelable: true,
         }));
         assert.equal(ui.querySelector('.bpb-re-image-resize img').style.width, '330px');
+        assert.equal(ui.querySelector('.bpb-re-image-resize img').style.height, '206px');
         assert.equal(ui.querySelector('.bpb-re-surface figcaption').textContent, 'North ridge');
         editor.commands.undo();
         assert.equal(ui.querySelector('.bpb-re-image-resize img').style.width, '320px');
+        assert.equal(ui.querySelector('.bpb-re-image-resize img').style.height, '200px');
         assert.equal(ui.querySelector('.bpb-re-surface figcaption').textContent, 'North ridge');
     } finally { dom.window.close(); }
 });

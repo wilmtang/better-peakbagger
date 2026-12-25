@@ -37,8 +37,9 @@ test('Svelte components and rune modules in runtime roots lint as TypeScript', a
     assert.deepEqual(await lint('options/probe-legacy.js', "import Panel from './Panel.svelte';\nexport default Panel;\n"),
         ['no-restricted-imports:1'], 'legacy runtime JavaScript is held to the same boundary');
     assert.deepEqual(await lint('src/ui/svelte-island.ts', "import { createIslandProps } from './svelte-island-props.svelte.ts';\nexport default createIslandProps;\n"), []);
-    const sveltePluginRules = (await eslint.calculateConfigForFile(path.join(root, 'scripts/example.mts'))).rules;
-    assert.equal(Object.keys(sveltePluginRules ?? {}).some(rule => rule.startsWith('svelte/')), false, 'Svelte rules stay on Svelte files');
+    const scriptConfig = await eslint.calculateConfigForFile(path.join(root, 'scripts/example.mts'));
+    assert.ok(scriptConfig, 'Node scripts must have lint configuration');
+    assert.equal(Object.keys(scriptConfig.rules ?? {}).some(rule => rule.startsWith('svelte/')), false, 'Svelte rules stay on Svelte files');
     assert.deepEqual(await lint('src/ui/probe-any.svelte',
         '<script lang="ts">\n    export const value: any = 1;\n</script>\n'), ['@typescript-eslint/no-explicit-any:2']);
 });
@@ -188,11 +189,14 @@ test('watch mode publishes transitive component and rune edits, keeps the last g
 
         const errorCount = errors.length;
         await writeFile(componentFile, component('component-v2').replace('{tally.count}', '{tally.count'));
-        await pollUntil(async () => ({ ok: errors.length > errorCount, value: true, live: errors }), 'the component syntax error to fail the rebuild');
+        await pollUntil(async () => {
+            const diagnostics = errors.slice(errorCount);
+            const componentFailure = diagnostics.some(message => message.startsWith('Rebuild failed:') && /Panel\.svelte/.test(message));
+            return { ok: componentFailure, value: true, live: diagnostics };
+        }, 'the failed rebuild to name Panel.svelte');
         const failed = await live();
         assert.equal(failed.token, afterChild.token, 'a failed component generation does not advance the reload token');
         assert.equal(failed.bundle, afterChild.bundle, 'a failed component generation keeps the published bundle');
-        assert.ok(errors.slice(errorCount).some(line => /Panel\.svelte/.test(line)), 'the failure names the component');
 
         await writeFile(componentFile, component('component-v3'));
         await published(afterChild, 'component-v3', 'child-v2', 'rune-v2');
