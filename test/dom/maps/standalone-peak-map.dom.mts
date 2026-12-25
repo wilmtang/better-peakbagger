@@ -2077,6 +2077,11 @@ export const standaloneGpuSuite = defineDomSuite({
             const image = (await readFile(new URL('../../../scripts/showcase/terrain-basemap-tile.png', import.meta.url))).toString('base64');
             let granted = false, release = () => {};
             const tiles = new Promise<void>(resolve => { release = resolve; });
+            // MapLibre answers a failed tile by asking for its parents, whose
+            // wider extents reach the US land service.
+            await page.route('https://edits.nationalmap.gov/**', route => route.fulfill({
+                headers: { 'access-control-allow-origin': '*' }, contentType: 'image/png', body: Buffer.from(image, 'base64'),
+            }).catch(() => {}));
             const prompts: Array<(answer: boolean) => void> = [];
             await page.exposeBinding('bpbLandFixture', async (_source, action: string) => {
                 if (action === 'permission') {
@@ -2122,8 +2127,11 @@ export const standaloneGpuSuite = defineDomSuite({
             assert.ok(before.width >= 44 && before.height >= 44, 'Allow target ' + JSON.stringify(before));
             try {
                 for (const index of [0, 1]) {
-                    await allow.press('Enter');
-                    await waitForCondition(() => prompts.length === index + 1, { description: 'BC permission prompt' });
+                    // Allow is busy while the map asks for those parents.
+                    await waitForCondition(async () => {
+                        if (prompts.length === index) await allow.press('Enter');
+                        return prompts.length === index + 1;
+                    }, { description: 'BC permission prompt' });
                     await page.getByText('Waiting', { exact: true }).waitFor();
                     if (!index) {
                         // Each opacity change republishes the last tile status.
@@ -2142,6 +2150,12 @@ export const standaloneGpuSuite = defineDomSuite({
                     if (!index) {
                         await page.getByText('BC access not granted.').waitFor();
                         await shot('denied');
+                        // The replay must not put the tile's own request back over the answer.
+                        await opacity.press('ArrowRight');
+                        await opacity.press('ArrowLeft');
+                        await allow.focus();
+                        await page.getByText('BC access not granted.').waitFor();
+                        assert.equal(await page.getByText('Allow BC parcel maps.').count(), 0);
                         assert.deepEqual(await allow.boundingBox(), before);
                         assert.ok(await allow.evaluate(button => button === document.activeElement));
                     }
