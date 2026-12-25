@@ -1,6 +1,7 @@
 <!-- Copyright (C) 2026 wilmtang <wilm.tang@outlook.com> -->
 <!-- SPDX-License-Identifier: AGPL-3.0-or-later -->
 <script lang="ts">
+    import { mountSlopeAccuracy } from '../slope-accuracy.ts';
     import { LAND_GUIDANCE, MAP_LAYER_NAMES } from '../map-layer-control.ts';
     import { createWildfireList, type WildfireList } from '../wildfire-details.ts';
     import type { PeakOverlayView } from './peak-map-overlays.ts';
@@ -47,7 +48,11 @@
 </script>
 
 <section class="bpb-layers-detail" data-overlay={id} aria-label={MAP_LAYER_NAMES[id] + ' settings'}>
-    {#if id !== 'land'}<div class="bpb-layers-detail-title">{MAP_LAYER_NAMES[id]}</div>{/if}
+    {#if id === 'slope'}
+        <div class="bpb-layers-detail-title" {@attach mountSlopeAccuracy}>{MAP_LAYER_NAMES[id]}</div>
+    {:else if id !== 'land'}
+        <div class="bpb-layers-detail-title">{MAP_LAYER_NAMES[id]}</div>
+    {/if}
     <div class="bpb-layers-feedback" data-kind={status.error ? 'error' : undefined}>
         <span role="status">{unavailable ? id === 'snotel' && !layers.snotelAllowed ? 'Enable Show SNOTEL in settings.' : 'Outside coverage'
             : zoomedOut && current.enabled ? 'Zoom in to see this layer.' : status.message ?? ''}</span>

@@ -16,7 +16,7 @@ import { closeServer, createResourceStack, listenServer } from './resource-stack
 import { createFixtureCertificate } from './browser-verification-fixtures.mts';
 import { createVerificationRoot, launchVerificationChrome, launchVerificationFirefox, PEAKBAGGER_HOST_RULE } from './verification-launch.mts';
 import { snowMapDocument, snowMapDem } from './verify-snow-map-fixture.mts';
-import { checkTrace, observeSlope, replayDelay, slopeTargets, traceBundle } from './usgs-trace.mts';
+import { checkTrace, observeSlope, replayDelay, slopeTargets, terrainTargets, traceBundle } from './usgs-trace.mts';
 import { decodePng } from './browser-verification-png.mts';
 import { referenceGrid } from '../test/helpers/slope-reference.mts';
 import { slopePng } from '../test/helpers/slope-png.mts';
@@ -27,11 +27,13 @@ declare global { interface Window { slopeLab: typeof Lab; usgsReplay: typeof Rep
 
 const [kind, mode, ...extra] = process.argv.slice(2);
 const fade = mode === '--usgs-fade';
-const tracing = mode === '--usgs-live' || mode === '--usgs-trace';
+const local = mode === '--slope-live';
+const liveTrace = local || mode === '--usgs-live';
+const tracing = liveTrace || mode === '--usgs-trace';
 const paired = fade || mode === '--usgs-pairs', usgs = paired || mode === '--usgs';
 assert.ok(['chrome', 'firefox'].includes(kind) && (tracing || usgs || ['--live', '--replay', '--views'].includes(mode))
     && (paired ? extra.length === 1 && /^[0-9a-f]{7,40}$/.test(extra[0]) : !extra.length),
-'Usage: node scripts/verify-local-slope.mts chrome|firefox --live|--replay|--views|--usgs-live|--usgs-trace|--usgs|--usgs-pairs|--usgs-fade <baseline commit>');
+'Usage: node scripts/verify-local-slope.mts chrome|firefox --live|--replay|--views|--slope-live|--usgs-live|--usgs-trace|--usgs|--usgs-pairs|--usgs-fade <baseline commit>');
 
 function ramp(size: number, rise: number) {
     const data = Buffer.alloc(size * size * 4);
@@ -206,11 +208,11 @@ try {
             assert.ok(matching / total > .95, 'Incomplete painted slope coverage ' + matching / total);
         });
         if (tracing) {
-            const targets = slopeTargets(), bundle = await traceBundle();
+            const targets = local ? terrainTargets() : slopeTargets(), bundle = await traceBundle();
             const css = await readFile('dist/css/map-layers.css','utf8');
-            const surfaces = mode === '--usgs-live' ? ['live'] : ['native','embedded','new-tab','maplibre','limited','missing'];
+            const surfaces = liveTrace ? ['live'] : ['native','embedded','new-tab','maplibre','limited','missing'];
             for (const surface of surfaces) {
-                const trace:Replay.Trace = {targets,source:surface === 'live' || surface === 'limited' || surface === 'missing' ? surface : 'trace'};
+                const trace:Replay.Trace = {targets,local,source:surface === 'live' || surface === 'limited' || surface === 'missing' ? surface : 'trace'};
                 const engine = surface === 'maplibre' ? 'maplibre' : 'leaflet';
                 const owner = surface === 'new-tab' ? await context.newPage() : page;
                 if (owner !== page) await owner.goto(page.url());
@@ -232,7 +234,7 @@ try {
                 const transfers = await finish?.();
                 console.log(JSON.stringify({utc:new Date(),surface,engine,fixtureRequests:served-before,fixtureBytes:bytes-initial,
                     transfers:transfers ?? 'unknown',...data}));
-                if (surface === 'live') assert.ok(!transfers?.some(row=>row.wire === 429),'USGS rate limit');
+                if (surface === 'live') assert.ok(!transfers?.some(row=>row.wire === 429),'Slope provider rate limit');
                 checkTrace(data,trace);
                 if (trace.source === 'trace') {
                     assert.equal(served-before,surface === 'native' ? 18 : 0,'Unexpected fixture cache misses on ' + surface);
@@ -246,7 +248,7 @@ try {
                 if (owner !== page) await owner.close();
                 cases++;
             }
-            assert.equal(cases,mode === '--usgs-live' ? 1 : 6);
+            assert.equal(cases,liveTrace ? 1 : 6);
         } else if (usgs) {
             await page.addScriptTag({content:Buffer.from(await js('usgs-replay','usgsReplay')).toString()});
             const css = await readFile('dist/css/map-layers.css','utf8');

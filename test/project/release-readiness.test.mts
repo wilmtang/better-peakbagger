@@ -86,16 +86,24 @@ test('readiness bodies are bounded and cancelled when the byte budget is exceede
 
 test('optional live smoke executes exactly three links and two public synthetic overlay probes', async () => {
     const urls: string[]=[];
-    const tileHosts = new Set(['edits.nationalmap.gov','elevation.nationalmap.gov']);
+    const tileHosts = new Set(['edits.nationalmap.gov','s3.amazonaws.com']);
     const fetcher: typeof fetch = async input => {const url=String(input);urls.push(url);return tileHosts.has(new URL(url).hostname)?response():new Response('public project document');};
     const report=await onlineReadiness(validateReadiness(manifest,metadata).metadata,fetcher);
     assert.equal(report.probes.length,5);assert.equal(urls.length,5);assert.equal(urls.filter(url=>tileHosts.has(new URL(url).hostname)).length,2);
     assert.match(urls.find(url=>url.includes('PAD_US'))!,/dynamicLayers=/,'probe uses the actual all-types renderer request');
     assert.equal(report.googleValidation,'not established');assert.equal(report.browserCorsEnforcement,'not checked');assert.match(report.rendering,/not checked/);
     assert.equal(report.passed,true);
-    const failure=await onlineReadiness(validateReadiness(manifest,metadata).metadata,async input=>new URL(String(input)).hostname==='elevation.nationalmap.gov'?new Response('',{status:503}):fetcher(input));
+    const failure=await onlineReadiness(validateReadiness(manifest,metadata).metadata,async input=>new URL(String(input)).hostname==='s3.amazonaws.com'?new Response('',{status:503}):fetcher(input));
     assert.equal(failure.passed,false);assert.equal(failure.probes.length,5);
     assert.equal(failure.probes.find(probe=>!probe.passed)?.id,'slope');
-    assert.equal(failure.probes.find(probe=>!probe.passed)?.host,'elevation.nationalmap.gov');
+    assert.equal(failure.probes.find(probe=>!probe.passed)?.host,'s3.amazonaws.com');
     assert.ok(failure.probes.every(probe=>!probe.path.includes('?')));
+});
+
+test('slope readiness accepts only the fixed AWS object and the runtime terrain format', async () => {
+    const url = 'https://s3.amazonaws.com/elevation-tiles-prod/terrarium/12/666/1432.png';
+    await assert.rejects(probeReadiness(url + '?other', 'tile', async () => response()), /Unreviewed/);
+    await assert.rejects(probeReadiness(url, 'tile', async () => new Response(new Uint8Array(png()), {
+        headers:{'content-type':'image/jpeg','access-control-allow-origin':'*'},
+    })), /terrain content type/);
 });

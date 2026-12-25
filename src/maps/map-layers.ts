@@ -9,7 +9,7 @@ import { createSentinelSession } from './sentinel-session.ts';
 import { createSnowDepthMetadata, SNOW_DEPTH_LEGEND } from './snow-depth.ts';
 import { WILDFIRE_LEGEND } from './wildfire-core.ts';
 import { sentinelTarget } from './sentinel-core.ts';
-import { OVERLAY_MIN_ZOOM, SLOPE_BANDS, publicLandInfo, overlayBounds, rasterTileStatus, viewportStations, mapOverlayCoverage } from './map-overlay-providers.ts';
+import { OVERLAY_MIN_ZOOM, SLOPE_BANDS, SLOPE_LEGEND, publicLandInfo, overlayBounds, rasterTileStatus, viewportStations, mapOverlayCoverage } from './map-overlay-providers.ts';
 import { readLayerSnapshot, readLayerStatus, mergeLandCooldowns, readAttributionInset } from './map-layer-protocol.ts';
 import { readSnotelMapStations, type SnotelMapStation } from '../snow/snotel-map-data.ts';
 import { createSnotelMapReveal } from '../snow/snotel-map-view.ts';
@@ -113,7 +113,7 @@ export function installMapLayers(win = window as MapOwnerWindow, { fixedMap = nu
         snow: { legend: SNOW_DEPTH_LEGEND },
         wildfire: { legend: WILDFIRE_LEGEND },
         sentinel: { legend: 'Copernicus Sentinel-2 · Microsoft Planetary Computer. Scene clouds can obscure coverage.' },
-        slope: { legend: 'USGS 3DEP · Below 20° and no data are clear. Ground slope; resolution varies. Not an avalanche forecast.',
+        slope: { legend: SLOPE_LEGEND,
             legendEntries: SLOPE_BANDS.map(band => ({ label: band.to === 91 ? '≥45°' : `${band.from}–${band.to}°`, color: `rgb(${band.color.join(',')})` })) },
         land: publicLandInfo(null),
         snotel: { legend: 'NRCS active stations in the visible map. Station observations may differ from route conditions.' },

@@ -350,7 +350,7 @@ test('a regional basemap that replaces the map rebinds overlays to the new map a
         doc.querySelector<HTMLInputElement>('[data-layer="slope"] input')!.click();
         assert.equal(original.__bpbOverlayOwner, env.win);
         // A slope tile still loading when the map goes: cancelling it repaints the panel.
-        env.rasterLayers.find(layer => layer.id === 'slope')!.createTile({ x: 21000, y: 46000, z: 17 }, () => {});
+        env.rasterLayers.find(layer => layer.id === 'slope')!.createTile({ x: 5250, y: 11500, z: 15 }, () => {});
         // `map.off(); map.remove()` strips 'unload' first; discovery reports the removal.
         // A removed Leaflet map has no panes left to measure.
         const getBounds = original.getBounds;

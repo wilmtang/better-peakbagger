@@ -5,6 +5,8 @@ import { readFile } from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { crc32, inflateSync } from 'node:zlib';
+import { validateSlopeImage } from '../src/maps/slope-image.ts';
+import { terrainTileUrl } from '../src/maps/slope-grid.ts';
 import { overlayTileUrl } from '../src/maps/map-overlay-providers.ts';
 
 const root = fileURLToPath(new URL('../', import.meta.url));
@@ -89,12 +91,14 @@ async function boundedBody(response: Response, limit: number) {
         return Buffer.concat(chunks);
     } finally { await reader.cancel().catch(() => {}); }
 }
+const readinessTile = {z:12, x:666, y:1432};
+const terrainProbe = terrainTileUrl(readinessTile);
 export async function probeReadiness(urlValue: string, kind: 'link' | 'tile', fetchImpl: typeof fetch = fetch) {
     const controller = new AbortController(), timer = setTimeout(() => controller.abort(), 15_000);
     try {
         let url = kind === 'link' ? metadataUrl(urlValue) : new URL(urlValue);
         if (kind === 'tile' && (url.protocol !== 'https:' || url.username || url.password || url.port
-            || !['edits.nationalmap.gov', 'elevation.nationalmap.gov'].includes(url.hostname))) throw new Error('Unreviewed overlay probe host');
+            || url.hostname !== 'edits.nationalmap.gov' && url.href !== terrainProbe)) throw new Error('Unreviewed overlay probe host');
         for (let redirect = 0; redirect <= 3; redirect++) {
             const response = await fetchImpl(url, {redirect:'manual', signal:controller.signal,
                 headers:kind === 'tile' ? {Origin:origin} : {}});
@@ -105,11 +109,15 @@ export async function probeReadiness(urlValue: string, kind: 'link' | 'tile', fe
                 url = metadataUrl(new URL(next, url).href); continue;
             }
             if (!response.ok) { await response.body?.cancel(); throw new Error(`Readiness request returned HTTP ${response.status}`); }
-            const bytes = await boundedBody(response, kind === 'tile' ? 2_000_000 : 4_000_000);
+            const bytes = await boundedBody(response, url.href === terrainProbe ? 1024 * 1024 : kind === 'tile' ? 2_000_000 : 4_000_000);
             if (!bytes.length) throw new Error('Readiness response is empty');
             if (kind === 'tile') {
                 const cors = response.headers.get('access-control-allow-origin');
                 if (cors !== '*' && cors !== origin) throw new Error('Overlay CORS header does not allow Peakbagger');
+                if (url.href === terrainProbe) {
+                    if (response.headers.get('content-type')?.split(';')[0] !== 'image/png') throw new Error('Unexpected terrain content type');
+                    validateSlopeImage(bytes, 256);
+                }
                 validateTilePng(bytes);
             }
             return {status:response.status, bytes:bytes.length, kind};
@@ -142,9 +150,8 @@ export function validateTilePng(bytes: Buffer) {
 }
 export async function onlineReadiness(metadata: ReadinessMetadata, fetchImpl: typeof fetch = fetch) {
     // Fixed public terrain tile; never use the user's route or location.
-    const tile = {z:12, x:666, y:1432};
     const probes = [...Object.entries(metadata.urls).map(([id,url]) => ({id, url, kind:'link' as const})),
-        ...['land','slope'].map(id => ({id, url:overlayTileUrl(id, tile), kind:'tile' as const}))];
+        ...['land','slope'].map(id => ({id, url:id === 'slope' ? terrainProbe : overlayTileUrl(id, readinessTile), kind:'tile' as const}))];
     const results = await Promise.all(probes.map(async probe => {
         const address = new URL(probe.url), target = {id:probe.id, host:address.hostname, path:address.pathname};
         try { return {...target, passed:true, ...await probeReadiness(probe.url, probe.kind, fetchImpl)}; }

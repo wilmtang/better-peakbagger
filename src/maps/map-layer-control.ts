@@ -2,7 +2,8 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 import { settingsSchema as Schema } from '../settings/settings-schema.ts';
-import { OVERLAY_MIN_ZOOM } from './map-overlay-providers.ts';
+import { mountSlopeAccuracy } from './slope-accuracy.ts';
+import { OVERLAY_MIN_ZOOM, SLOPE_MIN_ZOOM } from './map-overlay-providers.ts';
 import { createWildfireList } from './wildfire-details.ts';
 import { WILDFIRE_MIN_ZOOM, WILDFIRE_SOURCE } from './wildfire-core.ts';
 import { SENTINEL_MIN_ZOOM } from './sentinel-core.ts';
@@ -20,7 +21,7 @@ export const LAND_GUIDANCE: Record<string, [string, string]> = {
 const LABELS = MAP_LAYER_LABELS, NAMES = MAP_LAYER_NAMES;
 export const mapLayerNeedsZoom = (id: string, zoom: number) => id === 'sentinel' ? zoom < SENTINEL_MIN_ZOOM
     : id === 'snow' ? zoom < OVERLAY_MIN_ZOOM : id === 'wildfire' ? Math.round(zoom) < WILDFIRE_MIN_ZOOM
-        : (id === 'slope' || id === 'land') && Math.round(zoom) < OVERLAY_MIN_ZOOM;
+        : id === 'slope' ? Math.round(zoom) < SLOPE_MIN_ZOOM : id === 'land' && Math.round(zoom) < OVERLAY_MIN_ZOOM;
 
 interface ControlOptions {
     document: Document; onToggle?: (id: string, enabled: boolean) => void; onOpacity?: (id: string, opacity: number) => void;
@@ -77,6 +78,7 @@ export function createMapLayerControl({ document: doc, onToggle = () => {}, onOp
     well.id = `${id}-details`;
     const live = node('span', 'bpb-layers-live'); live.setAttribute('role', 'status'); live.setAttribute('aria-live', 'polite');
     const slots = new Map<string, HTMLDivElement>();
+    let removeAccuracy: (() => void) | undefined;
     let slotObserver: ResizeObserver | null = null;
     let open = false, expanded: string | null = null, rect: {left: number; top: number; bottom: number; width: number; height: number} | null = null;
     let model: LayerControlModel = {}, disposed = false, cooldownTimer: number | undefined;
@@ -106,7 +108,11 @@ export function createMapLayerControl({ document: doc, onToggle = () => {}, onOp
         const detail = node('section', 'bpb-layers-detail'); detail.hidden = true;
         detail.dataset.overlay = key;
         detail.setAttribute('aria-label', `${NAMES[key]} settings`);
-        if (key !== 'land') detail.append(node('div', 'bpb-layers-detail-title', NAMES[key]));
+        if (key !== 'land') {
+            const title = node('div', 'bpb-layers-detail-title', NAMES[key]);
+            if (key === 'slope') removeAccuracy = mountSlopeAccuracy(title);
+            detail.append(title);
+        }
         let slider: HTMLInputElement | null = null, output: HTMLOutputElement | null = null, capture: HTMLSelectElement | null = null;
         if (!['snotel', 'wildfire'].includes(key)) {
             const caption = node('label', 'bpb-layers-opacity'); caption.append(node('span', '', 'Opacity'));
@@ -365,7 +371,10 @@ export function createMapLayerControl({ document: doc, onToggle = () => {}, onOp
     const setOpen = (value: boolean) => {
         if (open === value) return;
         open = value;
-        if (!open) expanded = null;
+        if (!open) {
+            element.querySelector<HTMLDialogElement>('dialog.bpb-slope-info[open]')?.close();
+            expanded = null;
+        }
         paint(); onOpen(open);
         // Map tool panels in this row close each other. The detail is a plain
         // string so isolated-world tools can hear it.
@@ -409,6 +418,6 @@ export function createMapLayerControl({ document: doc, onToggle = () => {}, onOp
         },
         slots: () => [...slots.values()],
         announce(message: string) { live.textContent = message; },
-        dispose() { disposed = true; unregister(); notifyLayerInspection(doc); win.clearTimeout(cooldownTimer); doc.removeEventListener('bpb-map-panel-open', panelOpened); slotObserver?.disconnect(); element.remove(); },
+        dispose() { disposed = true; removeAccuracy?.(); unregister(); notifyLayerInspection(doc); win.clearTimeout(cooldownTimer); doc.removeEventListener('bpb-map-panel-open', panelOpened); slotObserver?.disconnect(); element.remove(); },
     };
 }

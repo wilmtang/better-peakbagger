@@ -124,6 +124,17 @@ Units settings panel and `dist/content/summit-cloud.js` for the Summit Cloud Cov
 - License: MIT
 - Packaged license text: `THIRD_PARTY_NOTICES.txt`
 
+### Terrain Tiles on AWS
+
+The optional slope overlay uses [Terrain Tiles on AWS](https://registry.opendata.aws/terrain-tiles/),
+maintained by Mapzen. See the [source credits and terms](https://github.com/tilezen/joerd/blob/master/docs/attribution.md).
+USGS supplied 3DEP, GMTED2010 and SRTM. NOAA supplied ETOPO1. Mexican
+elevation data comes from INEGI’s 2016 continental relief. Canadian data
+includes information under the [Open Government Licence – Canada](https://open.canada.ca/en/open-government-licence-canada).
+ArcticDEM uses DigitalGlobe imagery with NSF support under awards 1043681,
+1559691 and 1542736. [Cascade Climbers](https://cascadeclimbers.com/forum/fawiki/explorer/)
+inspired the single-tile approach.
+
 ### Mapterhorn
 
 The optional 3D view requests elevation tiles from

@@ -228,8 +228,11 @@ independent of the existing targets.
 - [verify-signed-out.mts](verify-signed-out.mts) — signed-out recovery and held filter retries in Chrome/Firefox; run with `npm run verify -- signed-out`.
 
 
+- [measure-slope-accuracy.mts](measure-slope-accuracy.mts) — compare local and USGS-derived
+  slopes at two public sites with `--live`. See [slope accuracy](../docs/map-layers.md#slope-accuracy).
 - [verify-local-slope.mts](verify-local-slope.mts) — development-only slope comparison
-  in guarded hidden Chrome and Firefox. See the [USGS trace](../docs/map-layers.md#usgs-slope-timing)
+  in guarded hidden Chrome and Firefox. Use `--slope-live` for the current overlay.
+  See the [USGS trace](../docs/map-layers.md#usgs-slope-timing)
   and [provider comparison](../docs/plans/local-slope-shading.md) before opting into public requests.
 - [usgs-trace.mts](usgs-trace.mts) — pins the two public grids, times loader
   stages in the test bundle and checks cache, coverage and pixel evidence.

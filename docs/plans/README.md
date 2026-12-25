@@ -1,12 +1,10 @@
 # Active plans
 
 - [Serving exact USGS slope tiles from our map server](usgs-slope-server.md)
-  — proposed 18-tile pilot. Freshness, authorized delivery, measured
-  performance and a sustainable refresh budget remain unproven.
+  — deferred for storage and refresh costs. No server deployment.
 
 - [Faster slope shading from elevation tiles](local-slope-shading.md)
-  — local renderer tested. Both sources missed the terrain accuracy limits.
-  USGS remains active pending a qualifying source.
+  — the earlier equivalence experiment failed. See [current local shading and measured differences](../map-layers.md#slope-accuracy).
 
 - [Codebase size and redundancy reduction](codebase-reduction-2026-11-13.md)
   — All phases are implemented. Phase 5's prose cuts await owner review.

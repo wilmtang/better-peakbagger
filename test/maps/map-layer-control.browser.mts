@@ -317,12 +317,12 @@ test('zoomed-out rasters request a closer view instead of showing stale errors, 
     for (const id of ['slope', 'land']) {
         const state = Schema.mapOverlayState({ [id]: { enabled: true } });
         const statuses = { [id]: { pending: true, error: true, retry: true, message: 'Loading map tiles' } };
-        control.render({ state, statuses, zoom: 7 }); document.querySelector(`[data-layer="${id}"] button`).click();
+        control.render({ state, statuses, zoom: id === 'slope' ? 10 : 7 }); document.querySelector(`[data-layer="${id}"] button`).click();
         assert.equal(document.querySelector(`[data-layer="${id}"] .bpb-layers-row-status`).textContent, 'Zoom in');
         assert.match(document.querySelector('.bpb-layers-detail:not([hidden])').textContent, /Zoom in for/);
         assert.equal(document.querySelector('.bpb-layers-detail:not([hidden]) .bpb-layers-retry').hidden, true);
         assert.equal(control.trigger.getAttribute('aria-label'), 'Overlays, 1 active', 'a zoom requirement is not a provider failure');
-        control.render({ state, statuses, zoom: 8 });
+        control.render({ state, statuses, zoom: id === 'slope' ? 11 : 8 });
         assert.equal(document.querySelector(`[data-layer="${id}"] .bpb-layers-row-status`).textContent, 'Loading');
         assert.equal(document.querySelector('.bpb-layers-detail:not([hidden]) .bpb-layers-retry').hidden, false);
         document.querySelector(`[data-layer="${id}"] button`).click();

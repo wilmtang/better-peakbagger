@@ -10,6 +10,7 @@ import type { OverlayTile } from '../../src/maps/map-overlay-providers.ts';
 export type Engine = 'leaflet' | 'maplibre';
 export type Scenario = 'retry' | 'equal' | 'mixed' | 'expired' | 'competing' | 'rapid';
 export interface Trace {
+    local?: boolean;
     targets: Record<string, string>;
     source: 'live' | 'trace' | 'limited' | 'missing';
 }
@@ -67,9 +68,9 @@ export async function replay(engine: Engine, run: string, scenario: Scenario, ma
         window.fetch = async (input, options) => {
             const url = new URL(String(input), location.href);
             if (url.origin === location.origin) return original(input, options);
-            const [west,,east,north] = url.searchParams.get('bbox')!.split(',').map(Number);
+            const [west,,east,north] = (url.searchParams.get('bbox') ?? '').split(',').map(Number);
             const n = Math.round(40075016.68557849 / (east - west));
-            const tile = key({x:Math.round((.5 + west / 40075016.68557849) * n),
+            const tile = trace?.local ? trace.targets[url.href] : key({x:Math.round((.5 + west / 40075016.68557849) * n),
                 y:Math.round((.5 - north / 40075016.68557849) * n), z:Math.log2(n)});
             const call: typeof calls[number] = {tile, start:now()};
             calls.push(call);
@@ -110,7 +111,7 @@ export async function replay(engine: Engine, run: string, scenario: Scenario, ma
         };
         if (leaflet) {
             native.setView([lat,lon],12,{animate:false});
-            layers = createLeafletOverlays({win:window as unknown as LeafletOverlayWindow, map:native,
+            layers = createLeafletOverlays({referenceSlope:!trace?.local,win:window as unknown as LeafletOverlayWindow, map:native,
                 onError: (id,error) => failures.push(id + ' ' + error.message)});
         } else {
             const path = '/maplibre-gl.mjs';
@@ -121,7 +122,7 @@ export async function replay(engine: Engine, run: string, scenario: Scenario, ma
             });
             map.on('error', event => failures.push(event.error.message));
             await map.once('load');
-            terrain = createTerrainOverlays({map,document,post() {},maplibre:{...maplibre,
+            terrain = createTerrainOverlays({referenceSlope:!trace?.local,map,document,post() {},maplibre:{...maplibre,
                 addProtocol(name,handler) {
                     maplibre.addProtocol(name,async (request,controller) => {
                         const result = await handler(request,controller);

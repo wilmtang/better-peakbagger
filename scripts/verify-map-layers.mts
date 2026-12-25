@@ -14,7 +14,8 @@ import { createResourceStack } from './resource-stack.mts';
 import { createVerificationRoot, launchVerificationChrome, PEAKBAGGER_HOST_RULE } from './verification-launch.mts';
 
 import { snotelStations, snotelFixture } from '../test/helpers/snotel-fixture.mts';
-import { overlayTileUrl } from '../src/maps/map-overlay-providers.ts';
+import { terrainTileUrl } from '../src/maps/slope-grid.ts';
+import { slopePng, steepTerrain } from '../test/helpers/slope-png.mts';
 // Page-world shapes: Leaflet internals and what the fixtures leave on the page.
 type PageElement = HTMLElement & HTMLInputElement & HTMLSelectElement;
 interface LeafletTile { el: HTMLCanvasElement & HTMLImageElement; loaded?: unknown; active?: unknown; current?: unknown }
@@ -164,21 +165,20 @@ try {
     const exportsByPage = new WeakMap<typeof page,Set<string>>();
     let sharedSlopeUrls = 0;
     resources.defer('held slope tiles', () => { slopeMode = 'ready'; heldSlope.splice(0).forEach(resolve => resolve()); });
-    await context.route('https://elevation.nationalmap.gov/**', async route => {
+    const terrainPng = slopePng(steepTerrain());
+    await context.route('https://s3.amazonaws.com/elevation-tiles-prod/terrarium/**', async route => {
         const url = route.request().url(), count = (slopeRequests.get(url) || 0) + 1; slopeRequests.set(url, count);
         const owner = route.request().frame().page();
         if (!exportsByPage.has(owner)) exportsByPage.set(owner,new Set());
         exportsByPage.get(owner)!.add(url);
-        const [west,,east,north] = new URL(url).searchParams.get('bbox')!.split(',').map(Number);
-        const n = Math.round(40075016.68557849 / (east-west));
-        const x = Math.round((.5+west/40075016.68557849)*n), y = Math.round((.5-north/40075016.68557849)*n);
-        if (url !== overlayTileUrl('slope',{z:Math.log2(n),x,y})) errors.push('Noncanonical slope export');
+        const [z,x,y] = new URL(url).pathname.slice(0,-4).split('/').slice(-3).map(Number);
+        if (z < 11 || url !== terrainTileUrl({z,x,y})) errors.push('Noncanonical terrain tile');
         if (slopeMode === 'partial' || slopeMode === 'network-recover') missingSlopeUrl ??= url;
         if (slopeMode === 'network-recover' && url === missingSlopeUrl && count === 1) return route.abort('failed');
         if (slopeMode === 'hold' && url === missingSlopeUrl) await new Promise(resolve => heldSlope.push(resolve as () => void));
         if (slopeMode === 'partial' && url === missingSlopeUrl || slopeMode === 'recover' && count === 1)
             return route.fulfill({ status: slopeMode === 'partial' ? 404 : 503, contentType: 'text/plain', headers: { 'access-control-allow-origin': '*' }, body: 'Unavailable' });
-        return route.fulfill({ contentType: 'image/png', headers: { 'access-control-allow-origin': '*' }, body: tile('#315bb0') });
+        return route.fulfill({ contentType: 'image/png', headers: { 'access-control-allow-origin': '*' }, body: terrainPng });
     });
     let landMode = 'ready'; const heldLand: (() => void)[] = [];
     resources.defer('held public-land tiles', () => { landMode = 'ready'; heldLand.splice(0).forEach(resolve => resolve()); });
@@ -468,7 +468,7 @@ try {
             await destination.waitForFunction(()=>document.querySelector<PageElement>('[data-layer="slope"] input')?.checked===true);
             await destination.waitForFunction(()=>document.querySelector<PageElement>('[data-layer="slope"] .bpb-layers-value')?.hidden===false);
             sharedSlopeUrls = [...exportsByPage.get(destination) ?? []].filter(url=>exportsByPage.get(page)?.has(url)).length;
-            assert.ok(sharedSlopeUrls,'Embedded and Full Screen must share exact slope export URLs');
+            assert.ok(sharedSlopeUrls,'Embedded and Full Screen must share exact elevation URLs');
             assert.equal(await destination.locator('.bpb-layers-panel').isVisible(),false,'full-screen handoff starts compact');
             assert.equal(await destination.locator('[data-layer="sentinel"] input').isChecked(),true);
             await destination.locator('.bpb-layers-trigger').click();await destination.locator('[data-layer="sentinel"] button').click();
@@ -531,7 +531,7 @@ try {
     assert.deepEqual(switched.rows, overlayIds.map(() => [true, false]), 'the switch leaves every chosen overlay on and usable');
     assert.match(switched.credit, /Native L_CT/); assert.doesNotMatch(switched.credit, /Native L_FIX/);
     assert.match(switched.credit, /Copernicus Sentinel-2/, 'overlay sources stay credited after the native credit clear');
-    assert.match(switched.credit, /USGS 3DEP/); assert.match(switched.credit, /PAD-US/);
+    assert.match(switched.credit, /AWS Terrain Tiles/); assert.match(switched.credit, /PAD-US/);
     await page.locator('#selmap').selectOption('G_SA');
     await wait(() => document.querySelector<PageElement>('.bpb-layers-note')?.hidden === false, 'Google explains why overlays are held');
     switched = await switchState();
@@ -778,7 +778,7 @@ try {
     assert.ok(renderer && !/swiftshader|software|llvmpipe/i.test(renderer), `hardware renderer required: ${renderer}`);
     const coloredPixels = async (color: string) => {
         const png = await terrain.locator('canvas.maplibregl-canvas').screenshot();
-        return page.evaluate(async ({data,color}) => {const image = new Image();image.src='data:image/png;base64,'+data;await image.decode();const canvas=document.createElement('canvas');canvas.width=image.width;canvas.height=image.height;const ctx=canvas.getContext('2d');ctx!.drawImage(image,0,0);const pixels=ctx!.getImageData(0,0,canvas.width,canvas.height).data;let count=0;for(let i=0;i<pixels.length;i+=4)if(color==='blue'?pixels[i+2]>pixels[i+1]*1.3&&pixels[i+2]>pixels[i]*1.5:color==='usfs'?pixels[i+2]>pixels[i]*1.3&&pixels[i+2]>pixels[i+1]*.9:color==='gold'?pixels[i]>pixels[i+1]*1.1&&pixels[i+1]>pixels[i+2]*1.7:pixels[i+1]>pixels[i+2]*1.15&&pixels[i+1]>pixels[i]*1.4)count++;return count;},{data:png.toString('base64'),color});
+        return page.evaluate(async ({data,color}) => {const image = new Image();image.src='data:image/png;base64,'+data;await image.decode();const canvas=document.createElement('canvas');canvas.width=image.width;canvas.height=image.height;const ctx=canvas.getContext('2d');ctx!.drawImage(image,0,0);const pixels=ctx!.getImageData(0,0,canvas.width,canvas.height).data;let count=0;for(let i=0;i<pixels.length;i+=4)if(color==='slope'?pixels[i+2]>pixels[i]*1.15&&pixels[i]>pixels[i+1]*1.12:color==='blue'?pixels[i+2]>pixels[i+1]*1.3&&pixels[i+2]>pixels[i]*1.5:color==='usfs'?pixels[i+2]>pixels[i]*1.3&&pixels[i+2]>pixels[i+1]*.9:color==='gold'?pixels[i]>pixels[i+1]*1.1&&pixels[i+1]>pixels[i+2]*1.7:pixels[i+1]>pixels[i+2]*1.15&&pixels[i+1]>pixels[i]*1.4)count++;return count;},{data:png.toString('base64'),color});
     };
     const bluePixels=()=>coloredPixels('blue');
     await waitForCondition(bluePixels,{description:'painted pinned capture in hardware 3D',timeoutMs:30000,isReady:count=>count>1000});
@@ -882,10 +882,10 @@ try {
     slopeMode = 'partial'; missingSlopeUrl = null; slopeRequests.clear();
     await page.getByRole('checkbox', { name: 'Slope angle', exact: true }).check();
     await wait(() => document.querySelector('[data-layer="slope"] .bpb-layers-row-status')?.textContent === 'Partly loaded', 'hardware terrain reports partial slope shading');
-    const paintedSlope = await waitForCondition(bluePixels, { description: 'successful slope tiles painted over hardware terrain', timeoutMs: 30000, isReady: count => count > 1000 });
+    const paintedSlope = await waitForCondition(() => coloredPixels('slope'), { description: 'successful slope tiles painted over hardware terrain', timeoutMs: 30000, isReady: count => count > 1000 });
     const terrainSlopeRetry = page.getByRole('button', { name: /^(Retry|Reload)$/ }); slopeMode = 'hold'; await terrainSlopeRetry.click();
     await waitForCondition(() => heldSlope.length, { description: 'terrain slope retry holds its missing tile', isReady: count => count === 1 });
-    assert.ok(await bluePixels() >= paintedSlope * .9, 'reloading the existing terrain source keeps successful slope shading visible');
+    assert.ok(await coloredPixels('slope') >= paintedSlope * .9, 'reloading the existing terrain source keeps successful slope shading visible');
     if (output) await page.screenshot({ path: path.join(output, 'terrain-slope-loading.png') });
     slopeMode = 'ready'; heldSlope.splice(0).forEach(resolve => resolve());
     await wait(() => document.querySelector<PageElement>('[data-layer="slope"] .bpb-layers-value')?.hidden === false, 'terrain slope recovery clears the partial warning');

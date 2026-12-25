@@ -1,5 +1,9 @@
 # Serving exact USGS slope tiles from our map server
 
+**Deferred.** No server pilot was deployed. BPB now uses [local slope
+estimates](../map-layers.md#slope-accuracy). The following proposal describes
+the previous USGS image renderer.
+
 **Feasibility plan · December 24, 2026 · No deployment.** Start with a
 private test of **18 unchanged USGS PNGs** at the two measured Cascades
 views. Pre-rendering moves the USGS wait out of the map interaction.

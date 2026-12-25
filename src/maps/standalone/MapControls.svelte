@@ -5,7 +5,7 @@
     import { PEAK_BASEMAPS } from './peak-map-basemaps.ts';
     import { MAPTOOLKIT_BASEMAP } from '../vector-basemap.ts';
     import { basemapById } from '../catalog/basemaps.ts';
-    import { OVERLAY_MIN_ZOOM } from '../map-overlay-providers.ts';
+    import { OVERLAY_MIN_ZOOM, SLOPE_MIN_ZOOM } from '../map-overlay-providers.ts';
     import { SENTINEL_MIN_ZOOM } from '../sentinel-core.ts';
     import { WILDFIRE_MIN_ZOOM } from '../wildfire-core.ts';
     import type { MapControlActions, PeakMapState } from './peak-map-state.ts';
@@ -86,7 +86,7 @@
     {/if}
     {#if toolkit || state.terrain === 'terrain'}<a href="https://mapterhorn.com/attribution/" target="_blank" rel="noopener noreferrer">© Mapterhorn</a>{/if}
     {#if shows('snow', OVERLAY_MIN_ZOOM)}<a href="https://www.nohrsc.noaa.gov/nsa/" target="_blank" rel="noopener noreferrer">NOAA NOHRSC</a>{/if}
-    {#if shows('slope', OVERLAY_MIN_ZOOM)}<a href="https://www.usgs.gov/3d-elevation-program" target="_blank" rel="noopener noreferrer">USGS 3DEP</a>{/if}
+    {#if shows('slope', SLOPE_MIN_ZOOM - 0.5)}<a href="https://registry.opendata.aws/terrain-tiles/" target="_blank" rel="noopener noreferrer">AWS Terrain Tiles</a>{/if}
     {#if shows('land', OVERLAY_MIN_ZOOM) && state.layers?.landTypes.length}
         {#if state.layers.statuses.land.guidanceKeys?.includes('blm')}<a href="https://www.usgs.gov/programs/gap-analysis-project/science/pad-us-data-overview" target="_blank" rel="noopener noreferrer">USGS PAD-US</a>{/if}
         {#if state.layers.statuses.land.guidanceKeys?.includes('bc')}<a href="https://www2.gov.bc.ca/gov/content/data/geographic-data-services/land-use/parcelmap-bc" target="_blank" rel="noopener noreferrer">ParcelMap BC</a>{/if}

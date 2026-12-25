@@ -21,6 +21,15 @@ export function slopeTargets() {
     return targets;
 }
 
+// Pin the exact AWS bucket and XYZ path independently of the renderer.
+export function terrainTargets() {
+    const targets: Record<string,string> = {};
+    for (const tile of Object.values(slopeTargets())) {
+        targets['https://s3.amazonaws.com/elevation-tiles-prod/terrarium/' + tile + '.png'] = tile;
+    }
+    return targets;
+}
+
 // Fetch-to-header waits at the two measured centers, keyed by position
 // (north to south, west to east). Do not replay queue delays a second time.
 export function replayDelay(x:number,y:number) {

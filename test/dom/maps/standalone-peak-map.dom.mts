@@ -10,6 +10,7 @@ import { fromGeojsonVt } from '@maplibre/vt-pbf';
 import type { Locator } from 'playwright';
 import { defineDomSuite, type DomCase, type DomContext } from '../../../scripts/dom-tier.mts';
 import { terrainCache } from '../../../src/terrain/terrain-cache.ts';
+import { slopePng, steepTerrain } from '../../helpers/slope-png.mts';
 import { syntheticDemWebp } from '../../../scripts/terrain-dem-fixture.mts';
 import { fixtureContentType, waitForCondition } from '../../../scripts/browser-verification-fixtures.mts';
 import { LIVE_PEAKS_CANCEL, LIVE_PEAKS_REQUEST, type LivePeakReply } from '../../../src/maps/standalone/peak-map-markers.ts';
@@ -1423,6 +1424,7 @@ export const standaloneGpuSuite = defineDomSuite({
         async run(context) {
             const { page } = context;
             await prepare(context);
+            await page.route('https://s3.amazonaws.com/elevation-tiles-prod/terrarium/**', route => route.fulfill({status:503,body:''}));
             await page.route('https://elevation.nationalmap.gov/**', route => route.fulfill({
                 status: 503, headers: { 'access-control-allow-origin': '*' }, body: '',
             }));
@@ -1441,6 +1443,13 @@ export const standaloneGpuSuite = defineDomSuite({
             await page.getByRole('link', { name: 'Add custom layer…' }).waitFor();
             const slope = page.getByRole('checkbox', { name: 'Slope angle', exact: true });
             await slope.check();
+            const accuracy = page.getByRole('button', {name:'Accuracy', exact:true});
+            await accuracy.press('Enter');
+            const info = page.getByRole('dialog', {name:'Slope accuracy'});
+            await info.waitFor();
+            await page.keyboard.press('Escape');
+            await info.waitFor({state:'hidden'});
+            assert.ok(await accuracy.evaluate(node => node === document.activeElement));
             // Escape closes the panel and returns to its trigger rather than
             // acting on the map behind it.
             await slope.press('Escape');
@@ -1472,13 +1481,13 @@ export const standaloneGpuSuite = defineDomSuite({
             const { page } = context;
             await prepare(context);
             let demRequests = 0;
-            const slopeTile = await readFile(new URL('../../../scripts/showcase/terrain-basemap-tile.png', import.meta.url));
-            await page.route('https://elevation.nationalmap.gov/**', route => {
-                const headers = { 'access-control-allow-origin': '*' };
-                return new URL(route.request().url()).pathname.endsWith('/identify')
-                    ? route.fulfill({ headers, json: { value: 0 } })
-                    : route.fulfill({ headers, body: slopeTile, contentType: 'image/png' });
-            });
+            const slopeTile = slopePng(steepTerrain());
+            await page.route('https://s3.amazonaws.com/elevation-tiles-prod/terrarium/**', route => route.fulfill({
+                headers: { 'access-control-allow-origin': '*' }, body: slopeTile, contentType: 'image/png',
+            }));
+            await page.route('https://elevation.nationalmap.gov/**/identify?*', route => route.fulfill({
+                headers: { 'access-control-allow-origin': '*' }, json: { value: 0 },
+            }));
             const tiles = new Map<string, Buffer>();
             await page.route('https://tiles.mapterhorn.com/**', async route => {
                 const tile = /\/(\d+)\/(\d+)\/(\d+)\.webp$/.exec(new URL(route.request().url()).pathname);
@@ -1526,7 +1535,7 @@ export const standaloneGpuSuite = defineDomSuite({
             await page.locator('button[data-peak-id="2296"]').click();
             await page.getByRole('button', { name: 'Overlays' }).click();
             const slope = page.getByRole('checkbox', { name: 'Slope angle', exact: true });
-            const slopeReady = page.waitForResponse('https://elevation.nationalmap.gov/**/exportImage?*');
+            const slopeReady = page.waitForResponse('https://s3.amazonaws.com/elevation-tiles-prod/terrarium/**');
             await slope.check(); await slopeReady;
             const detail = page.getByRole('region', { name: 'Slope angle settings' });
             await detail.waitFor();
@@ -1771,6 +1780,7 @@ export const standaloneGpuSuite = defineDomSuite({
         async run(context) {
             const { page } = context;
             await prepare(context, false, placeSearchEndpoint);
+            await page.route('https://s3.amazonaws.com/elevation-tiles-prod/terrarium/**', route => route.fulfill({status:503,body:''}));
             await page.route('https://elevation.nationalmap.gov/**', route => route.fulfill({
                 status: 503, headers: { 'access-control-allow-origin': '*' }, body: '',
             }));
@@ -1801,7 +1811,7 @@ export const standaloneGpuSuite = defineDomSuite({
             await page.getByRole('button', { name: 'Inspect point' }).last().click();
             const dialog = page.getByRole('dialog', { name: 'Map location' });
             await dialog.waitFor();
-            await dialog.getByText('Slope angle').waitFor();
+            await dialog.getByText('USGS slope').waitFor();
             const box = (await ring.boundingBox())!;
             assert.ok(box.x > 0 && box.x < 900, 'the place is back in view');
         },

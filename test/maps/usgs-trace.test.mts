@@ -4,8 +4,9 @@
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import test from 'node:test';
-import { cacheSource, checkTrace, markSlopeStages, replayDelay, slopeTargets } from '../../scripts/usgs-trace.mts';
+import { cacheSource, checkTrace, markSlopeStages, replayDelay, slopeTargets, terrainTargets } from '../../scripts/usgs-trace.mts';
 import { allowSlopeRequest, type Trace, type replay } from '../helpers/usgs-replay.ts';
+import { terrainTileUrl } from '../../src/maps/slope-grid.ts';
 import { overlayTileUrl } from '../../src/maps/map-overlay-providers.ts';
 
 const trace:Trace = {targets:slopeTargets(),source:'trace'};
@@ -13,10 +14,16 @@ const trace:Trace = {targets:slopeTargets(),source:'trace'};
 test('slope trace pins both grids and rejects new coordinates, extra attempts and changed fetch options', () => {
     const options:RequestInit = {credentials:'omit',redirect:'error',referrerPolicy:'no-referrer'};
     assert.equal(Object.keys(trace.targets).length,18);
+    const local = terrainTargets();
+    assert.equal(Object.keys(local).length,18);
     for (const [url,tile] of Object.entries(trace.targets)) {
         const [z,x,y] = tile.split('/').map(Number);
         assert.equal(overlayTileUrl('slope',{z,x:x-4096,y}),url);
         const expected = new Set([tile]);
+        const aws = terrainTileUrl({z,x,y});
+        assert.equal(local[aws],tile);
+        assert.ok(allowSlopeRequest({...trace,targets:local},expected,tile,aws,1,options));
+        assert.ok(!allowSlopeRequest({...trace,targets:local},expected,tile,url,1,options));
         assert.ok(allowSlopeRequest(trace,expected,tile,url,2,options));
         assert.ok(!allowSlopeRequest(trace,new Set(),tile,url,1,options));
         assert.ok(!allowSlopeRequest(trace,expected,tile,url,3,options));

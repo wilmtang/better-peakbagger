@@ -1,5 +1,10 @@
 # Faster slope shading from elevation tiles
 
+**Historical experiment, December 21, 2026.** The later decision accepts
+approximate one-tile shading with an explicit accuracy disclosure. See
+[current measurements](../map-layers.md#slope-accuracy). The remainder
+records the earlier experiment and its stricter equivalence criteria.
+
 **December 21, 2026 · Provider switch blocked by measurements.**
 The local renderer runs in the development benchmark. Both sources failed
 the 5° error limit. Keep USGS for shading and point readings.

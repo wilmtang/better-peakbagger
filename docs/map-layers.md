@@ -322,7 +322,7 @@ Opacity preferences remain intact; partial coverage, zoom requirements,
 permissions and temporary service failures keep their distinct feedback.
 Below their zoom limits, Sentinel, snow depth, slope and public lands say **Zoom in** instead
 of showing stale loading/errors or an ineffective Retry. Sentinel uses its
-existing capture-search limit; slope and land use the raster tile limit. Zooming
+existing capture-search limit. Slope starts at native tile zoom 11 and land at 8. Zooming
 back in restores provider feedback. Both renderers use equivalent tile zoom.
 
 Raster tiles get one automatic retry for a temporary network failure, timeout or
@@ -358,7 +358,7 @@ Map/page clicks, basemap changes and Escape leave it expanded. Switching between
 | Overlay | Default opacity | Coverage and meaning |
 | --- | --- | --- |
 | Sentinel-2 (experimental) | 100% | Natural-color imagery from a selected satellite pass in the past 30 days. Clouds and gaps can obscure terrain. |
-| Slope angle | 60% | USGS 3DEP ground slope. Yellow 20–30°, orange 30–35°, red 35–40°, purple 40–45°, dark purple ≥45°. Below 20° and missing data are clear. Resolution varies; this is not an avalanche forecast. |
+| Slope angle | 60% | [Estimated slope](#slope-accuracy) from AWS Terrain Tiles. Yellow 20–30°, orange 30–35°, red 35–40°, purple 40–45°, dark purple ≥45°. Below 20° and missing data are clear. Resolution varies; this is not an avalanche forecast. |
 | Public lands | 25% | USGS PAD-US 4.1 fee ownership, ParcelMap BC ownership records and southwestern Alberta regional parcels. BLM and Canadian provincial Crown land are gold; USFS is deep blue; other recorded ownership uses muted colors. Canadian coverage is partial. Uncolored areas remain unknown. Ownership does not grant public access or camping permission; this is not a private-parcel map. |
 | SNOTEL stations | Fully opaque markers | Active NRCS stations in the visible map. If activation finds none, frame the nearest station within 50 km once. Unobscured visible stations keep the camera unchanged; more than 50 visible stations asks the user to zoom in. |
 
@@ -553,11 +553,10 @@ Leaflet's fade animation; this also applies to slope and public-land retries.
 When only one zoom level is present, a newly loaded slope canvas appears
 immediately at the selected grid opacity and stays there through a zoom.
 Tiles loaded while two zoom levels overlap keep Leaflet's usual fade.
-This removes about 200 ms of fading after the USGS
-response arrives. The 256-pixel exports, classification and separate
-point readings are unchanged. MapLibre already uses zero raster fade.
+This removes about 200 ms of fading after the local calculation.
+MapLibre uses zero raster fade and nearest sampling for slope colors.
 
-The slope loader honors a USGS 429 as soon as it reads the headers, even
+The slope loader honors an AWS 429 as soon as it reads the headers, even
 if a pan has retired that tile. Concurrent responses and incoming Full Screen
 state can extend the wait. A shorter deadline cannot erase a longer one.
 The wait covers active and queued slope tiles and automatic retries.
@@ -577,9 +576,8 @@ Network failures raised by an embedded map window are recognized across
 JavaScript realms, so an iframe's native `TypeError` receives that same single
 retry. Cancellation and rate-limit errors still stop before another attempt.
 
-The provider request and legend share one color definition. Slope uses the
-USGS **Slope Degrees** template followed by explicit inclusive-lower,
-exclusive-upper remapping and a color map. PAD-US uses an explicit `Own_Type`
+The local slope renderer and legend share one color definition. Lower limits
+are inclusive and upper limits exclusive. PAD-US uses an explicit `Own_Type`
 renderer on the fee layer, with an invisible default symbol. Filtered BLM and
 USFS passes draw on top in the same service export. Other federal land uses a
 separate manager renderer: its default is gray, with invisible BLM/USFS symbols,
@@ -706,7 +704,74 @@ case selections and zero executed cases fail. The
 [SNOTEL camera audit ledger](https://github.com/wilmtang/better-peakbagger/blob/9bcb42a3e0572218f7fe244eeaacf6197fab54f1/docs/archive/snotel-map-camera-audit-2026-10-22.md)
 records the findings and the broader popup-theme verification limitation.
 
+### Slope accuracy
+
+Open **Overlays → Slope angle → Accuracy** in the layer settings. The
+estimates can miss steep ground or shade gentler ground as steep.
+A clear area can mean a slope below 20°, missing data or unloaded coverage.
+Right-click requests a separate USGS 3DEP estimate. It can disagree with
+the color. Neither reading establishes the actual angle at your feet.
+
+BPB requests one [AWS Terrain Tile](https://registry.opendata.aws/terrain-tiles/)
+per output, like [Cascade Climbers](https://cascadeclimbers.com/forum/uploads/cc_slope.js?v=1795643287).
+Each 256 × 256 Terrarium PNG is limited to 1 MiB. The
+[local calculation](../src/maps/slope-grid.ts) decodes elevations in meters
+and applies Horn’s weighted 3 × 3 gradient using ground spacing at each row.
+Repeating edge pixels avoids extra downloads but can underestimate the
+across-edge gradient in the outermost row and column. BPB retains its
+regional limits, colors and opacity. Native tile zooms are 11–15. At higher
+zooms both engines enlarge zoom 15. More screen pixels add no terrain detail.
+MapLibre uses a camera zoom one lower than the equivalent 256 px tile zoom.
+
+**Measured absolute differences, December 25, 2026 UTC.** These four
+Cascades tiles include every edge pixel. Each row pairs all 65,536 angles
+with a slope computed independently from [USGS 3DEP elevations](https://elevation.nationalmap.gov/arcgis/rest/services/3DEPElevation/ImageServer).
+Each site contributes one sample at each zoom. No survey dates were verified.
+
+| Site and tile | Median | 95th percentile | Reference ≥30° shaded below 30° | Reference <30° shaded ≥30° |
+| --- | ---: | ---: | ---: | ---: |
+| Linked Cascades view 12/675/1421 | 0.61° | 6.12° | 1,488 of 38,129 | 1,431 |
+| Martin Peak 12/674/1420 | 0.45° | 1.87° | 1,108 of 34,922 | 1,045 |
+| Linked Cascades view 15/5403/11370 | 6.28° | 24.40° | 10,320 of 59,844 | 3,139 |
+| Martin Peak 15/5395/11361 | 4.40° | 14.85° | 15,788 of 51,814 | 5,475 |
+
+About 5% of pixels in each tile differed by more than its 95th percentile.
+The popup shows the two site values as ranges. These are sample statistics.
+They cannot bound the error at a particular location, establish ground
+truth, or predict differences at untested zooms. The earlier 5° criterion
+for equivalence failed. This overlay accepts that tradeoff for faster
+loading and remains off by default.
+
+To repeat the measurement, run `node scripts/measure-slope-accuracy.mts --live`.
+The [probe](../scripts/measure-slope-accuracy.mts) uses the same calculation as
+the map and a Node PNG decoder. It compares against aligned, bilinearly
+sampled 258 × 258 floating-point grids with a one-cell border using the
+[reference reader](../test/helpers/slope-reference.mts) and
+[independent scorer](../test/helpers/slope-score.ts). The reference uses
+nearest-rank percentiles. The measurements exclude map compositing and
+USGS point queries. Earlier experiments fetched neighboring tiles and
+have different edge statistics.
+
+To time the current renderer after a build, run
+`node scripts/verify-local-slope.mts chrome --slope-live` in the guarded
+hidden browser environment. This live probe requests only the two fixed
+3 × 3 AWS grids, returns to the first, and checks draw stages and repeat
+pixel hashes. Like the historical probe, it stops on rate limits or
+unreadable responses. The two paths have separate URL allowlists.
+
+One hidden Chrome 159 run on December 25, 2026 UTC used a 459 × 545
+Leaflet view in a 1280 × 720 page on Apple M3 Pro Metal. The linked view
+reached 90% in 716 ms, the jump east in 332 ms, and the return in 90 ms.
+All 27 tiles rendered. The first two views transferred about 2.39 MB
+combined. The return used nine disk hits. The [earlier USGS run](https://github.com/wilmtang/better-peakbagger/blob/cc75842098ee7005edbef8ea0820aca52616d956/docs/plans/usgs-live-latency.md#where-the-time-went)
+transferred 0.36 MB, with 4,266 ms, 6,130 ms and 49 ms to 90% respectively.
+Network and cache states differed. Expect higher bandwidth use, and no
+guarantee of a speedup over a warm USGS response.
+
 ### USGS slope timing
+
+These historical comparison modes explicitly use the old USGS image
+renderer. Their timings do not measure the current local layer.
 
 After `npm run build`, run the [slope verifier](../scripts/verify-local-slope.mts)
 in the guarded hidden browser environment outside macOS Seatbelt. Run one
