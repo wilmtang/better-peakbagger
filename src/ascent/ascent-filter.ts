@@ -788,11 +788,17 @@ html[data-bpb-theme="dark"] {
     gap:4px 8px; min-inline-size:0; max-inline-size:100%; }
 .pbaf-results .pbaf-status { white-space:normal; }
 .pbaf-results > .pbaf-status-slot { min-block-size:32px; }
+/* Keep this group at the end even when it wraps onto a line without the spacer,
+   so a chip that widens cannot swing it across a wide bar. */
+@media (min-width: 601px) { .pbaf-results { margin-inline-start:auto; } }
 #pbaf-bar .pbaf-results > .bpb-report-tools { margin:0; }
 .pbaf-ignore-tools:not([hidden]) { display:grid; gap:0; }
 #pbaf-bar .pbaf-results > .bpb-report-tools[hidden] { display:none; }
 .pbaf-result-utilities { grid-column:1 / -1; }
 #pbaf-bar .pbaf-result-utilities[hidden] { display:none; }
+/* Feedback wraps beneath its actions. Its text must not size this right-aligned
+   group, or Retry jumps sideways when the message changes or clears. */
+.pbaf-result-utilities > .bpb-list-error { flex:0 0 auto; inline-size:0; min-inline-size:100%; }
 @media (max-width: 360px) {
     .pbaf-results { display: flex; flex-wrap: wrap; }
     .pbaf-result-utilities { flex-basis: 100%; }

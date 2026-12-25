@@ -11,6 +11,8 @@
 - **British Columbia land maps load as soon as you allow them.** Allowing access
   while the map was still loading could leave the layer asking again. If you
   decline, **BC access not granted.** now stays until you try again.
+- **Retry stays put on ascent lists.** The button no longer jumps sideways when
+  climbing buddies load after an error.
 - **3D maps, Sentinel-2 and Maptoolkit Hiking are no longer experimental.** 3D
   maps stay off until you turn them on, because they request map tiles from other
   services.
