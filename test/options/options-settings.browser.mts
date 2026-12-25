@@ -9,6 +9,7 @@ import { settingsSchema } from '../../src/settings/settings-schema.ts';
 import { settingsTransfer } from '../../src/settings/settings-transfer.ts';
 import * as helpers from '../helpers/options-page.mts';
 import { rect, type ChromeStub, type LoadPage, type PageDom, type PageElement, type StubMessage, type WaitFor } from '../helpers/page-types.mts';
+import { EXPERIMENTAL_FEATURES, EXPERIMENTAL_FEATURE_IDS } from '../../src/settings/experimental-features.ts';
 
 // The JavaScript helpers infer their signatures from defaults; these are the
 // contracts the tests rely on (see page-types.mts).
@@ -24,7 +25,7 @@ registerCleanup();
 
 test('General display controls default on and save independent synced preferences', async () => {
     const dom = await loadOptions({});
-    for (const [id, key] of [['show-sun-moon', 'showSunMoon'], ['show-weather', 'showWeather'], ['show-summit-cloud', 'showSummitCloud'], ['show-snotel', 'showSnotel']]) {
+    for (const [id, key] of [['show-sun-moon', 'showSunMoon'], ['show-weather', 'showWeather'], ['show-snotel', 'showSnotel']]) {
         const control = el(dom, id);
         assert.equal(control.closest('section')!.id, 'general');
         assert.equal(control.labels.length, 1, 'the checkbox has one concise accessible name');
@@ -35,7 +36,7 @@ test('General display controls default on and save independent synced preference
     const restored = await loadOptions({ showSunMoon: false, showWeather: false });
     assert.equal(el(restored, 'show-sun-moon').checked, false);
     assert.equal(el(restored, 'show-weather').checked, false);
-    assert.equal(el(restored, 'show-summit-cloud').checked, false, 'legacy weather opt-out keeps cloud requests off');
+    assert.equal(el(restored, 'experimental-summitCloud').checked, false, 'legacy weather opt-out keeps cloud requests off');
     assert.equal(el(restored, 'show-snotel').checked, false, 'legacy weather opt-out also keeps SNOTEL off');
     el(restored, 'show-weather').checked = true;
     el(restored, 'show-weather').dispatchEvent(new restored.window.Event('change'));
@@ -273,6 +274,55 @@ test('the 3D map is an ordinary feature, off by default, which discloses externa
     checkbox.dispatchEvent(new defaultDom.window.Event('change'));
     await new Promise(r => defaultDom.window.setTimeout(r, 10));
     assert.equal(defaultDom.chrome._store.bpbSettings.enable3dMap, true);
+});
+
+test('experimental switches come from the registry and stay on this device', async () => {
+    const dom = await loadOptions({ theme: 'dark' });
+    const section = el(dom, 'general-experimental');
+    assert.equal(section.hidden, false);
+    const facing = EXPERIMENTAL_FEATURE_IDS.filter(id => EXPERIMENTAL_FEATURES[id].customerFacing);
+    const shown = [...section.querySelectorAll('.row')].filter(row => !row.hidden);
+    assert.deepEqual(shown.map(row => row.querySelector('.title').textContent), facing.map(id => EXPERIMENTAL_FEATURES[id].name));
+    for (const id of facing) {
+        const control = el(dom, `experimental-${id}`);
+        assert.equal(control.checked, EXPERIMENTAL_FEATURES[id].defaultOn);
+        assert.equal(control.disabled, false);
+        assert.equal(control.labels.length, 1);
+    }
+    const synced = structuredClone(dom.chrome._store.bpbSettings);
+    for (const id of facing) {
+        const control = el(dom, `experimental-${id}`);
+        control.checked = !control.checked; control.dispatchEvent(new dom.window.Event('change'));
+    }
+    const expected = Object.fromEntries(facing.map(id => [id, !EXPERIMENTAL_FEATURES[id].defaultOn]));
+    await waitFor(dom, () => JSON.stringify((dom.chrome._localStore.bpbDeviceSettings?.settings as Record<string, unknown> | undefined)?.experimentalFeatures)
+        === JSON.stringify(expected));
+    assert.deepEqual(dom.chrome._store.bpbSettings, synced, 'browser sync is untouched');
+});
+
+test('the experimental info popup explains where switches are kept', async () => {
+    const dom = await loadOptions({});
+    const button = el(dom, 'experimental-info-button'), popup = el(dom, 'experimental-info');
+    assert.ok(button.getAttribute('aria-label'));
+    assert.equal(popup.matches(':popover-open'), false);
+    button.click();
+    assert.equal(popup.matches(':popover-open'), true);
+    assert.match(popup.textContent, /never saved to browser sync or your GitHub backup/);
+    assert.match(popup.textContent, /change or disappear in any update/);
+    assert.match(popup.textContent, /Export settings/);
+    button.click();
+    assert.equal(popup.matches(':popover-open'), false);
+});
+
+test('a development install shows every experimental feature on and locked', async () => {
+    const dom = await loadOptions({ developmentInstall: true, experimentalFeatures: { sentinel: false } });
+    for (const id of EXPERIMENTAL_FEATURE_IDS) {
+        const control = el(dom, `experimental-${id}`);
+        assert.equal(control.closest('.row')!.hidden, false);
+        assert.equal(control.checked, true);
+        assert.equal(control.disabled, true);
+    }
+    assert.equal(el(dom, 'experimental-development-note').hidden, false);
 });
 
 test('activity capture settings have documented defaults and persist changes', async () => {

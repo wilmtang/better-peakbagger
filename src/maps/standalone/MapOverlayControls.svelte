@@ -11,6 +11,7 @@
     interface Props { layers: PeakOverlayView | null; actions: MapControlActions; ready: boolean; }
     const { layers, actions, ready }: Props = $props();
     const uid = $props.id();
+    const ids = $derived(Schema.MAP_OVERLAY_IDS.filter(id => id !== 'sentinel' || layers?.sentinelAllowed));
     let open = $state(false);
     let trigger: HTMLButtonElement;
     let expanded = $state<string | null>(null);
@@ -35,6 +36,9 @@
     }
     $effect(() => {
         if (open && !ready) setOpen(false);
+    });
+    $effect(() => {
+        if (expanded && !ids.includes(expanded)) expanded = null;
     });
     $effect(() => {
         const deadlines = Object.values(layers?.statuses ?? {}).map(status => status.retryAt ?? 0).filter(deadline => deadline > now);
@@ -74,7 +78,7 @@
     </button>
     <div class="bpb-layers-panel" id={uid} hidden={!open} data-bpb-map-panel>
         {#if layers}
-            {#each Schema.MAP_OVERLAY_IDS as id (id)}
+            {#each ids as id (id)}
                 {@const status = layers.statuses[id]}
                 {@const current = layers.state[id]}
                 <div class="bpb-layers-row" data-layer={id} data-unavailable={unavailable(id)}

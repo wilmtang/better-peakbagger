@@ -217,6 +217,7 @@ export function createSettingsFileRoutes({
             const payload = Transfer.buildPayload(currentSettings, {
                 extensionVersion: ext.runtime.getManifest().version || '',
                 exportedAt: new Date().toISOString(),
+                includeExperimental: true,
                 ...(layerSnapshot ? { customLayers: customLayerBackup(layerSnapshot) } : {}),
                 ...(layerSnapshot?.privateSources?.length ? { privateCustomLayers: layerSnapshot.privateSources } : {}),
                 ...(includeCredentials ? {
@@ -357,7 +358,10 @@ export function createSettingsFileRoutes({
             }
         }
 
-        const installedSettings = settings.clean({ ...previousSettings, ...parsed.settings });
+        const installedSettings = settings.clean({
+            ...previousSettings, ...parsed.settings,
+            experimentalFeatures: { ...previousSettings.experimentalFeatures, ...parsed.experimentalFeatures },
+        });
         const installedImgbb: ImgbbAuthRecord | null = importsApiKeys && parsed.apiKeys?.imgbb ? {
             key: parsed.apiKeys.imgbb,
             savedAt: new Date().toISOString(),

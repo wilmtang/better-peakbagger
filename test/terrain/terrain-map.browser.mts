@@ -150,7 +150,8 @@ const bootTerrainFrame = (window: HarnessWindow, MapStub: unknown, {
     return (data: TestMessage) => window.dispatchEvent(new window.MessageEvent('message', {
         source: window,
         origin: window.location.origin,
-        data: { __bpbTerrainFrame: true, dir: 'toFrame', ...data }
+        // Cases run with the Maptoolkit experiment on unless they say otherwise.
+        data: { __bpbTerrainFrame: true, dir: 'toFrame', maptoolkit: true, ...data }
     }));
 };
 
@@ -572,6 +573,23 @@ test('3D location points require the active frame generation and valid coordinat
         dispatchFrame({ ...context, generation: oldGeneration }); assert.equal(pageMessages.length, resumedCount);
         dispatchFrame(context); assert.equal(pageMessages.at(-1)!.type, 'context');
     } finally { window.dispatchEvent(new window.PageTransitionEvent('pagehide')); window.close(); }
+});
+
+test('the bridge gives the 3D frame the Maptoolkit switch at launch, on change and on resume', async () => {
+    const ctx = await bootLoadedFrame(), { window, initData, dispatchPage, frameMessages } = ctx;
+    const allowed = () => frameMessages.filter(message => message.type === 'maptoolkit').map(message => message.allowed);
+    const device = (on: boolean) => window.chrome.storage.local.set({ bpbDeviceSettings: { schemaVersion: 1, settings: { experimentalFeatures: { maptoolkit: on } } } });
+    try {
+        assert.equal(frameMessages.find(message => message.type === 'init')?.maptoolkit, true);
+        assert.deepEqual(allowed(), [true], 'a change during authorization is replayed once the frame loads');
+        await device(false);
+        await waitFor(ctx.dom as never, () => allowed().length === 2);
+        assert.deepEqual(allowed(), [true, false]);
+        dispatchPage({ type: 'destroy' }); frameMessages.length = 0;
+        await armTerrain(window); dispatchPage(initData);
+        await new Promise(resolve => ctx.realSetTimeout(resolve, 0));
+        assert.equal(frameMessages.find(message => message.type === 'resume')?.maptoolkit, false);
+    } finally { ctx.dom.window.close(); }
 });
 
 test('a loaded 3D frame suspends on destroy and resumes on re-entry without a new iframe', async () => {
@@ -1617,7 +1635,7 @@ test('the 3D drape picker offers every layer and swaps the draped raster live', 
         source: window,
         origin: window.location.origin,
         data: {
-            __bpbTerrainFrame: true, dir: 'toFrame', type: 'init', routeSegments,
+            __bpbTerrainFrame: true, dir: 'toFrame', type: 'init', maptoolkit: true, routeSegments,
             basemap: layer('MyTopo', 'mt.example.com'),
             basemaps: [layer('CalTopo', 'ct.example.com'), layer('MyTopo', 'mt.example.com'), layer('OpenTopo', 'ot.example.com')]
         }
@@ -1828,7 +1846,7 @@ test('the extension-provided vector entry grafts the provider style under the ex
         source: window,
         origin: window.location.origin,
         data: {
-            __bpbTerrainFrame: true, dir: 'toFrame', type: 'init',
+            __bpbTerrainFrame: true, dir: 'toFrame', type: 'init', maptoolkit: true,
             routeSegments: [[[48.7, -121.8], [48.71, -121.81]]]
         }
     }));
@@ -2000,6 +2018,20 @@ test('Maptoolkit terrain preserves its mesh and route, restores named sprites an
         const count = calls.length; choose('maptoolkit'); await tick(); assert.equal(calls.length, count, 'Retry cannot bypass the tile-level cooldown');
         now += 120001; choose('terrain'); choose('maptoolkit'); await tick();
         assert.equal(framePicker(window).value, 'maptoolkit'); assert.equal(map.getSource('terrain'), terrain); assert.equal(map.getLayer('bpb-route'), route);
+        // Its experimental switch turned off in another tab, then back on.
+        const offered = () => [...framePicker(window).options].map(option => option.value);
+        finishStyle!(); await tick(); assert.ok(map.getSource('bpb-vector:mtk'));
+        send({ type: 'maptoolkit', allowed: false }); await tick();
+        assert.equal(map.getSource('bpb-vector:mtk'), undefined, 'turning it off removes the provider from the open map');
+        assert.deepEqual(offered(), ['terrain']); assert.equal(framePicker(window).value, 'terrain');
+        const before = calls.length; send({ type: 'layerAction', action: 'basemap', selection: 'maptoolkit' }); await tick();
+        assert.equal(calls.length, before, 'a page request cannot bring it back'); assert.equal(framePicker(window).value, 'terrain');
+        send({ type: 'maptoolkit', allowed: true }); assert.deepEqual(offered(), ['maptoolkit', 'terrain']);
+        assert.equal(calls.length, before, 'turning it on only offers the map');
+        const providerCalls = () => calls.filter(url => url.includes('maptoolkit')).length, launched = providerCalls();
+        send({ type: 'init', maptoolkit: false, routeSegments: [[[46.85, -121.76], [46.86, -121.77]]], basemap: { kind: 'vector', provider: 'maptoolkit' } }); await tick();
+        assert.equal(framePicker(window).value, 'terrain', 'a launch cannot start on a withdrawn map');
+        assert.deepEqual(offered(), ['terrain']); assert.equal(providerCalls(), launched);
         assert.equal(calls.filter(url => url.endsWith('/hiking.json')).length, 1, 'The accepted style is reused after expiry');
     } finally { dom.window.close(); }
 });

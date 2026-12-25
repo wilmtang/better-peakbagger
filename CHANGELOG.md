@@ -10,6 +10,12 @@
   ascents** on the climber card to one year. Each covers every year again.
 - **3D maps are no longer experimental.** They stay off until you turn them on,
   because they request map tiles from other services.
+- **Choose which experimental features to use.** **Settings → General →
+  Experimental** has a switch for Summit Cloud Cover, the Sentinel-2 satellite
+  overlay and the Maptoolkit Hiking base map. All three stay on unless you turn
+  them off, and an earlier Summit Cloud Cover choice is kept. These switches stay
+  on this device: browser sync and GitHub backup never include them, but
+  **Export settings** does.
 - **Sync climber lists across devices.** One switch in **Backup & sync** keeps
   custom favorites, including imported climbing buddies, and ignored climbers in
   sync through GitHub. Independent edits merge, and conflicting edits open a

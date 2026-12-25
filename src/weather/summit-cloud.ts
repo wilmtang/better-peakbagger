@@ -4,6 +4,7 @@
 import type { PlanningCardHost } from '../ui/planning-card-host.ts';
 import { dom } from '../ui/dom.ts';
 import { settings } from '../settings/settings.ts';
+import { experimentalFeatureEnabled } from '../settings/experimental-features.ts';
 import { units } from '../ui/units.ts';
 import { readPeakUnitSystem } from '../peakbagger/peak-units.ts';
 import { mountainTime } from '../time/mountain-time.ts';
@@ -108,7 +109,7 @@ export function mountSummitCloud(embedded?: PlanningCardHost & { client: ReturnT
         readonly onDateChange: (value: string) => void;
         readonly onRefresh: () => void;
     }> | null = null;
-    const enabled = () => ready && preference.showSummitCloud;
+    const enabled = () => ready && experimentalFeatureEnabled(preference, 'summitCloud');
     const readGate = createCardReadGate({ card, enabled, active: () => hostActive && lifecycle?.state === 'active',
         collapsed: () => !embedded && preference.peakCloudCollapsed, onChange: () => visibility() });
     const active = readGate.eligible;

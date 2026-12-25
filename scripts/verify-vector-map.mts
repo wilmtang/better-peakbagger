@@ -6,7 +6,7 @@ import { mkdir, cp, readFile, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import type { Frame } from 'playwright';
 import { fromGeojsonVt } from '@maplibre/vt-pbf';
-import { createBrowserFixtureServer, patchVerificationSettings, waitForCondition as waitForValue, resolveFixtureFile } from './browser-verification-fixtures.mts';
+import { SUMMIT_CLOUD_OFF, createBrowserFixtureServer, patchVerificationSettings, waitForCondition as waitForValue, resolveFixtureFile } from './browser-verification-fixtures.mts';
 import { snowMapDocument } from './verify-snow-map-fixture.mts';
 import { createVerificationRoot, launchVerificationChrome, launchVerificationFirefox, PEAKBAGGER_HOST_RULE } from './verification-launch.mts';
 import { createResourceStack } from './resource-stack.mts';
@@ -835,7 +835,7 @@ try {
             else await patchVerificationSettings(options, patch);
         };
         const configure = (enabled: boolean) => patchSettings({ rememberMapLayer: enabled, ...(!enabled && { mapLastLayer: '' }),
-            showWeather: false, showSummitCloud: false, showSnotel: false });
+            showWeather: false, ...SUMMIT_CLOUD_OFF, showSnotel: false });
         const remembered = (expected: boolean) => waitForCondition(async () => {
             const device = firefoxMode ? stub._localStore.bpbDeviceSettings?.settings
                 : await options.evaluate(async () => {
@@ -953,6 +953,25 @@ try {
         await remembered(true);
         assert.deepEqual((await geometry(embedded)).fixed, peakGeometry.fixed, 'the peak picker stays in place while switching');
         await shot('peak-vector');
+        if (!firefoxMode) {
+            // The Firefox fixture has no live storage events.
+            const entry = embedded.locator(`#selmap option[value="${basemap.code}"]`);
+            await patchSettings({ experimentalFeatures: { maptoolkit: false } });
+            await entry.waitFor({ state: 'detached' });
+            const native = await waitForCondition(() => embedded.evaluate(() => ({ slot: document.querySelectorAll('.bpb-vector-slot, .bpb-vector-slot iframe').length,
+                native: mapsPlaceholder.hasLayer(nativeTiles), picker: document.querySelector<HTMLSelectElement>('#selmap')!.value })),
+            { description: 'turning the experiment off returns an open map to its native layer', isReady: state => state.slot === 0 && state.native });
+            assert.notEqual(native.picker, basemap.code);
+            // The picker returns to its native width, still anchored to the same edge.
+            const withdrawn = (await geometry(embedded)).fixed, before = peakGeometry.fixed;
+            assert.deepEqual([withdrawn.boxes[0], withdrawn.zoom, withdrawn.scroll], [before.boxes[0], before.zoom, before.scroll], 'withdrawing the entry keeps the map and its controls in place');
+            const edge = ([x, y, width]: number[]) => [x! + width!, y];
+            assert.deepEqual(edge(withdrawn.boxes[1]!), edge(before.boxes[1]!), 'the picker stays anchored');
+            await patchSettings({ experimentalFeatures: { maptoolkit: true } });
+            await entry.waitFor({ state: 'attached' });
+            assert.deepEqual((await geometry(embedded)).fixed, before, 'offering it again restores the reserved width');
+            await remembered(true);
+        }
         embedded = await openMap('/map/BigMap.aspx?t=P&d=2829');
         await visible(embedded, basemap.code);
         await choose(embedded, 'E');

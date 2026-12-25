@@ -100,7 +100,7 @@ permission to read device location. It covers:
 | Storage | Contents | Retention and sync |
 | --- | --- | --- |
 | `storage.sync` | Theme, units, chart, route/map appearance, weather models/metric/card placement, capture, editor, beta-filter, favorite-source and photo-tool appearance preferences | May sync through the browser account; included in settings files and optional GitHub settings backup. No coordinates, weather results or annotation contents. |
-| `storage.local` | Device settings (map dimensions, terrain cache budget and GitHub transfer consent), DEM cache index, custom favorites, ignored climbers, Buddy cache/intents, GitHub token/repository, ImgBB and Open-Meteo API keys (each with a key-saved flag; Open-Meteo also the last declined-request reason), report drafts and backup/sync state | Device-local; never browser-synced. |
+| `storage.local` | Device settings (map dimensions, terrain cache budget, GitHub transfer consent, experimental feature switches and whether the extension is a development install), DEM cache index, custom favorites, ignored climbers, Buddy cache/intents, GitHub token/repository, ImgBB and Open-Meteo API keys (each with a key-saved flag; Open-Meteo also the last declined-request reason), report drafts and backup/sync state | Device-local; never browser-synced. |
 | `storage.sync` map overlay preferences | Raster opacity percentages and selected public-land type IDs | Included in settings sync, exports and backups. Enabled layers remain in page memory. |
 | `storage.local.bpbCustomMapOverlaysV1` and `bpbCustomMapOverlayPreferencesV1` | User-entered overlay definitions, public URLs/keys, attribution, appearance, saved order and opacity | Included in manual settings files and opted-in GitHub settings backups; excluded from browser sync. Manage in Settings → Map layers. Custom enablement, parsed geometry, tile bytes and probe locations are not persisted by the extension. |
 | `storage.local` public snow catalog | Public SNOTEL station metadata only, with a fetch timestamp | Refreshed after seven days when next used; expired metadata can remain until replaced or extension data is cleared. No peak/location query or observations; excluded from settings exports, sync and backups. |
@@ -476,7 +476,8 @@ developer account.
 
 ### Experimental summit cloud estimates
 
-The independent **Show Summit Cloud Cover** setting controls this peak-page card.
+The **Summit Cloud Cover** switch in **Settings → General → Experimental** controls
+this peak-page card.
 Existing weather opt-outs carry over until the user changes this setting. When
 the expanded card approaches the viewport, Open-Meteo receives public summit
 coordinates and four nearby sample coordinates, the selected local day's UTC
@@ -790,6 +791,7 @@ card actions retain their existing 50 km membership checks.
 
 
 The **Sentinel-2 (experimental)** layer is also available in the native 2D map.
+Turn it off in **Settings → General → Experimental** to remove it from every map.
 Selecting it requests the visible map bounds and the last 30 days of capture
 metadata from Microsoft Planetary Computer, then natural-color Sentinel-2 tiles
 for a selected satellite pass. Map movements repeat that bounded search. The
@@ -816,6 +818,7 @@ displayed buffer stays in memory, hidden, while 3D is open so returning to 2D is
 immediate, and is cleared on deselection or when the camera moved off it. At most one image capture is in flight.
 
 **Maptoolkit Hiking (BPB experiment)** is an optional basemap in both 2D and 3D.
+Turn it off in **Settings → General → Experimental** to remove it from every map.
 If **Remember map layer** is on when you choose Maptoolkit on a Peakbagger 2D
 map or the standalone peak map, the extension remembers a successful choice in this browser profile.
 Opening or refreshing a compatible Peakbagger map then loads Maptoolkit automatically,

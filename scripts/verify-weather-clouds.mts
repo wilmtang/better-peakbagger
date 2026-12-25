@@ -8,7 +8,7 @@ import assert from 'node:assert/strict';
 import { mkdir } from 'node:fs/promises';
 import path from 'node:path';
 import { verifyWeatherConditions, verifyWeatherTabWrapping } from './verify-weather-day-switches.mts';
-import { waitForCondition } from './browser-verification-fixtures.mts';
+import { SUMMIT_CLOUD_OFF, waitForCondition } from './browser-verification-fixtures.mts';
 
 interface CloudFrame {
     top: number | undefined;
@@ -66,7 +66,7 @@ export async function verifyWeatherClouds({ origin, evaluate, navigate, click: c
     // Actual tab activations save synced preferences. Across the full matrix,
     // wait for Chrome's write budget rather than failing the next setup write.
     const configure = (values: Record<string, unknown>) => waitForCondition(async () => {
-        await setSettings({ ...values, showSummitCloud: false }); return true;
+        await setSettings({ ...values, ...SUMMIT_CLOUD_OFF }); return true;
     }, { description: 'weather fixture settings write', timeoutMs: 65_000, intervalMs: 1000 });
     // At 200% zoom on a narrow viewport the native Peakbagger table is wider
     // than the viewport. WebDriver's vertical-only reveal cannot expose every

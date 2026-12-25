@@ -223,6 +223,7 @@ independent of the existing targets.
 - [verify-climber-files.mts](verify-climber-files.mts) — standalone list JSON downloads and guarded import transitions, run by `layout-stability`.
 - [verify-settings-actions.mts](verify-settings-actions.mts) — held Settings actions and restore focus, run by `layout-stability`.
 - [settings-fragment-verification.mts](settings-fragment-verification.mts) — shared assertions for the packaged Settings anchor verifier.
+- [experimental-settings-verification.mts](experimental-settings-verification.mts) — shared Settings → General → Experimental checks, run by the packaged Settings anchor verifier.
 - [verify-settings-navigation.mts](verify-settings-navigation.mts)
 - [verify-settings-fragments.mts](verify-settings-fragments.mts) — real packaged Chrome/Firefox Settings anchors, refresh, keyboard navigation, Back/Forward and manual reading positions; run `npm run verify -- settings-navigation`.
 - [verify-signed-out.mts](verify-signed-out.mts) — signed-out recovery and held filter retries in Chrome/Firefox; run with `npm run verify -- signed-out`.

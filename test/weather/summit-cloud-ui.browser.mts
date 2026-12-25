@@ -30,10 +30,16 @@ function setup({ preferences = {}, now = '2026-10-24T18:00Z', lazy = false, manu
         };
         (win as { clearTimeout: unknown }).clearTimeout = (id: number) => { minuteJobs.delete(id); clearTimer(id); };
     }
-    win.chrome = { storage: { sync: { get: async () => ({ bpbSettings: stored }) }, local: { get: async () => ({}) }, onChanged: {
+    win.chrome = { storage: { sync: { get: async () => ({ bpbSettings: stored }) }, local: { get: async () => ({ bpbDeviceSettings: device() }) }, onChanged: {
         addListener: (fn: (changes: unknown, area: string) => void) => listeners.add(fn), removeListener: (fn: (changes: unknown, area: string) => void) => listeners.delete(fn),
     } }, runtime: { sendMessage: async (message: { patch: Record<string, unknown> }) => { writes.push(message.patch); update(message.patch); return { ok: true, settings: stored }; } } };
-    const update = (patch: Record<string, unknown>) => { const oldValue = stored; stored = settingsSchema.clean({ ...stored, ...patch }); listeners.forEach(fn => fn({ bpbSettings: { oldValue, newValue: stored } }, 'sync')); };
+    // Experimental choices live in the device record, everything else in sync.
+    const device = () => ({ schemaVersion: 1, settings: { experimentalFeatures: stored.experimentalFeatures } });
+    const update = (patch: Record<string, unknown>) => {
+        const oldValue = stored, oldDevice = device();
+        stored = settingsSchema.clean({ ...stored, ...patch });
+        listeners.forEach(fn => { fn({ bpbSettings: { oldValue, newValue: stored } }, 'sync'); fn({ bpbDeviceSettings: { oldValue: oldDevice, newValue: device() } }, 'local'); });
+    };
     if (lazy) (win as { IntersectionObserver: unknown }).IntersectionObserver = class { fn; constructor(fn: (entries: { isIntersecting: boolean }[]) => void) { this.fn = fn; observers.push(this); } observe() {} disconnect() {} };
     // Eager cases read without waiting for the viewport, as the gate does where
     // no observer exists; card-read-gate.browser.mts covers the real observer.
@@ -116,7 +122,7 @@ test('the local clock advances across midnight without fetching and stops when t
         assert.match(env.doc.querySelector('.bpb-cloud-selected-clock').textContent, /Yesterday.*Past forecast/);
         assert.equal(env.doc.querySelectorAll('.bpb-cloud-hour[data-temporal="now"]').length, 0);
         assert.equal(env.requests.length, count);
-        env.update({ showSummitCloud: false });
+        env.update({ experimentalFeatures: { summitCloud: false } });
         await wait(() => env.card().hidden);
         assert.equal(env.minuteJobs.size, 0);
     } finally { env.close(); }
@@ -141,7 +147,7 @@ test('card shares layout ownership, uses saved model, exposes all hours and reme
     } finally { env.close(); }
 });
 test('disabled and saved collapsed cards do not fetch; lazy opening and collapse cancel work', async () => {
-    const disabled = setup({ preferences: { showSummitCloud: false } });
+    const disabled = setup({ preferences: { experimentalFeatures: { summitCloud: false } } });
     const env = setup({ preferences: { peakCloudCollapsed: true }, lazy: true });
     try {
         await wait(() => env.card()?.dataset.bpbCardCollapsed === 'true');

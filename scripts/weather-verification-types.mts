@@ -6,7 +6,7 @@ import { waitForCondition } from './browser-verification-fixtures.mts';
 export type WeatherEvaluate = <R, A = undefined>(fn: (argument: A) => R | Promise<R>, argument?: A) => Promise<Awaited<R>>;
 export interface WeatherControls {
     evaluate: WeatherEvaluate; click: (selector: string) => Promise<unknown>; press: (key: string) => Promise<unknown>;
-    resize: (width: number, height: number) => Promise<unknown>; setSettings: (values: Record<string, string | boolean | number>) => Promise<unknown>;
+    resize: (width: number, height: number) => Promise<unknown>; setSettings: (values: Record<string, unknown>) => Promise<unknown>;
     screenshotPage: (file: string) => Promise<unknown>; firefoxMode: boolean;
 }
 // The fixture's HTML guarantees these selected control shapes. This type is

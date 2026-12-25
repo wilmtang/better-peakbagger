@@ -8,7 +8,7 @@ import { mkdir, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { assertFirefoxLaunchAllowed } from './browser-launch-guard.mts';
-import { createBrowserFixtureServer, waitForCondition as untypedWaitForCondition, webdriverScript } from './browser-verification-fixtures.mts';
+import { writeVerificationInstallation, createBrowserFixtureServer, waitForCondition as untypedWaitForCondition, webdriverScript } from './browser-verification-fixtures.mts';
 import { createResourceStack } from './resource-stack.mts';
 import { prepareFirefoxSource } from './run-firefox.mts';
 import { quitFirefoxDriver, stopOwnedFirefoxProcesses } from './firefox-verifier-processes.mts';
@@ -45,6 +45,10 @@ type Field = HTMLInputElement & HTMLDetailsElement;
 type Header = { name: string; value: unknown };
 type Reply = { status: number; headers: Record<string, string>; body: string | Buffer; contentType?: string };
 type Settings = Record<string, unknown>;
+// Experimental choices live in device storage; every other case starts from the defaults.
+const splitSettings = ({ developmentInstall = false, experimentalFeatures = {}, ...portable }: Settings) =>
+    ({ portable, installation: { developmentInstall, experimentalFeatures } });
+let installationSettled = false;
 // The analyzer page's Chart.js global; only the members these probes read.
 interface ChartPoint { getCenterPoint(): { x: number; y: number } }
 declare const Chart: { getChart(canvas: Element): { getSortedVisibleDatasetMetas(): { data: ChartPoint[]; index: number }[]; data: { datasets: { data: { _raw: { ms: number } }[] }[] } } | undefined };
@@ -365,10 +369,12 @@ async function runWeatherVerification() {
         setSettings = async values => {
             await driver.switchTo().window(settingsWindow);
             try {
-                await driver.executeAsyncScript(`const done=arguments[arguments.length-1], values=arguments[0], keys=arguments[1];
-                    chrome.storage.sync.get('bpbSettings').then(saved => chrome.storage.sync.set({ bpbSettings: {
+                const { portable, installation } = splitSettings(values);
+                const outcome = await driver.executeAsyncScript(`const done=arguments[arguments.length-1], values=arguments[0], keys=arguments[1];
+                    (${writeVerificationInstallation})(arguments[2]).then(() => chrome.storage.sync.get('bpbSettings')).then(saved => chrome.storage.sync.set({ bpbSettings: {
                         ...Object.fromEntries(Object.entries(saved.bpbSettings || {}).filter(([key]) => keys.includes(key))), ...values
-                    } })).then(()=>done(true),error=>done(String(error)));`, values, settingsSchema.PERSONAL_KEYS);
+                    } })).then(()=>done(true),error=>done(String(error)));`, portable, settingsSchema.PERSONAL_KEYS, { installation, settle: !installationSettled });
+                assert.equal(outcome, true); installationSettled = true;
             } finally { await driver.switchTo().window(weatherWindow); }
         };
         readSettings = async () => {
@@ -489,12 +495,17 @@ async function runWeatherVerification() {
                 });
                 await writeFile(output, Buffer.from(data, 'base64'));
             };
-            setSettings = values => worker.evaluate(async ({ values: patch, keys }) => {
-                const saved = await chrome.storage.sync.get('bpbSettings');
-                await chrome.storage.sync.set({ bpbSettings: {
-                    ...Object.fromEntries(Object.entries(saved.bpbSettings || {}).filter(([key]) => keys.includes(key))), ...patch,
-                } });
-            }, { values, keys: settingsSchema.PERSONAL_KEYS });
+            setSettings = async values => {
+                const { portable, installation } = splitSettings(values);
+                await worker.evaluate(writeVerificationInstallation, { installation, settle: !installationSettled });
+                installationSettled = true;
+                await worker.evaluate(async ({ patch, keys }) => {
+                    const saved = await chrome.storage.sync.get('bpbSettings');
+                    await chrome.storage.sync.set({ bpbSettings: {
+                        ...Object.fromEntries(Object.entries(saved.bpbSettings || {}).filter(([key]) => keys.includes(key))), ...patch,
+                    } });
+                }, { patch: portable, keys: settingsSchema.PERSONAL_KEYS });
+            };
             readSettings = () => worker.evaluate(async () => (await chrome.storage.sync.get('bpbSettings')).bpbSettings as Settings);
             setZoom = async factor => {
                 await worker.evaluate(async value => {

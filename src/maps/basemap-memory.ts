@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 import { settings, type SettingsData } from '../settings/settings.ts';
+import { experimentalFeatureEnabled } from '../settings/experimental-features.ts';
 import { createVisibleDeadline } from '../ui/visible-deadline.ts';
 import { MAPTOOLKIT_BASEMAP, NATIVE_MAP_ACTIVE, NATIVE_PICKER_READY } from './vector-basemap.ts';
 
@@ -49,7 +50,7 @@ export function createBasemapMemory(win: MapWindow, restoreVector: (picker: HTML
         observer.disconnect();
         win.clearTimeout(retry);
         const select = picker();
-        const vector = current.rememberedAscentMaptoolkit;
+        const vector = current.rememberedAscentMaptoolkit && experimentalFeatureEnabled(current, 'maptoolkit');
         const code = vector ? MAPTOOLKIT_BASEMAP.code : current.mapLastLayer;
         if (!code || (!select && win.document.querySelector('iframe[src*="MasterMap.aspx" i]'))) { stopRestore(); return; }
         deadline ??= createVisibleDeadline(win.document, 30000, stopRestore);

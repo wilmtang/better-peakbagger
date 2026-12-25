@@ -17,6 +17,7 @@
 import { photoToolPreferences as ToolPreferences } from '../photos/photo-tool-preferences.ts';
 import { customOverlaySchema } from '../maps/custom-overlay-schema.ts';
 import { MAPTOOLKIT_CODE, REGIONAL_BASEMAPS } from '../maps/basemap-codes.ts';
+import { cleanExperimentalChoices, experimentalFeatureEnabled, type ExperimentalChoices } from './experimental-features.ts';
 
 // Stored and bridged values are untrusted until they pass through this schema.
 const fields = (value: unknown) => (value && typeof value === 'object' ? value : {}) as Record<string, unknown>;
@@ -91,7 +92,6 @@ const DEFAULTS = {
     temperatureUnits: 'default', precipitationUnits: 'default', windUnits: 'default',
     showSunMoon: true,
     showWeather: true,
-    showSummitCloud: true,
     showSnotel: true,
     peakCardOrder: PEAK_CARD_ORDER,
     peakCardColumns: Object.freeze(Object.fromEntries(PEAK_CARD_ORDER.map(id => [id, 'map']))),
@@ -174,15 +174,23 @@ const DEFAULTS = {
     // Open a default (oldest-first) ascent list sorted newest-first. A sort
     // chosen by clicking a column, or a non-default sort carried in the URL,
     // always wins; sort=ascentdate is the default order, not a chosen sort.
-    betaSortDateDesc: false
+    betaSortDateDesc: false,
+    // The user's explicit choices for src/settings/experimental-features.ts.
+    // Device-only because an entry can disappear in any release.
+    experimentalFeatures: Object.freeze({}) as ExperimentalChoices,
+    // Set by the worker for an unpacked or temporary installation, where every
+    // experimental feature is on. Never a preference and never exported.
+    developmentInstall: false,
 };
 
 // These values describe this installation, never another device.
+// The local-only pair never had a synced form to inherit.
+const LOCAL_ONLY_KEYS = Object.freeze(['experimentalFeatures', 'developmentInstall']);
 const DEVICE_KEYS = Object.freeze(['mapViewportWidth', 'mapViewportHeight', 'terrainCacheLimitMb', 'peakMapPanelWidth',
     'enableGithubBackup', 'autoGithubBackup', 'removeGithubBackupOnDelete',
     'autoSettingsBackup', 'autoFavoritesBackup', 'autoPhotoLibraryBackup', 'loadInstagramAutomatically',
-    'rememberedAscentMaptoolkit', 'peakMapLayerFallback']);
-const TRANSFER_KEYS = Object.freeze(DEVICE_KEYS.filter(key => !['mapViewportWidth', 'mapViewportHeight', 'terrainCacheLimitMb', 'peakMapPanelWidth'].includes(key)));
+    'rememberedAscentMaptoolkit', 'peakMapLayerFallback', ...LOCAL_ONLY_KEYS]);
+const TRANSFER_KEYS = Object.freeze(DEVICE_KEYS.filter(key => !['mapViewportWidth', 'mapViewportHeight', 'terrainCacheLimitMb', 'peakMapPanelWidth', ...LOCAL_ONLY_KEYS].includes(key)));
 const PERSONAL_KEYS = Object.freeze(Object.keys(DEFAULTS).filter(key => key.startsWith('bpb')));
 const PORTABLE_KEYS = Object.freeze(Object.keys(DEFAULTS).filter(key => !DEVICE_KEYS.includes(key)));
 
@@ -296,13 +304,12 @@ const clean = (raw: unknown): typeof DEFAULTS => {
     if (!['auto', 'imperial', 'metric'].includes(s.units as string)) s.units = DEFAULTS.units;
     for (const key of Object.values(UNIT_KEYS)) s[key] = unitOverride(s[key]);
     if (!['system', 'light', 'dark'].includes(s.theme as string)) s.theme = DEFAULTS.theme;
-    for (const key of ['showSunMoon', 'showWeather', 'showSummitCloud', 'showSnotel', 'peakSunCollapsed', 'peakWeatherCollapsed', 'ascentWeatherCollapsed', 'peakCloudCollapsed', 'peakSnowCollapsed', 'enable3dMap', 'retainWaypoints', 'removeGpxTimestamps', 'fillAscentDetails', 'fillTripInfo', 'fillWildernessNights', 'fillExternalUrl', 'enableReportEditor', 'loadInstagramAutomatically', 'enableGarminInbox', 'showInboxToolbarCount', 'addReportCredit', 'enableGithubBackup', 'autoGithubBackup', 'removeGithubBackupOnDelete', 'autoSettingsBackup', 'autoFavoritesBackup', 'autoPhotoLibraryBackup', 'removeFavoriteWhenBuddyRemoved', 'betaSortDateDesc']) {
+    for (const key of ['showSunMoon', 'showWeather', 'showSnotel', 'peakSunCollapsed', 'peakWeatherCollapsed', 'ascentWeatherCollapsed', 'peakCloudCollapsed', 'peakSnowCollapsed', 'enable3dMap', 'retainWaypoints', 'removeGpxTimestamps', 'fillAscentDetails', 'fillTripInfo', 'fillWildernessNights', 'fillExternalUrl', 'enableReportEditor', 'loadInstagramAutomatically', 'enableGarminInbox', 'showInboxToolbarCount', 'addReportCredit', 'enableGithubBackup', 'autoGithubBackup', 'removeGithubBackupOnDelete', 'autoSettingsBackup', 'autoFavoritesBackup', 'autoPhotoLibraryBackup', 'removeFavoriteWhenBuddyRemoved', 'betaSortDateDesc']) {
         if (typeof s[key] !== 'boolean') s[key] = defaults[key];
     }
     // SNOTEL previously shared the weather gate. Preserve legacy opt-outs
     // until the user explicitly chooses the new independent preference.
     if (typeof input.showSnotel !== 'boolean') s.showSnotel = s.showWeather;
-    if (typeof input.showSummitCloud !== 'boolean') s.showSummitCloud = s.showWeather;
     // One ascent-backup choice controls automatic saves. Keep the legacy field
     // consistent for older readers and imported settings.
     s.autoGithubBackup = s.enableGithubBackup;
@@ -358,6 +365,8 @@ const clean = (raw: unknown): typeof DEFAULTS => {
         const { color, opacity } = ToolPreferences.clean('route', { style: s.bpbPhotoSharedStyle })!.style;
         s.bpbPhotoSharedStyle = { color, opacity };
     }
+    s.experimentalFeatures = cleanExperimentalChoices(s.experimentalFeatures);
+    s.developmentInstall = s.developmentInstall === true;
     for (const type of ToolPreferences.TYPES) {
         const key = `bpbPhotoTool:${type}`;
         s[key] = s[key] == null ? null : ToolPreferences.clean(type, s[key]);
@@ -367,8 +376,10 @@ const clean = (raw: unknown): typeof DEFAULTS => {
 
 function peakMapLayer(settings: typeof DEFAULTS) {
     if (!settings.rememberMapLayer) return '';
-    if (settings.rememberedAscentMaptoolkit) return MAPTOOLKIT_CODE;
-    return peakMapRaster(settings.mapLastLayer) ? settings.mapLastLayer : settings.peakMapLayerFallback;
+    const maptoolkit = experimentalFeatureEnabled(settings, 'maptoolkit');
+    if (settings.rememberedAscentMaptoolkit && maptoolkit) return MAPTOOLKIT_CODE;
+    if (peakMapRaster(settings.mapLastLayer)) return settings.mapLastLayer;
+    return settings.peakMapLayerFallback === MAPTOOLKIT_CODE && !maptoolkit ? '' : settings.peakMapLayerFallback;
 }
 
 const API = {

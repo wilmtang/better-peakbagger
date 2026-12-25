@@ -10,6 +10,7 @@ import { createResourceStack } from './resource-stack.mts';
 import { prepareFirefoxSource } from './run-firefox.mts';
 import { quitFirefoxDriver, stopOwnedFirefoxProcesses } from './firefox-verifier-processes.mts';
 import { verifySettingsFragments, verifySettingsScrollTracking, readSettingsFragmentLanding, settingsFragmentLanded } from './settings-fragment-verification.mts';
+import { verifyExperimentalSettings } from './experimental-settings-verification.mts';
 import { waitForCondition as untypedWaitForCondition } from './browser-verification-fixtures.mts';
 import { createVerificationRoot, launchVerificationChrome } from './verification-launch.mts';
 import type { Driver as FirefoxDriver } from 'selenium-webdriver/firefox.js';
@@ -24,7 +25,7 @@ const resources = createResourceStack(); let failure: unknown = null, screenshot
 try {
     const root = await createVerificationRoot(resources, 'bpb-settings-fragments-', 'settings fragment profile');
     let evaluate: Evaluate, navigate: (hash: string) => Promise<void>, reload: () => Promise<unknown>, back: () => Promise<unknown>, forward: () => Promise<unknown>,
-        resize: (width: number, height: number) => Promise<unknown>, keyboardLink: (hash: string) => Promise<unknown>, version: string, optionsUrl: string,
+        resize: (width: number, height: number) => Promise<unknown>, keyboardLink: (hash: string) => Promise<unknown>, press: (selector: string) => Promise<unknown>, version: string, optionsUrl: string,
         delayedSettings: (() => Promise<void>) | undefined;
     const images = process.env.BPB_SETTINGS_FRAGMENT_SCREENSHOTS;
     if (images) await mkdir(images, { recursive: true });
@@ -41,6 +42,7 @@ try {
         reload = () => page.reload(); back = () => page.goBack(); forward = () => page.goForward();
         resize = (width, height) => page.setViewportSize({ width, height });
         keyboardLink = async hash => { const link = page.locator(`.side-nav a[href="${hash}"]`); await link.focus(); await link.press('Enter'); };
+        press = selector => page.locator(selector).press('Space');
         screenshot = async name => { if (images) await page.screenshot({ path: path.join(images, `chrome-${name}.png`) }); };
         version = context.browser()!.version();
         delayedSettings = async () => {
@@ -84,6 +86,7 @@ try {
         back = () => driver.navigate().back(); forward = () => driver.navigate().forward();
         resize = (width, height) => driver.manage().window().setRect({ width, height });
         keyboardLink = async hash => (await driver.findElement(By.css(`.side-nav a[href="${hash}"]`))).sendKeys(Key.ENTER);
+        press = async selector => (await driver.findElement(By.css(selector))).sendKeys(Key.SPACE);
         screenshot = async name => { if (images) await writeFile(path.join(images, `firefox-${name}.png`), await driver.takeScreenshot(), 'base64'); };
         version = (await driver.getCapabilities()).getBrowserVersion() as string;
     }
@@ -94,10 +97,11 @@ try {
             await api.storage.sync.set({ bpbSettings });
         }) as (arg: never) => unknown, prefs);
     };
+    const experimental = await verifyExperimentalSettings({ evaluate, navigate, resize, press, configure, screenshot });
     const scrollTracking = await verifySettingsScrollTracking({ evaluate, navigate, resize, configure, screenshot });
     const result = await verifySettingsFragments({ evaluate, navigate, reload, back, forward, resize, keyboardLink, configure, screenshot });
     if (delayedSettings) await delayedSettings();
-    console.log(JSON.stringify({ verification: 'settings-fragments', browser: kind, version, hidden: true, ...result, scrollTracking,
+    console.log(JSON.stringify({ verification: 'settings-fragments', browser: kind, version, hidden: true, ...result, scrollTracking, experimental,
         ...delayedSettings ? { cases: result.cases + 1, delayedInitialSettings: true } : {} }));
 } catch (error) { failure = error; try { await screenshot?.('failure'); } catch { /* Keep the original assertion. */ } }
 await resources.dispose(failure as null);

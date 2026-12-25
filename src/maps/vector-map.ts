@@ -396,7 +396,7 @@ export function bindVectorMap(win: LeafletWindow, map: LeafletMap, select: HTMLS
 }
 
 export function installVectorMaps(win = window as LeafletWindow) {
-    const bindings = new Map<LeafletMap, VectorBinding>(), unloaded = new WeakSet<LeafletMap>(); let timer: number | null = null, active = true;
+    const bindings = new Map<LeafletMap, VectorBinding>(), unloaded = new WeakSet<LeafletMap>(); let timer: number | null = null, active = true, allowed = false;
     const maps = () => new Set<LeafletMap | undefined>([win.mapsPlaceholder, win.map, ...win[Symbol.for('bpb.leafletMaps')] || []]);
     const nativeMap = () => {
         const container = win.document.querySelector('#selmap')?.closest('.leaflet-container') ?? win.document.getElementById('map');
@@ -440,7 +440,7 @@ export function installVectorMaps(win = window as LeafletWindow) {
     win.document.addEventListener(NATIVE_PICKER_READY, probe, true);
     win.document.addEventListener(NATIVE_MAP_ACTIVE, probe, true);
     const scan = (handoff: VectorHandoff | null = null) => {
-        if (!active || !win.L?.Layer || !win.L?.GridLayer || !win.L?.CRS?.EPSG3857) return;
+        if (!active || !allowed || !win.L?.Layer || !win.L?.GridLayer || !win.L?.CRS?.EPSG3857) return;
         for (const [map, binding] of bindings) if (!map.getContainer().isConnected || !binding.select.isConnected) { binding.dispose(); bindings.delete(map); }
         for (const map of maps()) {
             if (!map?.getContainer || !map.getContainer().isConnected || bindings.has(map) || unloaded.has(map)
@@ -461,16 +461,30 @@ export function installVectorMaps(win = window as LeafletWindow) {
         if (map) { retire(map); schedule(); }
     };
     win.addEventListener('bpb-map-removed', removed);
+    // The isolated bridge reads the experimental switch. A forged reply can
+    // only add a menu entry, which that bridge still refuses to load.
+    const availability = (event: MessageEvent) => {
+        const data = event.data;
+        if (event.source !== win || event.origin !== win.location.origin || data?.[VECTOR_MESSAGE] !== true
+            || data.dir !== 'toPage' || data.type !== 'availability') return;
+        allowed = data.allowed === true;
+        if (allowed) { scan(); return; }
+        for (const binding of bindings.values()) binding.dispose();
+        bindings.clear();
+    };
+    const requestAvailability = () => win.postMessage({ [VECTOR_MESSAGE]: true, dir: 'toCS', type: 'availability' }, win.location.origin);
+    win.addEventListener('message', availability); requestAvailability();
     const observer = new win.MutationObserver(schedule);
     observer.observe(win.document.documentElement, { childList: true, subtree: true });
     win.addEventListener('bpb-map-ready', schedule); scan();
     return createPageLifecycle({ ownerWindow: win,
         onSuspend() { active = false; for (const binding of bindings.values()) binding.reset(); },
-        onResume() { active = true; scan(); },
+        onResume() { active = true; requestAvailability(); scan(); },
         onDispose() {
             win.document.removeEventListener('change', beforeSwitch, true);
             win.document.removeEventListener(NATIVE_PICKER_READY, probe, true);
             win.document.removeEventListener(NATIVE_MAP_ACTIVE, probe, true);
+            win.removeEventListener('message', availability);
             active = false; observer.disconnect(); clearTimeout(timer!); win.removeEventListener('bpb-map-ready', schedule); win.removeEventListener('bpb-map-removed', removed);
             for (const binding of bindings.values()) binding.dispose(); bindings.clear();
         },

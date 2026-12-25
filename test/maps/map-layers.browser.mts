@@ -47,7 +47,7 @@ function setup(terrain = false, { preferences = true } = {}) {
     const owner = installMapLayers(win as unknown as OwnerWindow);
     const send = (detail: Record<string, unknown>, kind = '__bpbMapLayers') => win.dispatchEvent(new win.MessageEvent('message', {
         source: win as unknown as Window, origin: win.location.origin, data: { [kind]: true, dir: 'toPage', ...detail } }));
-    if (preferences) send({ type: 'preferences', snotel: true });
+    if (preferences) send({ type: 'preferences', snotel: true, sentinel: true });
     if (terrain) { win.dispatchEvent(new win.MessageEvent('message', { source: win as unknown as Window, origin: win.location.origin, data: { __bpbTerrain: true, dir: 'toCS', type: 'init' } })); send({ type: 'loaded' }, '__bpbTerrain'); send({ type: 'layerView', bounds, zoom: 16 }, '__bpbTerrain'); }
     const toggle = () => win.document.querySelector('[data-layer="snotel"] input')!.click();
     const request = () => messages.filter(message => message.__bpbMapLayers && message.type === 'stations').at(-1);
@@ -62,13 +62,35 @@ for (const terrain of [false, true]) test(`${terrain ? '3D' : 'native'} controls
     const env = setup(terrain, { preferences: false }), doc = env.win.document;
     try {
         assert.equal(doc.querySelector('.bpb-map-layers')!.hidden, true, 'unknown preferences cannot expose editable defaults');
-        env.send({ type: 'preferences', snotel: true, preferences: { sentinel: 31, slope: 42, land: 73 } });
+        env.send({ type: 'preferences', snotel: true, sentinel: true, preferences: { sentinel: 31, slope: 42, land: 73 } });
         assert.equal(doc.querySelector('.bpb-map-layers')!.hidden, false);
         assert.equal(doc.querySelector('[data-layer="land"] .bpb-layers-value-number')!.textContent, '73%');
         doc.querySelector('[data-layer="land"] input')!.click();
         const saved = env.messages.filter(message => message.type === 'handoffState').at(-1)!.snapshot.state.land;
         assert.equal(saved.enabled, true); assert.equal(saved.opacity, 73);
         if (!terrain) assert.equal(env.rasterPaints.at(-1)![1], .73);
+    } finally { env.close(); }
+});
+for (const terrain of [false, true]) test(`${terrain ? '3D' : 'native'} Sentinel-2 leaves the menu and the map while its feature is off`, () => {
+    const env = setup(terrain, { preferences: false }), doc = env.win.document;
+    const row = () => doc.querySelector('[data-layer="sentinel"]')!;
+    const enabled = () => env.messages.filter(message => message.type === 'handoffState').at(-1)!.snapshot.state.sentinel.enabled;
+    try {
+        env.send({ type: 'preferences', snotel: true, sentinel: false });
+        assert.equal(row().hidden, true);
+        row().querySelector('input')!.click();
+        if (terrain) assert.equal(env.messages.filter(message => message.type === 'layers').at(-1)?.snapshot.state.sentinel.enabled ?? false, false, '3D never receives it');
+        else assert.equal(env.rasterLayers.some(layer => layer.id === 'sentinel'), false, 'no 2D layer is created');
+        assert.equal(enabled(), false, 'a hidden row cannot start provider requests');
+        env.send({ type: 'preferences', snotel: true, sentinel: true });
+        assert.equal(row().hidden, false);
+        row().querySelector('input')!.click();
+        assert.equal(enabled(), true);
+        doc.querySelector('.bpb-layers-trigger')!.click(); row().querySelector('button')!.click();
+        env.send({ type: 'preferences', snotel: true, sentinel: false });
+        assert.equal(enabled(), false, 'turning the feature off in another tab turns the overlay off');
+        assert.equal(row().hidden, true);
+        assert.match(doc.querySelector('.bpb-layers-trigger')!.getAttribute('aria-label')!, /^Overlays$/);
     } finally { env.close(); }
 });
 for (const id of ['slope', 'sentinel']) test(`3D ${id} status updates cannot shorten the cooldown relayed to 2D`, () => {
@@ -132,7 +154,7 @@ for (const terrain of [false, true]) test(`${terrain ? '3D' : 'native'} SNOTEL a
     try {
         env.toggle(); const request = env.request(); assert.equal(request!.reveal, true);
         env.send({ type: 'stations', requestId: request!.requestId, stations: [station], nearby: true });
-        env.send({ type: 'preferences', snotel: true });
+        env.send({ type: 'preferences', snotel: true, sentinel: true });
         if (terrain) assert.equal(env.messages.filter(message => message.type === 'snowStations' && message.reveal === true).length, 1);
         else assert.equal(env.moves.length, 1);
     } finally { env.close(); }
@@ -235,7 +257,7 @@ test('turning SNOTEL off rejects late reveal data, while retry retains unfulfill
 for (const terrain of [false, true]) test(`${terrain ? '3D' : 'native'} land filters save and travel in validated renderer snapshots`, () => {
     const env = setup(terrain), doc = env.win.document;
     try {
-        env.send({ type: 'preferences', snotel: true, preferences: { landTypes: ['USFS'], land: 35 } });
+        env.send({ type: 'preferences', snotel: true, sentinel: true, preferences: { landTypes: ['USFS'], land: 35 } });
         doc.querySelector('[data-layer="land"] input')!.click();
         assert.equal(doc.querySelector('[aria-label="USFS land"]')!.checked, true);
         assert.equal(doc.querySelector('[aria-label="BLM land"]')!.checked, false);
@@ -247,7 +269,7 @@ for (const terrain of [false, true]) test(`${terrain ? '3D' : 'native'} land fil
         assert.equal(env.messages.filter(message => message.type === 'save').length, saves, 'reselecting Only neither restarts work nor clears provider feedback');
         const all = doc.querySelector('[aria-label="All land types"]'); all!.click(); all!.click();
         assert.deepEqual(env.messages.filter(message => message.type === 'save').at(-1)!.preferences.landTypes, []);
-        env.send({ type: 'preferences', snotel: true, preferences: { landTypes: ['USFS'] } });
+        env.send({ type: 'preferences', snotel: true, sentinel: true, preferences: { landTypes: ['USFS'] } });
         assert.equal(doc.querySelector('[aria-label="USFS land"]')!.checked, false, 'late saved preferences cannot overwrite a new choice');
     } finally { env.close(); }
 });

@@ -91,7 +91,6 @@ export default defineDomSuite({
             viewport: { width: 1280, height: 900 },
             stub: {
                 settings: {
-                    showSummitCloud: true,
                     bpbSummitCloudModel: 'icon_global',
                 },
             },
@@ -191,7 +190,6 @@ export default defineDomSuite({
             viewport: { width: 1280, height: 900 },
             stub: {
                 settings: {
-                    showSummitCloud: true,
                     bpbSummitCloudModel: 'gfs_global',
                 },
             },

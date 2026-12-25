@@ -9,7 +9,7 @@ import { isDeepStrictEqual } from 'node:util';
 import { mkdir } from 'node:fs/promises';
 import path from 'node:path';
 import { verificationScreenshots } from './browser-verification-evidence.mts';
-import { waitForCondition as untypedWaitForCondition } from './browser-verification-fixtures.mts';
+import { SUMMIT_CLOUD_OFF, waitForCondition as untypedWaitForCondition } from './browser-verification-fixtures.mts';
 import { assertPeakMapLinks, readPeakMapLinks } from './peak-map-links-verification.mts';
 
 declare global {
@@ -81,7 +81,7 @@ export async function verifyPeakCards({
     // This matrix covers the three original cards; the cloud card has its own
     // model/profile fixture and browser matrix.
     const applySettings = setSettings;
-    setSettings = patch => applySettings({ showSummitCloud: false, ...patch });
+    setSettings = patch => applySettings({ ...SUMMIT_CLOUD_OFF, ...patch });
     const output = process.env.BPB_VERIFY_PEAK_CARDS_SCREENSHOT_DIR;
     const cases: Record<string, unknown>[] = [];
     if (output) await mkdir(output, { recursive: true });

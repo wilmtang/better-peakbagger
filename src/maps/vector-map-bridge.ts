@@ -4,6 +4,8 @@
 import { MAPTOOLKIT_BASEMAP, RESTORE_MAPTOOLKIT, VECTOR_MESSAGE, VECTOR_KEEPALIVE_MS, readVectorView, readVectorPaint, vectorBasemap } from './vector-basemap.ts';
 import { createBasemapMemory } from './basemap-memory.ts';
 import type { VectorBasemap, VectorView } from './vector-basemap.ts';
+import { settings, type SettingsStore } from '../settings/settings.ts';
+import { experimentalFeatureEnabled } from '../settings/experimental-features.ts';
 import { createPageLifecycle } from '../ui/page-lifecycle.ts';
 import { readRetryAt } from '../net/rate-limit.ts';
 import { createVisibleDeadline } from '../ui/visible-deadline.ts';
@@ -19,11 +21,21 @@ interface BridgeExtension {
 }
 type VectorControl = (HTMLSelectElement | HTMLButtonElement) & { dataset: DOMStringMap };
 
-export function installVectorMapBridge(win: Window & typeof globalThis = window, ext: BridgeExtension = (globalThis as { browser?: BridgeExtension }).browser || globalThis.chrome as unknown as BridgeExtension) {
+export function installVectorMapBridge(win: Window & typeof globalThis = window, ext: BridgeExtension = (globalThis as { browser?: BridgeExtension }).browser || globalThis.chrome as unknown as BridgeExtension,
+    store: Pick<SettingsStore, 'subscribe' | 'requireCurrent'> = settings) {
     const entries = new Map<string, BridgeEntry>(), parked = new Map<string, BridgeEntry>();
     const url = ext.runtime.getURL('terrain/vector.html'), parsed = new URL(url);
     const origin = parsed.origin === 'null' ? `${parsed.protocol}//${parsed.host}` : parsed.origin;
     let active = true, sequence = 0;
+    // Unknown until settings arrive; the page adds no menu entry before that.
+    let allowed: boolean | null = null;
+    const announce = () => { if (active && allowed !== null) win.postMessage({ [VECTOR_MESSAGE]: true, dir: 'toPage', type: 'availability', allowed }, win.location.origin); };
+    const allow = (next: boolean) => {
+        const changed = allowed !== next;
+        allowed = next;
+        if (!next) { for (const id of [...entries.keys()]) stop(id); for (const entry of [...parked.values()]) remove(entry); }
+        if (changed) announce();
+    };
     const cooldowns = new Map<string, number>();
     const retryAt = (basemap: VectorBasemap) => readRetryAt(cooldowns.get(basemap.id));
     const post = (id: string, type: string, detail: Record<string, unknown> = {}, transfer: Transferable[] = []) => win.postMessage({ [VECTOR_MESSAGE]: true, dir: 'toPage', id, type, ...detail }, win.location.origin, transfer);
@@ -90,7 +102,7 @@ export function installVectorMapBridge(win: Window & typeof globalThis = window,
         slot.append(frame);
     };
     const authorize = (id: string, basemap: VectorBasemap) => {
-        if (!active || !/^[a-z0-9-]{1,80}$/i.test(id || '')) return false;
+        if (!active || !allowed || !/^[a-z0-9-]{1,80}$/i.test(id || '')) return false;
         park(id);
         if (retryAt(basemap)) { post(id, 'error', { retryAt: retryAt(basemap), basemap: basemap.id }); return false; }
         // Authority stays in this isolated-world entry for the selected layer's
@@ -168,6 +180,7 @@ export function installVectorMapBridge(win: Window & typeof globalThis = window,
             return;
         }
         if (event.source !== win || event.origin !== win.location.origin || data.dir !== 'toCS') return;
+        if (data.type === 'availability') { announce(); return; }
         if (data.type === 'dispose') { stop(data.id); for (const entry of [...parked.values()]) if (entry.id === data.id) remove(entry); return; }
         const entry = entries.get(data.id);
         if (!entry) return;
@@ -191,10 +204,14 @@ export function installVectorMapBridge(win: Window & typeof globalThis = window,
     win.document.addEventListener('change', trusted, true);
     win.document.addEventListener('click', trusted, true);
     win.addEventListener('message', receive);
+    const unsubscribe = store.subscribe(next => allow(experimentalFeatureEnabled(next, 'maptoolkit')));
+    void store.requireCurrent().then(next => { if (allowed === null) allow(experimentalFeatureEnabled(next, 'maptoolkit')); },
+        () => { if (allowed === null) allow(false); });
     return createPageLifecycle({ ownerWindow: win,
         onSuspend() { active = false; memory?.cancel(); for (const id of entries.keys()) stop(id); for (const entry of [...parked.values()]) remove(entry); },
-        onResume() { active = true; },
+        onResume() { active = true; announce(); },
         onDispose() {
+            unsubscribe();
             memory?.dispose();
             win.document.removeEventListener(RESTORE_MAPTOOLKIT, guardRestore, true);
             active = false; for (const id of entries.keys()) stop(id); for (const entry of [...parked.values()]) remove(entry);

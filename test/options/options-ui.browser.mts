@@ -1085,7 +1085,7 @@ test('the sidebar exposes always-visible sub-links for the grouped sections', as
     const doc = dom.window.document;
     const subLinks = Array.from<PageElement>(doc.querySelectorAll('.side-nav a.nav-subitem'));
     assert.deepEqual(subLinks.map(link => link.getAttribute('href')),
-        ['#general-features', '#general-weather', '#general-units', '#capture-garmin', '#capture-gpx', '#capture-view', '#capture-report', '#capture-photos', '#drafts',
+        ['#general-features', '#general-weather', '#general-units', '#general-experimental', '#capture-garmin', '#capture-gpx', '#capture-view', '#capture-report', '#capture-photos', '#drafts',
             '#map-chart-chart', '#map-chart-map', '#custom-map-layers', '#map-handoffs', '#favorites', '#github-connection',
             '#github-backup', '#github-settings-backup', '#github-favorites-backup',
             '#github-photos-backup']);
@@ -1120,7 +1120,7 @@ test('General groups feature switches under Feature switch and keeps Theme outsi
     assert.equal(features.getAttribute('aria-labelledby'), features.querySelector('h3').id);
     assert.equal(features.getAttribute('role'), 'group');
     assert.deepEqual([...features.querySelectorAll('input[type="checkbox"]')].map(input => input.id),
-        ['enable-garmin-inbox', 'show-inbox-toolbar-count', 'show-sun-moon', 'show-weather', 'show-summit-cloud', 'show-snotel', 'enable-3d-map']);
+        ['enable-garmin-inbox', 'show-inbox-toolbar-count', 'show-sun-moon', 'show-weather', 'show-snotel', 'enable-3d-map']);
     const garminDescLink = features.querySelector('#enable-garmin-inbox-desc a');
     assert.equal(garminDescLink?.getAttribute('href'), '#capture-garmin');
     assert.equal(garminDescLink?.textContent, 'Garmin connection');
@@ -1128,7 +1128,7 @@ test('General groups feature switches under Feature switch and keeps Theme outsi
     assert.equal(general.querySelector(':scope > .card .row').querySelector('select').id, 'theme');
     assert.equal(general.querySelectorAll(':scope > .card .row').length, 1);
     assert.deepEqual([...general.querySelectorAll(':scope > .subsection')].map(group => group.id),
-        ['general-features', 'general-weather', 'general-units']);
+        ['general-features', 'general-weather', 'general-units', 'general-experimental']);
     assert.equal(activeLinks(dom)[0].hash, '#general-features');
     assert.equal(doc.querySelector('.nav-parent-active')?.hash, '#general');
 });

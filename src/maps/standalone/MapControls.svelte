@@ -2,7 +2,7 @@
 <!-- SPDX-License-Identifier: AGPL-3.0-or-later -->
 <script lang="ts">
     import type { Snippet } from 'svelte';
-    import { PEAK_BASEMAPS } from './peak-map-basemaps.ts';
+    import { offeredPeakBasemaps, PEAK_BASEMAPS } from './peak-map-basemaps.ts';
     import { MAPTOOLKIT_BASEMAP } from '../vector-basemap.ts';
     import { basemapById } from '../catalog/basemaps.ts';
     import { OVERLAY_MIN_ZOOM, SLOPE_MIN_ZOOM } from '../map-overlay-providers.ts';
@@ -43,7 +43,7 @@
     <select class="map-button map-basemap" aria-label="Base map" hidden={!ready} {@attach focus.register('basemap')}
         value={state.basemap?.selected.id ?? PEAK_BASEMAPS[0].id}
         onchange={event => actions.basemap(event.currentTarget.value, event)}>
-        {#each PEAK_BASEMAPS as choice (choice.id)}
+        {#each offeredPeakBasemaps(state.settings) as choice (choice.id)}
             <option value={choice.id}>{choice.name}</option>
         {/each}
     </select>

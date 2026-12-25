@@ -7,7 +7,7 @@
 import assert from 'node:assert/strict';
 import { mkdir } from 'node:fs/promises';
 import path from 'node:path';
-import { waitForCondition } from './browser-verification-fixtures.mts';
+import { SUMMIT_CLOUD_OFF, waitForCondition } from './browser-verification-fixtures.mts';
 import { verifyWeatherDaySwitches, verifyWeatherTabWrapping, verifyWeatherConditions } from './verify-weather-day-switches.mts';
 import { verifyWeatherTabStyles } from './verify-weather-tab-styles.mts';
 import { verifyWeatherLocation } from './verify-weather-location.mts';
@@ -77,7 +77,7 @@ export async function verifyPeakWeatherCases({
     // The cloud card has its own pressure-level requests, without a surface
     // temperature or precipitation series. Keep these fixtures and request
     // counts specific to the weather card, including after settings resets.
-    const setSettings = (values: Record<string, unknown>) => writeSettings({ ...values, showSummitCloud: false });
+    const setSettings = (values: Record<string, unknown>) => writeSettings({ ...values, ...SUMMIT_CLOUD_OFF });
     const output = process.env.BPB_VERIFY_WEATHER_SCREENSHOT_DIR;
     if (output) await mkdir(output, { recursive: true });
     const card = '#bpb-peak-weather';

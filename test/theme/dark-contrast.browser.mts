@@ -370,7 +370,7 @@ test('the shared panel palette keeps its text contrast in both themes', async ()
             ['primary button label', token('accent-fg'), token('accent'), NORMAL],
             ['failure text', token('danger'), token('danger-bg'), NORMAL],
             ['text inside a danger block', token('text'), token('danger-bg'), NORMAL],
-            ['experimental badge', token('experimental-text'), token('experimental-bg'), NORMAL],
+            ['photo recovery notice', token('experimental-text'), token('experimental-bg'), NORMAL],
             ['strong match chip', confidence.strong, confidence.strongBg, NORMAL],
             ['probable match chip', confidence.probable, confidence.probableBg, NORMAL],
             // Cues drawn on an accent wash use --link, the accent that stays

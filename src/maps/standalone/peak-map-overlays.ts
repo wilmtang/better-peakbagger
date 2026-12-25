@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 import { settings, type SettingsData } from '../../settings/settings.ts';
+import { experimentalFeatureEnabled } from '../../settings/experimental-features.ts';
 import type { ErrorEvent as MapErrorEvent } from 'maplibre-gl';
 import { settingsSchema as Schema } from '../../settings/settings-schema.ts';
 import { createTerrainOverlays } from '../../terrain/terrain-overlays.ts';
@@ -30,6 +31,7 @@ export interface PeakOverlayView {
     coverage: Record<string, boolean>;
     zoom: number;
     snotelAllowed: boolean;
+    sentinelAllowed: boolean;
     customCount: number;
     customCredits: readonly { id: string; text: string; url?: string | null }[];
 }
@@ -65,7 +67,7 @@ export function createPeakMapOverlays({ renderer, customHost, client, hasSubject
         const retryAt = previous?.statuses[id]?.retryAt;
         if (retryAt && retryAt > Date.now()) statuses[id] = { ...statuses[id], retryAt, retry: true, error: true, message: 'Map service is busy. Try again later.' };
     }
-    let active = true, permissionPending = false, snotelAllowed = false, menuOpen = false, touched = !!previous;
+    let active = true, permissionPending = false, snotelAllowed = false, sentinelAllowed = false, menuOpen = false, touched = !!previous;
     let revision = 0, capture: ReturnType<typeof sentinelTarget> = null, inspectionKey = '';
     let stationTimer: ReturnType<typeof setTimeout> | undefined, stationOwner: AbortController | null = null;
     let stations: SnotelMapStation[] = [], stationViewKey = '', nearbyId: number | null = null, nearbyReady = false, cardAvailable = false;
@@ -103,7 +105,7 @@ export function createPeakMapOverlays({ renderer, customHost, client, hasSubject
             visible.land = { ...visible.land, permission: true, pending: true, retry: true, error: false, message: 'Waiting for BC access…' };
         }
         onView({ state: Schema.mapOverlayState(state), landTypes: [...landTypes], statuses: visible,
-            coverage, zoom, snotelAllowed, customCount: custom.snapshot().custom.length, customCredits: custom.credits() });
+            coverage, zoom, snotelAllowed, sentinelAllowed, customCount: custom.snapshot().custom.length, customCredits: custom.credits() });
     };
     const updateStatus = (id: string, patch: OverlayStatus) => {
         statuses = { ...statuses, [id]: { ...statuses[id], ...patch } };
@@ -250,6 +252,8 @@ export function createPeakMapOverlays({ renderer, customHost, client, hasSubject
         preferences(next: SettingsData) {
             snotelAllowed = next.showSnotel;
             if (!snotelAllowed) state.snotel.enabled = false;
+            sentinelAllowed = experimentalFeatureEnabled(next, 'sentinel');
+            if (!sentinelAllowed) state.sentinel.enabled = false;
             if (!touched) {
                 const { landTypes: savedTypes, ...opacity } = Schema.mapOverlayPreferences(next.bpbMapOverlayOpacityV1 ?? undefined);
                 landTypes = savedTypes;
@@ -259,7 +263,7 @@ export function createPeakMapOverlays({ renderer, customHost, client, hasSubject
         },
         setOpen(value: boolean) { menuOpen = value; apply(false); },
         select(id: string, enabled: boolean) {
-            if (!active || !state[id] || coverage[id] === false || id === 'snotel' && !snotelAllowed) return;
+            if (!active || !state[id] || coverage[id] === false || id === 'snotel' && !snotelAllowed || id === 'sentinel' && !sentinelAllowed) return;
             state[id].enabled = enabled; touched = true;
             if (!enabled) {
                 if (id === 'snotel') { cancelStations(); clearNearby(); stations = []; sendStations(); }

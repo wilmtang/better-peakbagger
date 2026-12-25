@@ -230,7 +230,8 @@ export function createMapLayerControl({ document: doc, onToggle = () => {}, onOp
         const nextRetry = Math.min(...Object.values(model.statuses || {}).map(status => status.retryAt || 0).filter(value => value > Date.now()));
         if (Number.isFinite(nextRetry)) cooldownTimer = win.setTimeout(paint, Math.max(1, Math.min(86400000, nextRetry - Date.now() + 1)));
         element.dataset.theme = model.theme === 'dark' ? 'dark' : 'light';
-        panel.hidden = !open; well.hidden = !open || !expanded;
+        const available = (key: string) => !model.available || model.available.includes(key);
+        panel.hidden = !open; well.hidden = !open || !expanded || !available(expanded);
         trigger.setAttribute('aria-expanded', String(open));
         const state = Schema.mapOverlayState(model.state);
         const landTypes = Schema.mapLandTypes(model.landTypes);
@@ -239,7 +240,7 @@ export function createMapLayerControl({ document: doc, onToggle = () => {}, onOp
         const needsZoom = (key: string) => typeof model.zoom === 'number' && mapLayerNeedsZoom(key, model.zoom);
         const blocked = model.blocked || '';
         note.textContent = blocked; note.hidden = !blocked;
-        const active = blocked ? [] : Schema.MAP_OVERLAY_IDS.filter(key => state[key].enabled && model.coverage?.[key] !== false);
+        const active = blocked ? [] : Schema.MAP_OVERLAY_IDS.filter(key => available(key) && state[key].enabled && model.coverage?.[key] !== false);
         const failed = active.some(key => (key !== 'land' || hasLandTypes) && !needsZoom(key) && (key === 'snotel' || state[key].opacity > 0) && model.statuses?.[key]?.error && !model.statuses[key].permission);
         indicator.dataset.kind = failed ? 'error' : active.length ? 'active' : 'off';
         trigger.setAttribute('aria-label', `Overlays${blocked ? ', unavailable on this basemap' : active.length ? `, ${active.length} active` : ''}${failed ? ', overlay unavailable' : ''}`);
@@ -258,7 +259,7 @@ export function createMapLayerControl({ document: doc, onToggle = () => {}, onOp
                     : kind === 'coverage' ? 'No coverage' : kind === 'basemap' ? 'Not on this map' : kind === 'error' ? cooldown ? 'Service busy' : status.captureError ? 'Search failed' : status.partial ? 'Partly loaded' : 'Couldn’t load' : '';
             const heldRecovery = shown && !zoomedOut && detail.recovering && doc.activeElement === detail.retry && !status.permission;
             const recovered = heldRecovery && !status.pending && !status.error;
-            row.row.hidden = !!model.available && !model.available.includes(key);
+            row.row.hidden = !available(key);
             row.row.dataset.unavailable = String(unavailable);
             if ((unavailable || held) && [row.checkbox, detail.slider, detail.capture].some(item => item === doc.activeElement)) row.disclosure.focus({ preventScroll: true });
             row.checkbox.checked = !unavailable && current.enabled; row.checkbox.disabled = unavailable || held || status.unavailable === true;

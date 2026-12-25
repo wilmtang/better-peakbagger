@@ -21,12 +21,12 @@ test('interaction startup excludes legitimate sibling pressure requests from its
             verificationLocale: 'en-US', evaluate: unused, wait: unused, click: unused, clickPoint: unused,
             movePointer: unused, press: unused, resize: async () => {}, setZoom: unused,
             writeLocal: async () => {}, setMode: () => {}, heldCount: () => 0, release: () => {}, releaseOne: () => {}, screenshotPage: unused,
-            setSettings: async value => { preferences = { ...value }; if (ignoreCloudOptOut) delete preferences.showSummitCloud; },
+            setSettings: async value => { preferences = { ...value }; if (ignoreCloudOptOut) delete preferences.experimentalFeatures; },
             navigate: async () => {
                 // Model the lazy sibling entering the viewport alongside the
                 // first surface request. These are real cloud-client URLs.
                 evidence.push('surface-weather');
-                if (preferences.showSummitCloud !== false) evidence.push(...pressureRequests);
+                if ((preferences.experimentalFeatures as { summitCloud?: boolean } | undefined)?.summitCloud !== false) evidence.push(...pressureRequests);
                 throw stop;
             },
         };

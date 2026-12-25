@@ -32,7 +32,7 @@ const boot = ({ scripts, css, saved = {}, now = Date.parse('2026-10-31T06:30Z') 
     type Listener = (changes: object, area: string) => void;
     const listeners = new Set<Listener>();
     const page = window as unknown as CloudWindow;
-    page.cloudFixture = { mode: 'complete', requests: [], held: [], settings: { showSummitCloud: true, bpbSummitCloudModel: 'gfs_global', ...saved },
+    page.cloudFixture = { mode: 'complete', requests: [], held: [], settings: { bpbSummitCloudModel: 'gfs_global', ...saved },
         release() { this.held.splice(0).forEach(resolve => resolve()); },
         patch(patch: object) { const oldValue = this.settings; this.settings = { ...oldValue, ...patch }; listeners.forEach(fn => fn({ bpbSettings: { oldValue, newValue: this.settings } }, 'sync')); } };
     const fixture = page.cloudFixture;

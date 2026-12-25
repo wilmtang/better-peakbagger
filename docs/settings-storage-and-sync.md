@@ -12,11 +12,13 @@ records the schema 7 private parameter transfer and validation audit.
 
 ## Current policy
 
-- **72 portable preferences** live in `storage.sync.bpbSettings`, travel in
+- **71 portable preferences** live in `storage.sync.bpbSettings`, travel in
   settings JSON files, and can be backed up to GitHub's `settings.json`.
-- **Fourteen device settings** live in `storage.local.bpbDeviceSettings`. Map size,
+- **Thirteen device settings** live in `storage.local.bpbDeviceSettings`. Map size,
   terrain cache budget, the Maptoolkit choice, standalone basemap fallback, GitHub transfer choices and automatic Instagram loading stay on this installation.
   Settings files and GitHub restores cannot enable them on another device.
+- **Experimental feature switches** share that device record. Settings files
+  carry them; browser sync and GitHub backups never do.
 - **Weather, overlay and photo-tool preferences now travel with settings.**
   Their legacy local values migrate only when no synced choice exists.
 - **Automatic GitHub transfers start off on new installations.** Existing local
@@ -53,8 +55,9 @@ computer. “Settings file” means **Export settings**, not a complete profile 
 
 | Data | Storage | Browser sync | Settings file | GitHub / separate file |
 | --- | --- | --- | --- | --- |
-| 72 portable preferences | `storage.sync.bpbSettings` | Eligible | Yes | `settings.json`: push and explicit restore |
-| Fourteen device settings | `storage.local.bpbDeviceSettings` | No | No | No |
+| 71 portable preferences | `storage.sync.bpbSettings` | Eligible | Yes | `settings.json`: push and explicit restore |
+| Thirteen device settings and the installation type | `storage.local.bpbDeviceSettings` | No | No | No |
+| [Experimental feature](#experimental-features) switches | `experimentalFeatures` in the same device record | No | Yes, `experimentalFeatures` | Never in GitHub settings backup |
 | Custom map sources and opacity | `storage.local.bpbCustomMapOverlaysV1`, `bpbCustomMapOverlayPreferencesV1` | No | Yes, `customLayers` | `settings.json`: push and explicit restore |
 | Private map definitions and query parameters | IndexedDB `bpb-private-map-sources-v1` (`records`) | No | Yes, `privateCustomLayers` by default | Excluded from GitHub settings backup (restores require local reconnection) |
 | ImgBB API key | `storage.local.bpbImgbbAuth`, with non-secret `bpbImgbbKeyed` flag | No | Credential opt-in only (flag is not transferred) | Never in GitHub settings backup |
@@ -85,13 +88,13 @@ This limitation is distinct from the guarded GitHub file replacement below.
 ## Complete portable-settings inventory
 
 Every key below is browser-sync eligible, settings-file exportable, and
-GitHub-settings-backup eligible. The inventory is the 72-key `PORTABLE_KEYS`
+GitHub-settings-backup eligible. The inventory is the 71-key `PORTABLE_KEYS`
 allowlist in the [single settings schema](../src/settings/settings-schema.ts).
 
 | Group | Exact keys |
 | --- | --- |
 | Theme and units (7) | `theme`, `units`, `distanceUnits`, `elevationUnits`, `temperatureUnits`, `precipitationUnits`, `windUnits` |
-| Peak cards (10) | `showSunMoon`, `showWeather`, `showSummitCloud`, `showSnotel`, `peakCardOrder`, `peakCardColumns`, `peakSunCollapsed`, `peakWeatherCollapsed`, `peakCloudCollapsed`, `peakSnowCollapsed` |
+| Peak cards (9) | `showSunMoon`, `showWeather`, `showSnotel`, `peakCardOrder`, `peakCardColumns`, `peakSunCollapsed`, `peakWeatherCollapsed`, `peakCloudCollapsed`, `peakSnowCollapsed` |
 | Capture and draft filling (6) | `retainWaypoints`, `removeGpxTimestamps`, `fillAscentDetails`, `fillTripInfo`, `fillWildernessNights`, `fillExternalUrl` |
 | Garmin inbox preferences (6) | `enableGarminInbox`, `showInboxToolbarCount`, `garminCheckHours`, `garminRecentDays`, `garminHistoryStart`, `garminActivityTypes` |
 | GPX chart (1) | `chartDefaultSeries` |
@@ -109,8 +112,6 @@ allowlist in the [single settings schema](../src/settings/settings-schema.ts).
 
 These preferences contain bounded identifiers, style values and choices, not
 weather coordinates/results, activity data, annotations or credentials.
-`showSummitCloud` is a portable boolean that inherits legacy `showWeather` when
-unset, preserving existing weather opt-outs.
 `showInboxToolbarCount` is a display choice with no data or consent attached, so
 it travels like the other inbox preferences; the count itself stays local.
 Garmin's synced feature gate does not replace its local key, Peakbagger account
@@ -120,7 +121,7 @@ that project's separate transfer.
 
 ## Device settings and other local preferences
 
-The versioned device record contains these thirteen schema-owned values:
+The versioned device record contains these fifteen schema-owned values:
 
 | Group | Exact keys | Policy |
 | --- | --- | --- |
@@ -131,6 +132,7 @@ The versioned device record contains these thirteen schema-owned values:
 | Companion automatic backup settings (3) | `autoSettingsBackup`, `autoPhotoLibraryBackup`, legacy `autoFavoritesBackup` | Settings and photo backup default off. The old favorites value seeds local sync consent once |
 | Basemaps (2) | `rememberedAscentMaptoolkit`, `peakMapLayerFallback` | A successful Maptoolkit choice applies to all compatible 2D maps in this profile, including choices made in earlier versions. A synced opt-out clears both local values. The standalone map keeps its last compatible choice when a Peakbagger-only layer is saved. The native layer ID remains portable. |
 | Instagram loading (1) | `loadInstagramAutomatically` | Default off; only this device may opt into provider contact without a per-post click |
+| Experimental features (2) | `experimentalFeatures`, `developmentInstall` | Explicit choices for [experimental features](#experimental-features), and whether this is a development install. The installation type is never exported or imported. |
 
 Other local state has separate owners and does not belong in a settings file:
 
@@ -147,6 +149,47 @@ Other local state has separate owners and does not belong in a settings file:
 | Garmin consent and account | `connection.enabled`, `connection.cid` in [Garmin store](../src/garmin/garmin-store.ts) | Per-device authorization; key transfer does not copy it |
 | Custom overlay cleanup debt | `bpbCustomOverlayCleanup` in `storage.local`; [custom overlay store](../src/background/custom-overlay-store.ts) | Pending source IDs for deferred private record cleanup on deletion |
 | Provider request budgets | `budget:<host>` in IndexedDB `bpb-private-map-sources-v1`; [custom private store](../src/background/custom-private-store.ts) | Device-local hourly/daily request counters |
+
+## Experimental features
+
+[`src/settings/experimental-features.ts`](../src/settings/experimental-features.ts)
+is the one list. Settings → General → Experimental is generated from it, and
+each feature asks `experimentalFeatureEnabled(settings, id)` before it shows
+anything or contacts a provider.
+
+| Field | Effect |
+| --- | --- |
+| `name`, `description` | Text in Settings |
+| `customerFacing` | `false` keeps the feature to development installs and out of Settings. `true` offers a switch in store installs. |
+| `defaultOn` | Whether a customer-facing feature starts on. |
+
+A development install is one the browser reports as `development` through
+`management.getSelf()`: unpacked in Chrome, temporary in Firefox. The worker
+records it at install, update and browser start, because content scripts cannot
+ask. Every feature is on there, and Settings shows the switches locked. If the
+browser gives no answer, the install behaves like one from a store.
+
+Only explicit choices are stored, so changing `defaultOn` later still reaches
+people who never touched the switch. The two device keys are read only from
+`storage.local`; values under those names in browser sync are ignored. Neither
+affects GitHub payloads or the signature which triggers automatic backup.
+**Export settings** writes every customer-facing switch in a top-level
+`experimentalFeatures` section, and import changes only the switches listed.
+Older versions ignore that section, so the transfer schema stays at v7. The file
+also repeats Summit Cloud Cover as `settings.showSummitCloud`, which they read. A
+GitHub backup carries neither: restoring a new one into an older version derives
+that old switch from `showWeather`.
+
+- **Add a feature:** add an entry, then gate the feature on its ID.
+- **Graduate or remove one:** delete its entry and its gate. Stored choices for
+  unknown IDs are dropped.
+
+Summit Cloud Cover was the synced `showSummitCloud` before this list. The first
+migration on each device turns an old opt-out, including one inherited from
+`showWeather`, into a local choice. The old synced value is left in place, unused,
+so devices that update later still honor it. On a new device the choice stays
+undecided until synced settings are seen, because they can arrive after installation. Related preferences such as
+`bpbSummitCloudModel` and Sentinel-2 opacity remain portable.
 
 ## Migration and settings files
 
@@ -176,7 +219,8 @@ portable keys, a `customLayers` envelope, and (for manual settings file exports)
 matching `privateCustomLayers`. It still reads supported v1–v6 files, stripping
 their old device and transfer values. Import replaces the portable snapshot after
 confirmation: missing portable keys receive cleaned defaults, unknown keys are
-excluded, and destination device settings stay unchanged. Applied portable
+excluded, and destination device settings stay unchanged, except for the
+[experimental switches](#experimental-features) a file lists. Applied portable
 settings can subsequently propagate through browser sync.
 
 ### Custom map layer management and transfer

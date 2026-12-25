@@ -123,8 +123,9 @@ See [Open-Meteo pricing](https://open-meteo.com/en/pricing) and the
 ## Settings and display
 
 **Settings → General → Show weather forecast and archive** enables peak weather
-and ascent weather together, on by default. Summit Cloud Cover has its own
-`showSummitCloud` switch; a missing legacy switch inherits the weather choice.
+and ascent weather together, on by default. Summit Cloud Cover is an
+[experimental feature](settings-storage-and-sync.md#experimental-features) with its
+own switch in **Settings → General → Experimental**.
 Disabling weather hides its cards, cancels reads and skips ascent summit lookup.
 Disabled ascent weather restores native GPS blocks to their original positions.
 

@@ -240,12 +240,31 @@ export function createFailureCollector(): FailureCollector {
     };
 }
 
+// A verifier's unpacked extension is a development install, which keeps every
+// experimental feature on. This is a store installation with the cloud card off.
+export const SUMMIT_CLOUD_OFF = Object.freeze({ developmentInstall: false, experimentalFeatures: { summitCloud: false } });
+
+// Runs in an extension context. No message can claim an installation type, so a
+// verifier writes the device record itself. `settle` waits for the worker's
+// install-time migration, which would otherwise overwrite the first write.
+export async function writeVerificationInstallation({ installation, settle }: { installation: Record<string, unknown>; settle: boolean }): Promise<void> {
+    const { local } = ((globalThis as { browser?: typeof chrome }).browser || globalThis.chrome).storage;
+    const read = async () => (await local.get<Record<string, { settings?: Record<string, unknown> }>>('bpbDeviceSettings')).bpbDeviceSettings?.settings;
+    let settings = await read();
+    for (const deadline = Date.now() + 10_000; settle && settings?.developmentInstall !== true; settings = await read()) {
+        if (Date.now() > deadline) throw new Error('The worker did not record a development installation.');
+        await new Promise(resolve => setTimeout(resolve, 25));
+    }
+    await local.set({ bpbDeviceSettings: { schemaVersion: 1, settings: { ...settings, ...installation } } });
+}
+
 // Live verifier changes share the worker queue with page-owned writes. A raw
 // sync read/replace can restore an old theme after a pending map/units patch.
 export async function patchVerificationSettings(
     page: { evaluate<T, A>(fn: (arg: A) => Promise<T>, arg: A): Promise<T> },
-    patch: Record<string, unknown>,
+    { developmentInstall, ...patch }: Record<string, unknown>,
 ): Promise<Record<string, unknown>> {
+    if (developmentInstall !== undefined) await page.evaluate(writeVerificationInstallation, { installation: { developmentInstall }, settle: false });
     return page.evaluate(async update => {
         const response = await (globalThis as ExtensionGlobal).chrome!.runtime.sendMessage({
             type: 'SETTINGS_PATCH', patch: update,

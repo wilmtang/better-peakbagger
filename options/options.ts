@@ -18,6 +18,7 @@ import { initSectionNav } from '../src/ui/section-nav.ts';
 import { initUnitSettings } from './unit-settings.ts';
 import { initCustomLayers } from './custom-layers.ts';
 import { initInstagramDisplay } from './instagram-display.ts';
+import { initExperimentalFeatures } from './experimental-features.ts';
 import type { Settings, SettingsPatch } from './settings-patch-route.ts';
 
 (() => {
@@ -34,7 +35,6 @@ import type { Settings, SettingsPatch } from './settings-patch-route.ts';
     const themeEl = document.getElementById('theme') as HTMLSelectElement;
     const showSunMoonEl = document.getElementById('show-sun-moon') as HTMLInputElement;
     const showWeatherEl = document.getElementById('show-weather') as HTMLInputElement;
-    const showSummitCloudEl = document.getElementById('show-summit-cloud') as HTMLInputElement;
     const showSnotelEl = document.getElementById('show-snotel') as HTMLInputElement;
     const enable3dMapEl = document.getElementById('enable-3d-map') as HTMLInputElement;
     const enableGarminInboxEl = document.getElementById('enable-garmin-inbox') as HTMLInputElement;
@@ -134,7 +134,6 @@ import type { Settings, SettingsPatch } from './settings-patch-route.ts';
         themeEl.value = settings.theme;
         showSunMoonEl.checked = settings.showSunMoon;
         showWeatherEl.checked = settings.showWeather;
-        showSummitCloudEl.checked = settings.showSummitCloud;
         showSnotelEl.checked = settings.showSnotel;
         enable3dMapEl.checked = settings.enable3dMap;
         enableGarminInboxEl.checked = settings.enableGarminInbox;
@@ -166,6 +165,7 @@ import type { Settings, SettingsPatch } from './settings-patch-route.ts';
         betaLinkEl.checked = settings.betaLink;
         betaSortDateDescEl.checked = settings.betaSortDateDesc;
         orderSettings.populate(settings);
+        experimentalFeatures.populate(settings);
         settingsBackup.populate(settings);
         photoBackup.populate(settings);
         githubBackup.populate(settings);
@@ -202,6 +202,7 @@ import type { Settings, SettingsPatch } from './settings-patch-route.ts';
 
     const orderSettings = initOrderSettings({ save });
     const unitSettings = initUnitSettings({ save });
+    const experimentalFeatures = initExperimentalFeatures({ save });
 
     // GitHub connection and ascent and TR backup setup own their panels together; the
     // options page drives GITHUB_AUTH_* messages and never sees the token.
@@ -225,7 +226,6 @@ import type { Settings, SettingsPatch } from './settings-patch-route.ts';
     themeEl.addEventListener('change', () => save({ theme: themeEl.value }));
     showSunMoonEl.addEventListener('change', () => save({ showSunMoon: showSunMoonEl.checked }));
     showWeatherEl.addEventListener('change', () => save({ showWeather: showWeatherEl.checked }));
-    showSummitCloudEl.addEventListener('change', () => save({ showSummitCloud: showSummitCloudEl.checked }));
     showSnotelEl.addEventListener('change', () => save({ showSnotel: showSnotelEl.checked }));
     enable3dMapEl.addEventListener('change', () => {
         syncTerrainCacheVisibility(enable3dMapEl.checked);

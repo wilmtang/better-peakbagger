@@ -230,6 +230,10 @@ export const startTerrainFrame = (maplibre: typeof MapLibre, { authorize = autho
     let availableBasemaps: TerrainDrape[] = [];
     let activeBasemapIndex = -1;
     let initialVectorBasemap: VectorBasemap | null = null;
+    // The isolated bridge reads the experimental switch; absent means off.
+    let maptoolkitAllowed = false;
+    const offeredVectors = () => VECTOR_BASEMAPS.filter(basemap => basemap !== MAPTOOLKIT_BASEMAP || maptoolkitAllowed);
+    const offeredVector = (value: unknown) => offeredVectors().find(basemap => basemap === vectorBasemap(value)) ?? null;
     let basemapErrored = false;
     let basemapContentLoaded = false;
     let basemapChecked = false;
@@ -688,19 +692,34 @@ export const startTerrainFrame = (maplibre: typeof MapLibre, { authorize = autho
         clearTimeout(vectorCooldownTimer!);
         const next = Math.min(...[...vectorCooldowns.values()].map(value => retryDeadline(value)).filter((value): value is number => !!value));
         if (Number.isFinite(next)) vectorCooldownTimer = setTimeout(() => { if (map && loaded) renderPicker(); }, Math.max(1, next - Date.now() + 1));
-        const choices = basemapChoices(availableBasemaps, VECTOR_BASEMAPS, id => !!readRetryAt(vectorCooldowns.get(id)));
+        const choices = basemapChoices(availableBasemaps, offeredVectors(), id => !!readRetryAt(vectorCooldowns.get(id)));
         const selection = vectorActive || vectorLoading ? vectorChoice!.id : activeBasemapIndex >= 0 ? String(activeBasemapIndex) : 'terrain';
         picker.paint(choices, selection);
         post('layerBasemaps', { choices, selection });
     };
 
     const selectBasemap = (selection: string) => {
-        const vector = vectorBasemap(selection);
+        const vector = offeredVector(selection);
         const choice = selection === 'terrain' ? -1 : vector ? vector.id
             : /^\d{1,3}$/.test(selection) ? Number(selection) : null;
         if (choice === null) return;
         if (!loaded) pendingBasemapSelection = choice;
         else if (swapBasemap(choice)) userPickedBasemap = true;
+    };
+
+    // Turning the switch off in another tab leaves the provider at once: the map
+    // moves to the page's first layer and later follows the 2D choice again.
+    const setMaptoolkitAllowed = (allowed: boolean) => {
+        if (allowed === maptoolkitAllowed) return;
+        maptoolkitAllowed = allowed;
+        if (!allowed && typeof pendingBasemapSelection === 'string') pendingBasemapSelection = null;
+        if (!allowed && initialVectorBasemap === MAPTOOLKIT_BASEMAP) initialVectorBasemap = null;
+        if (!map || !loaded) return;
+        if (!allowed && vectorChoice === MAPTOOLKIT_BASEMAP) {
+            userPickedBasemap = false;
+            // A parked map contacts nobody new; resuming picks the 2D layer.
+            swapBasemap(availableBasemaps.length && !suspended ? 0 : -1);
+        } else renderPicker();
     };
 
     const showNotice = (text: string, kind = 'error') => {
@@ -936,7 +955,7 @@ export const startTerrainFrame = (maplibre: typeof MapLibre, { authorize = autho
         activeBasemapIndex = -1;
         activeBasemap = null;
         showNotice('');
-        const selectedVector = vectorBasemap(selection);
+        const selectedVector = offeredVector(selection);
         if (selectedVector) {
             const retryAt = readRetryAt(vectorCooldowns.get(selectedVector.id));
             if (retryAt) { renderPicker(); showNotice(limitMessage(selectedVector.provider, retryAt)); return true; }
@@ -992,7 +1011,7 @@ export const startTerrainFrame = (maplibre: typeof MapLibre, { authorize = autho
     // per-drape tile-check flags so the resolved layer is judged fresh. Used by
     // the initial boot and by resume (to reflect a 2D layer change).
     const resolveBasemaps = (data: FrameData & { basemap?: { kind?: string; provider?: string } | null; basemaps?: unknown }) => {
-        initialVectorBasemap = data.basemap?.kind === 'vector' ? vectorBasemap(data.basemap.provider) : null;
+        initialVectorBasemap = data.basemap?.kind === 'vector' ? offeredVector(data.basemap.provider) : null;
         const initialBasemap = validateBasemap(data.basemap);
         const offered = Array.isArray(data.basemaps) ? data.basemaps : [];
         availableBasemaps = [];
@@ -2295,6 +2314,7 @@ export const startTerrainFrame = (maplibre: typeof MapLibre, { authorize = autho
                 parentOrigin = event.origin;
                 activeGeneration = nextGeneration;
                 authorized = true;
+                setMaptoolkitAllowed(data.maptoolkit === true);
                 if (data.type === 'init') createTerrain(data);
                 else if (!resumeTerrain(data)) createTerrain(data);
             };
@@ -2358,6 +2378,7 @@ export const startTerrainFrame = (maplibre: typeof MapLibre, { authorize = autho
             else if (loaded && data.reveal === true) snowReveal.show(stations, readSnotelMapOcclusions(data.occlusions));
         } else if (data.type === 'peaks') applyPeaks(data);
         else if (data.type === 'zoomControl') setZoomControl(data.zoomControl);
+        else if (data.type === 'maptoolkit') setMaptoolkitAllowed(data.allowed === true);
         else if (data.type === 'update') {
             if (data.routeStyle !== undefined) setRoutePaint(data.routeStyle);
             if (data.theme !== undefined) setTheme(data.theme);

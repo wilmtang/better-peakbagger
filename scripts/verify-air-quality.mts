@@ -14,11 +14,12 @@ interface AirQualityControls extends WeatherControls {
     evidence: { host: string }[]; networkErrors: string[];
 }
 import { mkdir } from 'node:fs/promises';
+import { SUMMIT_CLOUD_OFF } from './browser-verification-fixtures.mts';
 export async function verifyAirQuality({ origin, evaluate, navigate, click, press, resize, setZoom, setSettings, wait, setMode, release, evidence, networkErrors, screenshotPage, firefoxMode }: AirQualityControls) {
     const output = process.env.BPB_VERIFY_AQI_SCREENSHOT_DIR;
     if (output) await mkdir(output, { recursive: true });
     const count = () => evidence.filter(request => request.host === 'air-quality-api.open-meteo.com').length;
-    await setSettings({ showWeather: true, showSummitCloud: false, theme: 'light' });
+    await setSettings({ showWeather: true, ...SUMMIT_CLOUD_OFF, theme: 'light' });
     await navigate(`${origin}/peak.aspx?pid=2296&week-weather=map`);
     await evaluate(() => document.getElementById('bpb-peak-weather')!.scrollIntoView({ block: 'start' }));
     await wait(() => document.querySelectorAll<WeatherFixtureElement>('.bpb-week-day').length === 16, 'weather ready before AQI activation');
@@ -86,7 +87,7 @@ export async function verifyAirQuality({ origin, evaluate, navigate, click, pres
     };
     const cases = [];
     for (const width of [1440, 375]) for (const theme of ['light', 'dark']) for (const zoom of [1, 2]) {
-        await setZoom(1); await resize(width, 1100); await setSettings({ theme, showSummitCloud: false }); await setZoom(zoom);
+        await setZoom(1); await resize(width, 1100); await setSettings({ theme, ...SUMMIT_CLOUD_OFF }); await setZoom(zoom);
         await wait(() => {
             const button = document.querySelector<WeatherFixtureElement>('[aria-label="Refresh air quality"]');
             button!.scrollIntoView({ block: 'center', behavior: 'instant' });

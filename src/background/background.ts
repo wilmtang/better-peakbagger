@@ -21,6 +21,7 @@ import {
     PROVIDER_EXPORT_TIMEOUT_MS,
     PROVIDER_PAGE_OPERATION_TIMEOUT_MS,
 } from '../capture/provider-timing.ts';
+import { readInstallation } from './installation.ts';
 import { createFavoritesStore, favoritesStore as FavoritesStore } from './favorites-store.ts';
 import { createBuddyStore } from './buddy-store.ts';
 import { BUDDY_MESSAGE } from '../favorites/buddy-state.ts';
@@ -4062,7 +4063,9 @@ type DraftMap = Record<string, DraftRecord>;
                         },
                     };
                 }
-                return { ok: true, settings: await Settings.applyPatch(message.patch, {
+                // The browser reports the installation type; no page may claim it.
+                const accepted = Object.fromEntries(keys.filter(key => key !== 'developmentInstall').map(key => [key, patch[key]]));
+                return { ok: true, settings: await Settings.applyPatch(accepted, {
                     onlyIfUnset: message.onlyIfUnset === true,
                     mapChoiceAt: typeof message.mapChoiceAt === 'number' ? message.mapChoiceAt : undefined,
                 }) };
@@ -4256,7 +4259,9 @@ type DraftMap = Record<string, DraftRecord>;
     runDetachedCleanup('capture payload recovery', reconcileCapturePayloads);
     runDetachedCleanup('temporary Peakbagger tab recovery', () =>
         cleanupExpiredPeakbaggerHelperLeases(now()));
-    ext.runtime.onInstalled?.addListener(() => { runDetachedCleanup('settings storage migration', Settings.migrate); });
+    ext.runtime.onInstalled?.addListener(() => {
+        runDetachedCleanup('settings storage migration', async () => Settings.migrate(await readInstallation(ext.management)));
+    });
     runDetachedCleanup('automatic backup watchdog startup', () =>
         githubRoutes.startAutomaticBackups());
 
@@ -4264,6 +4269,8 @@ type DraftMap = Record<string, DraftRecord>;
     ext.runtime.onStartup?.addListener(() => {
         runDetachedCleanup('climber list browser startup', () => githubRoutes.startClimberLists({ startup: true }));
         runDetachedCleanup('automatic backup browser startup', () => githubRoutes.startAutomaticBackups());
+        // Covers a first run whose installation check did not finish.
+        runDetachedCleanup('installation type check', async () => Settings.applyPatch(await readInstallation(ext.management)));
     });
 
     if (ext.alarms) {

@@ -44,7 +44,7 @@ test('every unit override shares validation and invalid values inherit the defau
 });
 
 test('display preferences default on, retain explicit opt-outs and reject non-booleans', () => {
-    for (const key of ['showSunMoon', 'showWeather', 'showSnotel', 'showSummitCloud'] as const) {
+    for (const key of ['showSunMoon', 'showWeather', 'showSnotel'] as const) {
         assert.equal(Schema.DEFAULTS[key], true);
         assert.equal(Schema.clean({})[key], true);
         assert.equal(Schema.clean({ [key]: false })[key], false);
@@ -63,10 +63,9 @@ test('SNOTEL inherits legacy weather opt-outs until independently selected', () 
     assert.equal(Schema.clean({ showWeather: false, showSnotel: 'true' }).showSnotel, false);
 });
 
-test('summit cloud preserves weather opt-outs and independently saves model and visibility', () => {
-    assert.equal(Schema.clean({ showWeather: false }).showSummitCloud, false);
-    const cleaned = Schema.clean({ showWeather: false, showSummitCloud: true, bpbSummitCloudModel: 'gfs_global' });
-    assert.equal(cleaned.showSummitCloud, true); assert.equal(cleaned.bpbSummitCloudModel, 'gfs_global');
+test('the summit cloud model is saved independently of the weather switch', () => {
+    const cleaned = Schema.clean({ showWeather: false, bpbSummitCloudModel: 'gfs_global' });
+    assert.equal(cleaned.bpbSummitCloudModel, 'gfs_global');
     assert.deepEqual(Schema.clean(cleaned), cleaned);
     assert.equal(Schema.clean({ bpbSummitCloudModel: '../invalid' }).bpbSummitCloudModel, null);
     assert.equal(Schema.clean({ bpbSummitCloudModel: 'auto' }).bpbSummitCloudModel, 'auto');
