@@ -95,7 +95,7 @@ fallback, and GPX timing-quality contract.
 ## Astronomy, Moon phase, and compass orientation
 
 `src/sun/sun-position.ts` is a narrow pure wrapper around the locally bundled
-`suncalc` 2.0.1 package. It validates coordinates, instants, and package output,
+`suncalc` package. It validates coordinates, instants, and package output,
 then returns apparent Sun and Moon azimuth clockwise from true north, apparent
 elevation, 16-point compass labels, Sun rise/set or polar-day/polar-night state,
 and Moon illumination for the same instant. The Moon phase name snaps

@@ -47,7 +47,7 @@ export interface SunCalcProvider {
     getTimes?: (date: Date, lat: number, lng: number, height?: number) => SunTimesReading | null | undefined;
     getMoonPosition?: (date: Date, lat: number, lng: number) => SunPositionReading | null | undefined;
     getMoonIllumination?: (date?: Date) => MoonIlluminationReading | null | undefined;
-    getMoonTimes?: (date: Date, lat: number, lng: number) => MoonTimesReading | null | undefined;
+    getMoonTimes?: (date: Date, lat: number, lng: number, utcOffset?: number) => MoonTimesReading | null | undefined;
 }
 
 export interface MoonVisibilityInterval {
@@ -316,10 +316,12 @@ function calculateMoonEvents({ lat, lon, date, zone, noonMs, sunCalc }: {
     let selectedDayAlwaysUp = false;
     let selectedDayAlwaysDown = false;
     try {
-        // SunCalc scans UTC calendar days. Query adjacent UTC days and pair the
+        // The zero offset selects UTC calendar days, which tile exactly; SunCalc
+        // 2.1 otherwise scans solar days, whose edges drift by seconds and can
+        // drop a crossing. Query adjacent UTC days and pair the
         // crossings ourselves so mountain-local midnight cannot choose the wrong cycle.
         for (const dayOffset of MOON_SEARCH_DAY_OFFSETS) {
-            const times = sunCalc.getMoonTimes(new Date(noonMs + dayOffset * DAY_MS), lat, lon);
+            const times = sunCalc.getMoonTimes(new Date(noonMs + dayOffset * DAY_MS), lat, lon, 0);
             if (!times || typeof times !== 'object') continue;
             if (dayOffset === 0) {
                 selectedDayAlwaysUp = times.alwaysUp === true;
@@ -435,11 +437,14 @@ export function calculateSunEvents({
                     daylightState: 'ordinary',
                 });
             }
-            if (times.alwaysUp === true || times.alwaysDown === true) {
+            // On the first and last day of a polar day SunCalc reports one event
+            // and null for the other, with neither flag: the Sun stays up past midnight.
+            const oneSided = (sunrise && times.sunset === null) || (sunset && times.sunrise === null);
+            if (times.alwaysUp === true || times.alwaysDown === true || oneSided) {
                 return withMoonEvents({
                     ...unavailableSolarEvents(),
                     solarNoonMs,
-                    daylightState: times.alwaysUp ? 'polar-day' : 'polar-night',
+                    daylightState: times.alwaysDown ? 'polar-night' : 'polar-day',
                 });
             }
             return withMoonEvents(unavailableSolarEvents());
