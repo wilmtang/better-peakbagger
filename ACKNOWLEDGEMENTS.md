@@ -110,7 +110,7 @@ events locally in the browser without a network service.
 
 - Project: [SunCalc](https://github.com/mourner/suncalc)
 - Source: [SunCalc](https://www.npmjs.com/package/suncalc)
-- License: BSD 3-Clause
+- License: BSD 2-Clause
 - Packaged license text: `THIRD_PARTY_NOTICES.txt`
 
 ### Svelte

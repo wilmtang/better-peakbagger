@@ -51,6 +51,15 @@ async function packageRootForFile(filePath: string): Promise<string | null> {
     return null;
 }
 
+// A package without `license` metadata inherits a reviewed license only while
+// its single notice file is the text that was reviewed.
+export function reviewedPackageLicense(name: string, notices: readonly NoticeFileEntry[]): string | null {
+    const reviewed = REVIEWED_PACKAGE_LICENSES[name];
+    if (!reviewed || notices.length !== 1) return null;
+    const hash = createHash('sha256').update(notices[0]!.text).digest('hex');
+    return hash === reviewed.textSha256 ? reviewed.license : null;
+}
+
 async function packageNotice(packageRoot: string): Promise<PackageNoticeRecord> {
     const packageJsonPath = path.join(packageRoot, 'package.json');
     const packageJson = JSON.parse(await readFile(packageJsonPath, 'utf8')) as PackageManifestJson;
@@ -59,13 +68,6 @@ async function packageNotice(packageRoot: string): Promise<PackageNoticeRecord> 
         ? packageJson.license.trim()
         : '';
     let licenseSource = `${key}/package.json`;
-    if (!license && packageJson.name) {
-        const reviewed = REVIEWED_PACKAGE_LICENSES[packageJson.name];
-        if (reviewed?.version === packageJson.version) {
-            license = reviewed.license;
-            licenseSource = 'exact reviewed override in scripts/dependency-metadata.mts';
-        }
-    }
     const noticeNames = (await readdir(packageRoot))
         .filter((name) => NOTICE_FILE.test(name))
         .sort((left, right) => left.localeCompare(right));
@@ -73,6 +75,13 @@ async function packageNotice(packageRoot: string): Promise<PackageNoticeRecord> 
         name,
         text: (await readFile(path.join(packageRoot, name), 'utf8')).trim(),
     })));
+    if (!license && packageJson.name) {
+        const reviewed = reviewedPackageLicense(packageJson.name, notices);
+        if (reviewed) {
+            license = reviewed;
+            licenseSource = 'reviewed license text in scripts/dependency-metadata.mts';
+        }
+    }
     return validatePackageNoticeMetadata({
         key,
         name: packageJson.name ?? '',
