@@ -64,12 +64,13 @@ test('the vulnerable dev-only brace-expansion path stays pinned to a patched rel
     ]);
     assert.deepEqual(packageJson.overrides['minimatch@^3.0.0'], { 'brace-expansion': '1.1.21' });
 
-    const entry = lockfile.packages['node_modules/brace-expansion']!;
-    assert.equal(entry.version, '1.1.21');
-    assert.equal(entry.dev, true, 'brace-expansion must never become a production dependency');
+    // npm decides which copy is hoisted, and that changes between updates, so
+    // check every installed copy rather than the one at the root.
     const patchedRange = '^1.1.21 || ^5.0.12';
-    for (const [packagePath, resolved] of Object.entries(lockfile.packages)) {
-        if (!packagePath.endsWith('node_modules/brace-expansion')) continue;
+    const copies = Object.entries(lockfile.packages)
+        .filter(([packagePath]) => packagePath.endsWith('node_modules/brace-expansion'));
+    assert.ok(copies.length, 'brace-expansion is missing from the development toolchain');
+    for (const [packagePath, resolved] of copies) {
         assert.equal(resolved.dev, true, `${packagePath} must stay development-only`);
         assert.ok(satisfies(resolved.version, patchedRange),
             `${packagePath} resolves ${resolved.version}, not a reviewed patched version`);
