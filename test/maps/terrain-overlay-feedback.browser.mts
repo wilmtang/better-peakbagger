@@ -86,13 +86,13 @@ test('terrain scene changes reload the existing raster source and leave other la
 for (const id of ['slope', 'land', 'snow']) test(`terrain ${id} retry publishes loading and keeps its painted source`, async t => {
     // Native PNG from slopePng(Buffer.alloc(256 * 256 * 4)). Browser suites have no Node zlib.
     const blank = Uint8Array.from(atob('iVBORw0KGgoAAAANSUhEUgAAAQAAAAEACAYAAABccqhmAAABFUlEQVR4nO3BMQEAAADCoPVP7WsIoAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAeAMBPAABPO1TCQAAAABJRU5ErkJggg=='), c => c.charCodeAt(0));
-    const held: ((response: Response) => void)[] = [], posts: Post[] = [], sources = new Map<string, StubSource>(), layers = new Map<string, StyleLayer>(); let protocol!: Protocol;
+    const held: ((response: Response) => void)[] = [], posts: Post[] = [], sources = new Map<string, StubSource>(), layers = new Map<string, StyleLayer>(); let protocol!: Protocol, reloads = 0;
     const previous = (globalThis as Extension).createImageBitmap;
     (globalThis as Extension).createImageBitmap = async () => ({ width: 256, height: 256, close() {} });
     t.after(() => { if (previous === undefined) delete (globalThis as Extension).createImageBitmap; else (globalThis as Extension).createImageBitmap = previous; });
     t.mock.method(globalThis, 'fetch', () => new Promise(resolve => held.push(resolve)));
     const map = { getStyle: () => ({ layers: [...layers.values()] }), getLayersOrder: () => [...layers.keys()], getLayer: (name: string) => layers.get(name), getSource: (name: string) => sources.get(name),
-        addLayer: (layer: StyleLayer) => layers.set(layer.id, layer), addSource: (name: string, source: StubSource) => sources.set(name, { ...source, setTiles(tiles: string[]) { this.tiles = tiles; } }),
+        addLayer: (layer: StyleLayer) => layers.set(layer.id, layer), addSource: (name: string, source: StubSource) => sources.set(name, { ...source, setTiles(tiles: string[]) { this.tiles = tiles; reloads++; } }),
         removeLayer: (name: string) => layers.delete(name), removeSource: (name: string) => sources.delete(name), setPaintProperty() {}, moveLayer() {} };
     const document = { createElement: () => ({ getContext: () => ({ clearRect() {}, drawImage() {}, getImageData: () => ({data:new Uint8ClampedArray(256*256*4)}), putImageData() {} }), toBlob: (callback: (blob: Blob) => void) => callback(new Blob(['png'])) }) };
     const owner = createOverlays({ map, document, maplibre: { addProtocol: (_name: string, handler: Protocol) => { protocol = handler; }, removeProtocol() {} }, post: (type: string, value: Post) => posts.push({ type, ...value }) });
@@ -108,6 +108,8 @@ for (const id of ['slope', 'land', 'snow']) test(`terrain ${id} retry publishes 
         assert.equal([...sources.keys()][0], originalSource, 'retry retains the painted source rather than removing good shading');
         const retrySource = [...sources.keys()][0]; owner.action({ id, action: 'retry' });
         assert.equal([...sources.keys()][0], retrySource, 'repeated actions cannot restart a pending source');
+        const before = reloads; owner.action({ id, action: 'granted' });
+        assert.equal(reloads - before, id === 'land' ? 1 : 0, 'new BC access restarts a land load that began without it');
         const next = draw(); await tick();
         owner.update({ revision: 2, state: { [id]: { enabled: true, opacity: 50 } } });
         assert.equal(latest()!.revision, 2); assert.equal(latest()!.pending, true, 'opacity updates reattach current loading to the accepted revision');

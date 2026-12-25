@@ -216,7 +216,10 @@ export function createTerrainOverlays({ map, maplibre, document: doc, post, refe
             if (id === 'wildfire') { if (action === 'retry') wildfire?.retry(); return; }
             if (action === 'capture' && id === 'sentinel' && typeof capture === 'string') sentinel.select(capture);
             if (action === 'retry' && (id === 'sentinel' ? sentinelStatus.pending : rasterStatus[id]?.pending)) return;
-            if (action === 'retry' && snapshot?.state[id]?.enabled && !(id === 'land' && !snapshot.landTypes.length) && snapshot.cooldowns[id] <= Date.now()) {
+            // Access was just granted. A load already in flight started without
+            // it and would only ask again, so restart that one too.
+            const retry = action === 'retry' || action === 'granted' && id === 'land';
+            if (retry && snapshot?.state[id]?.enabled && !(id === 'land' && !snapshot.landTypes.length) && snapshot.cooldowns[id] <= Date.now()) {
                 if (id === 'sentinel') sentinel.retry(); else if (tiles.retry(id)) {
                     reportRaster(id, { pending: true, error: false, permission: false, retry: true, message: loadingMessage(id) });
                     const mounted = layers.get(id);

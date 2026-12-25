@@ -85,6 +85,30 @@ for (const id of ['slope', 'sentinel']) test(`3D ${id} status updates cannot sho
     } finally { env.close(); }
 });
 
+test('the answer to the BC access prompt survives replayed tile errors until a retry or a load', () => {
+    const env = setup(true), doc = env.win.document;
+    try {
+        env.view([-123.12, 49.37, -123.08, 49.39]);
+        doc.querySelector('[data-layer="land"] input')!.click();
+        const revision = () => env.messages.filter(message => message.type === 'handoffState').at(-1)!.snapshot.revision;
+        const tiles = (patch: object) => env.send({ type: 'layerStatus', revision: revision(), id: 'land', retryAt: 0, ...patch }, '__bpbTerrain');
+        const blocked = { pending: false, error: true, permission: true, retry: true, message: 'Allow BC parcel maps.' };
+        const shown = () => doc.querySelector('.bpb-layers-panel')!.textContent;
+        tiles(blocked);
+        assert.match(shown(), /Allow BC parcel maps/);
+        env.send({ type: 'bcPermission', pending: true });
+        env.send({ type: 'bcPermission', ok: false });
+        assert.match(shown(), /BC access not granted/);
+        tiles(blocked);
+        assert.match(shown(), /BC access not granted/, 'a replayed tile error keeps the answer');
+        tiles({ ...blocked, pending: true });
+        assert.match(shown(), /BC access not granted/, 'so does one reported while other tiles load');
+        env.send({ type: 'bcPermission', pending: true });
+        tiles(blocked);
+        assert.doesNotMatch(shown(), /BC access not granted/, 'asking again retires the last answer');
+    } finally { env.close(); }
+});
+
 for (const terrain of [false, true]) test(`${terrain ? '3D' : 'native'} opacity dragging updates only the edited overlay`, () => {
     const env = setup(terrain), doc = env.win.document;
     try {

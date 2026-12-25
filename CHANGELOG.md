@@ -8,6 +8,9 @@
 - **All years load again.** The same Peakbagger change limited **Back up all
   ascents and TRs**, GitHub cleanup after deleting an ascent, and **All
   ascents** on the climber card to one year. Each covers every year again.
+- **British Columbia land maps load as soon as you allow them.** Allowing access
+  while the map was still loading could leave the layer asking again. If you
+  decline, **BC access not granted.** now stays until you try again.
 - **3D maps, Sentinel-2 and Maptoolkit Hiking are no longer experimental.** 3D
   maps stay off until you turn them on, because they request map tiles from other
   services.

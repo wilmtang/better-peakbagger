@@ -78,7 +78,7 @@ export function installMapLayers(win = window as MapOwnerWindow, { fixedMap = nu
     // Why the bound native basemap cannot show overlays, if it cannot.
     let basemapBlock: string | null = null;
     const drawable = () => frameMode || !basemapBlock;
-    let landViewKey = '', landInfo: OverlayStatus | null = null;
+    let landViewKey = '', landInfo: OverlayStatus | null = null, bcAnswer = '';
     const revealOcclusions = () => {
         const target = frameMode ? doc.getElementById('bpb-terrain-frame') : binding?.frame || binding?.map.getContainer?.();
         const bounds = target?.getBoundingClientRect();
@@ -140,6 +140,9 @@ export function installMapLayers(win = window as MapOwnerWindow, { fixedMap = nu
             const info = landInfo;
             if (statuses.land.permission && !info!.guidanceKeys!.includes('bc')) statuses.land = { ...statuses.land, permission: false, pending: false, error: false, retry: false, message: '' };
             statuses.land = { ...statuses.land, ...info };
+            // A view or opacity change can replay the last tile error. While
+            // access is still missing, keep the answer to the last prompt.
+            if (statuses.land.permission && bcAnswer) statuses.land.message = bcAnswer;
         }
         control.render({ state, landTypes, statuses: { ...statuses, snow: { ...statuses.snow, ...snowInfo, pending: statuses.snow.pending === true || snowInfo.metadataPending === true, retry: true } } as unknown as Parameters<typeof control.render>[0]['statuses'], coverage: coverage!, theme: theme(), zoom: frameMode ? terrainView?.zoom : binding?.map.getZoom(),
             blocked: drawable() ? undefined : basemapBlock! });
@@ -239,6 +242,7 @@ export function installMapLayers(win = window as MapOwnerWindow, { fixedMap = nu
         onToggle(id: string, enabled: boolean) {
             if (coverage?.[id] === false) { paint(); return; }
             state[id].enabled = enabled;
+            if (id === 'land') bcAnswer = '';
             if (id === 'snotel') {
                 cancelReveal(); revealPending = enabled && !(frameMode ? terrainMoving : binding?.moving);
                 requestId++; post({ type: 'cancel' }); stations = [];
@@ -251,7 +255,7 @@ export function installMapLayers(win = window as MapOwnerWindow, { fixedMap = nu
         onLandTypes(value: string[]) {
             const selected = Schema.mapLandTypes(value);
             if (JSON.stringify(selected) === JSON.stringify(landTypes)) return;
-            landTypes = selected;
+            landTypes = selected; bcAnswer = '';
             statuses.land = { ...statuses.land, pending: false, error: false, retry: false, partial: false, permission: false, message: '', retryAt: 0 };
             changed('land'); save();
         },
@@ -467,13 +471,14 @@ export function installMapLayers(win = window as MapOwnerWindow, { fixedMap = nu
         }
         if (data.__bpbMapLayers === true && data.dir === 'toPage') {
             if (data.type === 'bcPermission') {
-                statuses.land.pending = data.pending === true;
+                statuses.land.pending = data.pending === true; bcAnswer = '';
                 if (!statuses.land.pending) {
                     statuses.land.permission = data.ok !== true; statuses.land.error = data.ok !== true;
                     statuses.land.retry = data.ok !== true;
-                    statuses.land.message = data.ok ? '' : data.setup === true ? 'Allow BC maps in opened tab.' : 'BC access not granted.';
+                    bcAnswer = data.ok ? '' : data.setup === true ? 'Allow BC maps in opened tab.' : 'BC access not granted.';
+                    statuses.land.message = bcAnswer;
                     if (data.ok && state.land.enabled) {
-                        if (frameMode) terrain('layerAction', { action: 'retry', id: 'land' }); else binding?.engine.retry('land');
+                        if (frameMode) terrain('layerAction', { action: 'granted', id: 'land' }); else binding?.engine.retry('land');
                     }
                 }
                 paint(); return;
@@ -553,7 +558,7 @@ export function installMapLayers(win = window as MapOwnerWindow, { fixedMap = nu
                 statuses[status.id] = { ...statuses[status.id], ...status,
                     retryAt: status.id === 'land' ? status.retryAt : Math.max(previous || 0, status.retryAt),
                     providerCooldowns: mergeLandCooldowns(statuses[status.id].providerCooldowns, status.providerCooldowns) };
-                paint(); if (!status.pending && status.message) control.announce(status.message);
+                paint(); if (!status.pending && status.message) control.announce(statuses[status.id].message ?? '');
                 if (status.retryAt > Date.now() && previous !== status.retryAt || status.id === 'land' && previousLand !== JSON.stringify(statuses.land.providerCooldowns)) { relay(); post({ type: 'handoffState', snapshot: snapshot() }); }
             }
         } else if (data.dir === 'toPage' && data.type === 'layerCapture' && frameMode) {

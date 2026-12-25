@@ -65,7 +65,7 @@ export function createPeakMapOverlays({ renderer, customHost, client, hasSubject
         const retryAt = previous?.statuses[id]?.retryAt;
         if (retryAt && retryAt > Date.now()) statuses[id] = { ...statuses[id], retryAt, retry: true, error: true, message: 'Map service is busy. Try again later.' };
     }
-    let active = true, permissionPending = false, snotelAllowed = false, menuOpen = false, touched = !!previous;
+    let active = true, permissionPending = false, landDenied = false, snotelAllowed = false, menuOpen = false, touched = !!previous;
     let revision = 0, capture: ReturnType<typeof sentinelTarget> = null, inspectionKey = '';
     let stationTimer: ReturnType<typeof setTimeout> | undefined, stationOwner: AbortController | null = null;
     let stations: SnotelMapStation[] = [], stationViewKey = '', nearbyId: number | null = null, nearbyReady = false, cardAvailable = false;
@@ -101,6 +101,9 @@ export function createPeakMapOverlays({ renderer, customHost, client, hasSubject
             visible.land = { ...visible.land, permission: false, pending: false, retry: false, error: false, message: '' };
         } else if (permissionPending) {
             visible.land = { ...visible.land, permission: true, pending: true, retry: true, error: false, message: 'Waiting for BC access…' };
+        } else if (landDenied && visible.land.permission) {
+            // The same replay must not erase the answer to the last prompt.
+            visible.land = { ...visible.land, message: 'BC access not granted.' };
         }
         onView({ state: Schema.mapOverlayState(state), landTypes: [...landTypes], statuses: visible,
             coverage, zoom, snotelAllowed, customCount: custom.snapshot().custom.length, customCredits: custom.credits() });
@@ -261,6 +264,7 @@ export function createPeakMapOverlays({ renderer, customHost, client, hasSubject
         select(id: string, enabled: boolean) {
             if (!active || !state[id] || coverage[id] === false || id === 'snotel' && !snotelAllowed) return;
             state[id].enabled = enabled; touched = true;
+            if (id === 'land') landDenied = false;
             if (!enabled) {
                 if (id === 'snotel') { cancelStations(); clearNearby(); stations = []; sendStations(); }
                 updateStatus(id, { pending: false, error: false, retry: false, message: '' });
@@ -275,7 +279,7 @@ export function createPeakMapOverlays({ renderer, customHost, client, hasSubject
         save,
         landTypes(value: string[]) {
             if (!active) return;
-            landTypes = Schema.mapLandTypes(value); touched = true;
+            landTypes = Schema.mapLandTypes(value); touched = true; landDenied = false;
             updateStatus('land', { pending: false, error: false, partial: false, permission: false, message: '', retry: false, retryAt: 0 });
             apply(); save();
         },
@@ -286,13 +290,14 @@ export function createPeakMapOverlays({ renderer, customHost, client, hasSubject
             if (id === 'land' && (!landVisible() || permissionPending)) return;
             if (id === 'land' && status.permission) {
                 const permission = (globalThis.browser || chrome).permissions.request(BC_LAND_PERMISSION);
-                permissionPending = true;
+                permissionPending = true; landDenied = false;
                 announce();
                 void permission.catch(() => false).then(ok => {
                     permissionPending = false;
                     if (!active || !landVisible()) return;
+                    landDenied = !ok;
                     updateStatus(id, { pending: false, permission: !ok, error: !ok, retry: true, message: ok ? 'Loading public lands' : 'BC access not granted.' });
-                    if (ok) engine.action({ id, action: 'retry' });
+                    if (ok) engine.action({ id, action: 'granted' });
                 });
             } else if (id === 'snotel') void loadStations(false, true);
             else {
