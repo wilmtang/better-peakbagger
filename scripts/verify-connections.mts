@@ -7,7 +7,7 @@ import { mkdir } from 'node:fs/promises';
 import path from 'node:path';
 import { createServer } from 'node:https';
 import type { AddressInfo } from 'node:net';
-import { chromium, firefox, type Browser, type Dialog } from 'playwright';
+import { chromium, firefox, type Browser } from 'playwright';
 import { assertChromeLaunchAllowed } from './chrome-launch-guard.mts';
 import { assertFirefoxLaunchAllowed } from './browser-launch-guard.mts';
 import { createFixtureCertificate, resolveFixtureFile, sendFixtureFile } from './browser-verification-fixtures.mts';
@@ -18,7 +18,7 @@ interface ConnectionsFixture {
     finish: ((ok: boolean) => void) | null;
     requests: number;
     authReads: number;
-    garminStatusReads: number;
+    garminSummaryReads: number;
     garminStatusError: boolean;
     githubPermissionGranted: boolean;
     githubBegins: number;
@@ -115,7 +115,7 @@ try {
                 finish: null,
                 requests: 0,
                 authReads: 0,
-                garminStatusReads: 0,
+                garminSummaryReads: 0,
                 garminStatusError: false,
                 githubPermissionGranted: enabled,
                 githubBegins: 0,
@@ -184,8 +184,8 @@ try {
                         }
                         if (message.type === 'SETTINGS_PATCH') { Object.assign(prefs, message.patch); return { ok: true, settings: prefs }; }
                         if (message.type === 'GARMIN_CONNECTION_STATUS') return { ok: true, configured: connected.garmin };
-                        if (message.type === 'GARMIN_STATUS') {
-                            fixture.garminStatusReads++;
+                        if (message.type === 'GARMIN_SUMMARY') {
+                            fixture.garminSummaryReads++;
                             if (fixture.garminStatusError) return { ok: false, error: { message: 'Local draft status could not be read.' } };
                             return { ok: true, configured: connected.garmin, enabled: connected.garmin, connectedDate: '2026-10-31', pending: 25, items: [] };
                         }
@@ -342,10 +342,8 @@ try {
                 await page.locator('#garmin-settings-status').filter({ hasText: /Deleting local data is unavailable/ }).waitFor();
                 await page.locator('#garmin-preferences summary').click();
                 const removeData = page.locator('#garmin-delete');
-                const confirmations: string[] = [];
-                const dismiss = async (dialog: Dialog) => { confirmations.push(dialog.message()); await dialog.dismiss(); };
-                page.on('dialog', dismiss);
-                try {
+                const confirmation = page.locator('#garmin-delete-confirmation');
+                {
                     await removeData.scrollIntoViewIfNeeded();
                     await removeData.focus();
                     assert.equal(await removeData.getAttribute('aria-disabled'), 'true');
@@ -354,7 +352,7 @@ try {
                     if (name === 'chromium' && theme === 'dark' && width === 390) await page.screenshot({ path: path.join(output, 'garmin-unknown-drafts.png') });
                     await removeData.press('Enter');
                     await removeData.press('Space');
-                    assert.deepEqual(confirmations, []);
+                    assert.equal(await confirmation.isVisible(), false);
                     assert.equal(await page.evaluate(() => (window as unknown as ConnectionsWindow).fixture.calls), 0);
                     await page.evaluate(() => {
                         const fixture = (window as unknown as ConnectionsWindow).fixture;
@@ -365,7 +363,15 @@ try {
                     stable(before, await geometry(surface), `${name}/${theme}/${width}/${zoom}/draft-status-recovered`);
                     assert(await removeData.evaluate(button => document.activeElement === button));
                     await removeData.press('Enter');
-                    assert.deepEqual(confirmations, ['Delete 25 local Garmin drafts and their import history?']);
+                    assert.equal(await page.locator('#garmin-delete-confirmation-title').textContent(),
+                        'Delete 25 local Garmin drafts and their import history?');
+                    await confirmation.waitFor({ state: 'visible' });
+                    await page.locator('#garmin-delete-cancel').press('Enter');
+                    await confirmation.waitFor({ state: 'hidden' });
+                    assert(await removeData.evaluate(button => document.activeElement === button), 'Cancel returns to the delete action');
+                    // Opening the question may scroll it into view, so the
+                    // failed refresh is measured from here.
+                    const canceled = await geometry(surface);
                     assert.equal(await page.evaluate(() => (window as unknown as ConnectionsWindow).fixture.calls), 0, 'Cancel must preserve local data');
                     await page.evaluate(() => {
                         const fixture = (window as unknown as ConnectionsWindow).fixture;
@@ -373,12 +379,12 @@ try {
                         fixture.setGarminEnabled(true);
                     });
                     await page.waitForFunction(() => document.getElementById('garmin-delete')!.getAttribute('aria-disabled') === 'true');
-                    stable(before, await geometry(surface), `${name}/${theme}/${width}/${zoom}/draft-status-failed`);
+                    stable(canceled, await geometry(surface), `${name}/${theme}/${width}/${zoom}/draft-status-failed`);
                     await removeData.press('Enter');
-                    assert.equal(confirmations.length, 1);
+                    assert.equal(await confirmation.isVisible(), false);
                     assert.deepEqual(errors, []);
                     cases++;
-                } finally { page.off('dialog', dismiss); }
+                }
                 await page.goto(`${origin}/options/options.html?theme=${theme}&enabled=false&service=github-setup#github-connection`);
                 await page.locator('#github-disconnect').waitFor({ state: 'visible' });
                 await page.evaluate(nextZoom => {

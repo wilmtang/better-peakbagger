@@ -10,7 +10,7 @@ import { readFile, mkdir } from 'node:fs/promises';
 import { createServer } from 'node:https';
 import type { AddressInfo } from 'node:net';
 import path from 'node:path';
-import { chromium, firefox } from 'playwright';
+import { chromium, firefox, type Page } from 'playwright';
 import { createFixtureCertificate, waitForCondition } from './browser-verification-fixtures.mts';
 import { createResourceStack } from './resource-stack.mts';
 import { assertChromeLaunchAllowed } from './chrome-launch-guard.mts';
@@ -50,6 +50,14 @@ if (args.length !== 1 || !['chrome', 'firefox'].includes(args[0])) {
 const browserName = args[0];
 const artifacts = process.env.BPB_DRAFT_RECOVERY_ARTIFACTS;
 if (artifacts) await mkdir(artifacts, { recursive: true });
+// Firefox scrolls a focused field into view after focus() returns. Bring the
+// field into view first so that scroll is not read as a layout shift.
+const focusDate = async (page: Page) => {
+    const date = page.locator('#DateText');
+    await date.evaluate(element => element.scrollIntoView({ block: 'center' }));
+    await date.focus();
+    await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+};
 const resources = createResourceStack();
 let failure: unknown = null;
 try {
@@ -173,7 +181,7 @@ try {
             const url = `https://www.peakbagger.com:${port}/climber/ascentedit.aspx?pid=2829&cid=900001`;
             await page.goto(url);
             await page.waitForFunction(() => (window as unknown as DraftRecoveryWindow).recoveryProbe.start);
-            await page.locator('#DateText').focus();
+            await focusDate(page);
             const geometry = (): Promise<RecoveryGeometry> => page.evaluate((): RecoveryGeometry => {
                 const rect = (selector: string): RecoveryBox => {
                     const box = document.querySelector(selector)!.getBoundingClientRect();
@@ -293,7 +301,7 @@ try {
             await page.evaluate(() => { sessionStorage.setItem('workerError', 'true'); });
             await page.goto(url);
             await page.waitForFunction(() => (window as unknown as DraftRecoveryWindow).recoveryProbe.fail);
-            await page.locator('#DateText').focus();
+            await focusDate(page);
             const errorIdle = await geometry();
             await attemptSave();
             await page.evaluate(() => (window as unknown as DraftRecoveryWindow).recoveryProbe.fail!());

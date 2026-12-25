@@ -95,6 +95,15 @@ function stable(before: FixtureRect | null, after: FixtureRect | null, label: st
     for (const key of keys) assert.ok(Math.abs(before![key] - after![key]) <= 1,
         `${label}: ${key} shifted ${after![key] - before![key]}px; ${JSON.stringify({ before, after })}`);
 }
+// Scrolling Settings also scrolls its sidebar to the active section, later.
+// Wait until both have held still so neither reads as a layout shift.
+const settingsScrollSettled = (page: Page) => page.evaluate(async () => {
+    const position = () => [...document.querySelectorAll('.content, .nav-item')].map(element => element.scrollTop + element.getBoundingClientRect().y).join();
+    for (let last = position(), still = 0; still < 6;) {
+        await new Promise(resolve => window.requestAnimationFrame(resolve));
+        const next = position(); still = next === last ? still + 1 : 0; last = next;
+    }
+});
 async function assertActionFocus(page: Page, selector: string, label: string) {
     // Let native disabling settle; checking in the click turn misses Chrome blur.
     await page.evaluate(() => new Promise(resolve => window.requestAnimationFrame(() => window.requestAnimationFrame(resolve))));
@@ -706,8 +715,9 @@ async function settingsCase(page: Page, origin: string, variant: LayoutVariant) 
                 const row = element.closest<FixtureElement>('.row'); row!.hidden = false;
                 row!.querySelectorAll<FixtureElement>('.control').forEach((control: FixtureElement) => { control.hidden = false; });
             });
-            const row = page.locator(`#${id}`).locator('..');
+            const row = page.locator('.row').filter({ has: page.locator(`#${id}`) });
             await row.scrollIntoViewIfNeeded();
+            await settingsScrollSettled(page);
             const action = row.locator('button, input').first();
             const rect = await action.boundingBox();
             await page.locator(`#${id}`).evaluate((element: FixtureElement) => { element.textContent = 'A long error from the connected backup service. Check your connection and review the current backup before retrying. '.repeat(3); });

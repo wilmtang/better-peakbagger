@@ -35,12 +35,25 @@ const stubImageBitmap = (t: TestContext, bitmap: (source: Blob) => Promise<objec
     t.after(() => { if (previous === undefined) delete scope.createImageBitmap; else scope.createImageBitmap = previous; });
 };
 
+// Slope shading reads its elevation tile's bytes before decoding them, so its
+// response must be a real 256px terrain PNG (flat, at sea level).
+const TERRAIN_PNG = Uint8Array.from(atob('iVBORw0KGgoAAAANSUhEUgAAAQAAAAEACAYAAABccqhmAAADHElEQVR4nO3UoQEAIADDsJ3O53AGohHxVd3ZLtC03wHAPwYAYQYAYQYAYQYAYQYAYQYAYQYAYQYAYQYAYQYAYQYAYQYAYQYAYQYAYQ'
+    + 'YAYQYAYQYAYQYAYQYAYQYAYQYAYQYAYQYAYQYAYQYAYQYAYQYAYQYAYQYAYQYAYQYAYQYAYQYAYQYAYQYAYQYAYQYAYQYAYQYAYQYAYQYAYQYAYQYAYQYAYQYAYQYAYQYAYQYAYQYAYQYAYQYAYQYA'
+    + 'YQYAYQYAYQYAYQYAYQYAYQYAYQYAYQYAYQYAYQYAYQYAYQYAYQYAYQYAYQYAYQYAYQYAYQYAYQYAYQYAYQYAYQYAYQYAYQYAYQYAYQYAYQYAYQYAYQYAYQYAYQYAYQYAYQYAYQYAYQYAYQYAYQYAYQ'
+    + 'YAYQYAYQYAYQYAYQYAYQYAYQYAYQYAYQYAYQYAYQYAYQYAYQYAYQYAYQYAYQYAYQYAYQYAYQYAYQYAYQYAYQYAYQYAYQYAYQYAYQYAYQYAYQYAYQYAYQYAYQYAYQYAYQYAYQYAYQYAYQYAYQYAYQYA'
+    + 'YQYAYQYAYQYAYQYAYQYAYQYAYQYAYQYAYQYAYQYAYQYAYQYAYQYAYQYAYQYAYQYAYQYAYQYAYQYAYQYAYQYAYQYAYQYAYQYAYQYAYQYAYQYAYQYAYQYAYQYAYQYAYQYAYQYAYQYAYQYAYQYAYQYAYQ'
+    + 'YAYQYAYQYAYQYAYQYAYQYAYQYAYQYAYQYAYQYAYQYAYQYAYQYAYQYAYQYAYQYAYQYAYQYAYQYAYQYAYQYAYQYAYQYAYQYAYQYAYQYAYQYAYQYAYQYAYQYAYQYAYQYAYQYAYQYAYQYAYQYAYQYAYQYA'
+    + 'YQYAYQYAYQYAYQYAYQYAYQYAYQYAYQYAYQYAYQYAYQYAYQYAYQYAYQYAYQYAYQYAYQYAYQYAYQYAYQYAYQYAYQYAYQYAYQYAYQYAYQYAYQYAYQYAYQYAYQYAYQYAYQYAYQYAYQYAYQYAYQYAYQYAYQ'
+    + 'YAYQYAYQYAYQYAYQYAYQYAYQYAYQYAYQYAYQYAYQYAYQYAYQYAYQYAYQYAYQ9QmxZywEi7rgAAAABJRU5ErkJggg=='), character => character.charCodeAt(0));
+const imageResponse = () => new Response(TERRAIN_PNG, { headers: { 'content-type': 'image/png' } });
+const pixelAccess = { getImageData: () => ({ data: new Uint8ClampedArray(256 * 256 * 4) }), putImageData() {} };
+
 test('scene refresh retains native canvases and stale or failed replacements cannot erase painted imagery', async t => {
     stubImageBitmap(t, async blob => ({ width: 256, height: 256, painted: await blob.text(), close() {} }));
     const held: { signal: AbortSignal; image: () => Response; resolve: (response: Response) => void }[] = [];
     const mounted = new Set<Grid>(); let hold = false;
     const document = { createElement: () => {
-        const canvas: FakeCanvas = { painted: '', getContext: () => ({ clearRect() { canvas.painted = ''; }, drawImage(image) { canvas.painted = image.painted ?? ''; } }) };
+        const canvas: FakeCanvas = { painted: '', getContext: () => ({ clearRect() { canvas.painted = ''; }, drawImage(image) { canvas.painted = image.painted ?? ''; }, ...pixelAccess }) };
         return canvas;
     } };
     class Grid {
@@ -54,7 +67,8 @@ test('scene refresh retains native canvases and stale or failed replacements can
     }
     const map = { getPane: () => ({}), removeLayer(layer: Grid) { mounted.delete(layer); layer.events.tileunload!({ tile: layer.canvas! }); } };
     const win = { document, addEventListener() {}, removeEventListener() {}, fetch: (url: string, { signal }: { signal: AbortSignal }) => {
-        const image = () => new Response(new URL(url).searchParams.get('item') || 'other', { headers: { 'content-type': 'image/png' } });
+        const image = () => url.includes('/terrarium/') ? imageResponse()
+            : new Response(new URL(url).searchParams.get('item') || 'other', { headers: { 'content-type': 'image/png' } });
         if (!hold) return Promise.resolve(image());
         return new Promise<Response>(resolve => held.push({ signal, image, resolve }));
     }, L: { GridLayer: gridLayer(Grid) } };
@@ -97,10 +111,10 @@ for (const id of ['slope', 'land', 'snow']) for (const toggled of [false, true])
     t.mock.method(Date, 'now', () => now);
     stubImageBitmap(t, async () => ({ width: 256, height: 256, close() {} }));
     const opacities: number[] = [], activity: { complete?: boolean }[] = [];
-    const document = { createElement: () => ({ getContext: () => ({ clearRect() {}, drawImage() {} }) }) };
+    const document = { createElement: () => ({ getContext: () => ({ clearRect() {}, drawImage() {}, ...pixelAccess }) }) };
     const map = { getPane: () => ({}), removeLayer() {} };
     const win = { document, addEventListener() {}, removeEventListener() {}, fetch: async () => {
-        requests++; return new Response(new Uint8Array([1]), { headers: { 'content-type': 'image/png' } });
+        requests++; return imageResponse();
     }, L: { GridLayer: gridLayer(class {
         declare createTile: CreateTile;
         on() {} setOpacity(value: number) { opacities.push(value); }
@@ -157,10 +171,9 @@ for (const id of ['slope', 'land', 'snow', 'sentinel']) test(`${id} retry fills 
     const held: (((response: Response) => void) | null)[] = [], canvases: FakeCanvas[] = [], done = new Map<FakeCanvas, string>();
     t.mock.method(Date, 'now', () => now);
     const document = { createElement: () => {
-        const canvas: FakeCanvas & { painted: number } = { painted: 0, getContext: () => ({ clearRect() {}, drawImage() { canvas.painted++; } }) };
+        const canvas: FakeCanvas & { painted: number } = { painted: 0, getContext: () => ({ clearRect() {}, drawImage() { canvas.painted++; }, ...pixelAccess }) };
         return canvas;
     } };
-    const image = () => new Response(new Uint8Array([1]), { headers: { 'content-type': 'image/png' } });
     const map = { getPane: () => ({}), removeLayer(current: Grid) { for (const canvas of canvases) current.events.tileunload!({ tile: canvas }); } };
     class Grid {
         declare createTile: CreateTile;
@@ -175,7 +188,7 @@ for (const id of ['slope', 'land', 'snow', 'sentinel']) test(`${id} retry fills 
         }
     }
     const win = { document, addEventListener() {}, removeEventListener() {}, fetch: (_url: string, { signal }: { signal: AbortSignal }) => {
-        calls++; if (calls === 2 || calls > 3) return Promise.resolve(image());
+        calls++; if (calls === 2 || calls > 3) return Promise.resolve(imageResponse());
         if (id === 'land' && calls === 1) { held.push(null); return Promise.resolve(new Response('', { status: 404 })); }
         return new Promise<Response>((resolve, reject) => {
             held.push(resolve); signal.addEventListener('abort', () => reject(new DOMException('Cancelled.', 'AbortError')), { once: true });
