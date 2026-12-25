@@ -46,10 +46,20 @@ try {
         + `<script type=" module ">${flag('typeWrappedModule')}</script><script type=" ">${flag('typeWhitespace')}</script><noscript><script>${flag('typeNoscript')}</script></noscript>`;
     const attacks = `<script>${flag('noticeInline')};\n${'// A long original source line\n'.repeat(40)}</script>`
         + `<img src="/missing" onerror="${flag('noticeEvent')}"><script src="/notice-external.js"></script>`;
-    let unexpectedRequests = 0;
+    // The parser can start a report's native srcdoc frame before DOM readiness,
+    // when BPB rebuilds the cell. Its images may then load, like any report image.
+    // This policy applies in that frame's head, but not to source that inspection
+    // wrongly parses into a live document, so such a fetch would still be seen.
+    const framePolicy = '&lt;meta http-equiv=&quot;Content-Security-Policy&quot; content=&quot;img-src \'none\'&quot;&gt;';
+    // No fixture lets the page itself load these: the report policy blocks the
+    // script and the frame's policy blocks its image. A request means inspection
+    // fetched it or a policy failed, so record what identifies its source.
+    const unexpectedRequests: {path:string;whileOn:string;referer:string|null;destination:string|null}[] = [];
+    let currentPage = 'startup';
     const server = createServer(certificate, (request, response) => {
         const requested = new URL(request.url!, 'https://www.peakbagger.com');
-        if (['/notice-external.js','/srcdoc-resource.png'].includes(requested.pathname)) unexpectedRequests++;
+        if (['/notice-external.js','/srcdoc-resource.png'].includes(requested.pathname)) unexpectedRequests.push({path:requested.pathname,whileOn:currentPage,
+            referer:request.headers.referer || null,destination:String(request.headers['sec-fetch-dest'] || '') || null});
         if (requested.searchParams.get('fixture') === 'types') { response.writeHead(200,{'content-type':'text/html'}); response.end('<!doctype html><html><body>'+typeSource+'</body></html>'); return; }
         if (requested.searchParams.get('fixture') === 'map') { response.writeHead(200, {'content-type':'text/html'}); response.end('<html><script>document.documentElement.dataset.nativeMap=\"ran\"</script><body>Native map fixture</body></html>'); return; }
         if (requested.searchParams.get('fixture') === 'report') {
@@ -57,7 +67,7 @@ try {
             const payload = variant === 'code' ? attacks : variant === 'types' ? typeSource
                 : variant === 'many' ? Array.from({length:65},(_, index)=>`<script>example(${index})</script>`).join('')
                     : variant === 'limited' ? '<span></span>'.repeat(3001)
-                        : variant === 'frame' ? '<iframe srcdoc="&lt;script&gt;frameCode()&lt;/script&gt;&lt;img src=&quot;/srcdoc-resource.png&quot;&gt;"></iframe>' : '';
+                        : variant === 'frame' ? `<iframe srcdoc="${framePolicy}&lt;script&gt;frameCode()&lt;/script&gt;&lt;img src=&quot;/srcdoc-resource.png&quot;&gt;"></iframe>` : '';
             response.writeHead(200, { 'content-type': 'text/html' }); response.end(report.replace('Synthetic report text',payload+'Synthetic report text').replace('src=\"about:blank\"></iframe>', 'src=\"/map/' + (requested.searchParams.has('encoded-map') ? '%4dasterMap.aspx' : 'MasterMap.aspx') + '?fixture=map\"></iframe>')); return;
         }
         if (requested.searchParams.get('fixture') === 'profile') {
@@ -143,6 +153,8 @@ try {
       const detected = (await driver.getCapabilities()).getBrowserVersion(); assert.ok(detected); version = detected;
       assertVerificationBrowser({name:(await driver.getCapabilities()).getBrowserName(),version,expectedName:'firefox',expectedVersion:process.env.BPB_EXPECT_FIREFOX_VERSION});
   }
+  const load = navigate;
+  navigate = url => { const {pathname,search} = new URL(url); currentPage = pathname + search; return load(url); };
   const inspect = () => evaluate(() => {
       const win = window as typeof window & { Chart?: unknown; [key: symbol]: unknown };
       const cell = document.querySelector('[data-bpb-report-protected]');
@@ -287,6 +299,6 @@ try {
       const closedAgain = await geometry() as {summary:number[];open:boolean}; assert.equal(closedAgain.open,false);
       assert.deepEqual(closedAgain.summary,closed.summary);
   }
-  assert.equal(layouts.length,8); assert.equal(unexpectedRequests,0,'inspection must not fetch external scripts or srcdoc resources');
+  assert.equal(layouts.length,8); assert.deepEqual(unexpectedRequests,[],'inspection must not fetch external scripts or srcdoc resources');
   console.log(JSON.stringify({verification:'report-routes',kind,version,hidden:true,temporaryRoot,certificateRoot:certificate.root,cases,layouts,nativeTypes,unexpectedRequests,nativePickerKeyboard:'unverified in hidden automation',fullGpxChartAndProviderPlayback:'not exercised'}));
 } finally { await owned.dispose(); }
