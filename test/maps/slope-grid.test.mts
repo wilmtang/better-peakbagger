@@ -3,7 +3,7 @@
 
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { borderedHeights, copyPatch, formatSlope, shadeRows, slopeAt, slopeBand, slopeField, slopePatches, stride, type SlopeSource } from '../../src/maps/slope-grid.ts';
+import { singleTileSlope, terrainTileUrl, borderedHeights, copyPatch, formatSlope, shadeRows, slopeAt, slopeBand, slopeField, slopePatches, stride, type SlopeSource } from '../../src/maps/slope-grid.ts';
 import { SLOPE_BANDS } from '../../src/maps/map-overlay-providers.ts';
 
 const tile = { x: 675, y: 1421, z: 12 };
@@ -133,4 +133,28 @@ test('inspection wraps the date line and checks the actual point within a bounda
     const edge = {z: 8, x: 92, y: 101};
     shadeRows(edge, borderedHeights().fill(0), field);
     assert.equal(slopeAt(edge, field, {latitude: 35, longitude: -49.99999}), null);
+});
+
+test('one AWS tile repeats its border and preserves invalid heights, wrap and native scale', () => {
+    const rgba = new Uint8ClampedArray(256*256*4).fill(255);
+    for (let i = 0; i < 65536; i++) {
+        const h = 32768 + (i % 256) * 26;
+        rgba.set([h >> 8, h & 255, 0], i * 4);
+    }
+    const url = 'https://s3.amazonaws.com/elevation-tiles-prod/terrarium/12/675/1421.png';
+    assert.equal(terrainTileUrl({...tile,x:tile.x-4096}), url);
+    assert.throws(() => terrainTileUrl({...tile,z:16}));
+    const {angles,colors} = singleTileSlope(tile,rgba);
+    for (const row of [0,127,255]) {
+        const i = row * 256;
+        assert.ok(angles[i] > 26 && angles[i] < 28);
+        assert.equal(angles[i],angles[i+255]);
+        assert.ok(angles[i+1] > 45 && angles[i+1] < 46);
+        assert.equal(colors[i*4+3],255);
+    }
+    rgba[3] = 0;
+    const masked = singleTileSlope(tile,rgba);
+    assert.ok(Number.isNaN(masked.angles[257]));
+    assert.equal(masked.colors[257*4+3],0);
+    assert.ok(Number.isFinite(masked.angles[258]));
 });
