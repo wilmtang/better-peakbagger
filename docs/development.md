@@ -929,6 +929,8 @@ merge without a human once their checks pass, majors included; security updates
 still arrive immediately. GitHub Actions updates are checked monthly, on the
 first day at 09:00 UTC, and wait for review because they change CI and release
 machinery rather than extension code. They wait 30 days after release.
+TypeScript and `@types/node` majors are ignored and raised by hand: the first is
+bounded by its tools' peer ranges, the second follows the Node major CI runs.
 Four pieces carry that:
 
 | Piece | Where |

@@ -39,6 +39,7 @@ interface DependabotUpdate {
     readonly groups?: Readonly<Record<string, DependabotGroup>>;
     readonly 'open-pull-requests-limit'?: number;
     readonly cooldown?: Record<string, unknown>;
+    readonly ignore?: readonly { readonly 'dependency-name': string; readonly 'update-types'?: readonly string[] }[];
 }
 
 interface DependabotConfig {
@@ -176,6 +177,24 @@ test('manual-only Actions updates are monthly while npm keeps its fortnightly ca
     // GitHub rejects the entire file when github-actions carries a semver
     // cooldown, then silently keeps running the last configuration it accepted.
     assert.deepEqual(actions.cooldown, { 'default-days': 30 });
+});
+
+test('Node type declarations stay on the Node major that CI runs', async () => {
+    // The job that runs the typecheck gets Node from this action.
+    const setupAction = await readFile(
+        new URL('../../.github/actions/setup-verification/action.yml', import.meta.url), 'utf8');
+    const npm = (yaml.load(dependabotConfig) as DependabotConfig).updates
+        .find(update => update['package-ecosystem'] === 'npm');
+    assert.deepEqual(npm?.ignore?.find(rule => rule['dependency-name'] === '@types/node'), {
+        'dependency-name': '@types/node', 'update-types': ['version-update:semver-major'],
+    });
+    const ciMajors = new Set([testWorkflow, setupAction].flatMap(source => {
+        const majors = [...source.matchAll(/^\s+node-version: ["']?(\d+)["']?$/gm)].map(match => match[1]);
+        assert.ok(majors.length, 'every Node setup source must pin a major');
+        return majors;
+    }));
+    assert.equal(ciMajors.size, 1, 'Test must run one Node major');
+    assert.equal(packageJson.devDependencies?.['@types/node']?.match(/\d+/)?.[0], [...ciMajors][0]);
 });
 
 test('the declared and locked TipTap family moves as one version', () => {

@@ -49,8 +49,14 @@ updates:
       semver-minor-days: 7
       semver-major-days: 21
     # Keep the compiler within the peer range admitted by the TS/Svelte tools.
+    # Node's type declarations follow the Node major that CI runs. A newer major
+    # describes a runtime this repository does not use, so raise it by hand
+    # together with `node-version` in every workflow and the setup-verification
+    # action.
     ignore:
       - dependency-name: typescript
+        update-types: [version-update:semver-major]
+      - dependency-name: "@types/node"
         update-types: [version-update:semver-major]
     groups:
       # Bundled into the shipped extension by Vite (direct and transitive).
