@@ -82,13 +82,11 @@ The owner made these on 2026-11-30.
 
 ## Part 1: Outdoor place search
 
-The standalone map ships bundled summit search and coordinate entry. The
-GeoNames index builder, loopback service and consent-gated client are
-implemented for local verification only. The default extension build leaves
-online search unconfigured, and Maps on Peakbagger pages keep the
-coordinate-only control. Online data will come from the static files in
-[Part 2](#part-2-static-place-data-on-github-pages); the loopback service stays
-a test harness until Part 2's client replaces it.
+The bundled-search feature branch packages the [worldwide outdoor index](../standalone-peak-markers.md#offline-place-search)
+with the extension. It supersedes the delivery and consent design below on
+this branch. The loopback service remains a test harness. Part 2 records
+the earlier static-hosting alternative and measurements. Maps on Peakbagger
+pages retain their coordinate-only control.
 
 ### Find and choose a place
 

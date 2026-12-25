@@ -8,7 +8,7 @@ import assert from 'node:assert/strict';
 import { mkdir } from 'node:fs/promises';
 import path from 'node:path';
 import { verificationScreenshots } from './browser-verification-evidence.mts';
-import { waitForCondition } from './browser-verification-fixtures.mts';
+import { SUMMIT_CLOUD_OFF, waitForCondition } from './browser-verification-fixtures.mts';
 
 export function assertFormattingLocale(actual: string, expected: string) {
     // Firefox may omit the default region from its resolved locale. Preserve
@@ -92,7 +92,7 @@ export async function verifyPeakWeatherInteractions({ origin, evaluate, navigate
         await writeLocal({ bpbPeakWeatherModelForecast: 'gfs_global', bpbPeakWeatherModelPast: 'gfs_global' });
         // Pressure-profile requests share Open-Meteo with weather; keep the
         // separate cloud card from entering this focused refresh counter.
-        await setSettings({ theme, units: 'metric', showWeather: true, showSnotel: true, showSummitCloud: false, peakWeatherCollapsed: false });
+        await setSettings({ theme, units: 'metric', showWeather: true, showSnotel: true, ...SUMMIT_CLOUD_OFF, peakWeatherCollapsed: false });
         await navigate(`${origin}/peak.aspx?pid=2296&week-weather=map-first`);
         await setZoom(zoom);
         const actualLocale = await evaluate(() => Intl.DateTimeFormat().resolvedOptions().locale);

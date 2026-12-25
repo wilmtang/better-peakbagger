@@ -4,6 +4,9 @@
 // Better Peakbagger — pure settings backup payload helpers.
 
 import { settingsSchema as Schema } from './settings-schema.ts';
+import {
+    EXPERIMENTAL_FEATURES, EXPERIMENTAL_FEATURE_IDS, cleanExperimentalChoices, type ExperimentalChoices,
+} from './experimental-features.ts';
 import { imgbbClient as ImgbbClient } from '../photos/imgbb-client.ts';
 import { boundedText as BoundedText } from '../net/bounded-text.ts';
 import { cleanGarminKey } from '../garmin/garmin-api.ts';
@@ -49,6 +52,7 @@ export type SettingsTransferPayload = {
     exportedAt: unknown;
     extensionVersion: string;
     settings: Record<string, unknown>;
+    experimentalFeatures?: ExperimentalChoices;
     customLayers?: CustomLayerBackup;
     privateCustomLayers?: PrivateLayerFile;
     apiKeys?: SettingsTransferApiKeys;
@@ -62,6 +66,8 @@ export type BuildSettingsPayloadOptions = {
     githubConnection?: unknown;
     customLayers?: unknown;
     privateCustomLayers?: unknown;
+    // Manual files only. GitHub backups must never carry these switches.
+    includeExperimental?: boolean;
 };
 
 export type SettingsParseFailureReason =
@@ -80,6 +86,7 @@ export type SettingsParseResult =
     | {
         ok: true;
         settings: Record<string, unknown>;
+        experimentalFeatures?: ExperimentalChoices;
         customLayers?: CustomLayerBackup;
         privateCustomLayers?: PrivateLayerFile;
         apiKeys?: SettingsTransferApiKeys;
@@ -97,6 +104,14 @@ const pick = (settings: unknown): Record<string, unknown> => {
     picked.betaPeakFilterOrder ??= [...Schema.PEAK_FILTER_ORDER];
     picked.betaPersonalFilterOrder ??= [...Schema.PERSONAL_FILTER_ORDER];
     return picked;
+};
+
+// What a store installation would show, even when a development installation
+// currently has everything on. Development-only entries are not a user's choice.
+const experimentalSwitches = (settings: unknown): ExperimentalChoices => {
+    const choices = Schema.clean(settings).experimentalFeatures;
+    return Object.fromEntries(EXPERIMENTAL_FEATURE_IDS.filter(id => EXPERIMENTAL_FEATURES[id].customerFacing)
+        .map(id => [id, choices[id] ?? EXPERIMENTAL_FEATURES[id].defaultOn]));
 };
 
 const cleanApiKeys = (value: unknown): SettingsTransferApiKeys | null => {
@@ -155,7 +170,7 @@ const cleanGithubConnection = (value: unknown): SettingsTransferGithubConnection
 // (including explicit nulls) and a complete GitHub connection only after the
 // user selects the single sensitive-file option.
 const buildPayload = (settings: unknown, {
-    extensionVersion = '', exportedAt, apiKeys, githubConnection, customLayers, privateCustomLayers,
+    extensionVersion = '', exportedAt, apiKeys, githubConnection, customLayers, privateCustomLayers, includeExperimental = false,
 }: BuildSettingsPayloadOptions = {}): SettingsTransferPayload => {
     const payload: SettingsTransferPayload = {
         kind: KIND,
@@ -164,6 +179,13 @@ const buildPayload = (settings: unknown, {
         extensionVersion,
         settings: pick(settings)
     };
+    // Older versions ignore this section, so it needs no schema version bump,
+    // which would stop them reading a newer GitHub backup. They still expect the
+    // Summit Cloud Cover switch among the ordinary settings.
+    if (includeExperimental) {
+        payload.experimentalFeatures = experimentalSwitches(settings);
+        payload.settings.showSummitCloud = payload.experimentalFeatures.summitCloud;
+    }
     if (customLayers !== undefined) {
         const cleanedCustomLayers = readCustomLayerBackup(customLayers);
         if (!cleanedCustomLayers) throw new TypeError('Custom layers backup is invalid.');
@@ -222,6 +244,12 @@ const parse = (text: unknown): SettingsParseResult => {
         return { ok: false, reason: 'no-settings' };
     }
     const result: Extract<SettingsParseResult, { ok: true }> = { ok: true, settings: pick(record.settings) };
+    // Files from before the experimental list carry the Summit Cloud Cover
+    // switch among the ordinary settings.
+    const experimental = cleanExperimentalChoices(Object.hasOwn(record, 'experimentalFeatures')
+        ? record.experimentalFeatures
+        : { summitCloud: (record.settings as Record<string, unknown>).showSummitCloud });
+    if (Object.keys(experimental).length) result.experimentalFeatures = experimental;
     if (record.schemaVersion >= 6 && Object.hasOwn(record, 'customLayers')) {
         const customLayers = readCustomLayerBackup(record.customLayers);
         if (!customLayers) return { ok: false, reason: 'invalid-custom-layers' };

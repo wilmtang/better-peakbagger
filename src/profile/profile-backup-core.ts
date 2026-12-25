@@ -5,6 +5,7 @@
 // fixture/unit tests. No extension APIs or ambient document are read here.
 
 import { PEAKBAGGER_ORIGIN, isPeakbaggerUrl } from '../peakbagger/peakbagger-origin.ts';
+import { ALL_YEARS, listFormUrl, offeredListYears, servedListYear } from '../peakbagger/ascent-list-scope.ts';
 import { classifyResponse } from '../peakbagger/peakbagger-response.ts';
 import { peakbaggerAccount, type AccountDocumentLike } from '../peakbagger/peakbagger-account.ts';
 export { classifyResponse } from '../peakbagger/peakbagger-response.ts';
@@ -239,31 +240,45 @@ const parseAscentList = (
 // complete list. In particular, absence can authorize removal of a backup.
 const completeOwnerList = (doc: Document, url: string, parsed: ParsedAscentList): boolean => {
     if (!parsed.isOwner || !parsed.climberId || !isPeakbaggerUrl(url)) return false;
-    const fullScope = (link: URL) => {
+    const ownScope = (link: URL) => {
         const params = link.searchParams;
         return isPeakbaggerUrl(link) && /^\/climber\/climblistc\.aspx$/i.test(link.pathname)
-            && ['cid', 'j', 'y'].every(key => params.getAll(key).length === 1)
-            && params.get('cid') === String(parsed.climberId) && params.get('j') === '-1' && params.get('y') === '9999'
+            && params.getAll('cid').length === 1 && params.get('cid') === String(parsed.climberId)
             && !params.get('oid') && !params.get('oname');
     };
-    if (!fullScope(new URL(url)) || [...doc.querySelectorAll('h2')].some(heading =>
-        /list is for the year/i.test(trim(heading.textContent)))) return false;
+    const fullScope = (link: URL) => {
+        const params = link.searchParams;
+        return ownScope(link) && ['j', 'y'].every(key => params.getAll(key).length === 1)
+            && params.get('j') === '-1' && params.get('y') === ALL_YEARS;
+    };
+    // A postback page ignores the URL's year. Its form names the served one, but
+    // that field can repeat what was posted, so the content must agree too.
+    const servedYear = servedListYear(doc);
+    if (servedYear !== null) {
+        const form = listFormUrl(doc, url);
+        if (servedYear !== ALL_YEARS || !ownScope(new URL(url)) || !form || !ownScope(form)) return false;
+    } else if (!fullScope(new URL(url))) return false;
+    if ([...doc.querySelectorAll('h2')].some(heading =>
+        /list is for the year/i.test(trim(heading.textContent)))
+        || [...doc.querySelectorAll('h1')].some(heading => / - \d{4}$/.test(trim(heading.textContent)))) return false;
     const tables = [...doc.querySelectorAll<HTMLTableElement>('table.gray')].filter(table =>
         [...table.rows].some(row => [...row.cells].some(cell => cell.tagName === 'TH' && /^Ascent Date\b/i.test(trim(cell.textContent)))));
     if (tables.length !== 1) return false;
     const table = tables[0];
-    // Instant sorting replaces the header links. The native units link still
-    // carries the served year, and the export link follows the last list row.
+    // Instant sorting replaces the header links. On the older page the native
+    // units link still carries the served year. The export link follows the
+    // last list row.
     const scopeLinks = [...table.querySelectorAll<HTMLAnchorElement>('th a[href]'),
         ...[...doc.querySelectorAll<HTMLAnchorElement>('a[href*="climblistc.aspx" i]')]
             .filter(link => /^Show List using /i.test(trim(link.textContent)))];
-    if (!scopeLinks.length || !scopeLinks.every(link => isPeakbaggerUrl(link.href) && fullScope(new URL(link.href)))) return false;
+    if ((servedYear === null && !scopeLinks.length) || !scopeLinks.every(link => isPeakbaggerUrl(link.href) && fullScope(new URL(link.href)))) return false;
     const footer = doc.querySelector<HTMLAnchorElement>('a[href*="AscentListCSV.aspx" i]');
     if (!footer || !isPeakbaggerUrl(footer.href) || table.contains(footer)
         || !/^\/climber\/AscentListCSV\.aspx$/i.test(footer.pathname)
         || new URL(footer.href).searchParams.getAll('cid').length !== 1 || numericParam(footer.href, 'cid') !== parsed.climberId
         || !(table.compareDocumentPosition(footer) & table.DOCUMENT_POSITION_FOLLOWING)) return false;
     const seen = new Set<number>();
+    const years = new Set<string>();
     let headerSeen = false;
     for (const row of table.rows) {
         if (!headerSeen) {
@@ -273,8 +288,11 @@ const completeOwnerList = (doc: Document, url: string, parsed: ParsedAscentList)
             headerSeen = true;
             continue;
         }
-        if (row.cells.length === 1 && row.cells[0].colSpan > 1 && !row.querySelector('a[href]')
-            && /^(?:\d{4}|Unknown(?: Year)?)$/i.test(trim(row.textContent))) continue;
+        if (row.cells.length === 1 && !row.querySelector('a[href]')
+            && /^(?:\d{4}|Unknown(?: Year)?)$/i.test(trim(row.textContent))) {
+            years.add(trim(row.textContent).replace(/^Unknown.*/i, 'Unknown'));
+            continue;
+        }
         const entry = parsed.ascents[seen.size];
         const ascent = findLink(row, /\/climber\/ascent\.aspx$/i);
         const edit = findLink(row, /\/climber\/ascentedit\.aspx$/i);
@@ -286,7 +304,23 @@ const completeOwnerList = (doc: Document, url: string, parsed: ParsedAscentList)
             })) return false;
         seen.add(entry.aid);
     }
-    return seen.size === parsed.ascents.length;
+    // Each year the page offers must have its own section in the list.
+    return seen.size === parsed.ascents.length && offeredListYears(doc).every(year => years.has(year));
+};
+
+// Peakbagger answers a deleted or unknown ascent with its ordinary signed-in
+// page frame and nothing inside: no title, heading or peak. Anything else, an
+// error page included, is not proof that the ascent is gone.
+const ascentIsGone = (doc: Document, url: string, aid: number, climberId: number): boolean => {
+    const form = doc.querySelector('form#Form1')?.getAttribute('action');
+    if (!form || !isPeakbaggerUrl(url)) return false;
+    const sameAscent = (link: URL) => /^\/climber\/ascent\.aspx$/i.test(link.pathname)
+        && link.searchParams.getAll('aid').length === 1 && link.searchParams.get('aid') === String(aid);
+    try { if (!sameAscent(new URL(url)) || !sameAscent(new URL(form, url))) return false; }
+    catch { return false; }
+    return ownerClimberId(doc) === climberId && !trim(doc.title) && !doc.querySelector('h1, h2')
+        && !doc.querySelector('a[href*="peak.aspx?pid=" i], a[href*="ascentedit.aspx?aid=" i]')
+        && /copyright/i.test(doc.body?.textContent || '');
 };
 
 const ascentIdsFromFolders = (folders: readonly ExistingFolderInput[] | null | undefined): Set<number> =>
@@ -659,6 +693,7 @@ export const profileBackupCore = {
     ownerClimberId,
     parseAscentList,
     completeOwnerList,
+    ascentIsGone,
     buildWorkList,
     fullListUrl,
     classifyResponse,

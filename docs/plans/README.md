@@ -1,8 +1,10 @@
 # Active plans
 
+- [Serving exact USGS slope tiles from our map server](usgs-slope-server.md)
+  — deferred for storage and refresh costs. No server deployment.
+
 - [Faster slope shading from elevation tiles](local-slope-shading.md)
-  — local renderer tested. Both sources missed the terrain accuracy limits.
-  USGS remains active pending a qualifying source.
+  — the earlier equivalence experiment failed. See [current local shading and measured differences](../map-layers.md#slope-accuracy).
 
 - [Codebase size and redundancy reduction](codebase-reduction-2026-11-13.md)
   — All phases are implemented. Phase 5's prose cuts await owner review.
@@ -70,6 +72,12 @@ execution records, never the source of truth for shipped code.
 Historical weather records are consolidated in the
 [weather closure ledger](../weather.md#audit-closure-ledger).
 
+- [Live USGS slope timing and reuse audit, 2026-12-24](https://github.com/wilmtang/better-peakbagger/blob/cc75842098ee7005edbef8ea0820aca52616d956/docs/plans/usgs-live-latency.md)
+  — added a [repeatable trace](../map-layers.md#usgs-slope-timing). Retained
+  single exports and recorded [remaining provider checks](follow-ups.md#usgs-slope-shading).
+- [Faster USGS slope shading, 2026-12-24](https://github.com/wilmtang/better-peakbagger/blob/e1a9dfe12b46571f5ea5484f730acc6170d6380c/docs/plans/usgs-slope-performance.md)
+  — Leaflet reached 90% coverage about 215 ms earlier in replay with matching
+  pixels and request counts. See [remaining checks](follow-ups.md#usgs-slope-shading).
 - [Second codebase audit and follow-up review, 2026-12-12](https://github.com/wilmtang/better-peakbagger/blob/d97b0bb2a21ee73caa6b02ca2dfc994728c728d9/docs/plans/codebase-audit-follow-up-2026-12-12.md)
   — Closed the remaining December 1 verifier cases. Covers backup consent,
   map handoffs, Garmin capacity, weather, terrain storage, dark navigation,

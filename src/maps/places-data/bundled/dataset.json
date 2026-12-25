@@ -1,0 +1,52 @@
+{
+  "format": 1,
+  "date": "2026-12-22",
+  "attribution": "Place data: GeoNames (geonames.org), CC BY 4.0. Peakbagger links: Wikidata, CC0.",
+  "normalization": "1e437e57be226b874e75ec76ddd309ab5c5092a3fab3f515856d3611002052d9",
+  "sources": {
+    "allCountries.zip": "5005f211b5e8438f1055d8540bf3bace9599efd496488a7d72d4fc171f44fd50",
+    "alternateNamesV2.zip": "a00888fa53a95aaa6453e60961b418afee962ae45c1f951061046729f25598ff",
+    "countryInfo.txt": "79f8f59ea01cbb40438bf1856dd6c2ff201f03f8fc72d0530b2646aaf603ef04",
+    "admin1CodesASCII.txt": "f8f097f17c62ce2d751a235be3cae5ca5d099c5794d8eab3afb0385f08f05813",
+    "admin2Codes.txt": "9642c604ccf52555cad96728adc09bad5c4788c2d90dffb23179c38440ffc3e5",
+    "crosswalk.tsv": "8ec2ce40c9f3bd13c869bf30a46bd20de0b9fc4e7befcdb23d47816b19c6a6bb"
+  },
+  "places": 2214572,
+  "aliases": 977104,
+  "counts": {
+    "waterway": 1253809,
+    "mountain": 477026,
+    "lake": 316569,
+    "pass": 55632,
+    "reservoir": 95203,
+    "waterfall": 8041,
+    "glacier": 8292
+  },
+  "duplicates": 355211,
+  "near": 323148,
+  "linked": 6712,
+  "files": {
+    "rows": {
+      "bytes": 22860230,
+      "raw": 42076868,
+      "sha256": "b07a6ef98cb7e0780f3b4324b6b72cec3439f12b87b055373d56adf7183aaddc"
+    },
+    "names": {
+      "bytes": 16580126,
+      "raw": 53027569,
+      "sha256": "4e90a853c6db36701898172457b2bd0404e17a7eb584015cf9b369d87913ee3b"
+    },
+    "index": {
+      "bytes": 6362583,
+      "raw": 9531694,
+      "sha256": "439123fcc6741e9486946721f5c32656d748bb096e2d12c5f402a2f4c301c6a7"
+    },
+    "areas": {
+      "bytes": 426769,
+      "raw": 2609547,
+      "sha256": "36e3dc9c3c6c0a7a5c4ad79790b567bee3d478864be2e8239ffb8bc7654b534d"
+    }
+  },
+  "keys": 125851,
+  "localities": 26743
+}

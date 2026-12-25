@@ -1625,8 +1625,12 @@ test('the 3D drape picker offers every layer and swaps the draped raster live', 
     const picker = () => framePicker(window);
     const map = maps[0];
     assert.deepEqual(Array.from(picker().options, option => option.textContent),
-        ['CalTopo', 'MyTopo', 'OpenTopo', 'Maptoolkit Hiking (BPB experiment)', 'Terrain only'],
+        ['CalTopo', 'MyTopo', 'OpenTopo', 'Maptoolkit Hiking', 'Terrain only'],
         'the picker offers every layer, the vector entry and terrain-only');
+    const group = picker().querySelector('optgroup')!;
+    assert.equal(group.label, 'Added by Better Peakbagger');
+    assert.deepEqual(Array.from(group.children, option => option.textContent), ['Maptoolkit Hiking', 'Terrain only'],
+        "Peakbagger's own layers stay outside the extension's group");
     assert.equal(picker().options[picker().selectedIndex].textContent, 'MyTopo',
         'the initially-selected native layer is preselected');
 
@@ -1841,7 +1845,7 @@ test('the extension-provided vector entry grafts the provider style under the ex
     map.glyphs = frameGlyphs;
     map.sprite = frameSprite;
     assert.deepEqual(Array.from(picker().options, option => option.textContent),
-        ['Maptoolkit Hiking (BPB experiment)', 'Terrain only'],
+        ['Maptoolkit Hiking', 'Terrain only'],
         'the vector entry and terrain-only are offered even without page layers');
     assert.equal(picker().value, 'terrain', 'terrain-only stays the default — vector is opt-in');
     assert.equal(fetches.length, 0, 'no provider traffic before the user selects the vector entry');
@@ -1855,7 +1859,7 @@ test('the extension-provided vector entry grafts the provider style under the ex
     assert.deepEqual(fetches, ['https://styles.maptoolkit.org/hiking.json'],
         'selecting the entry requests the provider style');
     assert.equal(picker().value, 'terrain', 'a failed style fetch reverts to terrain-only');
-    assert.match(window.document.querySelector<HTMLElement>('.bpb-terrain-notice')!.textContent, /Maptoolkit Hiking \(BPB experiment\) is unavailable/);
+    assert.match(window.document.querySelector<HTMLElement>('.bpb-terrain-notice')!.textContent, /Maptoolkit Hiking is unavailable/);
 
     failFetch = false;
     picker().value = 'maptoolkit';
@@ -2990,7 +2994,7 @@ test('3D overlays retain a pinned pass and native base through suspend, refresh,
         // The page's own layers keep their native order and indexes.
         const offered = messages.filter(message => message.type === 'layerBasemaps').at(-1) as unknown as { choices: { id: string; label: string }[] };
         assert.deepEqual(Array.from(offered.choices, choice => String(choice.label)),
-            ['Native topo', 'Esri Satellite', 'Maptoolkit Hiking (BPB experiment)', 'Terrain only']);
+            ['Native topo', 'Esri Satellite', 'Maptoolkit Hiking', 'Terrain only']);
         dispatch({ type: 'layerAction', action: 'basemap', selection: '1' });
         assert.deepEqual(Array.from((map!.getSource('basemap') as { tiles: string[] }).tiles, String), ['bpb-raster://L_AI/{z}/{x}/{y}'],
             'a catalog drape is fetched through the credential-free raster protocol');

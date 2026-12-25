@@ -9,7 +9,7 @@ import { createSentinelSession } from './sentinel-session.ts';
 import { createSnowDepthMetadata, SNOW_DEPTH_LEGEND } from './snow-depth.ts';
 import { WILDFIRE_LEGEND } from './wildfire-core.ts';
 import { sentinelTarget } from './sentinel-core.ts';
-import { OVERLAY_MIN_ZOOM, SLOPE_BANDS, publicLandInfo, overlayBounds, rasterTileStatus, viewportStations, mapOverlayCoverage } from './map-overlay-providers.ts';
+import { OVERLAY_MIN_ZOOM, SLOPE_BANDS, SLOPE_LEGEND, publicLandInfo, overlayBounds, rasterTileStatus, viewportStations, mapOverlayCoverage } from './map-overlay-providers.ts';
 import { readLayerSnapshot, readLayerStatus, mergeLandCooldowns, readAttributionInset } from './map-layer-protocol.ts';
 import { readSnotelMapStations, type SnotelMapStation } from '../snow/snotel-map-data.ts';
 import { createSnotelMapReveal } from '../snow/snotel-map-view.ts';
@@ -113,7 +113,7 @@ export function installMapLayers(win = window as MapOwnerWindow, { fixedMap = nu
         snow: { legend: SNOW_DEPTH_LEGEND },
         wildfire: { legend: WILDFIRE_LEGEND },
         sentinel: { legend: 'Copernicus Sentinel-2 · Microsoft Planetary Computer. Scene clouds can obscure coverage.' },
-        slope: { legend: 'USGS 3DEP · Below 20° and no data are clear. Ground slope; resolution varies. Not an avalanche forecast.',
+        slope: { legend: SLOPE_LEGEND,
             legendEntries: SLOPE_BANDS.map(band => ({ label: band.to === 91 ? '≥45°' : `${band.from}–${band.to}°`, color: `rgb(${band.color.join(',')})` })) },
         land: publicLandInfo(null),
         snotel: { legend: 'NRCS active stations in the visible map. Station observations may differ from route conditions.' },
@@ -478,9 +478,17 @@ export function installMapLayers(win = window as MapOwnerWindow, { fixedMap = nu
                 }
                 paint(); return;
             }
-            if (data.type === 'handoff' && !touched) {
+            if (data.type === 'handoff') {
                 const next = readLayerSnapshot(data.snapshot);
-                if (next) {
+                if (next && touched) {
+                    // Keep local choices, but a late Full Screen handoff can
+                    // still carry a longer provider deadline for a mounted grid.
+                    if (next.cooldowns.slope > (statuses.slope.retryAt || 0)) {
+                        statuses.slope = { ...statuses.slope, retryAt: next.cooldowns.slope, pending: false,
+                            error: true, retry: true, message: 'Map service is busy. Try again later.' };
+                        apply('slope');
+                    }
+                } else if (next) {
                     statuses.land.providerCooldowns = mergeLandCooldowns(statuses.land.providerCooldowns, next.landCooldowns);
                     custom?.adopt(next.custom); Object.assign(state, next.state); capture = next.capture; landTypes = next.landTypes;
                     for (const id of Schema.MAP_OVERLAY_IDS) if (next.cooldowns[id] > Date.now()) statuses[id] = { ...statuses[id], retryAt: Math.max(statuses[id].retryAt || 0, next.cooldowns[id]), error: true, retry: true, message: 'Map service is busy. Try again later.' };

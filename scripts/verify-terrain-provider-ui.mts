@@ -31,7 +31,7 @@ type Screenshot = ((name: string) => Promise<unknown>) | undefined;
 
 export const readSentinelCooldown = () => {
     const frame = (document.getElementById('bpb-terrain-frame') as ProbeFrame | null)?.contentWindow;
-    const control = document.querySelector<HTMLElement>('[aria-label="Sentinel-2 (experimental) settings"]');
+    const control = document.querySelector<HTMLElement>('[aria-label="Sentinel-2 settings"]');
     const retry = control?.querySelector<HTMLElement>('.bpb-layers-retry');
     const message = control?.querySelector('.bpb-layers-feedback')?.textContent || '';
     const requests = frame?.__bpbCatalogLimitRequests || 0;

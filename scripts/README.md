@@ -31,6 +31,7 @@ independent of the existing targets.
 - [generate-map-overlay-regions.mts](generate-map-overlay-regions.mts)
 - [refresh-peak-catalog.mts](refresh-peak-catalog.mts) — Refreshes the bundled catalog, then rebuilds the time-zone start table from it.
 - [build-peak-start-zones.mts](build-peak-start-zones.mts) — Gives each tzdb time zone a nearby start summit from the catalog; rerun after updating scripts/data/tzdb.
+- [build-bundled-places.py](build-bundled-places.py) — Refreshes the [offline worldwide index](../docs/standalone-peak-markers.md#offline-place-search) from GeoNames and Wikidata.
 - [refresh-peak-search.mts](refresh-peak-search.mts) — Builds the bundled summit search aliases and localities against the catalog snapshot.
 - [install-git-hooks.mts](install-git-hooks.mts)
 - [maplibre-terrain-lod-patch.mts](maplibre-terrain-lod-patch.mts)
@@ -222,14 +223,20 @@ independent of the existing targets.
 - [verify-climber-files.mts](verify-climber-files.mts) — standalone list JSON downloads and guarded import transitions, run by `layout-stability`.
 - [verify-settings-actions.mts](verify-settings-actions.mts) — held Settings actions and restore focus, run by `layout-stability`.
 - [settings-fragment-verification.mts](settings-fragment-verification.mts) — shared assertions for the packaged Settings anchor verifier.
+- [experimental-settings-verification.mts](experimental-settings-verification.mts) — shared Settings → General → Experimental checks, run by the packaged Settings anchor verifier.
 - [verify-settings-navigation.mts](verify-settings-navigation.mts)
 - [verify-settings-fragments.mts](verify-settings-fragments.mts) — real packaged Chrome/Firefox Settings anchors, refresh, keyboard navigation, Back/Forward and manual reading positions; run `npm run verify -- settings-navigation`.
 - [verify-signed-out.mts](verify-signed-out.mts) — signed-out recovery and held filter retries in Chrome/Firefox; run with `npm run verify -- signed-out`.
 
 
+- [measure-slope-accuracy.mts](measure-slope-accuracy.mts) — compare local and USGS-derived
+  slopes at two public sites with `--live`. See [slope accuracy](../docs/map-layers.md#slope-accuracy).
 - [verify-local-slope.mts](verify-local-slope.mts) — development-only slope comparison
-  in guarded hidden Chrome and Firefox. See the [test protocol](../docs/plans/local-slope-shading.md)
-  before opting into public requests.
+  in guarded hidden Chrome and Firefox. Use `--slope-live` for the current overlay.
+  See the [USGS trace](../docs/map-layers.md#usgs-slope-timing)
+  and [provider comparison](../docs/plans/local-slope-shading.md) before opting into public requests.
+- [usgs-trace.mts](usgs-trace.mts) — pins the two public grids, times loader
+  stages in the test bundle and checks cache, coverage and pixel evidence.
 - [verify-layer-inspection.mts](verify-layer-inspection.mts) — hidden Chrome/Firefox
   HTTPS fixtures for compact right-click overlay readings, pending/success/error
   geometry, keyboard retry, layer invalidation and 18-pixel square legend

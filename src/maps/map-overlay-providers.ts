@@ -6,6 +6,8 @@ import { SENTINEL_LATITUDES } from './sentinel-core.ts';
 import { settingsSchema as Schema } from '../settings/settings-schema.ts';
 
 export const OVERLAY_MIN_ZOOM = 8;
+export const SLOPE_MIN_ZOOM = 11;
+export const SLOPE_LEGEND = 'AWS Terrain Tiles · Differences from USGS can exceed 20°. Below 20° and missing data are clear. Not an avalanche forecast.';
 export interface OverlayTile { z: number; x: number; y: number; }
 interface RasterActivity {
     pending?: boolean; error?: boolean; partial?: boolean; permission?: boolean;
@@ -40,7 +42,7 @@ export function mapOverlayCoverage(value: unknown) {
     };
 }
 
-// One color contract drives both the service request and the visible legend.
+// The local shader, legend and historical USGS comparison share these limits.
 export const SLOPE_BANDS = Object.freeze([
     { from: 20, to: 30, color: [245, 220, 76] },
     { from: 30, to: 35, color: [240, 151, 48] },
@@ -82,7 +84,7 @@ const federalRenderer = { type: 'uniqueValue', field1: 'Mang_Name',
 
 export const OVERLAY_ATTRIBUTION = {
     snow: '<a href="https://www.nohrsc.noaa.gov/nsa/">NOAA NOHRSC</a>',
-    slope: '<a href="https://www.usgs.gov/3d-elevation-program">USGS 3DEP</a>',
+    slope: '<a href="https://registry.opendata.aws/terrain-tiles/">AWS Terrain Tiles</a>',
     land: '<a href="https://www.usgs.gov/programs/gap-analysis-project/science/pad-us-data-overview">USGS PAD-US 4.1</a> · <a href="https://catalogue.data.gov.bc.ca/dataset/parcelmap-bc-parcel-fabric">ParcelMap BC</a> · <a href="https://geospatial.alberta.ca/arcgis/rest/services/Hosted/Land_use_owndership_NN_project/FeatureServer/10">Alberta Crown parcels</a>',
 };
 export function rasterTileStatus(id: string, activity: RasterActivity) {

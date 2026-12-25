@@ -1,7 +1,7 @@
 // Copyright (C) 2026 wilmtang <wilm.tang@outlook.com>
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-import { MAPTOOLKIT_BASEMAP, NATIVE_MAP_ACTIVE, NATIVE_PICKER_READY, RESTORE_MAPTOOLKIT, VECTOR_BASEMAPS, VECTOR_MESSAGE, readVectorView, readVectorPaint, vectorBasemap } from './vector-basemap.ts';
+import { ADDED_BASEMAPS_LABEL, MAPTOOLKIT_BASEMAP, NATIVE_MAP_ACTIVE, NATIVE_PICKER_READY, RESTORE_MAPTOOLKIT, VECTOR_BASEMAPS, VECTOR_MESSAGE, readVectorView, readVectorPaint, vectorBasemap } from './vector-basemap.ts';
 import { REGIONAL_BASEMAPS } from './basemap-codes.ts';
 import type { VectorBasemap, VectorPaint } from './vector-basemap.ts';
 import { createPageLifecycle } from '../ui/page-lifecycle.ts';
@@ -70,7 +70,8 @@ export function bindVectorMap(win: LeafletWindow, map: LeafletMap, select: HTMLS
     const L = win.L, doc = win.document, container = map.getContainer();
     const id = handoff?.id || win.crypto.randomUUID(), native: LeafletLayer[] = [], elements = new Map<string, HTMLElement>(), previousId = select.dataset.bpbVectorMap;
     const options = VECTOR_BASEMAPS.map(basemap => { const option = doc.createElement('option'); option.value = basemap.code; option.textContent = basemap.name; return option; });
-    select.append(...options); select.dataset.bpbVectorMap = id;
+    const group = doc.createElement('optgroup'); group.label = ADDED_BASEMAPS_LABEL; group.append(...options);
+    select.append(group); select.dataset.bpbVectorMap = id;
     const previousWidth = select.style.width, pickerStyle = win.getComputedStyle(select);
     const surround = select.closest<HTMLElement>('#selboxdiv'), previousSurroundId = surround?.dataset.bpbVectorPicker;
     if (surround) surround.dataset.bpbVectorPicker = id;
@@ -369,7 +370,7 @@ export function bindVectorMap(win: LeafletWindow, map: LeafletMap, select: HTMLS
         win.clearTimeout(retryTimer!);
         stop(); if (!handingOff) post('dispose'); for (const element of elements.values()) element.remove(); elements.clear();
         if (vectorBasemap(select.value)) select.value = previous;
-        for (const option of options) option.remove(); status.remove(); credits.remove(); logo.remove(); creditResize.disconnect();
+        group.remove(); status.remove(); credits.remove(); logo.remove(); creditResize.disconnect();
         container.style.removeProperty('--bpb-vector-credit-height');
         if (select.style.width === reservedPickerWidth) select.style.width = previousWidth;
         if (surround?.dataset.bpbVectorPicker === id) {

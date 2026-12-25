@@ -30,7 +30,7 @@ const liveFetch: typeof fetch = async (input, options) => {
 export async function sample(tile: OverlayTile, data: number[]) {
     const reference = Float32Array.from(data, n => n ?? NaN);
     if (reference.length !== 258 * 258) throw new Error('Missing reference');
-    const base = createOverlayTiles({document, acquire: queue, fetchImpl:liveFetch});
+    const base = createOverlayTiles({referenceSlope:true, document, acquire: queue, fetchImpl:liveFetch});
     let baseline: Uint8ClampedArray | undefined;
     try {
         const canvas = await base.draw('slope', tile, base.canvas());
@@ -103,7 +103,7 @@ export async function view(source: Source, engine: 'leaflet' | 'maplibre', cente
         requests.push(String(url));
         return liveFetch(live ? url : '/tiles/' + run + '/' + source + '/' + encodeURIComponent(String(url)), init);
     };
-    const base = createOverlayTiles({document, acquire: queue, fetchImpl});
+    const base = createOverlayTiles({referenceSlope:true, document, acquire: queue, fetchImpl});
     const reader = source === 'usgs' ? null : createSlopeTiles({source, acquire:queue,
         read: (patch, signal) => readSlopeImage(patch, signal, fetchImpl), compute: leaflet ? undefined : lane.compute});
     const fields = new Map<string, SlopeField>();

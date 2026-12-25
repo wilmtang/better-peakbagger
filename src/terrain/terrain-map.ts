@@ -307,7 +307,6 @@ interface BasicRuntime { sendMessage?(message: unknown): Promise<{ ok?: boolean;
         dialog.setAttribute('aria-labelledby', 'bpb-terrain-consent-title');
         dialog.setAttribute('aria-describedby', 'bpb-terrain-consent-summary bpb-terrain-consent-later');
 
-        const eyebrow = createTextElement('p', 'bpb-terrain-consent-eyebrow', 'Experimental feature');
         const title = createTextElement('h2', '', 'Turn on 3D maps?');
         title.id = 'bpb-terrain-consent-title';
         const summary = createTextElement('p', '',
@@ -353,7 +352,7 @@ interface BasicRuntime { sendMessage?(message: unknown): Promise<{ ok?: boolean;
         enable.type = 'button';
         actions.append(cancel, enable);
 
-        dialog.append(eyebrow, title, summary, providerList, selectedProvider, later, actions, error);
+        dialog.append(title, summary, providerList, selectedProvider, later, actions, error);
         backdrop.append(dialog);
         consentElement = backdrop;
         consentReturnFocus = document.getElementById('bpb-terrain-toggle');

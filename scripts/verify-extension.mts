@@ -368,10 +368,13 @@ try {
             await peakMapPage.getByRole('button', { name: 'Load map', exact: true }).waitFor();
             await peakMapPage.getByRole('button', { name: 'Search places or coordinates' }).click();
             const placeField = peakMapPage.getByRole('combobox', { name: 'Search places or coordinates' });
+            await placeField.fill('Emmons Glacier');
+            await peakMapPage.getByRole('option', { name: /^Emmons Glacier Glacier/ }).waitFor();
             await placeField.fill('Tahoma');
             await peakMapPage.getByRole('option', { name: /^Mount Rainier Mountain/ }).waitFor();
             check(await peakMapPage.getByRole('button', { name: 'Search online' }).count() === 0 && markerContexts.length === 0,
                 'Cold summit search on the packaged extension should be offline.');
+            await placeField.and(peakMapPage.locator('[aria-busy="false"]')).waitFor();
             await placeField.press('Enter');
             await peakMapPage.getByRole('heading', { name: 'Mount Rainier', exact: true }).waitFor();
             const mapSettings = await peakMapPage.evaluate(async () => {
@@ -5299,6 +5302,85 @@ try {
             });
         } finally { fixture!.releaseProfileLists(); }
         await profilePage.close();
+    }
+
+    // --- Postback ascent-list headers --------------------------------------
+    // Only the real manifest separates the sorter from Peakbagger's inline
+    // onclick. Click a header before the sorter has wired up: its guard must
+    // hold it, then sort in place, or hand it back if it declines the table.
+    for (const declined of [false, true]) {
+        const listPage = await context.newPage();
+        // The document's listener runs before the sorter's own window listener.
+        await listPage.addInitScript(removeRows => document.addEventListener('DOMContentLoaded', () => {
+            if (removeRows) for (const cell of document.querySelectorAll('table.gray td')) cell.closest('tr')?.remove();
+            document.querySelector<HTMLButtonElement>('th button[onclick*="AscentDate desc"]')?.click();
+            const { dataset } = document.documentElement;
+            dataset.earlyClick = JSON.stringify({
+                sorterMounted: Boolean(document.querySelector('.pbaf-table-sort')), native: dataset.nativeSort ?? null,
+                changeSort: typeof (window as { ChangeSort?: unknown }).ChangeSort,
+            });
+        }), declined);
+        await listPage.goto(`https://www.peakbagger.com:${port}/climber/climblistc.aspx?cid=900001`, { waitUntil: 'load' });
+        const settled = await listPage.waitForFunction(expectNative => expectNative
+            ? document.documentElement.dataset.nativeSort === 'AscentDate desc'
+            : document.querySelector('table.gray .pbaf-date-sort')?.closest('th')?.getAttribute('aria-sort') === 'descending'
+                && Boolean(document.getElementById('pbaf-bar')), declined, { timeout: 10000 })
+            .then(() => true).catch(() => false);
+        const state = await listPage.evaluate(() => ({
+            early: JSON.parse(document.documentElement.dataset.earlyClick || 'null') as { sorterMounted: boolean; native: string | null; changeSort: string } | null,
+            native: document.documentElement.dataset.nativeSort ?? null,
+        }));
+        check(settled && state.early?.sorterMounted === false && state.early.changeSort === 'function'
+            && state.early.native === null && state.native === (declined ? 'AscentDate desc' : null),
+        `an early postback sort click was not ${declined ? 'handed back' : 'held and sorted in place'}: ${JSON.stringify({ settled, ...state })}`);
+        await listPage.close();
+    }
+
+    // --- All-years links ---------------------------------------------------
+    // The hover card and Settings link to `y=9999`, which the server ignores.
+    {
+        const listPage = await context.newPage();
+        const start = `https://www.peakbagger.com:${port}/list.aspx?lid=95005&sort=ascent&cid=900001&u=ft`;
+        await listPage.goto(start, { waitUntil: 'load' });
+        // Hold the year post, so the outgoing page has time to act wrongly. A
+        // page cannot be read while its navigation is pending, so it reports
+        // for itself: true as soon as backup appears, or false after a second.
+        await listPage.addInitScript(selector => {
+            if (!/[?&]y=9999/.test(location.search)) return;
+            const report = (backup: boolean) => { observer.disconnect(); console.log(`bpb-outgoing-backup:${backup}`); };
+            const observer = new MutationObserver(() => { if (document.querySelector(selector)) report(true); });
+            observer.observe(document, { childList: true, subtree: true });
+            document.addEventListener('DOMContentLoaded', () => setTimeout(() => {
+                if (!document.querySelector(selector)) report(false);
+            }, 1000));
+        }, surfaceSelectors.profileBackup);
+        const reported = listPage.waitForEvent('console', {
+            predicate: (message: { text(): string }) => message.text().startsWith('bpb-outgoing-backup:'), timeout: 10000,
+        }).then((message: { text(): string }) => message.text(), () => 'no report');
+        fixture!.holdProfileLists();
+        const postsBefore = fixture!.requests.profileListReads;
+        let outgoing = '';
+        try {
+            await listPage.evaluate(url => { location.href = url; },
+                `https://www.peakbagger.com:${port}/climber/ClimbListC.aspx?cid=900001&sort=ascentdated&j=-1&y=9999`);
+            await waitForCondition(() => fixture!.requests.profileListReads > postsBefore, { description: 'held all-years post' });
+            outgoing = await reported;
+        } finally { fixture!.releaseProfileLists(); }
+        check(outgoing === 'bpb-outgoing-backup:false' && fixture!.requests.profileListReads === postsBefore + 1,
+            `profile backup started on a page that was being replaced: ${outgoing}`);
+        const state = () => listPage.evaluate(() => ({
+            year: document.querySelector<HTMLInputElement>('#HideYear')?.value ?? null,
+            sort: document.querySelector('table.gray .pbaf-date-sort')?.closest('th')?.getAttribute('aria-sort') ?? null,
+            search: location.search,
+        }));
+        const arrived = await listPage.waitForFunction(() => document.querySelector<HTMLInputElement>('#HideYear')?.value === '9999'
+            && Boolean(document.getElementById('pbaf-bar')), undefined, { timeout: 10000 }).then(() => true).catch(() => false);
+        const landed = await state();
+        // A page restored from the back/forward cache fires no load event.
+        await listPage.goBack({ waitUntil: 'commit' });
+        check(arrived && landed.sort === 'descending' && !/[?&]y=/.test(landed.search) && listPage.url() === start,
+            `an all-years link did not open every year, newest first, with a working Back: ${JSON.stringify({ arrived, landed, back: listPage.url() })}`);
+        await listPage.close();
     }
 
     // --- Buddy List sorter-only surface ------------------------------------

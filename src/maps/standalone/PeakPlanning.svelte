@@ -2,6 +2,7 @@
 <!-- SPDX-License-Identifier: AGPL-3.0-or-later -->
 <script lang="ts">
     import type { SettingsData } from '../../settings/settings.ts';
+    import { experimentalFeatureEnabled } from '../../settings/experimental-features.ts';
     import { snowCardCovers } from '../../snow/peak-snow.ts';
     import { eligibleSummitCloudModels } from '../../weather/summit-cloud-models.ts';
     import type { MapPeak } from './peak-catalog.ts';
@@ -28,7 +29,7 @@
         {:else if kind === 'weather' && preferences.showWeather && !showingPoint}
             <WeatherCard {cards} location={{ kind: 'summit', subject: peak }} {active}
                 expanded={expanded.weather} onToggle={value => { expanded.weather = value; }} />
-        {:else if kind === 'cloud' && preferences.showSummitCloud && peak.elevation !== null && eligibleSummitCloudModels(peak).length}
+        {:else if kind === 'cloud' && experimentalFeatureEnabled(preferences, 'summitCloud') && peak.elevation !== null && eligibleSummitCloudModels(peak).length}
             <PlanningCard {cards} {kind} subject={peak} {active} title="Summit Cloud Cover" description="Experimental"
                 expanded={expanded.cloud} onToggle={value => { expanded.cloud = value; }} />
         {:else if kind === 'snow' && preferences.showSnotel && snowCardCovers(peak.longitude, peak.unitedStates)}

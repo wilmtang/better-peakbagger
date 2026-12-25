@@ -414,10 +414,11 @@ other shapes that do not map safely to a raster source.
 
 The upper-right 3D basemap selector contains:
 
-- terrain relief with no imagery;
-- Maptoolkit Hiking (BPB experiment), with its contours, labels, relief and named icon sheets;
 - compatible known choices from Peakbagger's current layer menu;
-- the active live Leaflet layer when it can be converted safely.
+- the active live Leaflet layer when it can be converted safely;
+- under **Added by Better Peakbagger**, Maptoolkit Hiking with its contours,
+  labels, relief and named icon sheets, and **Terrain only**, relief with no
+  imagery.
 
 The vector style is also available in the native 2D basemap picker. Entering
 3D with it carries that provider into the terrain view unless the

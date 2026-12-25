@@ -17,6 +17,7 @@ import { createFavoriteSource } from '../favorites/favorite-source.ts';
 import { reportStyle, utilityButton, paintReveal, accountRecovery } from '../favorites/report-controls.ts';
 import { authorInCell } from '../favorites/report-adapters.ts';
 import { numericParam, ownerClimberId } from '../profile/profile-backup-core.ts';
+import { ALL_YEARS_WAIT_MS, openAllYears } from '../peakbagger/ascent-list-scope.ts';
 import { dom } from '../ui/dom.ts';
 import { createLayoutMenu } from '../ui/layout-menu.ts';
 import { trustedAction as TrustedAction } from '../ui/trusted-action.ts';
@@ -27,8 +28,10 @@ type BetaFilterKey = ChipKey | 'month';
 type SortDirection = 'asc' | 'desc';
 type SortValue = number | string | (number | string)[];
 
+type NativeSortControl = HTMLAnchorElement | HTMLButtonElement;
+
 interface SortTarget {
-    href: string;
+    control: NativeSortControl;
     columnIndex: number;
     key: string;
     dir: SortDirection | null;
@@ -233,8 +236,39 @@ const canonicalSortKey = (key: string | null | undefined) => {
         ascent: 'ascentdate',
         ascentdated: 'ascentdate',
         elev: 'elevft',
-        prom: 'promft'
+        prom: 'promft',
+        // ClimbListC's postback keys. They keep these names in metric view too.
+        sortelevft: 'elevft',
+        sortpromft: 'promft',
+        vertupft: 'vertpeakft',
+        distmi: 'totalkm',
+        tripmi: 'tripkm'
     } as Record<string, string | undefined>)[lower] || lower;
+};
+
+// Peakbagger serves two kinds of sortable header. Most lists use links carrying
+// a `sort=` parameter. ClimbListC instead posts Form1 back from
+// `<button onclick="ChangeSort('AscentDate desc');">`, records the served sort
+// in the hidden HideSort field, and ignores `sort=` in the page URL. Both are
+// read into the link vocabulary, where descending dates are `ascentdated`.
+const NATIVE_SORT_CONTROLS = 'a[href], button[onclick]';
+const postbackSortKey = (value: string) => {
+    const [key = '', direction = ''] = value.trim().split(/\s+/);
+    return /^ascentdate$/i.test(key) && /^desc$/i.test(direction) ? 'ascentdated' : key;
+};
+const nativeSortKey = (control: NativeSortControl): string => {
+    if (control.tagName === 'BUTTON') {
+        const call = /^\s*ChangeSort\(\s*'([^']*)'\s*\)/.exec(control.getAttribute('onclick') || '');
+        return call ? postbackSortKey(call[1]) : '';
+    }
+    try { return new URL((control as HTMLAnchorElement).href, location.href).searchParams.get('sort') || ''; }
+    catch { return ''; }
+};
+const urlSortKey = () => (new URLSearchParams(location.search).get('sort') || '').toLowerCase();
+const postbackSortField = () => document.querySelector<HTMLInputElement>('input#HideSort');
+const servedSortKey = () => {
+    const field = postbackSortField();
+    return field ? postbackSortKey(field.value).toLowerCase() : urlSortKey();
 };
 
 // --- Early table-sort click guard -----------------------------------------
@@ -245,20 +279,18 @@ const canonicalSortKey = (key: string | null | undefined) => {
 const tableSortTarget = (target: EventTarget | null): SortTarget | null => {
     if (!isAscentListPage && !isSorterOnlyPage) return null;
     const element = target instanceof Element ? target : null;
-    const anchor = element?.closest<HTMLAnchorElement>('a[href]') ?? null;
-    if (!anchor) return null;
-    const header = anchor.closest<HTMLTableCellElement>('th');
+    const control = element?.closest<NativeSortControl>(NATIVE_SORT_CONTROLS) ?? null;
+    if (!control) return null;
+    const header = control.closest<HTMLTableCellElement>('th');
     if (!header) return null;
-    let url: URL;
-    try { url = new URL(anchor.href, location.href); } catch { return null; }
-    const rawKey = url.searchParams.get('sort') || '';
+    const rawKey = nativeSortKey(control);
     const isBuddyHeader = isBuddyListPage && !!header.closest('#RGridView');
     if (!rawKey && !isBuddyHeader) return null;
     const lowerKey = rawKey.toLowerCase();
     const fallbackKey = normalize(header.textContent).toLowerCase().replace(/[^a-z0-9]+/g, '');
     if (!lowerKey && !fallbackKey) return null;
     return {
-        href: anchor.href,
+        control,
         columnIndex: header.cellIndex,
         key: canonicalSortKey(lowerKey || fallbackKey),
         dir: lowerKey === 'ascentdated' ? 'desc'
@@ -294,20 +326,24 @@ document.addEventListener('click', event => {
     // the newest-first auto-flip never fights a sort the user picked.
     userSorted = true;
     event.preventDefault();
+    // A postback button sorts from its own onclick, which preventDefault does
+    // not stop. Keep the event from reaching it.
+    if (target.control.tagName === 'BUTTON') event.stopPropagation();
     if (sortReady && applyInstantSort) applyInstantSort(target);
     else pendingSortTarget = target;   // hold until the sorter decides
 }, true);
 
 // Called on any path that will NOT run the instant sorter, so a held click
-// isn't swallowed forever: fulfill it as a normal navigation and stop
-// intercepting.
+// isn't swallowed forever: fulfill it as a normal navigation or postback and
+// stop intercepting.
 const optOutInstantSort = () => {
     if (sortOptOut || sortReady) return;
     sortOptOut = true;
     if (pendingSortTarget) {
-        const { href } = pendingSortTarget;
+        const { control } = pendingSortTarget;
         pendingSortTarget = null;
-        try { location.href = href; } catch { /* sandboxed */ }
+        if (control.tagName === 'BUTTON') control.click();
+        else try { location.href = (control as HTMLAnchorElement).href; } catch { /* sandboxed */ }
     }
 };
 
@@ -333,10 +369,6 @@ const setupInstantTableSort = ({
     preserveUrl?: boolean;
     defaultSortKey?: string;
 }) => {
-    const keyOf = (anchor: HTMLAnchorElement) => {
-        try { return new URL(anchor.href, location.href).searchParams.get('sort') || ''; }
-        catch { return ''; }
-    };
     const numericKeys = new Set([
         'words', 'vertpeakft', 'tripupft', 'totalkm', 'tripkm',
         'quality', 'elevft', 'promft', 'ascents', 'rank'
@@ -348,9 +380,9 @@ const setupInstantTableSort = ({
     const collator = new Intl.Collator(undefined, { numeric: true, sensitivity: 'base' });
 
     const sortable: SortableColumn[] = Array.from(headerRow.cells).flatMap((cell, index) => {
-        const anchors = Array.from(cell.querySelectorAll<HTMLAnchorElement>('a[href]'));
-        const primary = anchors.find(anchor => keyOf(anchor).toLowerCase() !== 'ascentdated');
-        const rawKey = primary ? keyOf(primary) : '';
+        const controls = Array.from(cell.querySelectorAll<NativeSortControl>(NATIVE_SORT_CONTROLS));
+        const primary = controls.find(control => nativeSortKey(control).toLowerCase() !== 'ascentdated');
+        const rawKey = primary ? nativeSortKey(primary) : '';
         if (!rawKey && !sortEveryHeader) return [];
         const label = normalize(primary && primary.textContent) || normalize(cell.textContent);
         const key = canonicalSortKey(rawKey
@@ -449,7 +481,7 @@ const setupInstantTableSort = ({
         return null;
     };
 
-    const requestedSortRaw = (new URLSearchParams(location.search).get('sort') || '').toLowerCase();
+    const requestedSortRaw = servedSortKey();
     const requestedSort = canonicalSortKey(requestedSortRaw);
     const urlSort = requestedSort || (inferActiveSort ? '' : defaultSortKey);
     const dateServed = !preserveUrl && urlSort === 'ascentdate';
@@ -553,7 +585,9 @@ const setupInstantTableSort = ({
 
         // Date has native ascending/descending URL keys. Preserve the current
         // row-set parameters without adopting defaults from a header link.
-        if (column.key === 'ascentdate' && !preserveUrl) {
+        // A postback list's year and units live only in its POST history entry;
+        // replaceState would turn that into a GET and lose them on reload.
+        if (column.key === 'ascentdate' && !preserveUrl && !postbackSortField()) {
             try {
                 const url = new URL(location.href);
                 url.searchParams.set('sort', dir === 'asc' ? 'ascentdate' : 'ascentdated');
@@ -1009,17 +1043,20 @@ const revealStartupTable = () => {
 const init = async () => {
     if (document.getElementById('pbaf-bar')) return;
     if (!isAscentListPage && !isSorterOnlyPage) return optOutInstantSort();
+    // The page is about to be replaced. Posting before it finishes loading also
+    // replaces its history entry, so Back does not return to this stop.
+    if (openAllYears(document, location.href)) {
+        // Still here after that: the post was stopped or failed. Use this page.
+        await new Promise(resolve => setTimeout(resolve, ALL_YEARS_WAIT_MS));
+    }
 
     const table = isBuddyListPage
         ? document.querySelector<HTMLTableElement>('#RGridView')
         : Array.from(document.querySelectorAll<HTMLTableElement>('table.gray')).find(candidate => {
             const candidateHeader = Array.from(candidate.rows)
                 .find(row => row.cells.length > 1 && row.cells[0].tagName === 'TH');
-            return candidateHeader && Array.from(candidateHeader.querySelectorAll<HTMLAnchorElement>('a[href]'))
-                .some(anchor => {
-                    try { return new URL(anchor.href, location.href).searchParams.has('sort'); }
-                    catch { return false; }
-                });
+            return candidateHeader && Array.from(candidateHeader.querySelectorAll<NativeSortControl>(NATIVE_SORT_CONTROLS))
+                .some(control => nativeSortKey(control) !== '');
         });
     if (!table) return optOutInstantSort();
     if (table.dataset.bpbInstantSort === 'ready') return;
@@ -1125,15 +1162,18 @@ const init = async () => {
     // this lands within a frame. Runs before the compact-view return so it
     // applies to date-only lists too.
     const autoSortPromise = settingsPromise.then(s => {
-        if (!s || s.betaSortDateDesc !== true) return;
+        // A postback list ignores `sort=`, so a newest-first link still
+        // arrives oldest-first.
+        const urlWantsNewest = !!postbackSortField() && urlSortKey() === 'ascentdated';
+        if (!urlWantsNewest && s?.betaSortDateDesc !== true) return;
         // Peakbagger carries the page's current sort into every year-navigation
         // link, so the "All" (y=9999) and per-year links off a default list all
         // arrive as sort=ascentdate. That is the site's default oldest-first
         // order, not a sort anyone chose — exactly what this setting exists to
         // flip — so normalize it to "no sort" the way the sorter above does.
         // Only a genuinely different key (ascentdated, quality, ...) wins.
-        const urlSort = (new URLSearchParams(location.search).get('sort') || '').toLowerCase();
-        if (urlSort && urlSort !== 'ascentdate') return;              // an explicit URL sort wins
+        const servedSort = servedSortKey();
+        if (servedSort && servedSort !== 'ascentdate') return;        // an explicit served sort wins
         if (userSorted || !applyInstantSort) return;                  // never fight a user's click
         applyInstantSort({ columnIndex: -1, key: 'ascentdate', dir: 'desc' });
     });

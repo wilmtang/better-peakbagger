@@ -10,7 +10,7 @@ import { createServer as httpServer, type ServerResponse } from 'node:http';
 import { connect, type AddressInfo, type Socket } from 'node:net';
 import { fileURLToPath } from 'node:url';
 import { assertFirefoxLaunchAllowed } from './browser-launch-guard.mts';
-import { projectRoot, createFixtureCertificate, waitForCondition as untypedWaitForCondition } from './browser-verification-fixtures.mts';
+import { SUMMIT_CLOUD_OFF, writeVerificationInstallation, projectRoot, createFixtureCertificate, waitForCondition as untypedWaitForCondition } from './browser-verification-fixtures.mts';
 import { createResourceStack, listenServer, closeServer } from './resource-stack.mts';
 import { prepareFirefoxSource } from './run-firefox.mts';
 import { quitFirefoxDriver, stopOwnedFirefoxProcesses } from './firefox-verifier-processes.mts';
@@ -291,7 +291,8 @@ export async function verifyInstagram(kind: string,{live=false,screenshots,displ
         const waitState=(wanted: string)=>waitForCondition(state,{description:`Instagram ${wanted}`,isReady:s=>s.state===wanted,timeoutMs:15_000});
         const geometry=()=>evaluate(Function(`return (()=>{const rect=${rect};return {button:rect(document.querySelector('${ACTION}')),card:rect(document.querySelector('${CARD}')),others:[...document.querySelectorAll('${CARD},#Gmap,#bpb-ascent-summary-column,#bpb-ascent-report-column')].map(rect),heading:rect(document.querySelector('main>h1')),following:rect(document.getElementById('following')),scroll:window.scrollY}})()`) as () => CardGeometry);
         await viewport({width:1000,height:900});
-        await patch({loadInstagramAutomatically:false,enableReportEditor:true,addReportCredit:false,reportEditorMode:'rich',showWeather:false,showSunMoon:false,showSummitCloud:false,showSnotel:false});
+        await control(writeVerificationInstallation,{installation:SUMMIT_CLOUD_OFF,settle:true});
+        await patch({loadInstagramAutomatically:false,enableReportEditor:true,addReportCredit:false,reportEditorMode:'rich',showWeather:false,showSunMoon:false,showSnotel:false});
         if(live) {
             for(const [index,url]of livePosts.entries()){
                 const count=connects;await navigate(`${origin}/climber/ascent.aspx?aid=7654321&sample=${index}`);await waitState('idle');assert.equal(connects,count,'provider contacted before activation');

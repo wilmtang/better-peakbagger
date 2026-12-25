@@ -3,6 +3,16 @@
 
 import { crc32, deflateSync } from 'node:zlib';
 
+// A steep sawtooth stays within realistic elevations and yields a purple interior.
+export function steepTerrain() {
+    const pixels = Buffer.alloc(256*256*4);
+    for (let i = 0; i < 65536; i++) {
+        pixels.writeUInt16BE(32768 + (i % 64) * 80, i*4);
+        pixels[i*4+3] = 255;
+    }
+    return pixels;
+}
+
 export function slopePng(pixels: Uint8Array) {
     if (pixels.length !== 256 * 256 * 4) throw new Error('Expected 256px RGBA');
     const chunk = (type: string, data: Buffer) => {

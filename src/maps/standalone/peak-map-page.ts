@@ -24,6 +24,7 @@ import { createPeakMapOverlays } from './peak-map-overlays.ts';
 import { createPeakMapCards } from './peak-map-cards.ts';
 import { SEARCH_METADATA_LIMIT, createSummitSearch, normalizePlaceName, placeDistance, readSearchMetadata, validSearchEndpoint,
     type NamedPlace, type PlaceHit, type SearchMetadataRow } from './place-search-model.ts';
+import { createPlaceWorker } from './place-worker-client.ts';
 import { createPlaceSearch } from './place-search.ts';
 import { createPlaceSearchQuota } from './place-search-online.ts';
 import { createFocusTargets } from './peak-map-focus.ts';
@@ -190,6 +191,8 @@ function loadCatalog(): Promise<ReturnType<typeof readPeakCatalog> | null> {
 const searchEndpoint = validSearchEndpoint(document.querySelector<HTMLMetaElement>('meta[name="bpb-place-search-endpoint"]')?.content);
 const search = createPlaceSearch({
     endpoint: searchEndpoint,
+    // Explicit local-service fixtures exercise the consent-gated client in isolation.
+    bundled: searchEndpoint ? undefined : createPlaceWorker(runtime.getURL('map/place-worker.js')),
     quota: createPlaceSearchQuota(searchEndpoint ? extension.storage.session : undefined, navigator.locks),
     bias: () => userCamera ? renderer?.camera().center ?? state.start : null,
     async loadSummits() {

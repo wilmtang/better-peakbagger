@@ -10,10 +10,12 @@ export interface VectorBasemap {
 export interface VectorView { center: [number, number]; zoom: number; }
 export interface VectorPaint { view: VectorView; width: number; height: number; }
 
+// Heads the choices this extension adds to a menu Peakbagger's own maps are in.
+export const ADDED_BASEMAPS_LABEL = 'Added by Better Peakbagger';
 export const MAPTOOLKIT_BASEMAP: VectorBasemap = Object.freeze({
     id: 'maptoolkit',
     code: MAPTOOLKIT_CODE,
-    name: 'Maptoolkit Hiking (BPB experiment)',
+    name: 'Maptoolkit Hiking',
     provider: 'Maptoolkit',
     styleUrl: 'https://styles.maptoolkit.org/hiking.json',
     origins: Object.freeze(['https://styles.maptoolkit.org', 'https://tiles.maptoolkit.org',

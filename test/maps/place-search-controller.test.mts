@@ -215,3 +215,59 @@ test('canonical summit names answer before aliases, and a failed alias read retr
         assert.equal(reads.length, 2, 'a loaded alias index is not read again');
     } finally { unsubscribe(); search.dispose(); }
 });
+
+test('bundled search cancels stale work, preserves coordinates and recovers on reopen without network access', async () => {
+    const reads: { query: PlaceRequest; signal: AbortSignal; finish: (failed: boolean) => void }[] = [];
+    let model: PlaceSearchState;
+    let closed = 0;
+    const search = createPlaceSearch({ endpoint: null, bias: () => null, loadSummits: async () => localSearch,
+        quota: createPlaceSearchQuota(), fetcher: async () => assert.fail('unexpected network fetch'),
+        bundled: {
+            close() { closed++; },
+            search: (query, _bias, signal) => new Promise(resolve => reads.push({ query, signal, finish(failed) {
+                resolve(failed ? null : { date, rows: [], truncated: false });
+            } })),
+        },
+    });
+    search.subscribe(next => { model = next; });
+    const read = (i: number) => waitForCondition(() => reads[i], { description: 'offline lookup ' + i });
+    try {
+        search.open();
+        search.query('lake');
+        assert.match(model!.guidance!, /Search this area/);
+        search.scope({ west: 178, east: 181, south: -19, north: -16 });
+        const first = await read(0);
+        assert.equal(first.query.type, 'lake');
+        assert.equal(first.query.bounds?.east, -179);
+        search.query('46.85, -121.76');
+        assert.ok(first.signal.aborted);
+        first.finish(false);
+        await Promise.resolve();
+        assert.equal(model!.hits[0].kind, 'coordinate');
+        assert.equal(model!.bundled, 'idle');
+        search.scope(null);
+        search.query('Rainier');
+        (await read(1)).finish(true);
+        await waitForCondition(() => model.bundled === 'failed', { description: 'offline failure' });
+        assert.equal(model!.hits[0].name, 'Mount Rainier');
+        assert.equal(model!.offerOnline, false);
+        search.close();
+        assert.equal(closed, 1);
+        search.open();
+        (await read(2)).finish(false);
+        await waitForCondition(() => model.bundled === 'ready', { description: 'offline recovery' });
+        search.query('Serene');
+        const third = await read(3);
+        search.composition();
+        assert.ok(third.signal.aborted);
+        third.finish(false);
+        search.query('Serene');
+        const fourth = await read(4);
+        search.suspend();
+        assert.ok(fourth.signal.aborted);
+        fourth.finish(false);
+        search.resume();
+        (await read(5)).finish(false);
+        await waitForCondition(() => model.bundled === 'ready', { description: 'resumed search' });
+    } finally { search.dispose(); }
+});

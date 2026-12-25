@@ -13,7 +13,7 @@ import { createBrowserFixtureServer } from './browser-verification-fixtures.mts'
 import { createResourceStack } from './resource-stack.mts';
 import { createVerificationRoot, launchVerificationChrome, launchVerificationFirefox, PEAKBAGGER_HOST_RULE } from './verification-launch.mts';
 import { darkCss } from '../src/theme/site-dark-css.ts';
-import { SLOPE_BANDS } from '../src/maps/map-overlay-providers.ts';
+import { SLOPE_BANDS, SLOPE_LEGEND } from '../src/maps/map-overlay-providers.ts';
 
 const root = fileURLToPath(new URL('../', import.meta.url));
 const args = process.argv.slice(2);
@@ -69,7 +69,7 @@ try {
     const slopeLegendCases = [];
     const slopeInfo = {
         legendEntries: SLOPE_BANDS.map(band => ({label:band.to > 90 ? `≥${band.from}°` : `${band.from}–${band.to}°`,color:`rgb(${band.color.join(',')})`})),
-        legend: 'USGS 3DEP · Below 20° and no data are clear. Ground slope; resolution varies. Not an avalanche forecast.',
+        legend: SLOPE_LEGEND,
     };
     await page.route('**/slope-legend.aspx', route => route.fulfill({contentType:'text/html',body:'<!doctype html><style>body{margin:16px;font:14px system-ui}#map{height:420px;background:#c4cdc3}</style><h1>Dynamic Map</h1><div id="map"></div><h2>Following native content</h2>'}));
     for (const width of [736,320]) for (const theme of ['light','dark']) for (const scale of [1,2]) {
@@ -99,6 +99,30 @@ try {
             const box=document.querySelector(selector)!.getBoundingClientRect();return [box.x+scrollX,box.y+scrollY,box.width,box.height];
         }));
         const anchored=await surroundings();
+        const accuracy = page.getByRole('button', {name:'Accuracy', exact:true});
+        await accuracy.scrollIntoViewIfNeeded();
+        const accuracyBox = await accuracy.boundingBox();
+        const dialog = page.getByRole('dialog', {name:'Slope accuracy'});
+        await accuracy.press('Enter');
+        await dialog.waitFor();
+        for (const range of ['0.45–0.61°', '1.87–6.12°', '4.40–6.28°', '14.85–24.40°']) {
+            assert.ok((await dialog.innerText()).includes(range));
+        }
+        assert.ok(await dialog.evaluate(el => el.scrollWidth <= el.clientWidth && el.getBoundingClientRect().top >= 0
+            && el.getBoundingClientRect().bottom <= innerHeight && el.scrollTop === 0));
+        if (screenshots) {
+            await mkdir(screenshots, {recursive:true});
+            await page.screenshot({path:path.join(screenshots,`accuracy-${width}-${theme}-${scale}x.png`)});
+        }
+        await page.keyboard.press('Escape');
+        await dialog.waitFor({state:'hidden'});
+        assert.equal(await accuracy.evaluate(el=>el===document.activeElement),true);
+        assert.deepEqual(await accuracy.boundingBox(),accuracyBox);
+        await accuracy.click();
+        await dialog.getByRole('button',{name:'Done'}).click();
+        await dialog.waitFor({state:'hidden'});
+        assert.deepEqual(await accuracy.boundingBox(),accuracyBox);
+        assert.deepEqual(await surroundings(),anchored);
         for(const status of [{pending:true,message:'Loading slope shading…'},{error:true,partial:true,retry:true,message:'Some slope tiles couldn’t load. Available shading is still shown.'}]) {
             await page.evaluate(({info,status})=>{const fixture=(window as unknown as LayerHost).fixture;fixture.statuses.slope={...info,...status};fixture.paint();},{info:slopeInfo,status});
             assert.deepEqual(await surroundings(),anchored,'slope feedback preserves the map, heading, following content and trigger');
@@ -459,11 +483,11 @@ try {
             await page.evaluate(status => { (window as unknown as LayerHost).fixture.statuses.slope = status as LayerStatus; (window as unknown as LayerHost).fixture.paint(); }, status); await stable();
         }
         const zoomGeometry = await geometry(), zoomPanel = await page.locator('.bpb-layers-panel').boundingBox();
-        for (const zoom of [7, 8, 7, 8]) {
+        for (const zoom of [7, 8, 10, 11, 7, 11]) {
             await page.evaluate(zoom => { (window as unknown as LayerHost).fixture.zoom = zoom; (window as unknown as LayerHost).fixture.statuses.slope = { pending: true, retry: true, message: 'Loading slope shading' }; (window as unknown as LayerHost).fixture.paint(); }, zoom);
-            assert.equal(await page.locator('[data-layer="slope"] .bpb-layers-row-status').textContent(), zoom < 8 ? 'Zoom in' : 'Loading');
-            assert.equal(await page.locator('[data-layer="sentinel"] .bpb-layers-row-status').textContent(), 'Zoom in', 'Sentinel requires catalog zoom 9, even when other rasters reach their zoom limit');
-            assert.equal(await page.locator('.bpb-layers-detail:not([hidden]) .bpb-layers-retry').isVisible(), zoom >= 8);
+            assert.equal(await page.locator('[data-layer="slope"] .bpb-layers-row-status').textContent(), zoom < 11 ? 'Zoom in' : 'Loading');
+            assert.equal(await page.locator('[data-layer="sentinel"] .bpb-layers-row-status').textContent(), zoom < 9 ? 'Zoom in' : '', 'Sentinel has a separate zoom limit');
+            assert.equal(await page.locator('.bpb-layers-detail:not([hidden]) .bpb-layers-retry').isVisible(), zoom >= 11);
             assert.deepEqual(await geometry(), zoomGeometry, 'zoom feedback keeps the overview, map and following content anchored');
             assert.deepEqual(await page.locator('.bpb-layers-panel').boundingBox(), zoomPanel, 'zoom feedback preserves the panel dimensions');
             assert.equal(await slider.evaluate(element => document.activeElement === element), true);

@@ -7,6 +7,7 @@ import { mkdir, readFile } from 'node:fs/promises';
 import path from 'node:path';
 import { createBrowserFixtureServer } from './browser-verification-fixtures.mts';
 import { createVerificationRoot, launchVerificationChrome, launchVerificationFirefox, PEAKBAGGER_HOST_RULE } from './verification-launch.mts';
+import { slopePng, steepTerrain } from '../test/helpers/slope-png.mts';
 import { snowMapDocument, snowMapDem } from './verify-snow-map-fixture.mts';
 import { createResourceStack } from './resource-stack.mts';
 
@@ -149,7 +150,12 @@ try {
     // so passing isolated components cannot hide a broken state registration.
     await page.setViewportSize({width: 1280, height: 900});
     await page.route('https://tiles.mapterhorn.com/**', route => route.fulfill({contentType:'image/webp', body:snowMapDem}));
+    const terrain = slopePng(steepTerrain());
+    await page.route('https://s3.amazonaws.com/elevation-tiles-prod/terrarium/**', route => route.fulfill({
+        headers:{'access-control-allow-origin':'*'}, contentType:'image/png', body:terrain,
+    }));
     await page.goto(`${origin}/map/MasterMap.aspx?t=A&d=2296`);
+    await page.evaluate(() => (window as unknown as {mapsPlaceholder:{setZoom(z:number,options:{animate:false}):void}}).mapsPlaceholder.setZoom(12,{animate:false}));
     await page.addStyleTag({content: css});
     await page.addScriptTag({content: `window.addEventListener('message',event=>{
         const data=event.data;if(event.source!==window||data?.__bpbMapLayers!==true||data.dir!=='toCS'||data.type!=='preferences')return;
@@ -164,7 +170,7 @@ try {
     await page.locator('#map').click({button:'right', position:{x:600,y:350}});
     await page.waitForFunction(() => document.querySelector('#bpb-peak-weather-menu [data-layer="snow"] dd')?.textContent === '9.8–20 in');
     await page.waitForFunction(() => document.querySelector('#bpb-peak-weather-menu [data-layer="land"] dd')?.textContent === 'USFS');
-    assert.equal(await page.locator('#bpb-peak-weather-menu [data-layer="slope"] dd').textContent(), '≈ 32.4°');
+    await page.waitForFunction(() => document.querySelector('#bpb-peak-weather-menu [data-layer="slope"] dd')?.textContent === '≈ 32.4°');
     await page.keyboard.press('Escape');
     assert.deepEqual(errors, []);
     console.log(JSON.stringify({browser: kind, version: context.browser()?.version(), hidden: true, viewports: ['1280×900','375×900'], themes: ['light','dark'], textScale: [1,2], cases, bundledLeafletPointCase: true,

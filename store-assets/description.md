@@ -6,7 +6,7 @@ See the mountain before you go. Relive the climb when you're back. Better Peakba
 
 - **See the mountain in free 3D:** Explore ridgelines, faces, and basins. Follow saved routes, compare tracks, and discover nearby peaks with synced 2D and 3D views and resizable maps. Switch to 3D whenever you want it; it's off by default.
 - **Put weather in context:** Browse up to 16 forecast days and the past 16 completed days. Compare models, explore hourly temperature, rain, snow, and wind in mountain-local time, or choose a nearby map location. These are model estimates; check local mountain forecasts before heading out.
-- **Get a more recent view:** Try experimental Sentinel-2 satellite imagery in 2D or 3D. Choose a capture from the last 30 days with its date, estimated coverage, and cloud cover shown. Clouds and gaps may still obscure the terrain.
+- **Get a more recent view:** Try Sentinel-2 satellite imagery in 2D or 3D. Choose a capture from the last 30 days with its date, estimated coverage, and cloud cover shown. Clouds and gaps may still obscure the terrain.
 - **Explore the light:** Plan a dawn start or an evening view with offline Sun and Moon directions, sunrise, sunset, Moon phase, and illumination. Move the time slider to explore the day. Times assume a level horizon and do not account for terrain shadows.
 - **Find the beta you came for:** Filter and sort ascents by reports, GPS tracks, links, and trusted climbers. Keep favorites and climbing buddies close, manage climber lists beside their names, and hide or reveal ignored reports. Peak pages also bring weather, snow, fire, smoke, and regional avalanche links within reach.
 

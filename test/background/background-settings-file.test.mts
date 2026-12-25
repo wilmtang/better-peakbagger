@@ -992,3 +992,24 @@ test('a later import failure rolls the imported Open-Meteo key back', async () =
     assert.equal(storedOpenMeteo(h)?.key, 'old-open-meteo-key');
     assert.equal(h.local.values[OpenMeteoAuth.FLAG_KEY], true);
 });
+
+test('a settings file carries experimental switches between devices without changing unlisted ones', async () => {
+    const source = harness();
+    await source.settingsStore.applyPatch({ experimentalFeatures: { summitCloud: false }, developmentInstall: true });
+    const exported = await source.exportFile({}, optionsSender);
+    assert.equal(rawFile(exported.content as string).experimentalFeatures?.summitCloud, false);
+    assert.doesNotMatch(exported.content as string, /developmentInstall/);
+
+    const target = harness();
+    assert.equal((await target.importFile({ content: exported.content }, optionsSender)).ok, true);
+    let current = await target.settingsStore.requireCurrent();
+    assert.equal(current.experimentalFeatures.summitCloud, false);
+    assert.equal(current.developmentInstall, false, 'an installation never becomes a development install by import');
+    assert.doesNotMatch(JSON.stringify(target.sync.values), /experimentalFeatures/);
+
+    const older = rawFile(exported.content as string);
+    delete older.experimentalFeatures;
+    assert.equal((await target.importFile({ content: JSON.stringify(older) }, optionsSender)).ok, true);
+    current = await target.settingsStore.requireCurrent();
+    assert.equal(current.experimentalFeatures.summitCloud, false, 'a file without switches leaves them alone');
+});

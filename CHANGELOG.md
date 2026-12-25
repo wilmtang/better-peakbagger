@@ -2,6 +2,22 @@
 
 ## Unreleased
 
+- **Sorting and filters are back on your own ascent list.** Peakbagger changed
+  that page's column headers, which hid the filter bar, instant column sorting
+  and **Newest ascents first**. They work again.
+- **All years load again.** The same Peakbagger change limited **Back up all
+  ascents and TRs**, GitHub cleanup after deleting an ascent, and **All
+  ascents** on the climber card to one year. Each covers every year again.
+- **3D maps, Sentinel-2 and Maptoolkit Hiking are no longer experimental.** 3D
+  maps stay off until you turn them on, because they request map tiles from other
+  services.
+- **See which base maps the extension adds.** Peakbagger's map menu and the 3D
+  map menu list Maptoolkit Hiking under **Added by Better Peakbagger**, below
+  Peakbagger's own maps. In 3D, **Terrain only** is there too.
+- **Choose which experimental features to use.** **Settings → General →
+  Experimental** has a switch for Summit Cloud Cover. It stays on unless you turn
+  it off, and an earlier choice is kept. This switch stays on this device: browser
+  sync and GitHub backup never include it, but **Export settings** does.
 - **Sync climber lists across devices.** One switch in **Backup & sync** keeps
   custom favorites, including imported climbing buddies, and ignored climbers in
   sync through GitHub. Independent edits merge, and conflicting edits open a

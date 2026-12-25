@@ -124,6 +124,17 @@ Units settings panel and `dist/content/summit-cloud.js` for the Summit Cloud Cov
 - License: MIT
 - Packaged license text: `THIRD_PARTY_NOTICES.txt`
 
+### Terrain Tiles on AWS
+
+The optional slope overlay uses [Terrain Tiles on AWS](https://registry.opendata.aws/terrain-tiles/),
+maintained by Mapzen. See the [source credits and terms](https://github.com/tilezen/joerd/blob/master/docs/attribution.md).
+USGS supplied 3DEP, GMTED2010 and SRTM. NOAA supplied ETOPO1. Mexican
+elevation data comes from INEGI’s 2016 continental relief. Canadian data
+includes information under the [Open Government Licence – Canada](https://open.canada.ca/en/open-government-licence-canada).
+ArcticDEM uses DigitalGlobe imagery with NSF support under awards 1043681,
+1559691 and 1542736. [Cascade Climbers](https://cascadeclimbers.com/forum/fawiki/explorer/)
+inspired the single-tile approach.
+
 ### Mapterhorn
 
 The optional 3D view requests elevation tiles from
@@ -154,6 +165,16 @@ prominence and country come from Wikidata when their values are unambiguous.
 The catalog carries its import date and each Wikidata item ID.
 [Wikidata licensing (CC0)](https://www.wikidata.org/wiki/Wikidata:Licensing) ·
 [Peakbagger mountain ID property](https://www.wikidata.org/wiki/Property:P3109)
+
+### Offline place search
+
+Place data © [GeoNames](https://www.geonames.org/) under
+[CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). Better Peakbagger
+filters the [worldwide extracts](https://download.geonames.org/export/dump/)
+to outdoor features, normalizes names and aliases, adds locality and nearby
+town labels, quantizes coordinates and compresses the result for offline
+search. The 2026-12-22 snapshot includes summit links derived from
+[Wikidata](https://www.wikidata.org/wiki/Wikidata:Licensing) under CC0.
 
 ## Inspiration
 

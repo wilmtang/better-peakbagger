@@ -38,7 +38,7 @@ const readers: Record<string, Reader> = {
     overlay: async fetchImpl => {
         const document = { createElement: () => ({ getContext: () => ({}) }) };
         const tiles = createOverlayTiles({ document, fetchImpl, retryDelayMs: 0 } as never);
-        try { await assert.rejects(tiles.draw('slope', { z: 10, x: 163, y: 359 }, tiles.canvas())); }
+        try { await assert.rejects(tiles.draw('slope', { z: 11, x: 326, y: 718 }, tiles.canvas())); }
         finally { tiles.dispose(); }
     },
     style: fetch => assert.rejects(terrainStyle.createVectorStyleLoader({ fetch,

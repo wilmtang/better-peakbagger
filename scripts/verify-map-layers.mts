@@ -14,6 +14,8 @@ import { createResourceStack } from './resource-stack.mts';
 import { createVerificationRoot, launchVerificationChrome, PEAKBAGGER_HOST_RULE } from './verification-launch.mts';
 
 import { snotelStations, snotelFixture } from '../test/helpers/snotel-fixture.mts';
+import { terrainTileUrl } from '../src/maps/slope-grid.ts';
+import { slopePng, steepTerrain } from '../test/helpers/slope-png.mts';
 // Page-world shapes: Leaflet internals and what the fixtures leave on the page.
 type PageElement = HTMLElement & HTMLInputElement & HTMLSelectElement;
 interface LeafletTile { el: HTMLCanvasElement & HTMLImageElement; loaded?: unknown; active?: unknown; current?: unknown }
@@ -33,6 +35,7 @@ declare global {
         __membershipLink: HTMLElement; __membershipRequest: string; __membershipStations: { id: string }[];
         __panBasemap: unknown; __panFades: unknown[]; __panLayers: { layer: LeafletLayer; tile: HTMLElement }[]; __panObserver: MutationObserver;
         __panRoute: Element; __panStationMarkers: HTMLElement[]; __slopeGoodTiles: (HTMLCanvasElement & HTMLImageElement)[];
+        __slopeOpacity: number[]; __slopeObserver: MutationObserver;
         __snotelRevealMoves: number; __stationPanSettled: boolean; __bcSetup: { requests: number; notified: number; finish?: (granted: boolean) => void; closed?: boolean };
         scrollFrames: { scrollY: number; x: number; y: number; [edge: string]: number }[]; traceScroll: boolean;
     }
@@ -157,15 +160,25 @@ try {
         }
     });
     let slopeMode = 'ready', missingSlopeUrl: string | null = null; const slopeRequests = new Map(), heldSlope: (() => void)[] = [];
+    // Routing disables HTTP caching here. Check exact URL identity through
+    // the installed handoff, leaving cache-hit counts to --usgs-trace.
+    const exportsByPage = new WeakMap<typeof page,Set<string>>();
+    let sharedSlopeUrls = 0;
     resources.defer('held slope tiles', () => { slopeMode = 'ready'; heldSlope.splice(0).forEach(resolve => resolve()); });
-    await context.route('https://elevation.nationalmap.gov/**', async route => {
+    const terrainPng = slopePng(steepTerrain());
+    await context.route('https://s3.amazonaws.com/elevation-tiles-prod/terrarium/**', async route => {
         const url = route.request().url(), count = (slopeRequests.get(url) || 0) + 1; slopeRequests.set(url, count);
+        const owner = route.request().frame().page();
+        if (!exportsByPage.has(owner)) exportsByPage.set(owner,new Set());
+        exportsByPage.get(owner)!.add(url);
+        const [z,x,y] = new URL(url).pathname.slice(0,-4).split('/').slice(-3).map(Number);
+        if (z < 11 || url !== terrainTileUrl({z,x,y})) errors.push('Noncanonical terrain tile');
         if (slopeMode === 'partial' || slopeMode === 'network-recover') missingSlopeUrl ??= url;
         if (slopeMode === 'network-recover' && url === missingSlopeUrl && count === 1) return route.abort('failed');
         if (slopeMode === 'hold' && url === missingSlopeUrl) await new Promise(resolve => heldSlope.push(resolve as () => void));
         if (slopeMode === 'partial' && url === missingSlopeUrl || slopeMode === 'recover' && count === 1)
             return route.fulfill({ status: slopeMode === 'partial' ? 404 : 503, contentType: 'text/plain', headers: { 'access-control-allow-origin': '*' }, body: 'Unavailable' });
-        return route.fulfill({ contentType: 'image/png', headers: { 'access-control-allow-origin': '*' }, body: tile('#315bb0') });
+        return route.fulfill({ contentType: 'image/png', headers: { 'access-control-allow-origin': '*' }, body: terrainPng });
     });
     let landMode = 'ready'; const heldLand: (() => void)[] = [];
     resources.defer('held public-land tiles', () => { landMode = 'ready'; heldLand.splice(0).forEach(resolve => resolve()); });
@@ -245,6 +258,7 @@ try {
     await context.route(`${origin}/map/BigMap.aspx?t=OTHER&handoff=1`, route => route.fulfill({contentType:'text/html',body:'<!doctype html><iframe id="if" style="width:100%;height:500px" src="/map/MasterMap.aspx?t=P"></iframe>'}));
     const cases = [];
     for (const pathname of ['/map/MasterMap.aspx?t=P', '/Peak.aspx?pid=2296&layersFixture=1', '/climber/ascent.aspx?aid=1&layersFixture=1', '/map/BigMap.aspx?t=OTHER&layersFixture=1']) {
+        exportsByPage.delete(page);
         if (pathname.includes('layersFixture')) await context.route(`${origin}${pathname}`, route => route.fulfill({ contentType: 'text/html', body: '<!doctype html><style>body{margin:16px;font:14px system-ui}iframe{width:100%;height:360px;border:0}</style><h1>Native map fixture</h1><iframe id="if" src="/map/MasterMap.aspx?t=P"></iframe><h2>Following native content</h2><a id="fullscreen" target="_blank" href="/map/BigMap.aspx?t=OTHER&amp;handoff=1">Full Screen</a>' }));
         await page.goto(origin + pathname);
         await wait(() => document.querySelector<PageElement>('.bpb-layers-trigger') && !document.querySelector<PageElement>('.bpb-map-layers')!.hidden, 'real extension Overlays control');
@@ -266,12 +280,12 @@ try {
             await page.getByRole('heading', { name: 'Following native content', exact: true }).click();
             assert.equal(await page.locator('.bpb-layers-panel').isVisible(), true, 'clicking other page content preserves the open overlay menu');
         }
-        await page.getByRole('checkbox', { name: 'Sentinel-2 (experimental)', exact: true }).check();
-        assert.equal(await page.getByRole('slider', { name: 'Sentinel-2 (experimental) opacity' }).isVisible(), true, 'enabling Sentinel selects its opacity detail');
+        await page.getByRole('checkbox', { name: 'Sentinel-2', exact: true }).check();
+        assert.equal(await page.getByRole('slider', { name: 'Sentinel-2 opacity' }).isVisible(), true, 'enabling Sentinel selects its opacity detail');
         await page.locator('.bpb-layers-detail:not([hidden])').filter({ hasText: 'Coverage' }).waitFor();
         await verifyCaptureMetadata();
         await waitForCondition(() => native!.evaluate(() => Object.values(mapsPlaceholder._layers).some(layer => layer.options?.bpbOverlay && Object.values(layer._tiles || {}).some(({el}) => el.width && el.getContext?.('2d')!.getImageData(128,128,1,1).data[3] === 255))), { description: 'decoded opaque Sentinel mosaic tile' });
-        const slider = page.getByRole('slider', { name: 'Sentinel-2 (experimental) opacity' });
+        const slider = page.getByRole('slider', { name: 'Sentinel-2 opacity' });
         await slider.fill('50'); await slider.dispatchEvent('input'); await slider.dispatchEvent('change');
         assert.ok(await native!.evaluate(() => Object.values(mapsPlaceholder._layers).some(layer => layer.options?.bpbOverlay && layer.options.opacity === 0.5)));
         const pixel = async () => {
@@ -301,7 +315,7 @@ try {
         // the layer here would visibly expose the native basemap again.
         await page.getByRole('checkbox', { name: 'Slope angle', exact: true }).uncheck();
         await page.getByRole('checkbox', { name: 'Public lands', exact: true }).uncheck();
-        const sentinelOpacity = page.getByRole('slider', { name: 'Sentinel-2 (experimental) opacity' });
+        const sentinelOpacity = page.getByRole('slider', { name: 'Sentinel-2 opacity' });
         await page.getByRole('button', { name: /^Adjust Sentinel-2/ }).click();
         await sentinelOpacity.fill('100'); await sentinelOpacity.dispatchEvent('input');
         const painted = await waitForCondition(async () => countImageColors(await (pathname.includes('MasterMap') ? page.locator('#map') : page.locator('iframe#if')).screenshot(), [[52, 125, 97]]),
@@ -452,6 +466,9 @@ try {
             await page.getByRole('button',{name:/^Overlays/}).click();
             const [destination]=await Promise.all([context.waitForEvent('page'),page.locator('#fullscreen').click()]);await destination.waitForLoadState();
             await destination.waitForFunction(()=>document.querySelector<PageElement>('[data-layer="slope"] input')?.checked===true);
+            await destination.waitForFunction(()=>document.querySelector<PageElement>('[data-layer="slope"] .bpb-layers-value')?.hidden===false);
+            sharedSlopeUrls = [...exportsByPage.get(destination) ?? []].filter(url=>exportsByPage.get(page)?.has(url)).length;
+            assert.ok(sharedSlopeUrls,'Embedded and Full Screen must share exact elevation URLs');
             assert.equal(await destination.locator('.bpb-layers-panel').isVisible(),false,'full-screen handoff starts compact');
             assert.equal(await destination.locator('[data-layer="sentinel"] input').isChecked(),true);
             await destination.locator('.bpb-layers-trigger').click();await destination.locator('[data-layer="sentinel"] button').click();
@@ -486,7 +503,7 @@ try {
     }), 'unsupported native overlays turn off and become unavailable');
     assert.deepEqual(await regionGeometry(), regionalBefore, 'regional availability keeps native headings, map, following content and overview anchored');
     assert.equal(await regionalMap.evaluate(() => Object.values(mapsPlaceholder._layers).some(layer => layer.options?.bpbOverlay)), false, 'unsupported native overlays and stations are removed');
-    assert.equal(await page.getByRole('checkbox', { name: 'Sentinel-2 (experimental)', exact: true }).isEnabled(), true, 'global imagery remains offered');
+    assert.equal(await page.getByRole('checkbox', { name: 'Sentinel-2', exact: true }).isEnabled(), true, 'global imagery remains offered');
     if (output) await page.screenshot({ path: path.join(output, 'regional-alps-native.png') });
     await regionalMap.evaluate(() => mapsPlaceholder.setView([46.78, -121.74], 13, { animate: false }));
     await wait(() => ['slope','land','snotel'].every(id => !document.querySelector<PageElement>(`[data-layer="${id}"] input`)?.disabled), 'returning to coverage restores available controls');
@@ -495,7 +512,7 @@ try {
     // The reported bug: overlays on, then Peakbagger's own basemap picker.
     await page.goto(`${origin}/map/MasterMap.aspx?t=P&switch=1`);
     await page.getByRole('button', { name: /^Overlays/ }).click();
-    for (const label of ['Sentinel-2 (experimental)', 'Slope angle', 'Public lands']) await page.getByRole('checkbox', { name: label, exact: true }).check();
+    for (const label of ['Sentinel-2', 'Slope angle', 'Public lands']) await page.getByRole('checkbox', { name: label, exact: true }).check();
     const overlayIds = ['sentinel', 'slope', 'land'];
     const overlaysPainted = (description: string) => wait(() => ['sentinel', 'slope', 'land'].every(id => document.querySelector<PageElement>(`[data-layer="${id}"] .bpb-layers-value`)?.hidden === false)
         && Object.values(mapsPlaceholder._layers).filter(layer => layer.options?.bpbOverlay && layer._tiles && Object.keys(layer._tiles).length).length === 3, description);
@@ -514,7 +531,7 @@ try {
     assert.deepEqual(switched.rows, overlayIds.map(() => [true, false]), 'the switch leaves every chosen overlay on and usable');
     assert.match(switched.credit, /Native L_CT/); assert.doesNotMatch(switched.credit, /Native L_FIX/);
     assert.match(switched.credit, /Copernicus Sentinel-2/, 'overlay sources stay credited after the native credit clear');
-    assert.match(switched.credit, /USGS 3DEP/); assert.match(switched.credit, /PAD-US/);
+    assert.match(switched.credit, /AWS Terrain Tiles/); assert.match(switched.credit, /PAD-US/);
     await page.locator('#selmap').selectOption('G_SA');
     await wait(() => document.querySelector<PageElement>('.bpb-layers-note')?.hidden === false, 'Google explains why overlays are held');
     switched = await switchState();
@@ -547,14 +564,32 @@ try {
     await overlaysPainted('re-enabled slope paints after the switches');
     await page.getByRole('checkbox', { name: 'Slope angle', exact: true }).uncheck();
     await page.getByRole('checkbox', { name: 'Public lands', exact: true }).uncheck();
-    await page.getByRole('checkbox', { name: 'Sentinel-2 (experimental)', exact: true }).uncheck();
+    await page.getByRole('checkbox', { name: 'Sentinel-2', exact: true }).uncheck();
     cases.push('native basemap picker keeps Sentinel, slope and land through Leaflet, Google, replaced and regional maps; held state explained; one control');
     await page.goto(`${origin}/Peak.aspx?pid=2296&layersFixture=1`);
     await page.getByRole('button', { name: /^Overlays/ }).click();
     const slopeMap = page.frames().find(frame => frame.url().includes('MasterMap.aspx'))!;
+    // Check the stylesheet in the real embedded document as soon as
+    // Leaflet marks the loaded canvas, before its next animation tick.
+    await slopeMap.evaluate(() => {
+        window.__slopeOpacity = [];
+        window.__slopeObserver = new MutationObserver(records => {
+            for (const {target} of records) {
+                if (target instanceof HTMLCanvasElement && target.classList.contains('leaflet-tile-loaded')) {
+                    window.__slopeOpacity.push(Number(getComputedStyle(target).opacity));
+                }
+            }
+        });
+        window.__slopeObserver.observe(document.getElementById('map')!,{subtree:true,attributes:true,attributeFilter:['class']});
+    });
     slopeMode = 'recover'; slopeRequests.clear();
     await page.getByRole('checkbox', { name: 'Slope angle', exact: true }).check();
     await wait(() => document.querySelector<PageElement>('[data-layer="slope"] .bpb-layers-value')?.hidden === false, 'temporary slope failures recover automatically');
+    const readyOpacity = await slopeMap.evaluate(() => {
+        window.__slopeObserver.disconnect();
+        return window.__slopeOpacity;
+    });
+    assert.ok(readyOpacity.length && readyOpacity.every(value => value === 1), 'ready slope canvases still fade in the embedded map');
     assert.ok([...slopeRequests.values()].some(count => count === 2), 'real transient requests were retried');
     assert.ok([...slopeRequests.values()].every(count => count <= 2), 'slope recovery stays bounded');
     await page.getByRole('checkbox', { name: 'Slope angle', exact: true }).uncheck();
@@ -608,7 +643,7 @@ try {
     assert.deepEqual(await recovery.boundingBox(), recoveryBox);
     if (output) await page.screenshot({ path: path.join(output, 'native-recovered.png') });
     cases.push('native readable loading/failure, body wait, guarded retry and focused recovery');
-    await page.getByRole('checkbox', { name: 'Sentinel-2 (experimental)', exact: true }).check();
+    await page.getByRole('checkbox', { name: 'Sentinel-2', exact: true }).check();
     await verifyCaptureMetadata();
     const nativePicker = page.getByRole('combobox', { name: 'Sentinel-2 capture' });
     const nativePinned = await nativePicker.locator('option').nth(1).getAttribute('value');
@@ -624,7 +659,7 @@ try {
     imageryMode = 'ready'; heldImagery.splice(0).forEach(resolve => resolve());
     await wait(() => document.querySelector<PageElement>('[data-layer="sentinel"] .bpb-layers-value')?.hidden === false, 'native imagery recovery clears its partial warning');
     await verifyCaptureMetadata();
-    await page.getByRole('checkbox', { name: 'Sentinel-2 (experimental)', exact: true }).uncheck();
+    await page.getByRole('checkbox', { name: 'Sentinel-2', exact: true }).uncheck();
     await page.getByRole('button', { name: /^Adjust Public lands/ }).click();
     cases.push('native imagery recovers the pinned pass without a new catalog or full redraw');
     // Exercise real MAIN -> isolated -> worker tile messages. Native permission
@@ -722,14 +757,14 @@ try {
     await context.route(`${origin}/map/BigMap.aspx?t=A&d=1&c=900001`, route => route.fulfill({ contentType: 'text/html', body: '<!doctype html><style>html,body,iframe{width:100%;height:100%;margin:0;border:0;display:block}</style><iframe id="if" src="/map/MasterMap.aspx?t=A&d=2296&c=900001"></iframe>' }));
     await page.goto(`${origin}/map/BigMap.aspx?t=A&d=1&c=900001`);
     await page.getByRole('button',{name:/^Overlays/}).click();
-    await page.getByRole('checkbox',{name:'Sentinel-2 (experimental)',exact:true}).check();
-    assert.equal(await page.getByRole('slider',{name:'Sentinel-2 (experimental) opacity'}).isVisible(),true);
+    await page.getByRole('checkbox',{name:'Sentinel-2',exact:true}).check();
+    assert.equal(await page.getByRole('slider',{name:'Sentinel-2 opacity'}).isVisible(),true);
     const capturePicker = page.getByRole('combobox',{name:'Sentinel-2 capture'});
     await wait(() => document.querySelector<PageElement>('[aria-label="Sentinel-2 capture"]')!.options.length > 1,'native capture choices');
     const older = await capturePicker.locator('option').nth(1).getAttribute('value');
     await capturePicker.selectOption(older);
-    await page.getByRole('slider',{name:'Sentinel-2 (experimental) opacity'}).fill('100');
-    await page.getByRole('slider',{name:'Sentinel-2 (experimental) opacity'}).dispatchEvent('input');
+    await page.getByRole('slider',{name:'Sentinel-2 opacity'}).fill('100');
+    await page.getByRole('slider',{name:'Sentinel-2 opacity'}).dispatchEvent('input');
     const toggle = page.locator('#bpb-terrain-toggle');
     await page.waitForFunction(() => (document.getElementById('bpb-terrain-toggle') as HTMLButtonElement | null)?.disabled === false);
     await toggle.click();
@@ -743,7 +778,7 @@ try {
     assert.ok(renderer && !/swiftshader|software|llvmpipe/i.test(renderer), `hardware renderer required: ${renderer}`);
     const coloredPixels = async (color: string) => {
         const png = await terrain.locator('canvas.maplibregl-canvas').screenshot();
-        return page.evaluate(async ({data,color}) => {const image = new Image();image.src='data:image/png;base64,'+data;await image.decode();const canvas=document.createElement('canvas');canvas.width=image.width;canvas.height=image.height;const ctx=canvas.getContext('2d');ctx!.drawImage(image,0,0);const pixels=ctx!.getImageData(0,0,canvas.width,canvas.height).data;let count=0;for(let i=0;i<pixels.length;i+=4)if(color==='blue'?pixels[i+2]>pixels[i+1]*1.3&&pixels[i+2]>pixels[i]*1.5:color==='usfs'?pixels[i+2]>pixels[i]*1.3&&pixels[i+2]>pixels[i+1]*.9:color==='gold'?pixels[i]>pixels[i+1]*1.1&&pixels[i+1]>pixels[i+2]*1.7:pixels[i+1]>pixels[i+2]*1.15&&pixels[i+1]>pixels[i]*1.4)count++;return count;},{data:png.toString('base64'),color});
+        return page.evaluate(async ({data,color}) => {const image = new Image();image.src='data:image/png;base64,'+data;await image.decode();const canvas=document.createElement('canvas');canvas.width=image.width;canvas.height=image.height;const ctx=canvas.getContext('2d');ctx!.drawImage(image,0,0);const pixels=ctx!.getImageData(0,0,canvas.width,canvas.height).data;let count=0;for(let i=0;i<pixels.length;i+=4)if(color==='slope'?pixels[i+2]>pixels[i]*1.15&&pixels[i]>pixels[i+1]*1.12:color==='blue'?pixels[i+2]>pixels[i+1]*1.3&&pixels[i+2]>pixels[i]*1.5:color==='usfs'?pixels[i+2]>pixels[i]*1.3&&pixels[i+2]>pixels[i+1]*.9:color==='gold'?pixels[i]>pixels[i+1]*1.1&&pixels[i+1]>pixels[i+2]*1.7:pixels[i+1]>pixels[i+2]*1.15&&pixels[i+1]>pixels[i]*1.4)count++;return count;},{data:png.toString('base64'),color});
     };
     const bluePixels=()=>coloredPixels('blue');
     await waitForCondition(bluePixels,{description:'painted pinned capture in hardware 3D',timeoutMs:30000,isReady:count=>count>1000});
@@ -763,9 +798,9 @@ try {
     imageryMode = 'ready'; heldImagery.splice(0).forEach(resolve => resolve()); catalog[1] = originalOldCapture;
     await wait(() => document.querySelector<PageElement>('[data-layer="sentinel"] .bpb-layers-value')?.hidden === false, 'terrain replacement imagery finishes');
     cases.push('native basemap/all raster center tiles and fades remain stable through same-zoom pans on four surfaces; hardware Sentinel retains textures during scene refresh');
-    await page.getByRole('checkbox', { name: 'Sentinel-2 (experimental)', exact: true }).uncheck();
+    await page.getByRole('checkbox', { name: 'Sentinel-2', exact: true }).uncheck();
     imageryMode = 'partial'; missingImageryUrl = null;
-    await page.getByRole('checkbox', { name: 'Sentinel-2 (experimental)', exact: true }).check();
+    await page.getByRole('checkbox', { name: 'Sentinel-2', exact: true }).check();
     await wait(() => document.querySelector('[data-layer="sentinel"] .bpb-layers-row-status')?.textContent === 'Partly loaded', 'terrain imagery explains partial coverage');
     const availableImagery = await waitForCondition(bluePixels, { description: 'available pinned imagery is visible', isReady: count => count > 1000 });
     const terrainImagerySearches = searches; imageryMode = 'hold';
@@ -783,7 +818,7 @@ try {
     await capturePicker.selectOption(older);await waitForCondition(bluePixels,{description:'explicit pinned capture repainted in 3D',timeoutMs:30000,isReady:count=>count>1000});
     await terrain.getByRole('combobox',{name:'Base map',exact:true}).selectOption('terrain');
     await waitForCondition(bluePixels,{description:'Sentinel remains painted over terrain-only base',timeoutMs:30000,isReady:count=>count>1000});
-    assert.equal(await page.getByRole('checkbox',{name:'Sentinel-2 (experimental)',exact:true}).isChecked(),true);
+    assert.equal(await page.getByRole('checkbox',{name:'Sentinel-2',exact:true}).isChecked(),true);
     await terrain.getByRole('combobox',{name:'Base map',exact:true}).click(); await page.keyboard.press('Escape');
     assert.equal(await page.locator('.bpb-layers-panel').isVisible(),true,'3D basemap interaction preserves the expanded menu');
     const canvas = terrain.locator('canvas.maplibregl-canvas');
@@ -847,10 +882,10 @@ try {
     slopeMode = 'partial'; missingSlopeUrl = null; slopeRequests.clear();
     await page.getByRole('checkbox', { name: 'Slope angle', exact: true }).check();
     await wait(() => document.querySelector('[data-layer="slope"] .bpb-layers-row-status')?.textContent === 'Partly loaded', 'hardware terrain reports partial slope shading');
-    const paintedSlope = await waitForCondition(bluePixels, { description: 'successful slope tiles painted over hardware terrain', timeoutMs: 30000, isReady: count => count > 1000 });
+    const paintedSlope = await waitForCondition(() => coloredPixels('slope'), { description: 'successful slope tiles painted over hardware terrain', timeoutMs: 30000, isReady: count => count > 1000 });
     const terrainSlopeRetry = page.getByRole('button', { name: /^(Retry|Reload)$/ }); slopeMode = 'hold'; await terrainSlopeRetry.click();
     await waitForCondition(() => heldSlope.length, { description: 'terrain slope retry holds its missing tile', isReady: count => count === 1 });
-    assert.ok(await bluePixels() >= paintedSlope * .9, 'reloading the existing terrain source keeps successful slope shading visible');
+    assert.ok(await coloredPixels('slope') >= paintedSlope * .9, 'reloading the existing terrain source keeps successful slope shading visible');
     if (output) await page.screenshot({ path: path.join(output, 'terrain-slope-loading.png') });
     slopeMode = 'ready'; heldSlope.splice(0).forEach(resolve => resolve());
     await wait(() => document.querySelector<PageElement>('[data-layer="slope"] .bpb-layers-value')?.hidden === false, 'terrain slope recovery clears the partial warning');
@@ -899,7 +934,7 @@ try {
     cases.push('BC Allow pending/denial/retry without layout shift (native prompt stubbed)', 'BC/Alberta native ownership and opacity on all four surfaces', 'Alberta holes/private/unsupported coverage stay clear', 'BC embedded worker sender and Alberta polygons in hardware 3D');
     cases.push('0/50/100 percent mosaic and BLM/USFS pixels with negative control','one-use Full Screen state and pinned pass','3D capture choices, independent base, suspend/resume','off while parked prevents catalog replay', 'BLM/USFS legend, guidance and native/terrain alpha');
     assert.deepEqual(errors, []);
-    summary = {browser:'chromium', version:context.browser()!.version(), hidden:true, leaflet:'1.9.4', cases, viewports:[[1000,700]], renderer, tileRequests, profile:temporaryRoot};
+    summary = {browser:'chromium', version:context.browser()!.version(), hidden:true, leaflet:'1.9.4', cases, viewports:[[1000,700]], renderer, tileRequests, sharedSlopeUrls, profile:temporaryRoot};
 } catch (error) { primaryError = error; }
 await resources.dispose(primaryError as null);
 console.log(JSON.stringify({...(summary as object), teardown:'passed'}));

@@ -242,9 +242,9 @@ const defaultCase: DomCase = {
 const cases = [
     defaultCase,
     scenario({ bpbSummitCloudModel: 'gfs_global' }, 'Manual GFS cloud', [1, 1, 1, 0, 3]),
-    scenario({ showSummitCloud: false }, 'Cloud disabled', [1, 0, 0, 0, 1]),
-    scenario({ showWeather: false, showSummitCloud: true }, 'Weather disabled, cloud explicitly enabled', [0, 2, 2, 0, 4]),
-    scenario({ showWeather: false, showSummitCloud: false }, 'Both disabled', [0, 0, 0, 0, 0]),
+    scenario({ experimentalFeatures: { summitCloud: false } }, 'Cloud disabled', [1, 0, 0, 0, 1]),
+    scenario({ showWeather: false, experimentalFeatures: { summitCloud: true } }, 'Weather disabled, cloud explicitly enabled', [0, 2, 2, 0, 4]),
+    scenario({ showWeather: false, experimentalFeatures: { summitCloud: false } }, 'Both disabled', [0, 0, 0, 0, 0]),
     scenario({ peakCloudCollapsed: true }, 'Cloud saved collapsed', [1, 0, 0, 0, 1]),
     scenario({ peakWeatherCollapsed: true, peakCloudCollapsed: true }, 'Both saved collapsed', [0, 0, 0, 0, 0]),
     scenario({ bpbPeakWeatherModelForecast: 'icon_global' }, 'Distinct past/forecast surface models', [1, 2, 2, 0, 5]),

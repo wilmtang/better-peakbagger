@@ -2,7 +2,8 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 import { settingsSchema as Schema } from '../settings/settings-schema.ts';
-import { OVERLAY_MIN_ZOOM } from './map-overlay-providers.ts';
+import { mountSlopeAccuracy } from './slope-accuracy.ts';
+import { OVERLAY_MIN_ZOOM, SLOPE_MIN_ZOOM } from './map-overlay-providers.ts';
 import { createWildfireList } from './wildfire-details.ts';
 import { WILDFIRE_MIN_ZOOM, WILDFIRE_SOURCE } from './wildfire-core.ts';
 import { SENTINEL_MIN_ZOOM } from './sentinel-core.ts';
@@ -11,16 +12,15 @@ import { registerLayerInspection, notifyLayerInspection } from './map-layer-insp
 import type { LayerControlModel, LayerLegendEntry } from './map-layer-inspection.ts';
 
 export const MAP_LAYER_LABELS: Record<string, string> = { sentinel: 'Sentinel-2', snow: 'Snow depth', slope: 'Slope angle', land: 'Public lands', snotel: 'SNOTEL stations', wildfire: 'Wildfires' };
-export const MAP_LAYER_NAMES: Record<string, string> = { ...MAP_LAYER_LABELS, sentinel: 'Sentinel-2 (experimental)' };
 export const LAND_GUIDANCE: Record<string, [string, string]> = {
     blm: ['BLM camping rules', 'https://www.blm.gov/programs/recreation/camping'],
     bc: ['BC Crown land rules', 'https://www2.gov.bc.ca/gov/content/industry/crown-land-water/crown-land/crown-land-uses'],
     ab: ['Alberta camping rules', 'https://www.alberta.ca/camping-on-public-land'],
 };
-const LABELS = MAP_LAYER_LABELS, NAMES = MAP_LAYER_NAMES;
+const LABELS = MAP_LAYER_LABELS;
 export const mapLayerNeedsZoom = (id: string, zoom: number) => id === 'sentinel' ? zoom < SENTINEL_MIN_ZOOM
     : id === 'snow' ? zoom < OVERLAY_MIN_ZOOM : id === 'wildfire' ? Math.round(zoom) < WILDFIRE_MIN_ZOOM
-        : (id === 'slope' || id === 'land') && Math.round(zoom) < OVERLAY_MIN_ZOOM;
+        : id === 'slope' ? Math.round(zoom) < SLOPE_MIN_ZOOM : id === 'land' && Math.round(zoom) < OVERLAY_MIN_ZOOM;
 
 interface ControlOptions {
     document: Document; onToggle?: (id: string, enabled: boolean) => void; onOpacity?: (id: string, opacity: number) => void;
@@ -77,6 +77,7 @@ export function createMapLayerControl({ document: doc, onToggle = () => {}, onOp
     well.id = `${id}-details`;
     const live = node('span', 'bpb-layers-live'); live.setAttribute('role', 'status'); live.setAttribute('aria-live', 'polite');
     const slots = new Map<string, HTMLDivElement>();
+    let removeAccuracy: (() => void) | undefined;
     let slotObserver: ResizeObserver | null = null;
     let open = false, expanded: string | null = null, rect: {left: number; top: number; bottom: number; width: number; height: number} | null = null;
     let model: LayerControlModel = {}, disposed = false, cooldownTimer: number | undefined;
@@ -90,10 +91,10 @@ export function createMapLayerControl({ document: doc, onToggle = () => {}, onOp
     for (const key of Schema.MAP_OVERLAY_IDS) {
         const row = node('div', 'bpb-layers-row'); row.dataset.layer = key;
         const label = node('label', 'bpb-layers-choice');
-        const checkbox = node('input'); checkbox.type = 'checkbox'; checkbox.setAttribute('aria-label', NAMES[key]);
+        const checkbox = node('input'); checkbox.type = 'checkbox'; checkbox.setAttribute('aria-label', LABELS[key]);
         label.append(checkbox);
         const disclosure = node('button', 'bpb-layers-disclosure'); disclosure.type = 'button';
-        disclosure.setAttribute('aria-label', `Adjust ${NAMES[key]}`); disclosure.setAttribute('aria-expanded', 'false');
+        disclosure.setAttribute('aria-label', `Adjust ${LABELS[key]}`); disclosure.setAttribute('aria-expanded', 'false');
         disclosure.setAttribute('aria-controls', well.id);
         const value = node('span', 'bpb-layers-value'), amount = node('span', 'bpb-layers-value-number');
         if (!['snotel', 'wildfire'].includes(key)) value.append(node('span', 'bpb-layers-value-label', 'Opacity'));
@@ -105,14 +106,18 @@ export function createMapLayerControl({ document: doc, onToggle = () => {}, onOp
         row.append(label, disclosure); panel.append(row);
         const detail = node('section', 'bpb-layers-detail'); detail.hidden = true;
         detail.dataset.overlay = key;
-        detail.setAttribute('aria-label', `${NAMES[key]} settings`);
-        if (key !== 'land') detail.append(node('div', 'bpb-layers-detail-title', NAMES[key]));
+        detail.setAttribute('aria-label', `${LABELS[key]} settings`);
+        if (key !== 'land') {
+            const title = node('div', 'bpb-layers-detail-title', LABELS[key]);
+            if (key === 'slope') removeAccuracy = mountSlopeAccuracy(title);
+            detail.append(title);
+        }
         let slider: HTMLInputElement | null = null, output: HTMLOutputElement | null = null, capture: HTMLSelectElement | null = null;
         if (!['snotel', 'wildfire'].includes(key)) {
             const caption = node('label', 'bpb-layers-opacity'); caption.append(node('span', '', 'Opacity'));
             output = node('output'); caption.append(output);
             slider = node('input'); slider.type = 'range'; slider.min = '0'; slider.max = '100'; slider.step = '1';
-            slider.id = `${id}-${key}`; slider.setAttribute('aria-label', `${NAMES[key]} opacity`); caption.htmlFor = slider.id;
+            slider.id = `${id}-${key}`; slider.setAttribute('aria-label', `${LABELS[key]} opacity`); caption.htmlFor = slider.id;
             const ends = node('div', 'bpb-layers-opacity-ends'); ends.setAttribute('aria-hidden', 'true');
             ends.append(node('span', '', 'Clear'), node('span', '', 'Solid'));
             if (key === 'land') {
@@ -259,7 +264,7 @@ export function createMapLayerControl({ document: doc, onToggle = () => {}, onOp
             if (held) row.checkbox.setAttribute('aria-describedby', note.id); else row.checkbox.removeAttribute('aria-describedby');
             row.disclosure.setAttribute('aria-expanded', String(open && expanded === key));
             row.row.dataset.selected = String(open && expanded === key);
-            row.disclosure.setAttribute('aria-label', `Adjust ${NAMES[key]}${['snotel', 'wildfire'].includes(key) ? '' : ` opacity, ${current.opacity} percent`}${summary ? `: ${summary}` : ''}`);
+            row.disclosure.setAttribute('aria-label', `Adjust ${LABELS[key]}${['snotel', 'wildfire'].includes(key) ? '' : ` opacity, ${current.opacity} percent`}${summary ? `: ${summary}` : ''}`);
             row.disclosure.setAttribute('aria-busy', String(kind === 'loading'));
             row.amount.textContent = ['snotel', 'wildfire'].includes(key) ? current.enabled ? Number.isInteger(status.count) ? `${status.count} in view` : 'On' : 'Off' : `${current.opacity}%`;
             row.value.hidden = Boolean(kind); row.rowStatus.hidden = !kind; row.rowStatus.textContent = summary;
@@ -365,7 +370,10 @@ export function createMapLayerControl({ document: doc, onToggle = () => {}, onOp
     const setOpen = (value: boolean) => {
         if (open === value) return;
         open = value;
-        if (!open) expanded = null;
+        if (!open) {
+            element.querySelector<HTMLDialogElement>('dialog.bpb-slope-info[open]')?.close();
+            expanded = null;
+        }
         paint(); onOpen(open);
         // Map tool panels in this row close each other. The detail is a plain
         // string so isolated-world tools can hear it.
@@ -409,6 +417,6 @@ export function createMapLayerControl({ document: doc, onToggle = () => {}, onOp
         },
         slots: () => [...slots.values()],
         announce(message: string) { live.textContent = message; },
-        dispose() { disposed = true; unregister(); notifyLayerInspection(doc); win.clearTimeout(cooldownTimer); doc.removeEventListener('bpb-map-panel-open', panelOpened); slotObserver?.disconnect(); element.remove(); },
+        dispose() { disposed = true; removeAccuracy?.(); unregister(); notifyLayerInspection(doc); win.clearTimeout(cooldownTimer); doc.removeEventListener('bpb-map-panel-open', panelOpened); slotObserver?.disconnect(); element.remove(); },
     };
 }

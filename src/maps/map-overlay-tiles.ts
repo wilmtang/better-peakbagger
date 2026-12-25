@@ -1,8 +1,10 @@
 // Copyright (C) 2026 wilmtang <wilm.tang@outlook.com>
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
+import { singleTileSlope, terrainTileUrl } from './slope-grid.ts';
+import { validateSlopeImage } from './slope-image.ts';
 import { sentinelTileUrl } from './sentinel-core.ts';
-import { overlayTileUrl, tileBounds, publicLandTileSources, mapOverlayCoverage, type OverlayTile } from './map-overlay-providers.ts';
+import { SLOPE_MIN_ZOOM, overlayTileUrl, tileBounds, publicLandTileSources, mapOverlayCoverage, type OverlayTile } from './map-overlay-providers.ts';
 import { drawAlbertaLand } from './canadian-land.ts';
 import { requestDeadline } from '../net/request-deadline.ts';
 import { rateLimitError, cancelResponseBody } from '../net/rate-limit.ts';
@@ -40,6 +42,8 @@ export type OverlayBCTileFetch = (
 export interface OverlayTilesOptions {
     document: Document;
     fetchImpl?: typeof fetch;
+    // Used only by the isolated USGS comparison fixtures, never read from page messages.
+    referenceSlope?: boolean;
     fetchBCTile?: OverlayBCTileFetch;
     includeBC?: boolean;
     onError?: (id: string, error: OverlayTileError) => void;
@@ -116,7 +120,7 @@ export function createOverlayQueue() {
 
 // A renderer lifetime owns bounded tile work. The browser cache may reuse public
 // tiles; decoded images and scene mosaics never survive this owner.
-export function createOverlayTiles({ document: doc, fetchImpl = globalThis.fetch, fetchBCTile, includeBC = true,
+export function createOverlayTiles({ document: doc, referenceSlope = false, fetchImpl = globalThis.fetch, fetchBCTile, includeBC = true,
     onError = () => {}, onActivity = () => {}, retryDelayMs = 350, acquire = createOverlayQueue() }: OverlayTilesOptions): OverlayTiles {
     let scenes: OverlayScene[] = [], generation = 0, disposed = false;
     let landTypes = Schema.mapLandTypes();
@@ -148,13 +152,16 @@ export function createOverlayTiles({ document: doc, fetchImpl = globalThis.fetch
         const signature = JSON.stringify(state); if (signature === batch.signature) return;
         batch.signature = signature; onActivity(id, state);
     };
-    const abortFlights = (id?: string) => { for (const flight of flights) if (!id || flight.id === id) flight.controller.abort(); };
+    const abortFlights = (id?: string, except?: AbortSignal) => {
+        for (const flight of flights) if ((!id || flight.id === id) && flight.controller.signal !== except) flight.controller.abort();
+    };
     const cancel = (id?: string) => {
         for (const key of [...activity.keys()]) if (!id || key === id) {
             activity.delete(key); if (!disposed) onActivity(key, { pending: false, error: false, complete: false });
         }
         abortFlights(id);
     };
+    const localSlope = (id: string) => id === 'slope' && !referenceSlope;
     const bitmap = async (url: string, signal: AbortSignal, bcCoordinates: OverlayTile | undefined, selected: string[], id: string): Promise<ImageBitmap> => {
         const deadline = requestDeadline.createRequestDeadline();
         const abort = () => deadline.abort(); signal.addEventListener('abort', abort, { once: true });
@@ -164,26 +171,48 @@ export function createOverlayTiles({ document: doc, fetchImpl = globalThis.fetch
             response = await deadline.run(bcCoordinates && fetchBCTile
                 ? fetchBCTile(bcCoordinates, { signal: deadline.signal ?? signal, landTypes: selected })
                 : fetchImpl(url, { signal: deadline.signal, credentials: 'omit', redirect: 'error', referrerPolicy: 'no-referrer', ...(id === 'snow' ? { cache: 'no-cache' } : {}) }));
-            if (response.status === 429) throw rateLimitError('Map service', response);
+            if (response.status === 429) {
+                const error = rateLimitError('Map service', response);
+                // Block at header receipt. A sibling may release a permit
+                // before retryTransient propagates this error to draw().
+                // Even a pruned tile can extend the provider's deadline.
+                if (id === 'slope' && !disposed) {
+                    const previous = blocked.get(id)?.retryAt || 0;
+                    const limit = retainLimit(id, error);
+                    abortFlights(id, signal);
+                    if (limit.retryAt! > previous) onError(id, limit);
+                    throw limit;
+                }
+                throw error;
+            }
             if (!response.ok || !response.headers.get('content-type')?.startsWith('image/')) throw Object.assign(new Error('Map tiles unavailable.'),
                 { status: response.status, transient: temporaryHttpStatus(response.status) });
-            if (Number(response.headers.get('content-length')) > 4 * 1024 * 1024) throw new Error('Map tile too large.');
+            const terrain = localSlope(id);
+            if (terrain && response.headers.get('content-type')?.split(';')[0] !== 'image/png') throw new Error('Expected terrain PNG.');
+            const limit = (terrain ? 1 : 4) * 1024 * 1024;
+            if (Number(response.headers.get('content-length')) > limit) throw new Error('Map tile too large.');
             const reader = response.body!.getReader(), chunks: BlobPart[] = []; let bytes = 0;
             try {
                 while (true) {
                     const part = await deadline.run(reader.read());
                     if (part.done) break;
                     bytes += part.value.byteLength;
-                    if (bytes > 4 * 1024 * 1024) throw new Error('Map tile too large.');
+                    if (bytes > limit) throw new Error('Map tile too large.');
                     chunks.push(part.value);
                 }
             } finally { void reader.cancel().catch(() => {}); reader.releaseLock(); }
             if (signal.aborted) throw abortError();
-            const image = await deadline.run(createImageBitmap(new Blob(chunks)).then(decoded => {
+            const blob = new Blob(chunks, {type: terrain ? 'image/png' : ''});
+            if (terrain) {
+                validateSlopeImage(new Uint8Array(await deadline.run(blob.arrayBuffer())), 256);
+                signal.throwIfAborted();
+            }
+            const image = await deadline.run(createImageBitmap(blob, terrain ? { colorSpaceConversion: 'none', premultiplyAlpha: 'none' } : {}).then(decoded => {
                 if (deadline.expired || signal.aborted) { decoded.close(); throw abortError(); }
                 return decoded;
             }));
             if (signal.aborted) { image.close(); throw abortError(); }
+            if (terrain && (image.width !== 256 || image.height !== 256)) { image.close(); throw new Error('Invalid terrain dimensions.'); }
             if (image.width > 1024 || image.height > 1024) { image.close(); throw new Error('Map tile too large.'); }
             return image;
         } finally { cancelResponseBody(response); signal.removeEventListener('abort', abort); deadline.clear(); }
@@ -256,11 +285,11 @@ export function createOverlayTiles({ document: doc, fetchImpl = globalThis.fetch
                 // all of them at full alpha, then let the engine fade this ONE
                 // mosaic. Two overlapping scenes at 50% still mean 50%.
                 const coverage = mapOverlayCoverage([west, south, east, north]) as Record<string, boolean> | null;
-                const supported = coverage?.[id] !== false;
+                const supported = coverage?.[id] !== false && (!localSlope(id) || coordinates.z >= SLOPE_MIN_ZOOM);
                 const sources: TileSource[] = !supported ? [] : id === 'land' ? publicLandTileSources(coordinates, selected).filter(source => includeBC || source.provider !== 'bc')
                     : (id === 'sentinel' ? intersecting.map(scene => sentinelTileUrl(scene.id)
                         .replace('{z}', String(coordinates.z)).replace('{x}', String(coordinates.x)).replace('{y}', String(coordinates.y)))
-                        : [overlayTileUrl(id, coordinates)])
+                        : [localSlope(id) ? terrainTileUrl(coordinates) : overlayTileUrl(id, coordinates)])
                         .map(url => ({ url }));
                 const failures: OverlayTileError[] = []; let completed = 0;
                 for (const source of sources) {
@@ -280,6 +309,12 @@ export function createOverlayTiles({ document: doc, fetchImpl = globalThis.fetch
                             try {
                                 if (disposed || controller.signal.aborted || id === 'sentinel' && revision !== generation) throw abortError();
                                 context.drawImage(image, 0, 0, 256, 256);
+                                if (localSlope(id)) {
+                                    const pixels = context.getImageData(0, 0, 256, 256);
+                                    const field = singleTileSlope(coordinates, pixels.data);
+                                    pixels.data.set(field.colors);
+                                    context.putImageData(pixels, 0, 0);
+                                }
                             } finally { image.close(); }
                         }
                         completed++;
@@ -297,11 +332,13 @@ export function createOverlayTiles({ document: doc, fetchImpl = globalThis.fetch
                 return canvas;
             } catch (error) {
                 let err = error as OverlayTileError;
-                if (!controller.signal.aborted && err?.name !== 'AbortError' && (!batch.outcomes || batch.outcomes.get(key) === outcome)) {
+                if (!controller.signal.aborted && err?.name !== 'AbortError' && batch.outcomes.get(key) === outcome) {
                     outcome.state = 'failed';
                     outcome.failures = err?.tileFailures || [err];
-                    if (id !== 'land' && err?.code === 'rate-limit') { err = retainLimit(id, err); abortFlights(id); }
-                    onError(id, err);
+                    if (id !== 'slope' || err?.code !== 'rate-limit') {
+                        if (id !== 'land' && err?.code === 'rate-limit') { err = retainLimit(id, err); abortFlights(id); }
+                        onError(id, err);
+                    }
                 }
                 throw err;
             } finally {

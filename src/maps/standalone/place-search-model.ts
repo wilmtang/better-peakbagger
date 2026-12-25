@@ -134,7 +134,7 @@ export function searchBounds(area: PeakBounds): PeakBounds | null {
     return { west: start, south, east: end > 180 ? normalizeLongitude(end) : end, north };
 }
 
-function inBounds(point: PlacePoint, bounds: PeakBounds) {
+export function inBounds(point: PlacePoint, bounds: PeakBounds) {
     const { west, east, south, north } = bounds;
     const longitude = normalizeLongitude(point.lon);
     return point.lat >= south && point.lat <= north && (west > east

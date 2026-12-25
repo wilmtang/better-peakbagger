@@ -10,6 +10,7 @@ import { fromGeojsonVt } from '@maplibre/vt-pbf';
 import type { Locator } from 'playwright';
 import { defineDomSuite, type DomCase, type DomContext } from '../../../scripts/dom-tier.mts';
 import { terrainCache } from '../../../src/terrain/terrain-cache.ts';
+import { slopePng, steepTerrain } from '../../helpers/slope-png.mts';
 import { syntheticDemWebp } from '../../../scripts/terrain-dem-fixture.mts';
 import { fixtureContentType, waitForCondition } from '../../../scripts/browser-verification-fixtures.mts';
 import { LIVE_PEAKS_CANCEL, LIVE_PEAKS_REQUEST, type LivePeakReply } from '../../../src/maps/standalone/peak-map-markers.ts';
@@ -735,6 +736,7 @@ const coldPlaceSearch: DomCase = {
         await field.fill('Glacier Peak');
         const matches = page.getByRole('option', { name: /^Glacier Peak Mountain/ });
         await matches.first().waitFor();
+        await field.and(page.locator('[aria-busy="false"]')).waitFor();
         assert.ok(await matches.count() > 1);
         await field.press('Enter');
         assert.ok(await field.getAttribute('aria-activedescendant'));
@@ -766,7 +768,8 @@ const coldPlaceSearch: DomCase = {
         assert.equal(await page.locator('.place-search-status').textContent(), '', 'unfinished text has no search verdict');
         try {
             await field.dispatchEvent('compositionend');
-            assert.equal(await page.locator('.place-search-status').textContent(), 'Loading bundled summits…');
+            await field.and(page.locator('[aria-busy="true"]')).waitFor();
+            await page.getByText('Searching places…', { exact: true }).waitFor();
         } finally { releaseAliases(); }
         await page.getByRole('option', { name: /^Mount Everest Mountain/ }).waitFor();
         await field.press('ArrowDown');
@@ -779,6 +782,7 @@ const coldPlaceSearch: DomCase = {
         await page.getByRole('option', { name: /^Mount Rainier Mountain/ }).first().waitFor();
         await field.fill('珠穆朗玛峰');
         await page.getByRole('option', { name: /^Mount Everest Mountain/ }).waitFor();
+        await field.and(page.locator('[aria-busy="false"]')).waitFor();
         assert.equal(externalRequests, 0, 'cold bundled search must stay in the package');
         await field.press('Enter');
         const details = page.getByRole('heading', { name: 'Mount Everest', exact: true });
@@ -799,6 +803,92 @@ const coldPlaceSearch: DomCase = {
         assert.equal(await label.isVisible(), true);
     },
 };
+
+const offlineSearch = (narrow: boolean): DomCase => ({
+    name: 'bundled outdoor search recovers offline and keeps the field anchored' + (narrow ? ' at 200% text' : ''),
+    viewport: narrow ? { width: 390, height: 790 } : { width: 1280, height: 800 },
+    stub: { settings: { theme: narrow ? 'dark' : 'light' } },
+    async run(context) {
+        const { page } = context;
+        await prepare(context);
+        let release = () => {};
+        const held = new Promise<void>(resolve => { release = resolve; });
+        let attempts = 0;
+        await page.route('**/map/place-worker.js', async route => {
+            if (++attempts === 1) {
+                await held;
+                await route.fulfill({ status: 404, body: '' });
+            } else await route.fallback();
+        });
+        await context.open('/dist/map/peak-map.html');
+        if (narrow) await page.evaluate(() => { document.documentElement.style.fontSize = '200%'; });
+        const panel = page.locator('[data-place-search-panel]');
+        const trigger = page.getByRole('button', { name: 'Search places or coordinates' });
+        const field = panel.getByRole('combobox');
+        const done = panel.getByRole('button', { name: 'Done with search' });
+        const layout = () => field.evaluate(node => {
+            const box = (el: Element) => {
+                const { x, y, width, height } = el.getBoundingClientRect();
+                return [x, y, width, height];
+            };
+            return [...box(node.parentElement!), ...box(document.querySelector('.place-search-done')!),
+                ...box(document.querySelector('.map-start-card h2')!), scrollY, document.querySelector('.map-workspace')!.scrollTop];
+        });
+        const capture = async (stage: string) => {
+            const dir = process.env.BPB_PLACE_SEARCH_EVIDENCE;
+            if (dir) await page.screenshot({ path: join(dir, [context.engine, narrow ? 'narrow' : 'desktop', 'offline', stage].join('-') + '.png') });
+        };
+        await trigger.press('Enter');
+        await field.fill('46.85, -121.76');
+        await panel.getByRole('option', { name: /Go to coordinates/ }).waitFor();
+        assert.equal(attempts, 0, 'coordinates must not start the worldwide index');
+        const anchor = await layout();
+        try {
+            await field.fill('Emmons Glacier');
+            await panel.getByText('Searching places…', { exact: true }).waitFor();
+            assert.deepEqual(await layout(), anchor);
+            await capture('pending');
+        } finally { release(); }
+        await panel.getByText(/Place data unavailable/).waitFor();
+        assert.equal(await field.evaluate(node => document.activeElement === node), true);
+        assert.deepEqual(await layout(), anchor);
+        await capture('error');
+        await done.press('Enter');
+        await trigger.press('Enter');
+        await panel.getByRole('option', { name: /^Emmons Glacier Glacier/ }).waitFor({ timeout: 20_000 });
+        assert.deepEqual(await layout(), anchor);
+        assert.equal(await field.evaluate(node => document.activeElement === node), true);
+        assert.equal(await panel.getByRole('button', { name: 'Search online' }).count(), 0);
+        if (!narrow) {
+            // A full provisional catalog list must not crowd out the results
+            // of an explicitly submitted one-character worldwide lookup.
+            await field.fill('A');
+            await panel.getByRole('option').nth(11).waitFor();
+            await field.press('Enter');
+            await field.and(page.locator('[aria-busy="false"]')).waitFor();
+            assert.ok(await panel.locator('[role=option][id*="-geo-"]').count(),
+                'Enter froze the twelve provisional summit rows and hid worldwide matches');
+        }
+        await field.fill('lakes');
+        await panel.getByText('Add a region, such as Lakes, WA.', { exact: true }).waitFor();
+        await field.fill('lake: Lake Como');
+        await panel.getByRole('option').first().filter({ hasText: 'Lago di Como' }).waitFor();
+        await panel.getByText('More matches found. Refine the name or region.', { exact: true }).waitFor();
+        await capture('results');
+        assert.deepEqual(await layout(), anchor);
+        await field.fill('Lake Serene, near Index, WA');
+        await panel.getByRole('option', { name: /Lake Serene.*near Index, WA/ }).waitFor();
+        await field.press('ArrowDown');
+        await field.press('Enter');
+        await page.getByRole('heading', { name: 'Lake Serene', exact: true }).waitFor();
+        await page.getByRole('link', { name: 'GeoNames (CC BY 4.0)' }).waitFor();
+        await capture('details');
+        await page.getByRole('button', { name: 'Back to results' }).press('Enter');
+        assert.equal(await field.inputValue(), 'Lake Serene, near Index, WA');
+        assert.match(await field.getAttribute('aria-activedescendant') ?? '', /geo-\d+$/);
+        assert.equal(attempts, 2, 'returning to results should reuse the completed selection');
+    },
+});
 
 const placeSearchEndpoint = 'https://outdoor-search.example.invalid/v1/place-search';
 const onlinePlaceSearch = (size: 'desktop' | 'narrow' | 'enlarged'): DomCase => ({
@@ -1236,7 +1326,7 @@ const visibleSearchOptions: DomCase = {
     },
 };
 
-const outdoorSearchCases = [coldPlaceSearch, visibleSearchOptions, compactSearch, onlinePlaceSearch('desktop'), onlinePlaceSearch('narrow'),
+const outdoorSearchCases = [offlineSearch(false), offlineSearch(true), coldPlaceSearch, visibleSearchOptions, compactSearch, onlinePlaceSearch('desktop'), onlinePlaceSearch('narrow'),
     onlinePlaceSearch('enlarged'), ...placeServiceCases];
 
 const delayedMapSettings = (narrow: boolean): DomCase => ({
@@ -1334,6 +1424,7 @@ export const standaloneGpuSuite = defineDomSuite({
         async run(context) {
             const { page } = context;
             await prepare(context);
+            await page.route('https://s3.amazonaws.com/elevation-tiles-prod/terrarium/**', route => route.fulfill({status:503,body:''}));
             await page.route('https://elevation.nationalmap.gov/**', route => route.fulfill({
                 status: 503, headers: { 'access-control-allow-origin': '*' }, body: '',
             }));
@@ -1343,7 +1434,7 @@ export const standaloneGpuSuite = defineDomSuite({
             await rainier.click();
             const picker = page.getByRole('combobox', { name: 'Base map' });
             assert.deepEqual(await picker.locator('option').allTextContents(),
-                ['Esri Topographic', 'Esri Satellite', 'OpenTopoMap', 'Maptoolkit Hiking (BPB experiment)']);
+                ['Esri Topographic', 'Esri Satellite', 'OpenTopoMap', 'Maptoolkit Hiking']);
             assert.equal(await picker.inputValue(), 'L_AG', 'a retired saved layer opens on Esri Topographic');
             const overlays = page.locator('.bpb-layers-trigger');
             await overlays.click();
@@ -1352,6 +1443,13 @@ export const standaloneGpuSuite = defineDomSuite({
             await page.getByRole('link', { name: 'Add custom layer…' }).waitFor();
             const slope = page.getByRole('checkbox', { name: 'Slope angle', exact: true });
             await slope.check();
+            const accuracy = page.getByRole('button', {name:'Accuracy', exact:true});
+            await accuracy.press('Enter');
+            const info = page.getByRole('dialog', {name:'Slope accuracy'});
+            await info.waitFor();
+            await page.keyboard.press('Escape');
+            await info.waitFor({state:'hidden'});
+            assert.ok(await accuracy.evaluate(node => node === document.activeElement));
             // Escape closes the panel and returns to its trigger rather than
             // acting on the map behind it.
             await slope.press('Escape');
@@ -1383,13 +1481,13 @@ export const standaloneGpuSuite = defineDomSuite({
             const { page } = context;
             await prepare(context);
             let demRequests = 0;
-            const slopeTile = await readFile(new URL('../../../scripts/showcase/terrain-basemap-tile.png', import.meta.url));
-            await page.route('https://elevation.nationalmap.gov/**', route => {
-                const headers = { 'access-control-allow-origin': '*' };
-                return new URL(route.request().url()).pathname.endsWith('/identify')
-                    ? route.fulfill({ headers, json: { value: 0 } })
-                    : route.fulfill({ headers, body: slopeTile, contentType: 'image/png' });
-            });
+            const slopeTile = slopePng(steepTerrain());
+            await page.route('https://s3.amazonaws.com/elevation-tiles-prod/terrarium/**', route => route.fulfill({
+                headers: { 'access-control-allow-origin': '*' }, body: slopeTile, contentType: 'image/png',
+            }));
+            await page.route('https://elevation.nationalmap.gov/**/identify?*', route => route.fulfill({
+                headers: { 'access-control-allow-origin': '*' }, json: { value: 0 },
+            }));
             const tiles = new Map<string, Buffer>();
             await page.route('https://tiles.mapterhorn.com/**', async route => {
                 const tile = /\/(\d+)\/(\d+)\/(\d+)\.webp$/.exec(new URL(route.request().url()).pathname);
@@ -1437,7 +1535,7 @@ export const standaloneGpuSuite = defineDomSuite({
             await page.locator('button[data-peak-id="2296"]').click();
             await page.getByRole('button', { name: 'Overlays' }).click();
             const slope = page.getByRole('checkbox', { name: 'Slope angle', exact: true });
-            const slopeReady = page.waitForResponse('https://elevation.nationalmap.gov/**/exportImage?*');
+            const slopeReady = page.waitForResponse('https://s3.amazonaws.com/elevation-tiles-prod/terrarium/**');
             await slope.check(); await slopeReady;
             const detail = page.getByRole('region', { name: 'Slope angle settings' });
             await detail.waitFor();
@@ -1682,6 +1780,7 @@ export const standaloneGpuSuite = defineDomSuite({
         async run(context) {
             const { page } = context;
             await prepare(context, false, placeSearchEndpoint);
+            await page.route('https://s3.amazonaws.com/elevation-tiles-prod/terrarium/**', route => route.fulfill({status:503,body:''}));
             await page.route('https://elevation.nationalmap.gov/**', route => route.fulfill({
                 status: 503, headers: { 'access-control-allow-origin': '*' }, body: '',
             }));
@@ -1712,7 +1811,7 @@ export const standaloneGpuSuite = defineDomSuite({
             await page.getByRole('button', { name: 'Inspect point' }).last().click();
             const dialog = page.getByRole('dialog', { name: 'Map location' });
             await dialog.waitFor();
-            await dialog.getByText('Slope angle').waitFor();
+            await dialog.getByText('USGS slope').waitFor();
             const box = (await ring.boundingBox())!;
             assert.ok(box.x > 0 && box.x < 900, 'the place is back in view');
         },

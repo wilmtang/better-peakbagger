@@ -6,12 +6,12 @@ import { mkdir, cp, readFile, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import type { Frame } from 'playwright';
 import { fromGeojsonVt } from '@maplibre/vt-pbf';
-import { createBrowserFixtureServer, patchVerificationSettings, waitForCondition as waitForValue, resolveFixtureFile } from './browser-verification-fixtures.mts';
+import { SUMMIT_CLOUD_OFF, createBrowserFixtureServer, patchVerificationSettings, waitForCondition as waitForValue, resolveFixtureFile } from './browser-verification-fixtures.mts';
 import { snowMapDocument } from './verify-snow-map-fixture.mts';
 import { createVerificationRoot, launchVerificationChrome, launchVerificationFirefox, PEAKBAGGER_HOST_RULE } from './verification-launch.mts';
 import { createResourceStack } from './resource-stack.mts';
 import { decodePng } from './browser-verification-png.mts';
-import { MAPTOOLKIT_BASEMAP, RESTORE_MAPTOOLKIT } from '../src/maps/vector-basemap.ts';
+import { ADDED_BASEMAPS_LABEL, MAPTOOLKIT_BASEMAP, RESTORE_MAPTOOLKIT } from '../src/maps/vector-basemap.ts';
 import { makeChromeStub } from '../test/helpers/chrome-stub.mts';
 
 
@@ -293,6 +293,9 @@ try {
         assert.ok(picker.left >= surround.left && picker.right <= surround.right && picker.top >= surround.top && picker.bottom <= surround.bottom,
             `Basemap picker must fit its native surround: ${JSON.stringify(boxes)}`);
         assert.ok(surround.left >= map.left && surround.right <= map.right, `Picker surround must fit the map: ${JSON.stringify(boxes)}`);
+        const groups = await page.locator('#selmap').evaluate(select => [...select.children].filter(child => child.localName === 'optgroup')
+            .map(group => [(group as HTMLOptGroupElement).label, ...[...group.children].map(option => option.textContent)]));
+        assert.deepEqual(groups, [[ADDED_BASEMAPS_LABEL, basemap.name]], 'the menu says who adds this map');
     };
     const verifyPickerLayouts = async () => {
         let cases = 0;
@@ -835,7 +838,7 @@ try {
             else await patchVerificationSettings(options, patch);
         };
         const configure = (enabled: boolean) => patchSettings({ rememberMapLayer: enabled, ...(!enabled && { mapLastLayer: '' }),
-            showWeather: false, showSummitCloud: false, showSnotel: false });
+            showWeather: false, ...SUMMIT_CLOUD_OFF, showSnotel: false });
         const remembered = (expected: boolean) => waitForCondition(async () => {
             const device = firefoxMode ? stub._localStore.bpbDeviceSettings?.settings
                 : await options.evaluate(async () => {
@@ -1280,7 +1283,8 @@ try {
         await open(); await chooseVector(); await ready();
         await page.evaluate(() => (mapsPlaceholder.remove as () => void)());
         await page.waitForFunction(() => !document.querySelector<FixtureElement>('.bpb-vector-slot iframe'));
-        assert.equal(await page.locator('#selmap').evaluate(element => element.style.minWidth), '', 'Map teardown restores the native picker sizing');
+        assert.deepEqual(await page.locator('#selmap').evaluate(element => [element.style.width, element.querySelectorAll('optgroup').length]), ['', 0],
+            'Map teardown restores the native picker sizing and removes the added group');
         // Peakbagger stacks Google over its Leaflet map; Maptoolkit draws in
         // Leaflet, so choosing it must first bring the last Leaflet basemap back.
         await open();
@@ -1313,7 +1317,8 @@ try {
         assert.equal(await page.evaluate(() => (window as unknown as { replacedMap: unknown }).replacedMap !== mapsPlaceholder
             && !!mapsPlaceholder.getContainer().querySelector('.bpb-vector-slot')), true, 'Maptoolkit draws on the replacement Leaflet map');
         assert.equal(await page.locator('#selmap').inputValue(), basemap.code);
-        assert.equal(await page.locator('#selmap option[value="' + basemap.code + '"]').count(), 1, 'one Maptoolkit choice after the map is replaced');
+        assert.deepEqual([await page.locator('#selmap option[value="' + basemap.code + '"]').count(), await page.locator('#selmap optgroup').count()], [1, 1],
+            'one Maptoolkit choice in one group after the map is replaced');
         await chooseNative(); await page.waitForFunction(() => !document.querySelector<FixtureElement>('.bpb-vector-slot'));
         assert.equal(await page.evaluate(() => mapsPlaceholder.hasLayer(nativeTiles)), true, 'leaving Maptoolkit restores the replacement map’s native basemap');
         if (!firefoxMode) {

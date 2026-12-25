@@ -4,7 +4,7 @@
 import { createLeafletWildfires } from './wildfire-leaflet.ts';
 import { createOverlayTiles, type OverlayActivityState, type OverlayScene, type OverlayTileError } from './map-overlay-tiles.ts';
 import { createPageBCTileFetch } from './bc-land-client.ts';
-import { OVERLAY_ATTRIBUTION, OVERLAY_MIN_ZOOM, type OverlayTile } from './map-overlay-providers.ts';
+import { OVERLAY_ATTRIBUTION, OVERLAY_MIN_ZOOM, SLOPE_MIN_ZOOM, type OverlayTile } from './map-overlay-providers.ts';
 import { SNOW_DEPTH_MAX_ZOOM } from './snow-depth.ts';
 import { SENTINEL_ATTRIBUTION } from './sentinel-core.ts';
 import { creditLeafletLayer, type CreditedMap } from './leaflet-credit.ts';
@@ -64,6 +64,7 @@ export interface LeafletOverlaysOptions {
     win: LeafletOverlayWindow;
     map: LeafletOverlayMap;
     onError?: (id: string, error: OverlayTileError) => void;
+    referenceSlope?: boolean;
     onActivity?: (id: string, state: OverlayActivityState) => void;
     bridgeWindow?: Pick<LeafletOverlayWindow, 'document' | 'location' | 'addEventListener' | 'removeEventListener' | 'postMessage'>;
     onWildfireStatus?: (status: Record<string, unknown>) => void;
@@ -88,11 +89,11 @@ interface TileRecord {
     loaded: boolean;
 }
 
-export function createLeafletOverlays({ win, map, onError, onActivity, bridgeWindow = win, onWildfireStatus = () => {} }: LeafletOverlaysOptions): LeafletOverlays {
+export function createLeafletOverlays({ win, map, onError, onActivity, referenceSlope, bridgeWindow = win, onWildfireStatus = () => {} }: LeafletOverlaysOptions): LeafletOverlays {
     const L = win.L, layers = new Map<string, LeafletGridLayer>(), controllers = new Map<HTMLCanvasElement, AbortController>();
     const records = new Map<HTMLCanvasElement, TileRecord>(), states = new Map<string, LeafletOverlayState>();
     const fetchBCTile = createPageBCTileFetch(bridgeWindow as unknown as Parameters<typeof createPageBCTileFetch>[0]);
-    const tiles = createOverlayTiles({ document: win.document, fetchImpl: win.fetch.bind(win), fetchBCTile, onError, onActivity });
+    const tiles = createOverlayTiles({ document: win.document, fetchImpl: win.fetch.bind(win), fetchBCTile, onError, onActivity, referenceSlope });
     const z: Record<string, number> = { sentinel: 250, land: 260, snow: 265, slope: 270 };
     let wildfire: ReturnType<typeof createLeafletWildfires> | null = null;
     let stations: LeafletLayerGroup | null = null, stationPopups: { station: SnotelMapStation; content: HTMLDivElement }[] = [];
@@ -105,6 +106,12 @@ export function createLeafletOverlays({ win, map, onError, onActivity, bridgeWin
             if (records.get(canvas) === record && controllers.get(canvas) === controller && !record.loaded) {
                 // Leaflet's ready callback restarts its tile fade. A canvas
                 // already on screen only needs its pixels replaced, once.
+                // Decide once per canvas. A live :only-child style would
+                // expose Leaflet's unfinished fade as soon as a zoom adds
+                // another level, dimming the pixels already on screen.
+                if (id === 'slope' && canvas.parentElement?.matches('.leaflet-tile-container:only-child')) {
+                    canvas.classList.add('bpb-slope-ready');
+                }
                 record.loaded = true; done(null, canvas);
             }
         }, (error: unknown) => {
@@ -135,7 +142,7 @@ export function createLeafletOverlays({ win, map, onError, onActivity, bridgeWin
                 return canvas;
             },
         });
-        const layer = new Grid({ pane, tileSize: 256, minZoom: OVERLAY_MIN_ZOOM, maxNativeZoom: id === 'sentinel' ? 14 : id === 'snow' ? SNOW_DEPTH_MAX_ZOOM : 15,
+        const layer = new Grid({ pane, tileSize: 256, minZoom: id === 'slope' ? SLOPE_MIN_ZOOM : OVERLAY_MIN_ZOOM, maxNativeZoom: id === 'sentinel' ? 14 : id === 'snow' ? SNOW_DEPTH_MAX_ZOOM : 15,
             maxZoom: 24, keepBuffer: 1, updateWhenIdle: true, bpbOverlay: true });
         // No Leaflet attribution: the native basemap switch removes attributed layers.
         creditLeafletLayer(layer, map, id === 'sentinel' ? SENTINEL_ATTRIBUTION : OVERLAY_ATTRIBUTION[id as keyof typeof OVERLAY_ATTRIBUTION]);
@@ -161,7 +168,7 @@ export function createLeafletOverlays({ win, map, onError, onActivity, bridgeWin
             }
             if (id === 'snotel') return;
             states.set(id, { ...state });
-            if (id === 'snow') tiles.cooldown(id, state.retryAt);
+            if (id === 'snow' || id === 'slope') tiles.cooldown(id, state.retryAt);
             if (id === 'land') {
                 tiles.landCooldowns(state.providerCooldowns);
                 // An explicit filter change must remove deselected pixels,

@@ -7,6 +7,8 @@ import { readFile } from 'node:fs/promises';
 import { evalBundle, trustedInput } from '../helpers/fixture-dom.mts';
 import { loadPage, PAGE_FIXTURES, waitFor, type LoadedPage } from '../helpers/fixture-page.mts';
 import type { StubMessage } from '../helpers/page-types.mts';
+import { postbackListHtml } from '../helpers/postback-list.mts';
+import { ALL_YEARS_WAIT_MS } from '../../src/peakbagger/ascent-list-scope.ts';
 import { profileBackupCore as Core } from '../../src/profile/profile-backup-core.ts';
 
 const PAGE_URL = 'https://www.peakbagger.com/climber/ClimbListC.aspx?cid=900001&j=-1&y=9999';
@@ -31,6 +33,14 @@ const makeFullList = (doc: Document) => {
 const fullDocument = new DOMParser().parseFromString(yearHtml, 'text/html');
 makeFullList(fullDocument);
 const listHtml = fullDocument.documentElement.outerHTML;
+
+// What Peakbagger serves for an ascent that is not there: its signed-in frame.
+const accountBar = /<div style="color:navy">&nbsp;Logged in:.*?<\/div>/s.exec(yearHtml)![0];
+const gonePage = (aid: number | string) => '<!doctype html><html><head><title></title></head><body>'
+    + `<form id="Form1" method="post" action="./ascent.aspx?aid=${aid}">${accountBar}<table><tr><td>Copyright 1987-2026</td></tr></table></form></body></html>`;
+const isAscentRead = (url: RequestInfo | URL) => /\/climber\/ascent\.aspx$/i.test(new URL(String(url)).pathname);
+const answer = (url: RequestInfo | URL, list: string) =>
+    isAscentRead(url) ? gonePage(new URL(String(url)).searchParams.get('aid')!) : list;
 
 const prepareRuntime = (dom: LoadedPage, handler: (message: StubMessage) => unknown) => {
     if (dom.window.location.href === PAGE_URL) makeFullList(dom.window.document as unknown as Document);
@@ -292,13 +302,13 @@ test('a same-tab deletion intent is confirmed against the complete owner list be
                 return null;
             });
             page.window.fetch = (async (url: RequestInfo | URL) => {
-                requestedUrl = String(url);
+                if (!isAscentRead(url)) requestedUrl = String(url);
                 return {
                     ok: true,
                     status: 200,
-                    url: requestedUrl,
+                    url: String(url),
                     headers: { get: () => null },
-                    text: async () => listHtml,
+                    text: async () => answer(url, listHtml),
                 };
             }) as unknown as typeof fetch;
         },
@@ -322,23 +332,183 @@ test('a same-tab deletion intent is confirmed against the complete owner list be
     );
 });
 
+// The live page ignores `y=`: it serves one year until its form asks for more.
+const postbackYear = postbackListHtml(yearHtml);
+const postbackAll = postbackListHtml(yearHtml, { year: '9999' });
+const yearHeading = '<h2>List is for the year 2025 only - Click "All" below to see all ascents.</h2>';
+const loadPostback = async (shown: string, reply: string, {
+    url = 'https://www.peakbagger.com/climber/climblistc.aspx?cid=900001', aids = [3273892], ascent = gonePage(3273892),
+    bundles = ['content/profile-backup.js'], prepare = undefined as ((page: LoadedPage) => void) | undefined,
+} = {}) => {
+    const sent: StubMessage[] = [], reads: { url: string; init: RequestInit }[] = [];
+    const dom = await loadPage('climber-ascents.html', { fixtures: PAGE_FIXTURES, url, bundles, prepare: page => {
+        page.window.document.body.innerHTML = new DOMParser().parseFromString(shown, 'text/html').body.innerHTML;
+        prepareRuntime(page, message => {
+            sent.push(message);
+            if (message.type === 'GITHUB_BACKUP_STATUS') return { enabled: true, connected: true, scope: 'original-connection', repo: { fullName: 'me/backup' } };
+            if (message.type === 'GITHUB_ASCENT_DELETE_PENDING') return { ok: true, aids };
+            if (message.type === 'GITHUB_ASCENT_DELETE_CONFIRM') return { ok: true, confirmed: true, result: { noOp: true } };
+            if (message.type === 'GITHUB_BACKUP_PROFILE_STATUS') {
+                return { ok: true, folders: [9100001, 9200001].flatMap(first =>
+                    Array.from({ length: 80 }, (_, index) => `2020-01-01-peak-a${first + index}`)) };
+            }
+            return null;
+        });
+        page.window.fetch = (async (target: RequestInfo | URL, init: RequestInit) => {
+            reads.push({ url: String(target), init });
+            return { status: 200, ok: true, url: String(target), headers: new Headers(),
+                text: async () => isAscentRead(target) ? ascent : reply };
+        }) as unknown as typeof fetch;
+        prepare?.(page);
+    } });
+    return { dom, reads, panel: () => dom.window.document.getElementById('bpb-profile-backup')?.textContent || '',
+        confirmed: () => sent.filter(message => message.type === 'GITHUB_ASCENT_DELETE_CONFIRM'), sent };
+};
+const assertAllYearsPost = (read: { url: string; init: RequestInit }) => {
+    assert.equal(read.init.method, 'POST');
+    assert.equal(read.init.redirect, 'error');
+    const body = new URLSearchParams(String(read.init.body));
+    assert.equal(body.get('__EVENTTARGET'), 'YearBtn');
+    assert.equal(body.get('HideYear'), '9999');
+    assert.equal(body.get('HideSort'), 'AscentDate');
+    assert.equal(body.get('__VIEWSTATE'), 'synthetic-viewstate');
+    assert.equal(body.get('__EVENTVALIDATION'), 'synthetic-validation');
+};
+
+test('a postback year page asks its form for every year before cleanup or backup', async t => {
+    for (const [scenario, shown] of [['one year', postbackYear],
+        ['a short list under a one-year heading', postbackAll.replace('</h1>', `</h1>${yearHeading}`)]] as const) {
+        const cleanup = await loadPostback(shown, postbackAll);
+        t.after(() => cleanup.dom.window.close());
+        await waitFor(cleanup.dom, () => /GitHub backup was already clear/.test(cleanup.panel()));
+        assertAllYearsPost(cleanup.reads[0]!);
+        assert.deepEqual(cleanup.reads.slice(1).map(read => read.url), ['https://www.peakbagger.com/climber/ascent.aspx?aid=3273892']);
+        const ids = cleanup.confirmed()[0]!.allAscentIds as number[];
+        assert.equal(ids.length, 45, scenario);
+        assert.ok(ids.includes(9200007), 'the ascents of other years are reported');
+    }
+    const backup = await loadPostback(postbackYear, postbackAll, { aids: [] });
+    t.after(() => backup.dom.window.close());
+    await waitFor(backup.dom, () => backup.dom.window.document.querySelector('.bpb-profile-primary'));
+    await trustedInput(backup.dom.window.document.querySelector('.bpb-profile-primary'), { type: 'click' });
+    await waitFor(backup.dom, () => /backup complete/.test(backup.panel()));
+    assert.match(backup.panel(), /skipped 45/);
+    assertAllYearsPost(backup.reads[0]!);
+});
+
+test('an open all-years page serves a backup, but never proves a deletion', async t => {
+    // This page predates the ascent now being deleted.
+    const cleanup = await loadPostback(postbackAll, postbackYear);
+    t.after(() => cleanup.dom.window.close());
+    await waitFor(cleanup.dom, () => /GitHub cleanup needs attention/.test(cleanup.panel()));
+    assertAllYearsPost(cleanup.reads[0]!);
+    assert.equal(cleanup.confirmed().length, 0);
+
+    const backup = await loadPostback(postbackAll, 'unused', { aids: [] });
+    t.after(() => backup.dom.window.close());
+    await waitFor(backup.dom, () => backup.dom.window.document.querySelector('.bpb-profile-primary'));
+    await trustedInput(backup.dom.window.document.querySelector('.bpb-profile-primary'), { type: 'click' });
+    await waitFor(backup.dom, () => /backup complete/.test(backup.panel()));
+    assert.equal(backup.reads.length, 0);
+});
+
+test('cleanup refuses a postback reply that does not prove every year', async t => {
+    const echoed = postbackYear.replace('id="HideYear" value="2025"', 'id="HideYear" value="9999"');
+    const noHeading = (html: string) => html.replace(/<h2>List is for the year[^<]*<\/h2>/, '');
+    const noYearTitle = (html: string) => html.replace(' - 2025</h1>', '</h1>');
+    for (const [scenario, reply] of [
+        ['the year field alone', postbackAll.replace('id="HideYear" value="9999"', 'id="HideYear" value="2025"')],
+        ['one year without its headings', noYearTitle(noHeading(postbackYear))],
+        ['the one-year heading alone', postbackAll.replace('</h1>', `</h1>${yearHeading}`)],
+        ['the one-year title alone', postbackAll.replace('</h1>', ' - 2025</h1>')],
+        ['one year of rows alone', noYearTitle(noHeading(echoed))],
+        ['one missing year', postbackAll.replace('<b>2016</b>', '<b>2020</b>')],
+        ['no rows at all', postbackAll.replace(/(<th>.*?<\/tr>).*?(<\/table>)/s, '$1$2')],
+        ['year field missing', postbackAll.replace('id="HideYear"', 'id="Other"')],
+        ['another climber\'s form', postbackAll.replace('climblistc.aspx?cid=900001"', 'climblistc.aspx?cid=900002"')],
+        ['truncated list', postbackAll.split('Sample Peak 2')[0]!],
+    ] as const) {
+        assert.ok(reply !== postbackAll && reply !== postbackYear, scenario);
+        const page = await loadPostback(postbackYear, reply);
+        t.after(() => page.dom.window.close());
+        await waitFor(page.dom, () => page.confirmed().length || /GitHub cleanup needs attention/.test(page.panel()));
+        assert.equal(page.confirmed().length, 0, scenario);
+        assert.equal(page.reads.length, 1, `${scenario}: the list itself must be refused`);
+    }
+});
+
+test('cleanup needs Peakbagger to serve the missing ascent as gone', async t => {
+    const gone = gonePage(3273892);
+    for (const [scenario, ascent] of [
+        ['the ascent is still there', gone.replace('<title></title>', '<title>Ascent of Sample Peak</title>')
+            .replace('<table>', '<h1>Ascent of Sample Peak on 2025-01-01</h1><a href="/peak.aspx?pid=1">Sample Peak</a><table>')],
+        ['an error page', gone.replace('<title></title>', '<title>Error</title>')],
+        ['a heading only', gone.replace('<table>', '<h2>Try again later</h2><table>')],
+        ['a peak link only', gone.replace('<table>', '<a href="/peak.aspx?pid=1">Sample Peak</a><table>')],
+        ['another ascent', gonePage(3273893)],
+        ['another climber', gone.replaceAll('cid=900001', 'cid=900002')],
+        ['signed out', gone.replace(accountBar, '')],
+        ['a truncated page', gone.split('Copyright')[0]!],
+    ] as const) {
+        assert.notEqual(ascent, gone, scenario);
+        const page = await loadPostback(postbackYear, postbackAll, { ascent });
+        t.after(() => page.dom.window.close());
+        await waitFor(page.dom, () => page.confirmed().length || /GitHub cleanup needs attention/.test(page.panel()));
+        assert.equal(page.confirmed().length, 0, scenario);
+        assert.match(page.panel(), /did not confirm that this ascent is gone/, scenario);
+    }
+});
+
+test('an all-years landing leaves pending cleanup to the page that replaces it, unless none comes', async t => {
+    // Either script can run first, and the filter's click changes HideYear.
+    for (const bundles of [['content/profile-backup.js'], ['content/ascent-filter.js', 'content/profile-backup.js']]) {
+        const waits: (() => void)[] = [];
+        const page = await loadPostback(postbackYear, postbackAll, { url: PAGE_URL, bundles, prepare: loaded => {
+            const doc = loaded.window.document;
+            doc.querySelector('#YearBtnAll')!.addEventListener('click', () => {
+                doc.querySelector<HTMLInputElement>('#HideYear')!.value = '9999';
+            });
+            const native = loaded.window.setTimeout.bind(loaded.window);
+            loaded.window.setTimeout = ((callback: () => void, delay = 0, ...args: unknown[]) => {
+                if (delay !== ALL_YEARS_WAIT_MS) return native(callback, delay, ...args);
+                waits.push(callback);
+                return 0;
+            }) as typeof setTimeout;
+        } });
+        t.after(() => page.dom.window.close());
+        const github = () => page.sent.filter(message => String(message.type).startsWith('GITHUB_'));
+        await waitFor(page.dom, () => waits.length === bundles.length);
+        await new Promise(resolve => setTimeout(resolve, 20));
+        assert.deepEqual(github(), []);
+        assert.equal(page.reads.length, 0);
+        waits.forEach(resume => resume());
+        await waitFor(page.dom, () => page.confirmed().length);
+        if (bundles.length > 1) await waitFor(page.dom, () => page.dom.window.document.getElementById('pbaf-bar'));
+    }
+});
+
 test('a deletion intent keeps GitHub unchanged when Peakbagger still lists the ascent', async () => {
     let confirmation: (StubMessage & { allAscentIds: number[] }) | null = null;
     const dom = await loadPage('climber-ascents.html', {
         fixtures: PAGE_FIXTURES,
         url: PAGE_URL,
         bundles: ['content/ascent-filter.js'],
-        prepare: page => prepareRuntime(page, message => {
-            if (message.type === 'GITHUB_BACKUP_STATUS') {
-                return { enabled: true, connected: true, scope: 'original-connection', repo: { fullName: 'me/backup' } };
-            }
-            if (message.type === 'GITHUB_ASCENT_DELETE_PENDING') return { ok: true, aids: [9100001] };
-            if (message.type === 'GITHUB_ASCENT_DELETE_CONFIRM') {
-                confirmation = message as typeof confirmation;
-                return { ok: true, confirmed: false, reason: 'still-present' };
-            }
-            return null;
-        }),
+        prepare: page => {
+            prepareRuntime(page, message => {
+                if (message.type === 'GITHUB_BACKUP_STATUS') {
+                    return { enabled: true, connected: true, scope: 'original-connection', repo: { fullName: 'me/backup' } };
+                }
+                if (message.type === 'GITHUB_ASCENT_DELETE_PENDING') return { ok: true, aids: [9100001] };
+                if (message.type === 'GITHUB_ASCENT_DELETE_CONFIRM') {
+                    confirmation = message as typeof confirmation;
+                    return { ok: true, confirmed: false, reason: 'still-present' };
+                }
+                return null;
+            });
+            page.window.fetch = (async (url: RequestInfo | URL) => ({
+                status: 200, ok: true, url: String(url), headers: new Headers(), text: async () => listHtml,
+            })) as unknown as typeof fetch;
+        },
     });
 
     await waitFor(dom, () => dom.window.document.querySelector('table.gray .pbaf-date-sort'));
@@ -357,9 +527,14 @@ test('deleting the final ascent can still mount cleanup on an empty owner list',
         url: PAGE_URL,
         bundles: ['content/profile-backup.js'],
         prepare: page => {
-            for (const row of page.window.document.querySelectorAll('table.gray tr')) {
+            const empty = new DOMParser().parseFromString(listHtml, 'text/html');
+            for (const row of empty.querySelectorAll('table.gray tr')) {
                 if (row.querySelector('a[href*="/ascent.aspx?aid="]')) row.remove();
             }
+            page.window.fetch = (async (url: RequestInfo | URL) => ({
+                status: 200, ok: true, url: String(url), headers: new Headers(),
+                text: async () => answer(url, empty.documentElement.outerHTML),
+            })) as unknown as typeof fetch;
             prepareRuntime(page, message => {
                 if (message.type === 'GITHUB_BACKUP_STATUS') {
                     return { enabled: true, connected: true, scope: 'original-connection', repo: { fullName: 'me/backup' } };

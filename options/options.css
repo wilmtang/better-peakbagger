@@ -97,17 +97,34 @@ label.label { cursor: pointer; }
 .title-line { display: flex; flex-wrap: wrap; align-items: center; gap: 7px; }
 .title { font-weight: 600; }
 .desc { color: var(--sub); font-size: 12.5px; max-width: 42ch; }
-.experimental-badge {
-    padding: 1px 6px;
-    color: var(--experimental-text);
-    background: var(--experimental-bg);
-    border: 1px solid var(--experimental-border);
-    border-radius: 999px;
-    font-size: 9.5px;
-    font-weight: 700;
-    letter-spacing: .045em;
-    line-height: 1.45;
-    text-transform: uppercase;
+.experimental-heading { display: flex; align-items: center; gap: 4px; margin-bottom: 10px; }
+.experimental-heading .subsection-title { margin: 0 0 0 2px; }
+.experimental-development-note { margin: 0; color: var(--sub); font-size: 12.5px; }
+/* Centered by the browser where CSS anchor positioning is missing. */
+.experimental-info {
+    box-sizing: border-box;
+    width: min(340px, calc(100vw - 32px));
+    padding: 14px 16px;
+    color: var(--text);
+    background: var(--card);
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    box-shadow: 0 8px 28px rgb(0 0 0 / .22);
+    font-size: 13px;
+    line-height: 1.5;
+}
+.experimental-info p { margin: 0; }
+.experimental-info p + p { margin-top: 8px; }
+.experimental-info-title { font-weight: 650; }
+@supports (anchor-name: --a) and (position-area: bottom span-right) {
+    #experimental-info-button { anchor-name: --experimental-info; }
+    .experimental-info {
+        position-anchor: --experimental-info;
+        position-area: bottom span-right;
+        position-try-fallbacks: flip-block, flip-inline, flip-block flip-inline;
+        inset: auto;
+        margin: 6px 0;
+    }
 }
 
 .control { flex: 0 0 auto; min-width: 0; max-width: 100%; }

@@ -13,6 +13,7 @@
 // file adds only chrome.storage access on top of it.
 
 import { settingsSchema as Schema } from './settings-schema.ts';
+import { cleanExperimentalChoices, legacyExperimentalChoices } from './experimental-features.ts';
 import { themeResolve as ThemeResolve, type ResolvedTheme } from '../theme/theme-resolve.ts';
 import { storageValue as StorageValue } from '../storage/storage-value.ts';
 
@@ -159,6 +160,10 @@ export const createSettingsStore = ({
                 && (connected || !Schema.TRANSFER_KEYS.includes(key));
             merged[key] = device ? device[key] : legacy ? raw[key] ?? defaultsRecord[key] : defaultsRecord[key];
         }
+        // Neither key is ever trusted from sync. An installation from before the
+        // experimental list still honors its old synced Summit Cloud Cover opt-out.
+        merged.developmentInstall = device?.developmentInstall;
+        merged.experimentalFeatures = device?.experimentalFeatures ?? legacyExperimentalChoices(raw);
         for (const key of Schema.PERSONAL_KEYS) {
             if (!Object.hasOwn(raw, key) && local?.[key] !== undefined) merged[key] = local[key];
         }
@@ -186,7 +191,11 @@ export const createSettingsStore = ({
     ): Promise<SettingsData> => {
         if (!area || !localArea) throw unavailable();
         const nextRecord = next as Record<string, unknown>;
-        const device = { schemaVersion: 1, settings: Object.fromEntries(Schema.DEVICE_KEYS.map(key => [key, nextRecord[key]])) };
+        // Until this account's synced settings have been seen, an empty choice is
+        // not recorded: an old opt-out in them can still arrive.
+        const undecided = mode !== 'full' && !Object.keys(snapshot.raw).length && !Object.keys(next.experimentalFeatures).length;
+        const device = { schemaVersion: 1, settings: Object.fromEntries(Schema.DEVICE_KEYS
+            .filter(key => key !== 'experimentalFeatures' || !undecided).map(key => [key, nextRecord[key]])) };
         // Installation must not publish a new default-filled sync item before
         // the browser has downloaded this account's existing preferences.
         const synced = mode === 'device' ? snapshot.raw : Object.fromEntries(Object.entries(nextRecord).filter(([key, value]) => !Schema.DEVICE_KEYS.includes(key)
@@ -237,7 +246,8 @@ export const createSettingsStore = ({
     const forgetSyncedMapChoice = () => {
         const disabledAt = Date.now();
         const operation = mutationQueue.then(async () => {
-            const snapshot = await readSnapshot({});
+            // Sync is optional here: it only carries a pre-upgrade experimental opt-out.
+            const snapshot = await readSnapshot().catch(() => readSnapshot({}));
             const device = installedDeviceSettings(snapshot.installed);
             if (device?.rememberedAscentMaptoolkit || device?.peakMapLayerFallback) {
                 await write({ ...snapshot.current, rememberedAscentMaptoolkit: false, peakMapLayerFallback: '' }, snapshot, 'device');
@@ -293,6 +303,10 @@ export const createSettingsStore = ({
                 } else if (updates.rememberedAscentMaptoolkit === true) {
                     updates.peakMapLayerFallback = '';
                 }
+            }
+            // One switch sends one feature. A second quick switch must not restore the first.
+            if ('experimentalFeatures' in updates) {
+                updates.experimentalFeatures = { ...current.experimentalFeatures, ...cleanExperimentalChoices(updates.experimentalFeatures) };
             }
             const next = clean({ ...currentRecord, ...updates });
             // Local edits can race the initial download just like installation.
@@ -377,7 +391,7 @@ export const createSettingsStore = ({
 
     return {
         STORAGE_KEY, DEVICE_STORAGE_KEY,
-        migrate: () => applyPatch({}, { migration: true }),
+        migrate: (installation: { developmentInstall?: boolean } = {}) => applyPatch(installation, { migration: true }),
         DEFAULTS,
         clean,
         get,

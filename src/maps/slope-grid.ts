@@ -18,6 +18,13 @@ export const stride = 258;
 const wrap = (x: number, n: number) => (x % n + n) % n;
 const latitude = (y: number) => Math.atan(Math.sinh(Math.PI * (1 - 2 * y))) * 180 / Math.PI;
 
+export function terrainTileUrl(tile: OverlayTile) {
+    tileBounds(tile);
+    const {z, x, y} = tile;
+    if (!Number.isSafeInteger(x) || z < 8 || z > 15) throw new RangeError('Invalid slope tile');
+    return `https://s3.amazonaws.com/elevation-tiles-prod/terrarium/${z}/${wrap(x, 2 ** z)}/${y}.png`;
+}
+
 export function slopePatches(source: SlopeSource, tile: OverlayTile): Patch[] {
     const { x, y, z } = tile;
     if (!Number.isSafeInteger(x) || z < 8 || z > 15) throw new RangeError('Invalid slope tile');
@@ -37,7 +44,7 @@ export function slopePatches(source: SlopeSource, tile: OverlayTile): Patch[] {
             if (!covered(column, j, 2 ** level)) continue;
             const path = `${level}/${column}/${j}`;
             patches.push({ size, left: i * size - originX, top: j * size - originY,
-                url: size === 256 ? `https://s3.amazonaws.com/elevation-tiles-prod/terrarium/${path}.png` : `https://tiles.mapterhorn.com/${path}.webp` });
+                url: size === 256 ? terrainTileUrl({z, x:column, y:j}) : `https://tiles.mapterhorn.com/${path}.webp` });
         }
     }
     // Fetch the interior first, then edges, then diagonal corners.
@@ -73,6 +80,24 @@ export function slopeField() {
     return { angles: new Float32Array(256 * 256).fill(NaN), colors: new Uint8ClampedArray(256 * 256 * 4) };
 }
 export type SlopeField = ReturnType<typeof slopeField>;
+
+// A single Terrarium request supplies every output cell. Repeat the outer
+// samples for the Horn stencil. This biases the outermost row/column and
+// must also be included when measuring differences against a reference DEM.
+export function singleTileSlope(tile: OverlayTile, pixels: Uint8ClampedArray): SlopeField {
+    const heights = borderedHeights();
+    copyPatch(heights, {size:256, left:1, top:1, url:terrainTileUrl(tile)}, pixels);
+    for (let row = 1; row <= 256; row++) {
+        const i = row * stride;
+        heights[i] = heights[i + 1];
+        heights[i + 257] = heights[i + 256];
+    }
+    heights.copyWithin(0, stride, 2 * stride);
+    heights.copyWithin(257 * stride, 256 * stride, 257 * stride);
+    const field = slopeField();
+    shadeRows(tile, heights, field);
+    return field;
+}
 
 // The distance represented by a Mercator pixel varies even within a tile.
 // Process independent rows so the same kernel can yield or run in a worker.

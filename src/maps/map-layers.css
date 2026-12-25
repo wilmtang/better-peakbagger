@@ -1,5 +1,12 @@
 /* Copyright (C) 2026 wilmtang <wilm.tang@outlook.com>
  * SPDX-License-Identifier: AGPL-3.0-or-later */
+/* Leaflet fades each new tile from zero for 200 ms after it loads.
+   Show finished slope tiles at the grid's selected opacity. Leave
+   transitions between retained zoom levels under Leaflet's control. */
+.leaflet-bpb-overlay-slope-pane canvas.bpb-slope-ready.leaflet-tile-loaded {
+    opacity: 1 !important;
+}
+
 .bpb-map-layers {
     /* Match the shared BPB panel palette without applying its page-wide rules
        to Peakbagger or the map. The theme contrast test pins this relationship. */
@@ -250,3 +257,33 @@ html:is([data-bpb-theme="dark"], [data-theme="dark"]) #bpb-peak-weather-menu:foc
 #bpb-peak-weather-menu .bpb-map-location-layer { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.35fr); gap: 8px; align-items: baseline; padding: 3px 0; font-size: 12px; }
 #bpb-peak-weather-menu .bpb-map-location-layer dt { color: var(--bpb-location-muted); overflow-wrap: anywhere; }
 #bpb-peak-weather-menu .bpb-map-location-layer dd { margin: 0; text-align: right; font-weight: 500; overflow-wrap: anywhere; }
+
+.bpb-layers-detail[data-overlay='slope'] .bpb-layers-detail-title {
+    display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 4px;
+}
+.bpb-map-layers button.bpb-slope-accuracy {
+    min-height: 30px; padding: 3px 8px; cursor: pointer; border-radius: 7px;
+    color: var(--bpb-layer-accent); background: var(--bpb-layer-input-bg); border: 1px solid var(--bpb-layer-border);
+}
+.bpb-map-layers button.bpb-slope-accuracy:hover { border-color: currentColor; }
+.bpb-map-layers dialog.bpb-slope-info {
+    box-sizing: border-box; margin: auto; padding: min(1.25em, 5vw); width: min(28rem, calc(100% - 24px));
+    max-height: calc(100dvh - 32px); overflow: auto; overscroll-behavior: contain;
+    background: var(--bpb-layer-paper); color: var(--bpb-layer-ink);
+    border: 1px solid var(--bpb-layer-border); border-radius: 16px; box-shadow: 0 12px 42px #0003;
+    text-align: left; font: inherit; font-size: max(14px, 1em); font-weight: 400; line-height: 1.45; overflow-wrap: anywhere;
+}
+.bpb-slope-info::backdrop { background: rgb(10 20 14 / 42%); }
+.bpb-map-layers .bpb-slope-info header { display: flex; flex-wrap: wrap; align-items: center; gap: .5em; background: none; }
+.bpb-map-layers .bpb-slope-info strong { font-size: 1.22em; }
+.bpb-map-layers .bpb-slope-info p { margin: .8em 0; color: inherit; font: inherit; }
+.bpb-slope-info > div { border-block: 1px solid var(--bpb-layer-border); padding: .6em 0; }
+.bpb-slope-info > div + div { border-top: 0; }
+.bpb-map-layers .bpb-slope-info div p { margin: .15em 0 0; color: var(--bpb-layer-muted); font-variant-numeric: tabular-nums; }
+.bpb-map-layers .bpb-slope-info button {
+    display: block; margin-inline-start: auto; min-height: 36px; padding: .4em 1.25em; cursor: pointer;
+    border: 0; border-radius: 8px; color: var(--bpb-layer-paper); background: var(--bpb-layer-accent); font-weight: 600;
+}
+@media (pointer: coarse) {
+    .bpb-map-layers button.bpb-slope-accuracy, .bpb-map-layers .bpb-slope-info button { min-height: 44px; }
+}

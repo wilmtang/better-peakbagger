@@ -14,7 +14,7 @@ import { BC_LAND_PERMISSION } from '../canadian-land.ts';
 import { createCustomOverlayControl } from '../custom-overlay-control.ts';
 import { mergeLandCooldowns, readLandCooldowns, readLayerStatus } from '../map-layer-protocol.ts';
 import { registerLayerInspection, notifyLayerInspection, type LayerStatus } from '../map-layer-inspection.ts';
-import { overlayBounds, mapOverlayCoverage, OVERLAY_MIN_ZOOM, publicLandInfo, SLOPE_BANDS, viewportStations } from '../map-overlay-providers.ts';
+import { overlayBounds, mapOverlayCoverage, OVERLAY_MIN_ZOOM, publicLandInfo, SLOPE_BANDS, SLOPE_LEGEND, viewportStations } from '../map-overlay-providers.ts';
 import { sentinelTarget } from '../sentinel-core.ts';
 import { createSnowDepthMetadata, SNOW_DEPTH_LEGEND } from '../snow-depth.ts';
 import { WILDFIRE_LEGEND } from '../wildfire-core.ts';
@@ -54,7 +54,7 @@ export function createPeakMapOverlays({ renderer, customHost, client, hasSubject
     let statuses: Record<string, OverlayStatus> = {
         sentinel: { legend: 'Copernicus Sentinel-2 · Microsoft Planetary Computer. Scene clouds can obscure coverage.' },
         snow: { legend: SNOW_DEPTH_LEGEND },
-        slope: { legend: 'USGS 3DEP · Below 20° and no data are clear. Ground slope; resolution varies. Not an avalanche forecast.',
+        slope: { legend: SLOPE_LEGEND,
             legendEntries: SLOPE_BANDS.map(band => ({ label: band.to === 91 ? '≥45°' : band.from + '–' + band.to + '°', color: 'rgb(' + band.color.join(',') + ')' })) },
         // Partial coverage can have a provider deadline without an aggregate one.
         land: { providerCooldowns: readLandCooldowns(previous?.statuses.land?.providerCooldowns) },

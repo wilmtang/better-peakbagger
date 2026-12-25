@@ -6,7 +6,7 @@ import { readBoundedResponseText } from '../net/bounded-text.ts';
 import { cancelResponseBody, rateLimitError } from '../net/rate-limit.ts';
 import { SNOW_DEPTH_SERVICE, SNOW_DEPTH_BOUNDS } from './snow-depth.ts';
 import { landCoverage, AB_LAND_SERVICE } from './canadian-land.ts';
-import { slopePointCovered, US_LAND_SERVICE } from './map-overlay-providers.ts';
+import { SLOPE_MIN_ZOOM, slopePointCovered, US_LAND_SERVICE } from './map-overlay-providers.ts';
 
 // A point query refused by a known cooldown or rate limit. Readers check the
 // type, not the message text.
@@ -88,7 +88,8 @@ abstract class QueryLayer implements InspectableMapLayer {
         const status = context.statuses[this.id], cooldowns = status?.providerCooldowns;
         // A partial land layer can have no aggregate retry time. Conversely,
         // a busy viewport can summarize only one of the two query services.
-        const tileRetry = provider && cooldowns && Object.keys(cooldowns).length ? cooldowns[provider] : status?.retryAt;
+        // Terrain Tiles and the independent USGS identify request have separate quotas.
+        const tileRetry = this.id === 'slope' ? 0 : provider && cooldowns && Object.keys(cooldowns).length ? cooldowns[provider] : status?.retryAt;
         const key = provider ?? this.id;
         if (Math.max(this.retryAt.get(key) ?? 0, tileRetry ?? 0) > Date.now()) throw new ServiceBusyError();
         if (!this.applicable(context, point)) throw new Error('Layer is not applicable');
@@ -197,16 +198,16 @@ export class PublicLandLayer extends QueryLayer {
     }
 }
 export class SlopeLayer extends QueryLayer {
-    readonly id = 'slope'; readonly label = 'Slope angle';
+    readonly id = 'slope'; readonly label = 'USGS slope';
     override applicable(context: LayerInspectionContext, point: InspectionPoint) {
-        return super.applicable(context, point) && slopePointCovered(point);
+        return super.applicable(context, point) && Math.round(context.zoom) >= SLOPE_MIN_ZOOM && slopePointCovered(point);
     }
     async rightClick(point: InspectionPoint, context: LayerInspectionContext, signal: AbortSignal) {
         const url = new URL('https://elevation.nationalmap.gov/arcgis/rest/services/3DEPElevation/ImageServer/identify');
         for (const [key, value] of Object.entries({ geometry: `${point.longitude},${point.latitude}`, geometryType: 'esriGeometryPoint',
             sr: '4326', renderingRule: JSON.stringify({ rasterFunction: 'Slope Degrees' }), returnGeometry: 'false', returnCatalogItems: 'false', f: 'json' })) url.searchParams.set(key, value);
         const data = await this.json(url, context, signal, point), angle = numeric(data.value);
-        return angle !== null && angle >= 0 && angle <= 90 ? { value: `≈ ${angle.toFixed(1)}°`, detail: 'USGS 3DEP · ground slope estimate, not an avalanche forecast' }
+        return angle !== null && angle >= 0 && angle <= 90 ? { value: `≈ ${angle.toFixed(1)}°`, detail: 'USGS 3DEP · Independent estimate. May differ from AWS shading.' }
             : unavailable('USGS 3DEP · no slope estimate at this point');
     }
 }

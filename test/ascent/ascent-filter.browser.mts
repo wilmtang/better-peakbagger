@@ -9,6 +9,7 @@ import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import { fireTrustedEvent, loadPage, loadPageWithBar, PAGE_FIXTURES, waitFor } from '../helpers/fixture-page.mts';
 import type { TrustedAction } from '../helpers/fixture-dom.mts';
+import { postbackListHtml } from '../helpers/postback-list.mts';
 import type { LoadedPage, LoadPageOptions } from '../helpers/fixture-page.mts';
 import type { PageElement, StubMessage } from '../helpers/page-types.mts';
 
@@ -1414,6 +1415,129 @@ test('personal all-years date URLs toggle in place', async () => {
     assert.equal(url.searchParams.get('y'), '9999');
     assert.equal(url.searchParams.get('j'), '-1');
     assert.equal(url.searchParams.get('sort'), 'ascentdated');
+});
+
+// ClimbListC posts its sort back through buttons, records the served sort in
+// HideSort, and ignores `sort=` in the URL.
+const PERSONAL_URL = 'https://www.peakbagger.com/climber/climblistc.aspx?cid=40786';
+const personalHtml = await readFile(new URL('../fixtures/pages/climber-ascents.html', import.meta.url), 'utf8');
+const loadPostbackList = (servedSort: string, options: LoadPageOptions = {}, year = '2025') => loadPage('climber-ascents.html', {
+    fixtures: PAGE_FIXTURES, url: PERSONAL_URL, ...options,
+    prepare: page => {
+        const converted = new DOMParser().parseFromString(postbackListHtml(personalHtml, { sort: servedSort, year }), 'text/html');
+        page.window.document.body.innerHTML = converted.body.innerHTML;
+        // Masking gave every row one date. Number them in served order.
+        dataRows(page).forEach((row, index) => {
+            row.cells[1]!.querySelector('a')!.textContent = `2025-${String(1 + Math.floor(index / 28)).padStart(2, '0')}-${String(1 + index % 28).padStart(2, '0')}`;
+        });
+        options.prepare?.(page);
+    },
+});
+const isOldestFirst = (dates: string[]) => dates.every((date, index) => !index || dates[index - 1]! < date);
+
+test('newest-first and header sorting work on a postback ClimbListC list', async () => {
+    const dom = await loadPostbackList('AscentDate', { settings: { betaSortDateDesc: true } });
+    await waitFor(dom, () => bar(dom));
+    assert.ok(isOldestFirst(dateTexts(dom).reverse()), 'the list opens newest first');
+    assert.equal(arrow(dom).textContent.trim(), '▼');
+    assert.equal(table(dom).querySelectorAll('th button[onclick]').length, 0, 'no native sort button remains');
+    sortControl(dom).click();
+    assert.ok(isOldestFirst(dateTexts(dom)));
+    assert.equal(dom.window.location.href, PERSONAL_URL,
+        'rewriting the URL would drop a posted year or unit choice on reload');
+
+    const elevations = () => dataRows(dom).map(row => parseFloat(row.cells[5]!.textContent.replace(/,/g, '')) || 0);
+    tableSortControl(dom, 'Elev-Ft').click();
+    assert.ok(new Set(elevations()).size > 1);
+    assert.deepEqual(elevations(), elevations().slice().sort((a, b) => b - a), 'elevation sorts numerically, highest first');
+});
+
+test('every numeric postback column sorts as a number, highest first', async () => {
+    const titles = (dom: Dom, labels: string[]) => labels.map(label => tableSortControl(dom, label).title);
+    const dom = await loadPostbackList('AscentDate');
+    await waitFor(dom, () => bar(dom));
+    const labels = ['TR-Words', 'Elev-Ft', 'Prom-Ft', 'Gain-Ft', 'Mi'];
+    assert.deepEqual(titles(dom, labels), labels.map(() => 'Sort descending.'));
+    // The capture has no trip-total columns, so lend their keys to two others.
+    const trip = await loadPostbackList('AscentDate', { prepare: page => {
+        for (const [from, to] of [['VertUpFt', 'TripUpFt'], ['DistMi', 'TripMi']] as const) {
+            page.window.document.querySelector(`th button[onclick*="${from}"]`)!.setAttribute('onclick', `ChangeSort('${to} desc'); `);
+        }
+    } });
+    await waitFor(trip, () => bar(trip));
+    assert.deepEqual(titles(trip, ['Gain-Ft', 'Mi']), ['Sort descending.', 'Sort descending.']);
+});
+
+test('a postback list trusts its served sort over the URL', async () => {
+    const off = await loadPostbackList('AscentDate');
+    await waitFor(off, () => bar(off));
+    assert.ok(isOldestFirst(dateTexts(off)), 'with the setting off the served order stays');
+    assert.equal(arrow(off).textContent.trim(), '▲');
+
+    const linked = await loadPostbackList('AscentDate', { url: `${PERSONAL_URL}&sort=ascentdated` });
+    await waitFor(linked, () => bar(linked));
+    assert.ok(isOldestFirst(dateTexts(linked).reverse()), 'a newest-first URL the server ignored is honored');
+    assert.equal(arrow(linked).textContent.trim(), '▼');
+
+    for (const [served, expected] of [['AscentDate desc', '▼'], ['PeakName ', '']] as const) {
+        const dom = await loadPostbackList(served, { settings: { betaSortDateDesc: true } });
+        await waitFor(dom, () => bar(dom));
+        assert.ok(isOldestFirst(dateTexts(dom)), `a list served by ${served} is not reordered`);
+        assert.equal(arrow(dom).textContent.trim(), expected);
+    }
+});
+
+test('a link to every year presses the page\'s All button once, and drops the request from the address', async () => {
+    const ALL = `${PERSONAL_URL}&sort=ascentdated&j=-1&y=9999`;
+    const load = async (url: string, year: string, removeButton = false) => {
+        const pressed: string[] = [];
+        const dom = await loadPostbackList('AscentDate', { url, prepare: page => {
+            const all = page.window.document.querySelector<HTMLButtonElement>('#YearBtnAll')!;
+            // The site's onclick posts the form. Record where it would go.
+            all.addEventListener('click', () => pressed.push(page.window.document.querySelector('#Form1')!.getAttribute('action')!));
+            if (removeButton) all.remove();
+        } }, year);
+        return { dom, pressed };
+    };
+    const landing = await load(ALL, '2025');
+    await waitFor(landing.dom, () => landing.pressed.length);
+    assert.equal(landing.pressed.length, 1);
+    const target = new URL(landing.pressed[0]!);
+    assert.deepEqual(Object.fromEntries(target.searchParams), { cid: '900001' }, 'the form keeps its own parameters except the year');
+    assert.equal(bar(landing.dom), null, 'the outgoing page is left alone');
+
+    for (const [url, year, removeButton] of [[ALL, '9999', false], [PERSONAL_URL, '2025', false], [ALL, '2025', true]] as const) {
+        const page = await load(url, year, removeButton);
+        await waitFor(page.dom, () => bar(page.dom));
+        assert.deepEqual(page.pressed, []);
+    }
+});
+
+test('an early postback sort click is held, then sorted here or handed back', async () => {
+    // Hold DOMContentLoaded's work by clicking before the bundle starts it.
+    for (const sortable of [true, false]) {
+        const native: string[] = [];
+        const dom = await loadPostbackList('AscentDate', { prepare: page => {
+            const doc = page.window.document;
+            const newest = table(page).querySelectorAll<HTMLButtonElement>('th button')[2]!;
+            assert.equal(newest.getAttribute('onclick'), "ChangeSort('AscentDate desc'); ");
+            newest.addEventListener('click', () => native.push('postback'));
+            if (!sortable) dataRows(page).forEach(row => row.remove());
+            Object.defineProperty(doc, 'readyState', { configurable: true, get: () => 'loading' });
+        } });
+        const newest = table(dom).querySelectorAll<HTMLButtonElement>('th button')[2]!;
+        newest.click();
+        assert.deepEqual(native, [], 'the native postback waits for the sorter');
+        dom.window.dispatchEvent(new dom.window.Event('DOMContentLoaded'));
+        if (sortable) {
+            await waitFor(dom, () => bar(dom));
+            assert.ok(isOldestFirst(dateTexts(dom).reverse()));
+            assert.deepEqual(native, []);
+        } else {
+            await waitFor(dom, () => native.length > 0);
+            assert.deepEqual(native, ['postback'], 'a list the sorter declines keeps its native sort');
+        }
+    }
 });
 
 test('Buddy List sorts every displayed field without showing beta controls', async () => {

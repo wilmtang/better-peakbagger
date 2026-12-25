@@ -85,7 +85,7 @@ interface CaptureGroup {
     scenes: SentinelScene[];
 }
 
-export const SENTINEL_NAME = 'Sentinel-2 (experimental)';
+export const SENTINEL_NAME = 'Sentinel-2';
 export const SENTINEL_CODE = 'BPB_SENTINEL';
 export const SENTINEL_MIN_ZOOM = 9;
 // Conservative envelope around routine land coverage, including edge/island

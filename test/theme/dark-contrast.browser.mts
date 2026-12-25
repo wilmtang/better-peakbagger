@@ -222,7 +222,7 @@ test('every focus indicator meets WCAG 2.1 non-text contrast', () => {
 
 test('the native basemap picker keeps readable text and keyboard focus in dark mode', () => {
     assert.ok(contrast(fg('#selmap'), bg('#selmap')) >= NORMAL);
-    assert.ok(contrast(fg('#selmap option'), bg('#selmap option')) >= NORMAL);
+    for (const choice of ['#selmap option', '#selmap optgroup']) assert.ok(contrast(fg(choice), bg(choice)) >= NORMAL);
     const ring = RULES.get(`${P} #selmap:focus-visible`)!.outline!.split(/\s+/).pop()!;
     assert.ok(contrast(ring, bg('#selmap')) >= NON_TEXT);
 });
@@ -370,7 +370,7 @@ test('the shared panel palette keeps its text contrast in both themes', async ()
             ['primary button label', token('accent-fg'), token('accent'), NORMAL],
             ['failure text', token('danger'), token('danger-bg'), NORMAL],
             ['text inside a danger block', token('text'), token('danger-bg'), NORMAL],
-            ['experimental badge', token('experimental-text'), token('experimental-bg'), NORMAL],
+            ['photo recovery notice', token('experimental-text'), token('experimental-bg'), NORMAL],
             ['strong match chip', confidence.strong, confidence.strongBg, NORMAL],
             ['probable match chip', confidence.probable, confidence.probableBg, NORMAL],
             // Cues drawn on an accent wash use --link, the accent that stays

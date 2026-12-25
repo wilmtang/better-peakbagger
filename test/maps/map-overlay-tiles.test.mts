@@ -3,6 +3,7 @@
 import test, { type TestContext } from 'node:test';
 import assert from 'node:assert/strict';
 import { createOverlayTiles, type OverlayActivityState, type OverlayTileError } from '../../src/maps/map-overlay-tiles.ts';
+import { slopePng, steepTerrain } from '../helpers/slope-png.mts';
 import { deferred } from '../helpers/deferred.mts';
 import { required } from '../helpers/required.mts';
 
@@ -15,7 +16,8 @@ const asDocument = (createElement: () => CanvasFixture) => ({ createElement }) a
 type ResponseRelease = (response: Response) => void;
 type HeldRequest = { url: RequestInfo | URL; signal: AbortSignal; resolve: ResponseRelease };
 const rateLimited = (error: unknown) => error instanceof Error && 'code' in error && error.code === 'rate-limit';
-const document = asDocument(() => ({ width: 256, height: 256, getContext: () => ({ clearRect() {}, drawImage() {} }) }));
+const png = slopePng(steepTerrain());
+const document = asDocument(() => ({ width: 256, height: 256, getContext: () => ({ clearRect() {}, drawImage() {}, getImageData: () => ({data:new Uint8ClampedArray(steepTerrain())}), putImageData() {} }) }));
 const tick = () => new Promise(resolve => setImmediate(resolve));
 const mockBitmap = (t: TestContext) => {
     const previous = globalThis.createImageBitmap;
@@ -38,10 +40,10 @@ test('buffered tiles outside overlay coverage stay clear without contacting a pr
 test('tile ownership bounds concurrency to four and off aborts queued and active work', async () => {
     const held: HeldRequest[] = [], failures: [string, OverlayTileError][] = [];
     const tiles = createOverlayTiles({ document, fetchImpl: (url, options) => new Promise(resolve => held.push({ url, signal: required(options?.signal), resolve })), onError: (...args) => failures.push(args) });
-    const results = Array.from({ length: 10 }, (_, x) => tiles.draw('slope', { z: 10, x, y: 100 }, tiles.canvas()).then(() => 'unexpected', error => error.name));
+    const results = Array.from({ length: 10 }, (_, x) => tiles.draw('slope', { z: 11, x, y: 200 }, tiles.canvas()).then(() => 'unexpected', error => error.name));
     await tick(); assert.equal(held.length, 4);
     tiles.cancel('slope'); assert.ok(held.every(request => request.signal.aborted));
-    for (const request of held) request.resolve(new Response(new Uint8Array([1]), { headers: { 'content-type': 'image/png' } }));
+    for (const request of held) request.resolve(new Response(png, { headers: { 'content-type': 'image/png' } }));
     assert.deepEqual(await Promise.all(results), Array(10).fill('AbortError'));
     assert.equal(failures.length, 0); assert.equal(held.length, 4, 'cancelled queue cannot start another request'); tiles.dispose();
 });
@@ -122,10 +124,10 @@ test('cancelled tile completions cannot clear a newer loading batch', async t =>
     mockBitmap(t);
     const states: OverlayActivityState[] = [], held: ResponseRelease[] = [];
     const tiles = createOverlayTiles({ document, onActivity: (_id, state) => states.push(state), fetchImpl: () => new Promise(resolve => held.push(resolve)) });
-    const draw = () => tiles.draw('slope', { z: 10, x: 163, y: 359 }, tiles.canvas());
+    const draw = () => tiles.draw('slope', { z: 11, x: 326, y: 718 }, tiles.canvas());
     const stale = draw().catch((error: OverlayTileError) => error.name); await tick(); tiles.retry('slope');
     const current = draw(); await tick();
-    const image = () => new Response(new Uint8Array([1]), { headers: { 'content-type': 'image/png' } });
+    const image = () => new Response(png, { headers: { 'content-type': 'image/png' } });
     held[0](image()); assert.equal(await stale, 'AbortError'); assert.equal(required(states.at(-1)).pending, true);
     held[1](image()); await current; assert.equal(required(states.at(-1)).complete, true); tiles.dispose();
 });
@@ -134,7 +136,7 @@ for (const id of ['slope', 'land', 'snow', 'sentinel']) test(`a temporary ${id} 
     mockBitmap(t);
     let calls = 0; const errors: OverlayTileError[] = [], states: OverlayActivityState[] = [];
     const tiles = createOverlayTiles({ document, retryDelayMs: 0, onError: (_id, error) => errors.push(error), onActivity: (_id, state) => states.push(state),
-        fetchImpl: async () => ++calls === 1 ? new Response('', { status: 503 }) : new Response(new Uint8Array([1]), { headers: { 'content-type': 'image/png' } }) });
+        fetchImpl: async () => ++calls === 1 ? new Response('', { status: 503 }) : new Response(png, { headers: { 'content-type': 'image/png' } }) });
     if (id === 'sentinel') tiles.setScenes([{ id: 'scene_new', bounds: [-122, 46, -121, 47] }]);
     try {
         await tiles.draw(id, { z: 14, x: 2666, y: 5796 }, tiles.canvas());
@@ -148,7 +150,7 @@ test('a BC permission or service failure cannot erase validated US coverage in t
     for (const failure of [Object.assign(new Error('Allow BC'), { code: 'bc-permission-required' }), Object.assign(new Error('BC limited'), { code: 'rate-limit', retryAt: Date.now() + 120000 })]) {
         const states: OverlayActivityState[] = []; let usCalls = 0, bcCalls = 0;
         const tiles = createOverlayTiles({ document, onActivity: (_id, state) => states.push(state),
-            fetchImpl: async () => { usCalls++; return new Response(new Uint8Array([1]), { headers: { 'content-type': 'image/png' } }); },
+            fetchImpl: async () => { usCalls++; return new Response(png, { headers: { 'content-type': 'image/png' } }); },
             fetchBCTile: async () => { bcCalls++; throw failure; } });
         try {
             const coordinates = { z: 10, x: 164, y: 351 };
@@ -172,7 +174,7 @@ test('slope feedback describes partial coverage and retires unloaded failures', 
     mockBitmap(t);
     const states: OverlayActivityState[] = []; let fail = true, calls = 0;
     const tiles = createOverlayTiles({ document, retryDelayMs: 0, onActivity: (_id, state) => states.push(state), fetchImpl: async () => {
-        calls++; return fail ? new Response('', { status: 503 }) : new Response(new Uint8Array([1]), { headers: { 'content-type': 'image/png' } });
+        calls++; return fail ? new Response('', { status: 503 }) : new Response(png, { headers: { 'content-type': 'image/png' } });
     } });
     const missing = { z: 14, x: 2666, y: 5796 }, loaded = { ...missing, x: 2667 };
     try {
@@ -214,7 +216,7 @@ test('a late offscreen slope failure cannot poison the new view', async t => {
         const first = tiles.draw('slope', stale, tiles.canvas()).catch((error: OverlayTileError) => error.status); await tick();
         const next = tiles.draw('slope', current, tiles.canvas()); await tick();
         tiles.retain('slope', [current]);
-        held[1](new Response(new Uint8Array([1]), { headers: { 'content-type': 'image/png' } })); await next;
+        held[1](new Response(png, { headers: { 'content-type': 'image/png' } })); await next;
         held[0](new Response('', { status: 404 })); assert.equal(await first, 404);
         assert.equal(required(states.at(-1)).error, false); assert.equal(errors.length, 0);
     } finally { tiles.dispose(); }
@@ -230,11 +232,130 @@ test('changing land types cancels stale pixels and empty selection contacts no p
         const old = tiles.draw('land', { z: 10, x: 163, y: 359 }, output).catch((error: OverlayTileError) => error.name);
         await tick(); assert.equal(held.length, 1);
         assert.equal(tiles.setLandTypes(['BLM']), true); assert.equal(held[0].signal.aborted, true);
-        held[0].resolve(new Response(new Uint8Array([1]), { headers: { 'content-type': 'image/png' } }));
+        held[0].resolve(new Response(png, { headers: { 'content-type': 'image/png' } }));
         assert.equal(await old, 'AbortError'); assert.equal(published, 0, 'old selection cannot recolor a visible tile');
         assert.equal(tiles.setLandTypes(['BLM']), false, 'opacity and pan updates leave the current filter attached');
         tiles.setLandTypes([]);
         await tiles.draw('land', { z: 10, x: 163, y: 359 }, output);
         assert.equal(held.length, 1); assert.equal(published, 2, 'empty selection commits a clear tile without a request');
+    } finally { tiles.dispose(); }
+});
+
+for (const change of ['retain','forget','replace']) test(`an AWS terrain cooldown survives ${change} without attaching the old failure to a new tile`, async t => {
+    mockBitmap(t);
+    let now = Date.now();
+    t.mock.method(Date,'now',() => now);
+    const deadlines: number[] = [], held = deferred<Response>();
+    let requests = 0;
+    const tiles = createOverlayTiles({document, onError: (_id,error) => deadlines.push(error.retryAt!),
+        fetchImpl: async () => ++requests === 1 ? held.promise : new Response(png,{headers:{'content-type':'image/png'}})});
+    const stale = {z:12,x:675,y:1421}, current = {...stale,x:676};
+    const draw = (id = 'slope', tile = current) => tiles.draw(id,tile,tiles.canvas());
+    try {
+        const first = draw('slope',stale); await tick();
+        if (change === 'replace') await draw('slope',stale);
+        else if (change === 'forget') tiles.forget('slope',stale);
+        else tiles.retain('slope',[current]);
+        held.resolve(new Response('',{status:429,headers:{'retry-after':'120'}}));
+        await assert.rejects(first,rateLimited);
+        const before = requests;
+        await assert.rejects(draw(),rateLimited);
+        assert.equal(requests,before);
+        assert.deepEqual(deadlines,[now+120000]);
+        assert.equal(tiles.failed('slope',stale),false);
+        assert.equal(tiles.retry('slope'),false);
+        await draw('snow'); assert.equal(requests,before+1);
+        now += 120001;
+        assert.equal(tiles.retry('slope'),true);
+        await draw(); assert.equal(requests,before+2);
+    } finally { tiles.dispose(); }
+});
+
+test('simultaneous slope 429s keep the longest deadline and stop the queued fifth request', async t => {
+    const now = Date.now(), held: ResponseRelease[] = [], deadlines: number[] = [];
+    t.mock.method(Date,'now',() => now);
+    const tiles = createOverlayTiles({document,onError: (_id,error) => deadlines.push(error.retryAt!),
+        fetchImpl: () => new Promise(resolve => held.push(resolve))});
+    const draw = (x:number) => tiles.draw('slope',{z:12,x,y:1421},tiles.canvas());
+    try {
+        const results = Promise.allSettled([673,674,675,676,677].map(draw));
+        await tick();
+        for (const [index,resolve] of held.entries()) resolve(new Response('',{status:429,
+            headers:{'retry-after':['10','120','600','5'][index]}}));
+        await results;
+        assert.equal(held.length,4);
+        tiles.cooldown('slope',now+1000);
+        await assert.rejects(draw(678),{retryAt:now+600000});
+        assert.equal(deadlines.at(-1),now+600000);
+        assert.equal(held.length,4);
+    } finally { tiles.dispose(); }
+});
+
+test('disposal silences late slope limits', async () => {
+    const held = deferred<Response>(), errors: string[] = [];
+    const tiles = createOverlayTiles({document,fetchImpl: () => held.promise,onError: id => errors.push(id)});
+    const first = tiles.draw('slope',{z:12,x:675,y:1421},tiles.canvas());
+    await tick(); tiles.dispose();
+    held.resolve(new Response('',{status:429}));
+    await assert.rejects(first);
+    assert.deepEqual(errors,[]);
+});
+
+test('a sibling releasing its permit cannot dispatch more slope work after 429 headers', async () => {
+    const held: ResponseRelease[] = [];
+    const tiles = createOverlayTiles({document,fetchImpl: () => new Promise(resolve => held.push(resolve))});
+    const results = Promise.allSettled([673,674,675,676,677].map(x => tiles.draw('slope',{z:12,x,y:1421},tiles.canvas())));
+    try {
+        await tick();
+        held[0](new Response('',{status:404}));
+        // The first failure is already unwinding through retryTransient
+        // when the second request sees the provider's stop instruction.
+        await Promise.resolve();
+        held[1](new Response('',{status:429}));
+        await tick();
+        assert.equal(held.length,4,'an observed 429 prevents dispatch from a concurrently released slot');
+    } finally {
+        tiles.dispose();
+        for (const resolve of held.slice(2)) resolve(new Response('',{status:404}));
+        await results;
+    }
+});
+
+test('a transferred slope cooldown cancels backoff before a second attempt', async t => {
+    t.mock.timers.enable({apis:['setTimeout']});
+    let requests = 0;
+    const tiles = createOverlayTiles({document,fetchImpl: async () => { requests++; return new Response('',{status:503}); }});
+    try {
+        const work = tiles.draw('slope',{z:12,x:675,y:1421},tiles.canvas());
+        await tick();
+        tiles.cooldown('slope',Date.now()+120000);
+        t.mock.timers.tick(350);
+        await assert.rejects(work,{name:'AbortError'});
+        assert.equal(requests,1);
+    } finally { tiles.dispose(); }
+});
+
+test('local slope fetches one anonymous elevation tile and publishes classified pixels only', async t => {
+    mockBitmap(t);
+    const urls: string[] = [];
+    const colors: number[][] = [];
+    const doc = asDocument(() => ({getContext:()=>({
+        drawImage() {}, clearRect() {},
+        getImageData:()=>({data:new Uint8ClampedArray(steepTerrain())}),
+        putImageData(pixels:ImageData) { colors.push(Array.from(pixels.data.slice(512,516))); },
+    })}));
+    const tiles = createOverlayTiles({document:doc, fetchImpl:async (url,options)=>{
+        urls.push(String(url));
+        assert.equal(options?.credentials,'omit');
+        assert.equal(options?.referrerPolicy,'no-referrer');
+        assert.equal(options?.redirect,'error');
+        return new Response(png,{headers:{'content-type':'image/png'}});
+    }});
+    try {
+        await tiles.draw('slope',{z:10,x:168,y:355},tiles.canvas());
+        assert.deepEqual(urls,[]);
+        await tiles.draw('slope',{z:12,x:675-4096,y:1421},tiles.canvas());
+        assert.deepEqual(urls,['https://s3.amazonaws.com/elevation-tiles-prod/terrarium/12/675/1421.png']);
+        assert.deepEqual(colors,[[70,45,112,255]]);
     } finally { tiles.dispose(); }
 });
