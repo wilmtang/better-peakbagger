@@ -66,7 +66,7 @@ test('a component and its rune module compile through normal and minified Vite g
             assert.ok(inputs.some(file => file.startsWith('node_modules/svelte/src/internal/client/')), 'the client runtime is bundled');
             // An allowlist: anything else from node_modules, such as the compiler
             // or its parser dependencies, fails here by name.
-            const runtime = /^node_modules\/(?:svelte\/src\/(?:internal\/(?:client|shared|flags)\/.+|(?:attachments|reactivity|store|legacy)\/.+|[^/]+\.js)|esm-env\/(?:index|true|false)\.js|clsx\/dist\/.+)$/;
+            const runtime = /^node_modules\/(?:svelte\/src\/(?:internal\/(?:(?:client|shared|flags)\/.+|init-operations\.js)|(?:attachments|reactivity|store|legacy)\/.+|[^/]+\.js)|esm-env\/(?:index|true|false)\.js|clsx\/dist\/.+)$/;
             assert.deepEqual(inputs.filter(file => file.startsWith('node_modules/') && !runtime.test(file)), [],
                 'only the Svelte client runtime and its two small dependencies ship');
             assert.equal(inputs.some(file => file.endsWith('/disclose-version.js')), false,
