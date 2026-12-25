@@ -1350,6 +1350,11 @@ truncated source are labelled explicitly; no-source partial inspection says
 **Script inspection limited**, without claiming the report is safe. Source stays
 in page memory and is neither stored nor transmitted.
 
+Inspection makes no requests, but it does not stop the browser's own loading.
+The cell is rebuilt at DOM readiness, so the parser may already have started a
+report's images, including images inside a `srcdoc` frame that the rebuild then
+removes. The response policy still blocks scripts in that frame.
+
 Pages with this notice reserve the native scrollbar gutter, so opening or
 closing its source panel cannot shrink percentage-width report columns when
 the page starts or stops scrolling. Route fixtures force classic Firefox
