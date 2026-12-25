@@ -152,10 +152,11 @@ updates:
       time: "09:00"
       timezone: Etc/UTC
     open-pull-requests-limit: 1
+    # `default-days` is the only cooldown this ecosystem accepts. A semver key
+    # here makes GitHub reject this whole file, npm section included, and keep
+    # running the last version it accepted.
     cooldown:
-      semver-patch-days: 7
-      semver-minor-days: 14
-      semver-major-days: 30
+      default-days: 30
     groups:
       actions:
         patterns:

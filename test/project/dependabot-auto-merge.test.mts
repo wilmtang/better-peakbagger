@@ -173,9 +173,9 @@ test('manual-only Actions updates are monthly while npm keeps its fortnightly ca
     });
     assert.deepEqual(actions.groups, { actions: { patterns: ['*'] } });
     assert.equal(actions['open-pull-requests-limit'], 1);
-    assert.deepEqual(actions.cooldown, {
-        'semver-patch-days': 7, 'semver-minor-days': 14, 'semver-major-days': 30,
-    });
+    // GitHub rejects the entire file when github-actions carries a semver
+    // cooldown, then silently keeps running the last configuration it accepted.
+    assert.deepEqual(actions.cooldown, { 'default-days': 30 });
 });
 
 test('the declared and locked TipTap family moves as one version', () => {

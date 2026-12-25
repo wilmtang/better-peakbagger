@@ -928,7 +928,7 @@ The cadence continues across month and year boundaries. Grouped npm updates
 merge without a human once their checks pass, majors included; security updates
 still arrive immediately. GitHub Actions updates are checked monthly, on the
 first day at 09:00 UTC, and wait for review because they change CI and release
-machinery rather than extension code. Their grouping and cooldown stay the same.
+machinery rather than extension code. They wait 30 days after release.
 Four pieces carry that:
 
 | Piece | Where |
@@ -953,6 +953,13 @@ versions. Direct TipTap requirements therefore use one exact version,
 and the policy check requires every top-level and nested TipTap installation to
 match it. Keep the family grouped and update its exact pins together; do not use
 `--legacy-peer-deps` to accept an inconsistent update.
+
+GitHub validates `.github/dependabot.yml` only after a push, and one invalid key
+rejects the whole file: Dependabot keeps running the last configuration it
+accepted, with no failing workflow and no open issue. After changing the file, read the
+**`.github/dependabot.yml`** check on the pushed commit. A semver cooldown under
+`github-actions`, which supports only `default-days`, caused this from August to
+December 2026.
 
 An existing Dependabot PR can retain an older updater job definition, including
 groups and a requirements strategy the default-branch config no longer has.
