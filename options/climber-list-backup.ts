@@ -23,13 +23,15 @@ interface Response {
     restoreId?: string;
 }
 const lists = ['favorites', 'ignored'] as const;
+const cardParts = ['github', 'github-status', 'backup', 'restore', 'restore-undo', 'review', 'review-title', 'review-impact',
+    'review-mode', 'review-conflicts', 'review-confirm', 'review-cancel'] as const;
 const messageOf = (error: unknown): string => error instanceof Error ? error.message : String(error);
 const unavailable = 'Could not reach the backup worker. Try again.';
 const sharedHelp = 'Keeps both lists in sync with GitHub. Conflicting changes require review.';
 
 const createListCard = (list: ListName, extensionApi: typeof chrome) => {
     const send = runtimeMessage.bind(extensionApi);
-    const get = <T extends HTMLElement = HTMLElement>(suffix: string): T =>
+    const get = <T extends HTMLElement = HTMLElement>(suffix: typeof cardParts[number]): T =>
         document.getElementById(`${list}-${suffix}`) as T;
     const noun = list === 'favorites' ? 'favorites' : 'ignored climbers';
     const root = get('github'), status = get('github-status'), backup = get<HTMLButtonElement>('backup');
@@ -232,8 +234,11 @@ const createListCard = (list: ListName, extensionApi: typeof chrome) => {
 };
 
 export const initClimberListBackup = (extensionApi: typeof chrome): void => {
-    const root = document.getElementById('climber-lists-sync');
-    if (!root) return;
+    const root = document.getElementById('climber-lists-sync')!;
+    if (optionsUtils.logMissingElements('climber lists backup', Object.fromEntries([
+        'climber-lists-sync', 'climber-lists-sync-enable', 'climber-lists-sync-status',
+        ...lists.flatMap(list => cardParts.map(part => `${list}-${part}`)),
+    ].map(id => [id, document.getElementById(id)])))) return;
     const toggle = document.getElementById('climber-lists-sync-enable') as HTMLInputElement;
     const status = createStableText(document.getElementById('climber-lists-sync-status')!);
     const mixedHelp = (favorite: boolean, connected: boolean) => `Only ${favorite ? 'favorites' : 'ignored climbers'} sync on this device. `

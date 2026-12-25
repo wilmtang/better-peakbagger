@@ -535,7 +535,7 @@ test('options sections log the missing ids before degrading to no-op controllers
     assert.equal(errors.length, 3);
     assert.ok(errors.some(message => /GitHub settings.*github-panel/.test(message)));
     assert.ok(errors.some(message => /settings backup.*settings-backup-export/.test(message)));
-    assert.ok(errors.some(message => /favorite climbers backup.*favorites-github-status/.test(message)));
+    assert.ok(errors.some(message => /climber lists backup.*favorites-github-status/.test(message)));
 });
 
 // The favorite-climbers workspace degrades the same way on its own page.
