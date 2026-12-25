@@ -5342,8 +5342,32 @@ try {
         const listPage = await context.newPage();
         const start = `https://www.peakbagger.com:${port}/list.aspx?lid=95005&sort=ascent&cid=900001&u=ft`;
         await listPage.goto(start, { waitUntil: 'load' });
-        await listPage.evaluate(url => { location.href = url; },
-            `https://www.peakbagger.com:${port}/climber/ClimbListC.aspx?cid=900001&sort=ascentdated&j=-1&y=9999`);
+        // Hold the year post, so the outgoing page has time to act wrongly. A
+        // page cannot be read while its navigation is pending, so it reports
+        // for itself: true as soon as backup appears, or false after a second.
+        await listPage.addInitScript(selector => {
+            if (!/[?&]y=9999/.test(location.search)) return;
+            const report = (backup: boolean) => { observer.disconnect(); console.log(`bpb-outgoing-backup:${backup}`); };
+            const observer = new MutationObserver(() => { if (document.querySelector(selector)) report(true); });
+            observer.observe(document, { childList: true, subtree: true });
+            document.addEventListener('DOMContentLoaded', () => setTimeout(() => {
+                if (!document.querySelector(selector)) report(false);
+            }, 1000));
+        }, surfaceSelectors.profileBackup);
+        const reported = listPage.waitForEvent('console', {
+            predicate: (message: { text(): string }) => message.text().startsWith('bpb-outgoing-backup:'), timeout: 10000,
+        }).then((message: { text(): string }) => message.text(), () => 'no report');
+        fixture!.holdProfileLists();
+        const postsBefore = fixture!.requests.profileListReads;
+        let outgoing = '';
+        try {
+            await listPage.evaluate(url => { location.href = url; },
+                `https://www.peakbagger.com:${port}/climber/ClimbListC.aspx?cid=900001&sort=ascentdated&j=-1&y=9999`);
+            await waitForCondition(() => fixture!.requests.profileListReads > postsBefore, { description: 'held all-years post' });
+            outgoing = await reported;
+        } finally { fixture!.releaseProfileLists(); }
+        check(outgoing === 'bpb-outgoing-backup:false' && fixture!.requests.profileListReads === postsBefore + 1,
+            `profile backup started on a page that was being replaced: ${outgoing}`);
         const state = () => listPage.evaluate(() => ({
             year: document.querySelector<HTMLInputElement>('#HideYear')?.value ?? null,
             sort: document.querySelector('table.gray .pbaf-date-sort')?.closest('th')?.getAttribute('aria-sort') ?? null,

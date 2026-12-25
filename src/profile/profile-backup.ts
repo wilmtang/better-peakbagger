@@ -22,8 +22,9 @@ import { peakbaggerCloudflare as Cloudflare } from '../peakbagger/peakbagger-clo
 import { peakbaggerError as PeakbaggerError } from '../peakbagger/peakbagger-error.ts';
 import {
     ALL_YEARS,
+    ALL_YEARS_WAIT_MS,
     allYearsPostBody,
-    pendingAllYearsButton,
+    openingAllYears,
     servedListYear,
 } from '../peakbagger/ascent-list-scope.ts';
 import { dom as Dom } from '../ui/dom.ts';
@@ -136,7 +137,7 @@ interface SnapshotFromEditDocumentResult {
 
 interface BackupSourceApi {
     fetchPeakbaggerResource(url: string | null, options: { kind: 'edit' | 'gpx'; signal?: AbortSignal }): Promise<SourceTextResult>;
-    fetchPeakbaggerDocument(url: string | null, options: { kind: 'edit' | 'list'; signal?: AbortSignal; init?: RequestInit }): Promise<SourceDocumentResult>;
+    fetchPeakbaggerDocument(url: string | null, options: { kind: 'edit' | 'list' | 'html'; signal?: AbortSignal; init?: RequestInit }): Promise<SourceDocumentResult>;
     snapshotFromEditDocument(options: SnapshotFromEditDocumentOptions): SnapshotFromEditDocumentResult;
     storedGpxUrl(options: { origin: string; ascentId: number }): string | null;
 }
@@ -542,26 +543,28 @@ const backupSource = Source as unknown as BackupSourceApi;
 
     const responseText = (url: string | null, kind: 'edit' | 'gpx', signal?: AbortSignal): Promise<SourceTextResult> =>
         backupSource.fetchPeakbaggerResource(url, { kind, signal });
-    const responseDocument = (url: string | null, kind: 'edit' | 'list', signal?: AbortSignal, init?: RequestInit): Promise<SourceDocumentResult> =>
+    const responseDocument = (url: string | null, kind: 'edit' | 'list' | 'html', signal?: AbortSignal, init?: RequestInit): Promise<SourceDocumentResult> =>
         backupSource.fetchPeakbaggerDocument(url, { kind, signal, ...(init ? { init } : {}) });
     const rejectedPage = (url: string, kind: 'edit' | 'list', code: 'identity-mismatch' | 'parse'): SourceFailure => {
         const error = PeakbaggerError.failure(code, { resource: kind });
         return { kind: 'wrong-content', url, error, reason: PeakbaggerError.message(error) };
     };
 
-    const completeList = async (signal?: AbortSignal): Promise<ParsedAscentList | SourceFailure> => {
+    // `fresh` ignores the open page. It may predate an ascent added since, and
+    // an ascent missing from it must not authorize removal.
+    const completeList = async ({ signal, fresh = false }: { signal?: AbortSignal; fresh?: boolean } = {}): Promise<ParsedAscentList | SourceFailure> => {
         const target = Core.fullListUrl(location.href);
         const current = new URL(location.href);
         let result: SourceDocumentResult;
         if (servedListYear(document) === null) {
-            result = current.searchParams.get('j') === '-1' && current.searchParams.get('y') === ALL_YEARS
+            result = !fresh && current.searchParams.get('j') === '-1' && current.searchParams.get('y') === ALL_YEARS
                 ? { kind: 'ok' as const, document, url: current.href }
                 : await responseDocument(target, 'list', signal);
         } else {
             // Peakbagger opens a short list with every year under a one-year
             // heading. Only an explicit request resolves that contradiction.
             const shown = Core.parseAscentList(document, { url: current.href });
-            if (shown.climberId === ownerId && Core.completeOwnerList(document, current.href, shown)) return shown;
+            if (!fresh && shown.climberId === ownerId && Core.completeOwnerList(document, current.href, shown)) return shown;
             const form = allYearsPostBody(document);
             if (!form) return rejectedPage(target, 'list', 'parse');
             result = await responseDocument(target, 'list', signal, {
@@ -587,8 +590,8 @@ const backupSource = Source as unknown as BackupSourceApi;
             node('span', { text: 'Checking your complete My Ascents list before GitHub is changed.' }),
         ]));
 
-        const list = await completeList();
-        if (!list || 'kind' in list || !list.isOwner || list.climberId !== ownerId) {
+        const list = await completeList({ fresh: true });
+        if (!list || 'kind' in list || !list.isOwner || list.climberId === null || list.climberId !== ownerId) {
             renderDeletionResult(status, {
                 ok: false,
                 error: {
@@ -599,10 +602,27 @@ const backupSource = Source as unknown as BackupSourceApi;
             });
             return;
         }
+        const { climberId } = list;
         const allAscentIds = list.ascents.map(ascent => ascent.aid);
         // Intents are source-tab scoped and normally singular. Process in order
         // so each deletion remains its own retryable GitHub transaction.
         for (const aid of pending.aids) {
+            // The list can be wrong by omission. Ask for the ascent itself too.
+            if (!allAscentIds.includes(aid)) {
+                const page = await responseDocument(new URL(`/climber/ascent.aspx?aid=${aid}`, location.origin).href, 'html');
+                if (page.kind !== 'ok' || !Core.ascentIsGone(page.document, page.url, aid, climberId)) {
+                    renderDeletionResult(status, {
+                        ok: false,
+                        error: {
+                            source: 'peakbagger',
+                            message: page.kind !== 'ok' && page.reason
+                                ? page.reason
+                                : 'Peakbagger did not confirm that this ascent is gone. GitHub was not changed.',
+                        },
+                    });
+                    return;
+                }
+            }
             const response = await sendBg<DeletionConfirmResponse>({
                 type: 'GITHUB_ASCENT_DELETE_CONFIRM',
                 aid,
@@ -694,7 +714,7 @@ const backupSource = Source as unknown as BackupSourceApi;
         preparation = owner;
         const ownsPreparation = () => preparation === owner && workflow === activeWorkflow && workflowGeneration === owner.generation;
         renderPreparing(owner);
-        const list = await completeList(owner.controller.signal);
+        const list = await completeList({ signal: owner.controller.signal });
         if (!ownsPreparation()) return;
         if (!list || 'kind' in list) {
             preparation = null;
@@ -763,9 +783,12 @@ const backupSource = Source as unknown as BackupSourceApi;
     };
 
     const start = (): void => {
-        // The ascent filter is about to replace this page with every year.
-        // Leave any pending cleanup to the page that can finish it.
-        if (pendingAllYearsButton(document, location.href)) return;
+        // The ascent filter is replacing this page with every year. Leave any
+        // pending cleanup to that page, unless it never comes.
+        if (openingAllYears(document, location.href)) {
+            setTimeout(() => { void initialize(); }, ALL_YEARS_WAIT_MS);
+            return;
+        }
         void initialize();
     };
     window.addEventListener('pagehide', () => { if (preparation) cancelPreparation(preparation, false); });

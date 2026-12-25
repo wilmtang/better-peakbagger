@@ -7,6 +7,8 @@
 // read here.
 
 export const ALL_YEARS = '9999';
+// How long a landing page waits to be replaced before it is used as it is.
+export const ALL_YEARS_WAIT_MS = 5000;
 
 const LIST_PATH = /\/climber\/climblistc\.aspx$/i;
 const listForm = (doc: Document) => doc.querySelector<HTMLFormElement>('form#Form1');
@@ -34,8 +36,17 @@ export const allYearsPostBody = (doc: Document): string | null => {
     body.set('__EVENTTARGET', 'YearBtn');
     body.set('__EVENTARGUMENT', '');
     body.set('HideYear', ALL_YEARS);
+    // Only a list in date order has the year rows that prove its scope.
+    body.set('HideSort', 'AscentDate');
     return body.toString();
 };
+
+// The years a postback page offers, as its year rows would spell them.
+export const offeredListYears = (doc: Document): string[] =>
+    [...doc.querySelectorAll('button[id^="YearBtn"]')]
+        .map(button => /ChangeYear\('(\d{4})'\)/.exec(button.getAttribute('onclick') || '')?.[1])
+        .filter((year): year is string => Boolean(year) && year !== ALL_YEARS)
+        .map(year => year === '0000' ? 'Unknown' : year);
 
 // A link that asks for every year still lands on one. Returns the page's own
 // All button when this page is such a landing.
@@ -47,6 +58,9 @@ export const pendingAllYearsButton = (doc: Document, pageUrl: string): HTMLButto
     return listForm(doc)!.querySelector<HTMLButtonElement>('button#YearBtnAll');
 };
 
+export const openingAllYears = (doc: Document, pageUrl: string): boolean =>
+    listForm(doc)?.dataset.bpbOpeningAllYears === 'true' || pendingAllYearsButton(doc, pageUrl) !== null;
+
 // Drop the year request from the address first. The posted page then no longer
 // asks for anything, so it cannot repeat this or override a year chosen later.
 export const openAllYears = (doc: Document, pageUrl: string): boolean => {
@@ -55,7 +69,11 @@ export const openAllYears = (doc: Document, pageUrl: string): boolean => {
     if (!button || !target) return false;
     target.searchParams.delete('y');
     target.searchParams.delete('j');
-    listForm(doc)!.setAttribute('action', target.href);
+    const form = listForm(doc)!;
+    form.setAttribute('action', target.href);
+    // The click changes HideYear at once, so the field no longer tells another
+    // content script that this page is on its way out. This mark does.
+    form.dataset.bpbOpeningAllYears = 'true';
     button.click();
     return true;
 };

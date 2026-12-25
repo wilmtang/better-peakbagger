@@ -103,7 +103,8 @@ link, which automatically tracks endpoint query changes.
     can change without the Peakbagger record changing.
 14. **Deletion is proven, scoped, and non-forced.** The editor records intent
     before Peakbagger receives a native Delete submit, but GitHub changes only
-    after the authenticated complete My Ascents list proves the aid absent.
+    after a fresh, authenticated, complete My Ascents list proves the aid absent
+    and Peakbagger serves that ascent's own page as gone.
     Only `report.md`, `ascent.json`, and `track.gpx` are removed; user files and
     Git history remain.
 
@@ -402,20 +403,24 @@ The transaction deliberately has two phases:
    session intent before resubmitting the original native button. The intent
    binds the source tab and this confirmation to the current GitHub connection,
    repository and branch.
-2. The same tab's `ClimbListC.aspx` surface reads the complete all-years owner
-   list. The worker rechecks the signed-in climber and mutates GitHub only when
-   that list proves the intended aid absent. If Peakbagger still lists the aid,
-   the intent is cancelled and GitHub remains unchanged.
+2. The same tab's `ClimbListC.aspx` surface requests the complete all-years
+   owner list. It never uses the open page, which may predate the ascent. When
+   the aid is absent, it also reads that ascent's own page, which must be the
+   signed-in frame Peakbagger serves for a missing ascent: no title, heading or
+   peak. The worker rechecks the signed-in climber and mutates GitHub only then.
+   If Peakbagger still lists the aid, the intent is cancelled and GitHub remains
+   unchanged.
 
 Inside the write queue the worker checks the connection, deletion settings,
 expiry and original confirmation again. Reconnecting, switching destinations
 or replacing the confirmation invalidates the queued request. Older intents
 without a destination cannot authorize cleanup.
 
-Before treating an ascent as absent, the list reader checks the final URL,
-native sort or units links, the owner’s export link after the table, and
-every ascent row. A year-specific list, missing footer, duplicate ID or
-disagreement between the date and edit links stops cleanup.
+Before treating an ascent as absent, the list reader checks the final URL, the
+served year, the owner’s export link after the table, and every ascent row. The
+older link-based page must also have matching sort or units links. A
+year-specific list, missing footer, duplicate ID or disagreement between the
+date and edit links stops cleanup.
 
 The Git client matches only folders whose terminal suffix is exactly
 `-a<aid>`. One non-forced atomic commit removes only the three owned blob paths;
@@ -461,17 +466,20 @@ the user.
 Peakbagger ignores `y=` on a GET of this page and serves one year. Choosing a
 year posts `Form1` back with the hidden `HideYear` field. When the open page is
 not a verified all-years list, backup and deletion cleanup copy that form's
-hidden fields and post them with `HideYear=9999`. `completeOwnerList` then
-requires `HideYear=9999`, the owner's id in the form address, and no one-year
-heading. Short lists open with every year under a one-year heading, so they are
+hidden fields and post them with `HideYear=9999`, in date order.
+`completeOwnerList` then requires `HideYear=9999`, the owner's id in the form
+address, no one-year title or heading, and a section for every year the page's
+buttons offer. The field can repeat what was posted, so it is never enough by
+itself. Short lists open with every year under a one-year heading, so they are
 posted too. `src/peakbagger/ascent-list-scope.ts` owns this contract. The older
 link-based page is still accepted under its original `j=-1`, `y=9999` rules.
 
 Links that ask for every year (the hover card's **All ascents**, Settings'
 **Open My Ascents**) land on a one-year page. `ascent-filter.ts` presses the
 page's own All button before the page finishes loading, and drops the year from
-the form address so a year chosen later is not overridden. Profile backup does
-not start on that landing page.
+the form address so a year chosen later is not overridden. It marks the form
+first, and profile backup does not start on a marked page. If the page is still
+there after `ALL_YEARS_WAIT_MS`, both features use it as it is.
 
 Settings' **Open My Ascents** verifies the first-party Peakbagger session through
 the existing bounded page helper. An existing tab requires a fresh account read;
