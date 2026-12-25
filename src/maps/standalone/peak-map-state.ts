@@ -42,6 +42,8 @@ export interface PeakMapState {
     startName: string;
     /** One location reader for Use my location on the start card and Go to my location on the map. */
     location: LocationState;
+    /** Location was already allowed, so the map is opening near the user without waiting for Load map. */
+    opening: boolean;
     pin: MapPoint | null;
     place: NamedPlace | null;
     nearbyPeak: MapPeak | null;

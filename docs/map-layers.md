@@ -12,7 +12,8 @@ With **Remember map layer** on, the standalone map and Peakbagger’s 2D maps
 share the last compatible basemap. All four standalone choices count once
 the map draws, including after a successful retry. If you choose a layer
 only available on Peakbagger, the standalone map keeps your previous choice on this
-device. **Load map** shows the provider before any map requests begin.
+device. **Load map** shows the provider before any map requests begin; once you have
+allowed location, the map opens near you without it.
 Returning to the page or
 rebuilding graphics restores the tab's imagery without changing the default.
 If the provider is busy, **Retry map** waits for its cooldown.

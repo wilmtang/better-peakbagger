@@ -1093,7 +1093,9 @@ change events and portable settings. The standalone map shares all four of
 its basemaps with Peakbagger’s 2D maps. The worker keeps the last compatible choice in
 the local device record when a Peakbagger-only layer supersedes it. Settings
 pushes never switch open maps. The standalone page waits for the settings
-read to settle and discloses the provider before enabling **Load map**.
+read to settle and discloses the provider before enabling **Load map**. When
+location was allowed before the page opened, a visible tab reads one coarse
+position after those settings settle and starts the map without the click.
 
 ## Deep dive: opt-in 3D terrain
 

@@ -86,20 +86,48 @@ function fakes({ permission = 'prompt' as PermissionState | null } = {}) {
         calls.push({ success, failure: failure!, options });
     } };
     const permissions = permission === null ? null : { query: async () => status as unknown as PermissionStatus };
-    const location = createStartLocation({ geolocation, permissions, onChange: (state, start) => changes.push([state, start]) });
+    let allowedAtOpen = 0;
+    const location = createStartLocation({ geolocation, permissions, onChange: (state, start) => changes.push([state, start]),
+        onAllowedAtOpen: () => { allowedAtOpen++; } });
     const position = (latitude: number, longitude: number) => ({ coords: { latitude, longitude, accuracy: 5, altitude: 12,
         altitudeAccuracy: 1, heading: 90, speed: 2 }, timestamp: 1 }) as unknown as GeolocationPosition;
     const error = (code: number) => ({ code }) as GeolocationPositionError;
     const setPermission = (state: PermissionState) => { status.state = state; for (const listener of listeners) listener(); };
-    return { calls, changes, listeners, location, position, error, setPermission };
+    return { calls, changes, listeners, location, position, error, setPermission, allowedAtOpen: () => allowedAtOpen };
 }
 
 const settle = () => new Promise(resolve => setImmediate(resolve));
 
-test('location is read once per request, never on its own, with coarse options', async () => {
+test('only a permission granted before the page opened is reported, once', async () => {
+    const granted = fakes({ permission: 'granted' });
+    assert.equal(granted.allowedAtOpen(), 0);
+    await settle();
+    assert.equal(granted.allowedAtOpen(), 1);
+    granted.setPermission('prompt'); granted.setPermission('granted');
+    assert.equal(granted.allowedAtOpen(), 1);
+
+    for (const permission of ['prompt', 'denied', null] as const) {
+        const other = fakes({ permission });
+        await settle();
+        if (permission) other.setPermission('granted');
+        assert.equal(other.allowedAtOpen(), 0, `${permission} at open`);
+    }
+
+    const clicked = fakes({ permission: 'granted' });
+    clicked.location.request();
+    await settle();
+    assert.equal(clicked.allowedAtOpen(), 0, 'a click already under way stays the only read');
+
+    const disposed = fakes({ permission: 'granted' });
+    disposed.location.dispose();
+    await settle();
+    assert.equal(disposed.allowedAtOpen(), 0);
+});
+
+test('location is read once per request, with coarse options', async () => {
     const { calls, changes, location, position } = fakes({ permission: 'granted' });
     await settle();
-    assert.equal(calls.length, 0, 'a granted permission alone never reads location');
+    assert.equal(calls.length, 0, 'the module starts no read itself');
     assert.equal(location.state, 'idle');
     assert.equal(location.request(), true);
     assert.equal(location.request(), false, 'a second click while locating does nothing');

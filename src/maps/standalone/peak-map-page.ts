@@ -43,7 +43,7 @@ const baseCooldowns = new Map<string, number>();
 const state: PeakMapState = {
     settings: null, settingsPending: true, authorized: false, webgl: 'idle', basemap: null, graphicsRetrying: false, recovering: false,
     terrain: 'flat', terrainRetryAt: 0, terrainConsent: false, terrainSaving: false, terrainError: false, bearing: 0, layers: null, mapOnly: false,
-    start: firstStart.point, startSource: firstStart.source, startName: firstStart.name, location: 'unsupported',
+    start: firstStart.point, startSource: firstStart.source, startName: firstStart.name, location: 'unsupported', opening: false,
     pin: null, place: null, nearbyPeak: null,
     inspecting: false, inspection: null, weatherPoint: null, weatherLimited: false, status: 'loading', peaks: EMPTY_PEAKS, total: 0, catalogDate: null,
     selected: null, choices: EMPTY_PEAKS,
@@ -59,7 +59,7 @@ let catalog: ReturnType<typeof readPeakCatalog> | null = null;
 let host: HTMLElement | null = null, invoker: HTMLElement | null = null, forecastInvoker: HTMLElement | null = null;
 let customHost: HTMLElement | null = null, recoveryCamera: PeakMapCamera | null = null;
 let recoveryBase: PeakBasemap | null = null;
-let previousCustom: unknown, rebuildTerrain = false, focusCanvas = false;
+let previousCustom: unknown, rebuildTerrain = false, focusCanvas = false, noticeOnReady = false;
 let view: LivePeakViewport | null = null;
 let dataRead: AbortController | null = null, pointRead: AbortController | null = null;
 let pointReads: { id: number; readings: ReturnType<typeof prepareMapPointReadings>; elevation: boolean; layers: Set<string> } | null = null;
@@ -318,10 +318,10 @@ function basemapCommitted(choice: PeakBasemap, chosenAt: number | null) {
         .catch(error => console.warn('Better Peakbagger: could not remember the standalone basemap', error));
 }
 
-function startMap() {
+function startMap(takeFocus = true) {
     if (!host || !customHost) return;
     if (!state.graphicsRetrying) state.webgl = 'starting';
-    focusCanvas = true;
+    focusCanvas = takeFocus;
     const initialBasemap = recoveryBase ?? startingPeakBasemap(state.settings);
     // Keep the disclosed provider tied to this load if another tab saves
     // a different preference before MapLibre reports its first status.
@@ -352,6 +352,12 @@ function startMap() {
                 if (restoreTerrain) toggleTerrain();
                 previousCustom = undefined; rebuildTerrain = false; recoveryCamera = null; recoveryBase = null;
                 render();
+                // The status region mounts with the ready map. Fill it afterwards,
+                // so screen readers announce why the map opened elsewhere.
+                if (noticeOnReady) void tick().then(() => {
+                    if (!noticeOnReady) return;
+                    noticeOnReady = false; state.locateNotice = true; render();
+                });
                 if (focusCanvas) {
                     focusCanvas = false;
                     // Load map and Retry map leave once the map is ready, so focus
@@ -409,9 +415,10 @@ function startMap() {
         });
     } catch (error) {
         state.webgl = isMapGPUError(error) ? 'unavailable' : 'error';
-        state.graphicsRetrying = false; focusCanvas = false;
+        const takeRecoveryFocus = focusCanvas;
+        state.graphicsRetrying = false; focusCanvas = false; noticeOnReady = false;
         fallbackCamera(recoveryCamera?.center);
-        focusGraphicsRecovery();
+        if (takeRecoveryFocus) focusGraphicsRecovery();
     }
     render();
 }
@@ -419,8 +426,32 @@ function startMap() {
 function onLoad(event: MouseEvent) {
     if (!event.isTrusted || !host || !customHost || state.settingsPending || state.authorized || lifecycle.state !== 'active') return;
     // Load map freezes the start: a fix still pending is abandoned.
-    state.authorized = true; startLocation.cancel();
+    state.authorized = true; state.opening = false; startLocation.cancel();
     startMap(); loadCatalog();
+}
+
+// With location allowed on an earlier visit, opening the page replaces both
+// start card clicks: one read, then the map. It waits for the settings that name the
+// provider and for a visible tab, so a restored background tab reads nothing.
+// Load map or a search choice takes over; a read dropped by suspension restarts.
+function openNearby() {
+    if (!state.opening || !state.settings || document.hidden || !host || !customHost || lifecycle.state !== 'active') return;
+    // Revoked while this tab waited: a read would prompt, so offer the card instead.
+    if (!startLocation.allowed) { state.opening = false; render(); return; }
+    startLocation.request();
+}
+
+function openingChanged(next: LocationState, start: MapStart | null) {
+    state.location = next;
+    if (next === 'denied') state.opening = false;
+    if (start) applyLocationStart(start);
+    if (start || next === 'failed' || next === 'refused') {
+        // Without a fix, open at the device's starting summit and say why.
+        noticeOnReady = !start;
+        state.authorized = true; state.opening = false;
+        // Nobody clicked, so take focus only from a Load map button about to go.
+        startMap(focus.is('loadMap', document.activeElement)); loadCatalog();
+    } else render();
 }
 
 // Use my location only changes the start before Load map. After it, only a
@@ -433,6 +464,7 @@ const startLocation = createStartLocation({
         // Load map and suspension cancel a pending read; this guard keeps the
         // card from claiming a start that can no longer apply.
         if (start && lifecycle.state !== 'active') return;
+        if (state.opening) { openingChanged(next, start); return; }
         // A fix or a block removes the button, so focus would fall to the page:
         // hand it to Load map unless the user has already moved on.
         const handOff = (next === 'located' || next === 'denied') && focus.is('useLocation', document.activeElement);
@@ -440,6 +472,12 @@ const startLocation = createStartLocation({
         if (start) applyLocationStart(start);
         render();
         if (handOff) void tick().then(() => { if (!state.authorized) focus.focus('loadMap'); });
+    },
+    onAllowedAtOpen() {
+        // A start chosen, or a map loaded, before the permission answered wins.
+        // After a failed settings read, only an explicit Load map opens the map.
+        if (state.authorized || !state.settingsPending && !state.settings || state.startSource === 'custom' || state.place) return;
+        state.opening = true; render(); openNearby();
     },
 });
 state.location = startLocation.state;
@@ -475,7 +513,7 @@ function onLocate(event: MouseEvent) {
 
 function dropLocate() {
     startLocation.cancel();
-    state.locateNotice = false;
+    state.locateNotice = false; noticeOnReady = false;
 }
 
 function onUseLocation(event: MouseEvent) {
@@ -547,6 +585,7 @@ function openNamedPlace(place: NamedPlace, peak: MapPeak | null) {
 }
 
 function chooseSearchHit(hit: PlaceHit) {
+    state.opening = false;
     if (state.authorized) dropLocate();
     if (hit.kind === 'coordinate') goToCoordinate(hit.point);
     else openNamedPlace(hit, validPoint(hit.point.lat, hit.point.lon) ? selectedSearchPeak(hit) : null);
@@ -690,6 +729,7 @@ const apply = (next: SettingsData) => {
     if (!next.enable3dMap) renderer?.terrain.reset();
     renderer?.terrain.setCacheLimit(next.terrainCacheLimitMb);
     overlays?.preferences(next); render();
+    openNearby();
 };
 const unsubscribe = settings.subscribe(apply);
 void settings.requireCurrent().then(next => {
@@ -697,11 +737,12 @@ void settings.requireCurrent().then(next => {
 }, () => {
     // A failed read still permits an explicit load of the disclosed default.
     // Keep optional providers off until a real settings snapshot arrives.
-    if (state.settingsPending && lifecycle.state !== 'disposed') { state.settingsPending = false; render(); }
+    if (state.settingsPending && lifecycle.state !== 'disposed') { state.settingsPending = false; state.opening = false; render(); }
 });
 const unsubscribeInspection = subscribeLayerInspection(document, () => closePoint());
 const hide = () => {
     if (document.hidden) { pausePoint(); live.cancel(); render(); return; }
+    openNearby();
     readPoint();
     if (view) live.queue(view);
 };
@@ -727,7 +768,7 @@ const lifecycle = createPageLifecycle({
     onSuspend: suspend,
     onResume() {
         search.resume();
-        if (!state.authorized) return;
+        if (!state.authorized) { openNearby(); return; }
         weatherCooldown.resume(); live.resume(); renderedBounds = ''; renderer?.resume(); loadCatalog();
         if (!renderer) fallbackCamera();
     },

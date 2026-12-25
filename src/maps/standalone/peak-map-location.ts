@@ -2,9 +2,10 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 // The only code that touches navigator.geolocation and the geolocation
-// permission. It reads location once per Use my location or Go to my location
-// click, never on its own (even when permission is already granted), and hands the page only the
-// coarsened cell: accuracy, altitude, heading, speed and time are dropped here.
+// permission. It reads location once per request: a Use my location or Go to my
+// location click, or the page opening with location already allowed. It never
+// starts a read itself, and hands the page only the coarsened cell: accuracy,
+// altitude, heading, speed and time are dropped here.
 
 import { locationStart, type MapStart } from './peak-map-start.ts';
 
@@ -23,9 +24,11 @@ export interface StartLocationOptions {
     permissions: PermissionsLike | null | undefined;
     /** Called on every state change; `start` is set only when a fix arrives. */
     onChange(state: LocationState, start: MapStart | null): void;
+    /** Location was already allowed when the page opened. A grant made later does not call this. */
+    onAllowedAtOpen?(): void;
 }
 
-export function createStartLocation({ geolocation, permissions, onChange }: StartLocationOptions) {
+export function createStartLocation({ geolocation, permissions, onChange, onAllowedAtOpen }: StartLocationOptions) {
     let state: LocationState = geolocation ? 'idle' : 'unsupported';
     let token = 0, disposed = false;
     let status: PermissionStatusLike | null = null;
@@ -45,11 +48,15 @@ export function createStartLocation({ geolocation, permissions, onChange }: Star
             status = result;
             result.addEventListener('change', permissionChanged);
             permissionChanged();
+            // A read already under way is the user's own click.
+            if (result.state === 'granted' && state === 'idle') onAllowedAtOpen?.();
         }, () => {});
     }
     return {
         get state() { return state; },
-        /** Starts one read from a user's click; false when nothing was started. */
+        /** A read would not prompt. */
+        get allowed() { return status?.state === 'granted'; },
+        /** Starts one read; false when nothing was started. */
         request(): boolean {
             if (disposed || !geolocation || state === 'unsupported' || state === 'denied' || state === 'locating') return false;
             const current = ++token;

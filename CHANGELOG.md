@@ -11,6 +11,9 @@
 - **British Columbia land maps load as soon as you allow them.** Allowing access
   while the map was still loading could leave the layer asking again. If you
   decline, **BC access not granted.** now stays until you try again.
+- **The peak map opens near you once you allow location.** It no longer asks you
+  to choose **Load map** or **Use my location** every time. Without location
+  access, the start card stays as it was.
 - **Retry stays put on ascent lists.** The button no longer jumps sideways when
   climbing buddies load after an error.
 - **3D maps, Sentinel-2 and Maptoolkit Hiking are no longer experimental.** 3D

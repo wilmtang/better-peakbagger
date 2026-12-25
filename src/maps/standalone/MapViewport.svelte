@@ -78,7 +78,7 @@
     {#if model.webgl === 'idle' || model.webgl === 'starting'}
         <div class="map-start">
             <div class="map-start-card">
-                <h2>{chosenName ? 'Start at ' + chosenName : model.startSource === 'custom' ? 'Custom starting point' : model.startName}</h2>
+                <h2>{model.opening ? 'Opening near you' : chosenName ? 'Start at ' + chosenName : model.startSource === 'custom' ? 'Custom starting point' : model.startName}</h2>
                 {#if model.startSource === 'custom'}<p>{coordinateLabel(model.start.lat, model.start.lon)}</p>{/if}
                 <p>
                     <span class="map-start-source">
@@ -96,7 +96,7 @@
                      persists, so screen readers announce every change. -->
                 {#if model.location !== 'unsupported'}
                     <div class="map-start-location">
-                        {#if !model.authorized && model.location !== 'located' && model.location !== 'denied'}
+                        {#if !model.authorized && !model.opening && model.location !== 'located' && model.location !== 'denied'}
                             <button type="button" class="panel-button" {@attach focus.register('useLocation')}
                                 aria-disabled={model.location === 'locating'} onclick={onUseLocation}>Use my location</button>
                         {/if}

@@ -85,9 +85,10 @@ permission to read device location. It covers:
 - viewed-area tile coordinates sent to Mapterhorn, Maptoolkit, or a selected
   compatible map provider when 3D is used;
 - the standalone map's starting view, sent to the selected map provider and
-  Peakbagger after **Load map**, and the view after **Go to my location**; after
-  either location button, that view centres on the device's position snapped to
-  a cell about 11 km across;
+  Peakbagger after **Load map**, or as the map opens when you have already
+  allowed location, and the view after **Go to my location**; a view that uses
+  location centres on the device's position snapped to a cell about 11 km
+  across;
 - clicked-area tile coordinates sent to Mapterhorn after an explicit map
   right-click for the approximate elevation readout, plus that selected point
   sent to applicable visible snow/slope/land providers for their readings;
@@ -631,7 +632,7 @@ area** bounds are matched on-device. Searching needs no connection, stores
 no search history and sends no query to the data providers. Closing search
 releases the index. The current query and results remain in the map tab for
 **Back to results**. Coordinate and link parsing stays on-device.
-After **Load map**, a settled
+Once the map loads, a settled
 view at zoom 11 or higher sends the visible bounds to Peakbagger to check for
 additional summit markers. The browser may attach its existing Peakbagger
 session. If a direct request is challenged, the worker can use an existing
@@ -678,7 +679,8 @@ the tab. Overlay opacity and land types use their existing settings. With
 **Remember map layer** on, the standalone map shares your last compatible
 basemap with Peakbagger’s 2D maps. If you choose a Peakbagger-only layer, the previous
 compatible choice stays in this browser profile for the standalone map.
-The standalone map still waits for **Load map** before loading imagery.
+The standalone map still waits for **Load map** before loading imagery, unless
+you have already allowed location (see below).
 A side-panel width you choose stays in this
 device's local settings record and is never synced or exported.
 Before you choose a place, the map may start near a summit picked from your
@@ -686,21 +688,23 @@ device's time zone, and otherwise starts at Mount Rainier. The browser reports
 the time zone locally; it is looked up in a table bundled with the extension and
 is not stored or sent.
 
-The map reads the device location only when you click **Use my location** on the
+The map reads the device location when you click **Use my location** on the
 start card or **Go to my location** on the loaded map, once per click, and only
-to choose where the map starts or to centre it. It never
-reads location on its own, even after you have allowed it. Your browser asks
-for permission unless you have already allowed it, and determines the position itself, which may
-involve its own location service. The page immediately snaps the position to the
+to choose where the map starts or to centre it. Your browser asks for permission
+unless you have already allowed it. Once you have allowed it, opening the map
+also reads the location once and loads the map there without waiting for **Load
+map**. If no position is found, the map loads at its usual start instead. A
+background tab waits until you show it. The browser determines the position
+itself, which may involve its own location service. The page immediately snaps the position to the
 centre of a cell about 11 km across and discards everything else (accuracy,
 altitude, heading, speed and time). The cell is not stored, shown or sent on its
-own. After **Load map**, the starting view, whichever start it came from, reaches
+own. Once the map loads, the starting view, whichever start it came from, reaches
 the tile provider and Peakbagger like any other view; a location start places
 you only within that cell. **Go to my location** centres the loaded map on the
 cell, with no marker, and the view it shows reaches the tile provider and
 Peakbagger the same way. A position that arrives after **Load map** (for the
-start card), after you choose another start, place or summit, after you move or
-inspect the map, or after the map closes or you leave the page is discarded. Revoke the permission in your browser's
+start card or an opening map), after you choose another start, place or summit, after you move or
+inspect the map, or after the map closes or you leave the page is discarded. To make the map wait for **Load map** again, revoke the permission in your browser's
 location permissions. Chrome lists the extension by name under Settings →
 Privacy and security → Site settings → Location. In Firefox, open the
 permissions icon in the map tab's address bar and remove **Access your

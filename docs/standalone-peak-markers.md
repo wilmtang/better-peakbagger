@@ -1,7 +1,8 @@
 # Summit dots on the standalone map
 
 The popup opens the extension’s map tab. Choose **Load map** to start the
-basemap and load the peak snapshot. At MapLibre zoom 11 and higher, the map
+basemap and load the peak snapshot. Once you have allowed location, the map
+opens near you by itself. At MapLibre zoom 11 and higher, the map
 draws bundled peaks for the visible area first. It then asks Peakbagger for
 additional peaks when the camera settles. Peakbagger’s native 256-pixel map
 uses zoom 12 for approximately the same scale.

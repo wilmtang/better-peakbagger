@@ -1722,11 +1722,12 @@ Today every first open starts at Mount Rainier (`INITIAL_POINT` in
 Alps or Japan has to search before the map is useful. The map should start
 near the user:
 
-- **with location permission:** at the user's approximate area after one
-  click, with no browser prompt once permission is granted;
+- **with location permission:** at the user's approximate area, after one
+  click the first time and with no click once permission is granted;
 - **without it:** at a well-known summit in the user's region, inferred on the
   device with no request and no prompt;
-- **never:** by reading location automatically, prompting on page load,
+- **never:** by reading location before the user has allowed it (narrowed
+  2026-12-24 from never reading automatically), prompting on page load,
   sending the IP address to a lookup service, or adding a required manifest
   permission.
 
@@ -1754,8 +1755,9 @@ The start is resolved before **Load map**, highest first:
 3. **Time zone:** the zone's start summit.
 4. **Global default:** Mount Rainier.
 
-**Load map** freezes the start. **Load map** is the consent point for tile and
-Peakbagger requests. A fix still pending when the user presses it is abandoned,
+**Load map** freezes the start. **Load map**, or location already allowed
+([2026-12-24](#starting-location-opening-near-the-user)), is the consent point
+for tile and Peakbagger requests. A fix still pending when the user presses it is abandoned,
 and the map never moves on its own after it appears. That avoids races with
 inspection, choices, weather points, the starting and error renderer states,
 and the `userCamera` flag. Nothing about the start is stored, and the map
@@ -1825,10 +1827,10 @@ Kita; see [Mount Fuji results](#starting-location-mount-fuji-results).
 
 ### With location: your area
 
-**Asking.** The page never reads location on its own, even when permission is
-already `granted`. On some platforms, every read sends nearby Wi-Fi data to
-the browser's location service, and a grant given for another purpose must
-not trigger a read on every open.
+**Asking.** As first built, the page never read location on its own, even when
+permission was already `granted`. The owner reversed this on 2026-12-24: users
+who had allowed location still met the start card on every open. See
+[opening near the user](#starting-location-opening-near-the-user).
 
 | State | Start card |
 | --- | --- |
@@ -2130,9 +2132,28 @@ zone cases launch with `America/Denver`, `Europe/Ljubljana` and
 override, so links are covered by unit tests and by Chrome, whose Intl reports
 ICU's legacy `Asia/Katmandu` for Kathmandu.
 
+### Starting location: opening near the user
+
+**Decided 2026-12-24, replacing "never read on its own".** When the first
+permission query reports `granted`, the page makes the same single coarse read
+and then loads the map, with no click. A grant made while the page is open
+does not do this: the start card still ends with **Load map**.
+
+- The read waits for a real settings snapshot, which names the provider, and
+  for a visible tab. A failed settings read leaves the ordinary card.
+- Meanwhile the card says **Opening near you** and keeps **Load
+  map** usable. **Load map** or a search choice drops the read.
+- With no fix, the map loads at the device's starting summit and shows the
+  reason. A block the browser reports before the read fails leaves the
+  ordinary card.
+- The map takes keyboard focus only if **Load map** held it.
+- On platforms that locate by Wi-Fi, each open can now query the browser's
+  location service, which may answer with a position up to 30 minutes old.
+
 ### Starting location Phase 2 results
 
-**Behavior as built.**
+**Behavior as built** (2026-12-03, before
+[opening near the user](#starting-location-opening-near-the-user)).
 
 - The page creates one `createStartLocation` controller. It queries the
   permission once at load and listens for its `change` event, but reads
