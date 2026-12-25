@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- **Sorting and filters are back on your own ascent list.** Peakbagger changed
+  that page's column headers, which hid the filter bar, instant column sorting
+  and **Newest ascents first**. They work again.
 - **Sync climber lists across devices.** One switch in **Backup & sync** keeps
   custom favorites, including imported climbing buddies, and ignored climbers in
   sync through GitHub. Independent edits merge, and conflicting edits open a

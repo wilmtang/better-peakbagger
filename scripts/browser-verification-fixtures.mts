@@ -18,6 +18,7 @@ import type { BrowserContext, Page } from 'playwright';
 /* global document */
 
 import type { ExtensionGlobal } from './page-probes.mts';
+import { postbackListHtml } from '../test/helpers/postback-list.mts';
 import { waitForCondition, type WaitForConditionOptions } from './wait-for-condition.mts';
 export { instrumentTerrainFrameHtml, instrumentTerrainFrameModule } from './terrain-frame-instrumentation.mts';
 export { waitForCondition, type WaitForConditionOptions };
@@ -903,7 +904,7 @@ export async function createBrowserFixtureServer({
                 response.once('close', () => { if (!response.writableEnded) requests.cancelledProfileReads++; });
                 await new Promise<void>(resolve => heldProfileLists.add(resolve));
             }
-            return send('text/html; charset=utf-8', profileAscentsHtml);
+            return send('text/html; charset=utf-8', url.searchParams.has('postback') ? postbackListHtml(profileAscentsHtml) : profileAscentsHtml);
         }
         if (/\/climber\/climber\.aspx/i.test(url.pathname)) {
             if (request.method === 'POST') {

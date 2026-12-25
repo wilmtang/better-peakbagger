@@ -5304,6 +5304,38 @@ try {
         await profilePage.close();
     }
 
+    // --- Postback ascent-list headers --------------------------------------
+    // Only the real manifest separates the sorter from Peakbagger's inline
+    // onclick. Click a header before the sorter has wired up: its guard must
+    // hold it, then sort in place, or hand it back if it declines the table.
+    for (const declined of [false, true]) {
+        const listPage = await context.newPage();
+        // The document's listener runs before the sorter's own window listener.
+        await listPage.addInitScript(removeRows => document.addEventListener('DOMContentLoaded', () => {
+            if (removeRows) for (const cell of document.querySelectorAll('table.gray td')) cell.closest('tr')?.remove();
+            document.querySelector<HTMLButtonElement>('th button[onclick*="AscentDate desc"]')?.click();
+            const { dataset } = document.documentElement;
+            dataset.earlyClick = JSON.stringify({
+                sorterMounted: Boolean(document.querySelector('.pbaf-table-sort')), native: dataset.nativeSort ?? null,
+                changeSort: typeof (window as { ChangeSort?: unknown }).ChangeSort,
+            });
+        }), declined);
+        await listPage.goto(`https://www.peakbagger.com:${port}/climber/climblistc.aspx?cid=900001&postback=1`, { waitUntil: 'load' });
+        const settled = await listPage.waitForFunction(expectNative => expectNative
+            ? document.documentElement.dataset.nativeSort === 'AscentDate desc'
+            : document.querySelector('table.gray .pbaf-date-sort')?.closest('th')?.getAttribute('aria-sort') === 'descending'
+                && Boolean(document.getElementById('pbaf-bar')), declined, { timeout: 10000 })
+            .then(() => true).catch(() => false);
+        const state = await listPage.evaluate(() => ({
+            early: JSON.parse(document.documentElement.dataset.earlyClick || 'null') as { sorterMounted: boolean; native: string | null; changeSort: string } | null,
+            native: document.documentElement.dataset.nativeSort ?? null,
+        }));
+        check(settled && state.early?.sorterMounted === false && state.early.changeSort === 'function'
+            && state.early.native === null && state.native === (declined ? 'AscentDate desc' : null),
+        `an early postback sort click was not ${declined ? 'handed back' : 'held and sorted in place'}: ${JSON.stringify({ settled, ...state })}`);
+        await listPage.close();
+    }
+
     // --- Buddy List sorter-only surface ------------------------------------
     {
         const buddyPage = await context.newPage();
