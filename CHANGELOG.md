@@ -8,6 +8,8 @@
 - **All years load again.** The same Peakbagger change limited **Back up all
   ascents and TRs**, GitHub cleanup after deleting an ascent, and **All
   ascents** on the climber card to one year. Each covers every year again.
+- **3D maps are no longer experimental.** They stay off until you turn them on,
+  because they request map tiles from other services.
 - **Sync climber lists across devices.** One switch in **Backup & sync** keeps
   custom favorites, including imported climbing buddies, and ignored climbers in
   sync through GitHub. Independent edits merge, and conflicting edits open a

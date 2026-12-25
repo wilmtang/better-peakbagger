@@ -299,19 +299,6 @@
     font: inherit;
 }
 
-.bpb-terrain-consent-dialog .bpb-terrain-consent-eyebrow {
-    margin: 0;
-    color: #55705f;
-    font-size: 11px;
-    font-weight: 700;
-    letter-spacing: 0.08em;
-    text-transform: uppercase;
-}
-
-.bpb-terrain-consent-backdrop[data-theme="dark"] .bpb-terrain-consent-eyebrow {
-    color: #9fc2aa;
-}
-
 .bpb-terrain-consent-providers {
     display: grid;
     gap: 8px;

@@ -251,13 +251,14 @@ test('trip report credit is off by default and persists as an explicit opt-in', 
     await waitFor(dom, () => dom.chrome._store.bpbSettings.addReportCredit === true);
 });
 
-test('experimental 3D map is off by default and discloses external DEM requests', async () => {
+test('the 3D map is an ordinary feature, off by default, which discloses external DEM requests', async () => {
     const defaultDom = await loadOptions({});
     const checkbox = el(defaultDom, 'enable-3d-map');
     const row = checkbox.closest('.row');
     assert.equal(checkbox.checked, false);
-    assert.match(row!.querySelector('.title').textContent, /^Enable experimental 3D map$/);
-    assert.match(row!.querySelector('.experimental-badge').textContent, /^Experimental$/);
+    assert.match(row!.querySelector('.title').textContent, /^3D map$/);
+    assert.doesNotMatch(row!.textContent, /experimental/i);
+    assert.equal(row!.closest('.subsection')!.id, 'general-features');
     assert.match(row!.querySelector('.desc').textContent, /ascent maps.*Full Screen GPS maps.*Peak pages/i);
     assert.match(row!.querySelector('.desc').textContent, /Mapterhorn.*Maptoolkit.*viewed map area and request metadata/i);
     assert.deepEqual(Array.from(row!.querySelectorAll('.desc a'), (link: PageElement) => new URL(link.href).hostname), [
