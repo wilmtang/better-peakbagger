@@ -653,11 +653,11 @@ rate-limit deadline can be shared with other map tabs for the browser session.
 
 **Load map** starts the named starting basemap, usually Esri Topographic.
 Other choices are Esri Satellite, OpenTopoMap and the
-experimental Maptoolkit Hiking map. The selected provider
+Maptoolkit Hiking map. The selected provider
 receives tile coordinates for the visible area, with no cookies or referrer.
 Because the request comes from the extension page, the provider also sees its
 `Origin`: a fixed `chrome-extension://` ID in Chrome, or a per-install
-`moz-extension://` ID in Firefox. The experimental basemap also uses Mapterhorn
+`moz-extension://` ID in Firefox. Maptoolkit Hiking also uses Mapterhorn
 for relief.
 3D requires the existing **3D maps** setting and an explicit switch to 3D.
 After activation, Mapterhorn receives DEM tile requests for the visible area.
@@ -790,8 +790,7 @@ the user to zoom in. Only bounded public metadata reaches the renderer; nearby
 card actions retain their existing 50 km membership checks.
 
 
-The **Sentinel-2 (experimental)** layer is also available in the native 2D map.
-Turn it off in **Settings → General → Experimental** to remove it from every map.
+The **Sentinel-2** layer is also available in the native 2D map.
 Selecting it requests the visible map bounds and the last 30 days of capture
 metadata from Microsoft Planetary Computer, then natural-color Sentinel-2 tiles
 for a selected satellite pass. Map movements repeat that bounded search. The
@@ -817,8 +816,7 @@ frame, which shows it until its own tiles arrive and then discards it. The last
 displayed buffer stays in memory, hidden, while 3D is open so returning to 2D is
 immediate, and is cleared on deselection or when the camera moved off it. At most one image capture is in flight.
 
-**Maptoolkit Hiking (BPB experiment)** is an optional basemap in both 2D and 3D.
-Turn it off in **Settings → General → Experimental** to remove it from every map.
+**Maptoolkit Hiking** is an optional basemap in both 2D and 3D.
 If **Remember map layer** is on when you choose Maptoolkit on a Peakbagger 2D
 map or the standalone peak map, the extension remembers a successful choice in this browser profile.
 Opening or refreshing a compatible Peakbagger map then loads Maptoolkit automatically,

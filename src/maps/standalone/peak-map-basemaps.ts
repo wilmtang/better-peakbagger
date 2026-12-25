@@ -3,7 +3,6 @@
 
 import type * as MapLibre from 'maplibre-gl';
 import type { SettingsData } from '../../settings/settings.ts';
-import { experimentalFeatureEnabled } from '../../settings/experimental-features.ts';
 import { settingsSchema } from '../../settings/settings-schema.ts';
 import { createVisibleDeadline } from '../../ui/visible-deadline.ts';
 import { terrainStyle } from '../../terrain/terrain-style.ts';
@@ -19,12 +18,6 @@ import { applyLod } from '../engine/tile-lod.ts';
 
 // The standalone picker lists the catalog's standalone basemaps in catalog order.
 export const PEAK_BASEMAPS: readonly CatalogBasemap[] = basemapsFor('standalone');
-
-// What the picker offers under these settings. The start card reserves room for
-// all of PEAK_BASEMAPS instead, because settings arrive after its first paint.
-export const offeredPeakBasemaps = (settings: SettingsData | null): readonly CatalogBasemap[] =>
-    settings && experimentalFeatureEnabled(settings, 'maptoolkit')
-        ? PEAK_BASEMAPS : PEAK_BASEMAPS.filter(base => base.id !== MAPTOOLKIT_BASEMAP.code);
 
 export const initialPeakBasemap = (id: unknown): PeakBasemap => {
     const entry = basemapById(id);

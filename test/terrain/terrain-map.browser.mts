@@ -150,8 +150,7 @@ const bootTerrainFrame = (window: HarnessWindow, MapStub: unknown, {
     return (data: TestMessage) => window.dispatchEvent(new window.MessageEvent('message', {
         source: window,
         origin: window.location.origin,
-        // Cases run with the Maptoolkit experiment on unless they say otherwise.
-        data: { __bpbTerrainFrame: true, dir: 'toFrame', maptoolkit: true, ...data }
+        data: { __bpbTerrainFrame: true, dir: 'toFrame', ...data }
     }));
 };
 
@@ -573,23 +572,6 @@ test('3D location points require the active frame generation and valid coordinat
         dispatchFrame({ ...context, generation: oldGeneration }); assert.equal(pageMessages.length, resumedCount);
         dispatchFrame(context); assert.equal(pageMessages.at(-1)!.type, 'context');
     } finally { window.dispatchEvent(new window.PageTransitionEvent('pagehide')); window.close(); }
-});
-
-test('the bridge gives the 3D frame the Maptoolkit switch at launch, on change and on resume', async () => {
-    const ctx = await bootLoadedFrame(), { window, initData, dispatchPage, frameMessages } = ctx;
-    const allowed = () => frameMessages.filter(message => message.type === 'maptoolkit').map(message => message.allowed);
-    const device = (on: boolean) => window.chrome.storage.local.set({ bpbDeviceSettings: { schemaVersion: 1, settings: { experimentalFeatures: { maptoolkit: on } } } });
-    try {
-        assert.equal(frameMessages.find(message => message.type === 'init')?.maptoolkit, true);
-        assert.deepEqual(allowed(), [true], 'a change during authorization is replayed once the frame loads');
-        await device(false);
-        await waitFor(ctx.dom as never, () => allowed().length === 2);
-        assert.deepEqual(allowed(), [true, false]);
-        dispatchPage({ type: 'destroy' }); frameMessages.length = 0;
-        await armTerrain(window); dispatchPage(initData);
-        await new Promise(resolve => ctx.realSetTimeout(resolve, 0));
-        assert.equal(frameMessages.find(message => message.type === 'resume')?.maptoolkit, false);
-    } finally { ctx.dom.window.close(); }
 });
 
 test('a loaded 3D frame suspends on destroy and resumes on re-entry without a new iframe', async () => {
@@ -1635,7 +1617,7 @@ test('the 3D drape picker offers every layer and swaps the draped raster live', 
         source: window,
         origin: window.location.origin,
         data: {
-            __bpbTerrainFrame: true, dir: 'toFrame', type: 'init', maptoolkit: true, routeSegments,
+            __bpbTerrainFrame: true, dir: 'toFrame', type: 'init', routeSegments,
             basemap: layer('MyTopo', 'mt.example.com'),
             basemaps: [layer('CalTopo', 'ct.example.com'), layer('MyTopo', 'mt.example.com'), layer('OpenTopo', 'ot.example.com')]
         }
@@ -1643,8 +1625,12 @@ test('the 3D drape picker offers every layer and swaps the draped raster live', 
     const picker = () => framePicker(window);
     const map = maps[0];
     assert.deepEqual(Array.from(picker().options, option => option.textContent),
-        ['CalTopo', 'MyTopo', 'OpenTopo', 'Maptoolkit Hiking (BPB experiment)', 'Terrain only'],
+        ['CalTopo', 'MyTopo', 'OpenTopo', 'Maptoolkit Hiking', 'Terrain only'],
         'the picker offers every layer, the vector entry and terrain-only');
+    const group = picker().querySelector('optgroup')!;
+    assert.equal(group.label, 'Added by Better Peakbagger');
+    assert.deepEqual(Array.from(group.children, option => option.textContent), ['Maptoolkit Hiking', 'Terrain only'],
+        "Peakbagger's own layers stay outside the extension's group");
     assert.equal(picker().options[picker().selectedIndex].textContent, 'MyTopo',
         'the initially-selected native layer is preselected');
 
@@ -1846,7 +1832,7 @@ test('the extension-provided vector entry grafts the provider style under the ex
         source: window,
         origin: window.location.origin,
         data: {
-            __bpbTerrainFrame: true, dir: 'toFrame', type: 'init', maptoolkit: true,
+            __bpbTerrainFrame: true, dir: 'toFrame', type: 'init',
             routeSegments: [[[48.7, -121.8], [48.71, -121.81]]]
         }
     }));
@@ -1859,7 +1845,7 @@ test('the extension-provided vector entry grafts the provider style under the ex
     map.glyphs = frameGlyphs;
     map.sprite = frameSprite;
     assert.deepEqual(Array.from(picker().options, option => option.textContent),
-        ['Maptoolkit Hiking (BPB experiment)', 'Terrain only'],
+        ['Maptoolkit Hiking', 'Terrain only'],
         'the vector entry and terrain-only are offered even without page layers');
     assert.equal(picker().value, 'terrain', 'terrain-only stays the default — vector is opt-in');
     assert.equal(fetches.length, 0, 'no provider traffic before the user selects the vector entry');
@@ -1873,7 +1859,7 @@ test('the extension-provided vector entry grafts the provider style under the ex
     assert.deepEqual(fetches, ['https://styles.maptoolkit.org/hiking.json'],
         'selecting the entry requests the provider style');
     assert.equal(picker().value, 'terrain', 'a failed style fetch reverts to terrain-only');
-    assert.match(window.document.querySelector<HTMLElement>('.bpb-terrain-notice')!.textContent, /Maptoolkit Hiking \(BPB experiment\) is unavailable/);
+    assert.match(window.document.querySelector<HTMLElement>('.bpb-terrain-notice')!.textContent, /Maptoolkit Hiking is unavailable/);
 
     failFetch = false;
     picker().value = 'maptoolkit';
@@ -2018,20 +2004,6 @@ test('Maptoolkit terrain preserves its mesh and route, restores named sprites an
         const count = calls.length; choose('maptoolkit'); await tick(); assert.equal(calls.length, count, 'Retry cannot bypass the tile-level cooldown');
         now += 120001; choose('terrain'); choose('maptoolkit'); await tick();
         assert.equal(framePicker(window).value, 'maptoolkit'); assert.equal(map.getSource('terrain'), terrain); assert.equal(map.getLayer('bpb-route'), route);
-        // Its experimental switch turned off in another tab, then back on.
-        const offered = () => [...framePicker(window).options].map(option => option.value);
-        finishStyle!(); await tick(); assert.ok(map.getSource('bpb-vector:mtk'));
-        send({ type: 'maptoolkit', allowed: false }); await tick();
-        assert.equal(map.getSource('bpb-vector:mtk'), undefined, 'turning it off removes the provider from the open map');
-        assert.deepEqual(offered(), ['terrain']); assert.equal(framePicker(window).value, 'terrain');
-        const before = calls.length; send({ type: 'layerAction', action: 'basemap', selection: 'maptoolkit' }); await tick();
-        assert.equal(calls.length, before, 'a page request cannot bring it back'); assert.equal(framePicker(window).value, 'terrain');
-        send({ type: 'maptoolkit', allowed: true }); assert.deepEqual(offered(), ['maptoolkit', 'terrain']);
-        assert.equal(calls.length, before, 'turning it on only offers the map');
-        const providerCalls = () => calls.filter(url => url.includes('maptoolkit')).length, launched = providerCalls();
-        send({ type: 'init', maptoolkit: false, routeSegments: [[[46.85, -121.76], [46.86, -121.77]]], basemap: { kind: 'vector', provider: 'maptoolkit' } }); await tick();
-        assert.equal(framePicker(window).value, 'terrain', 'a launch cannot start on a withdrawn map');
-        assert.deepEqual(offered(), ['terrain']); assert.equal(providerCalls(), launched);
         assert.equal(calls.filter(url => url.endsWith('/hiking.json')).length, 1, 'The accepted style is reused after expiry');
     } finally { dom.window.close(); }
 });
@@ -3022,7 +2994,7 @@ test('3D overlays retain a pinned pass and native base through suspend, refresh,
         // The page's own layers keep their native order and indexes.
         const offered = messages.filter(message => message.type === 'layerBasemaps').at(-1) as unknown as { choices: { id: string; label: string }[] };
         assert.deepEqual(Array.from(offered.choices, choice => String(choice.label)),
-            ['Native topo', 'Esri Satellite', 'Maptoolkit Hiking (BPB experiment)', 'Terrain only']);
+            ['Native topo', 'Esri Satellite', 'Maptoolkit Hiking', 'Terrain only']);
         dispatch({ type: 'layerAction', action: 'basemap', selection: '1' });
         assert.deepEqual(Array.from((map!.getSource('basemap') as { tiles: string[] }).tiles, String), ['bpb-raster://L_AI/{z}/{x}/{y}'],
             'a catalog drape is fetched through the credential-free raster protocol');

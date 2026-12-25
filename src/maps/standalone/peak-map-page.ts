@@ -18,7 +18,7 @@ import { peakQueryBounds, readPeakCatalog, PEAK_MAP_ZOOM, type MapPeak } from '.
 import type { LivePeakViewport } from './peak-map-markers.ts';
 import { createLivePeaks, viewKey } from './peak-map-live.ts';
 import { createPeakMapRenderer, isMapGPUError, type NamedMapSelection, type PeakMapCamera, type MapPoint } from './peak-map-renderer.ts';
-import { offeredPeakBasemaps, startingPeakBasemap, type PeakBasemap } from './peak-map-basemaps.ts';
+import { startingPeakBasemap, type PeakBasemap } from './peak-map-basemaps.ts';
 import { NARROW_LAYOUT, type MapControlActions, type PeakMapState } from './peak-map-state.ts';
 import { createPeakMapOverlays } from './peak-map-overlays.ts';
 import { createPeakMapCards } from './peak-map-cards.ts';
@@ -318,19 +318,11 @@ function basemapCommitted(choice: PeakBasemap, chosenAt: number | null) {
         .catch(error => console.warn('Better Peakbagger: could not remember the standalone basemap', error));
 }
 
-const offersBasemap = (id: string) => offeredPeakBasemaps(state.settings).some(base => base.id === id);
-// Its experimental switch can turn off in another tab while it is on screen.
-function leaveWithdrawnBasemap() {
-    if (state.webgl === 'ready' && state.settings && state.basemap && !offersBasemap(state.basemap.selected.id)) {
-        renderer?.basemaps.select(startingPeakBasemap(state.settings).id, false);
-    }
-}
-
 function startMap() {
     if (!host || !customHost) return;
     if (!state.graphicsRetrying) state.webgl = 'starting';
     focusCanvas = true;
-    const initialBasemap = recoveryBase && offersBasemap(recoveryBase.id) ? recoveryBase : startingPeakBasemap(state.settings);
+    const initialBasemap = recoveryBase ?? startingPeakBasemap(state.settings);
     // Keep the disclosed provider tied to this load if another tab saves
     // a different preference before MapLibre reports its first status.
     state.basemap = { kind: 'loading', selected: initialBasemap, active: null };
@@ -358,7 +350,6 @@ function startMap() {
                 state.terrain = state.terrainRetryAt > Date.now() ? 'unavailable' : 'flat';
                 state.bearing = renderer.map.getBearing();
                 if (restoreTerrain) toggleTerrain();
-                leaveWithdrawnBasemap();
                 previousCustom = undefined; rebuildTerrain = false; recoveryCamera = null; recoveryBase = null;
                 render();
                 if (focusCanvas) {
@@ -600,7 +591,7 @@ function dismissTerrainConsent() {
 
 const controls: MapControlActions = {
     basemap(id, event) {
-        if (state.webgl === 'ready' && offersBasemap(id)) renderer?.basemaps.select(id, event.isTrusted && state.settings?.rememberMapLayer === true);
+        if (state.webgl === 'ready') renderer?.basemaps.select(id, event.isTrusted && state.settings?.rememberMapLayer === true);
     },
     zoom(delta) { if (state.webgl === 'ready') renderer?.zoom(delta); },
     terrain(event) {
@@ -698,7 +689,7 @@ const apply = (next: SettingsData) => {
     if (!next.showWeather) closeForecast();
     if (!next.enable3dMap) renderer?.terrain.reset();
     renderer?.terrain.setCacheLimit(next.terrainCacheLimitMb);
-    overlays?.preferences(next); leaveWithdrawnBasemap(); render();
+    overlays?.preferences(next); render();
 };
 const unsubscribe = settings.subscribe(apply);
 void settings.requireCurrent().then(next => {

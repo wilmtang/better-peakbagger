@@ -1,7 +1,7 @@
 // Copyright (C) 2026 wilmtang <wilm.tang@outlook.com>
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-import { MAPTOOLKIT_BASEMAP, NATIVE_MAP_ACTIVE, NATIVE_PICKER_READY, RESTORE_MAPTOOLKIT, VECTOR_BASEMAPS, VECTOR_MESSAGE, readVectorView, readVectorPaint, vectorBasemap } from './vector-basemap.ts';
+import { ADDED_BASEMAPS_LABEL, MAPTOOLKIT_BASEMAP, NATIVE_MAP_ACTIVE, NATIVE_PICKER_READY, RESTORE_MAPTOOLKIT, VECTOR_BASEMAPS, VECTOR_MESSAGE, readVectorView, readVectorPaint, vectorBasemap } from './vector-basemap.ts';
 import { REGIONAL_BASEMAPS } from './basemap-codes.ts';
 import type { VectorBasemap, VectorPaint } from './vector-basemap.ts';
 import { createPageLifecycle } from '../ui/page-lifecycle.ts';
@@ -70,7 +70,8 @@ export function bindVectorMap(win: LeafletWindow, map: LeafletMap, select: HTMLS
     const L = win.L, doc = win.document, container = map.getContainer();
     const id = handoff?.id || win.crypto.randomUUID(), native: LeafletLayer[] = [], elements = new Map<string, HTMLElement>(), previousId = select.dataset.bpbVectorMap;
     const options = VECTOR_BASEMAPS.map(basemap => { const option = doc.createElement('option'); option.value = basemap.code; option.textContent = basemap.name; return option; });
-    select.append(...options); select.dataset.bpbVectorMap = id;
+    const group = doc.createElement('optgroup'); group.label = ADDED_BASEMAPS_LABEL; group.append(...options);
+    select.append(group); select.dataset.bpbVectorMap = id;
     const previousWidth = select.style.width, pickerStyle = win.getComputedStyle(select);
     const surround = select.closest<HTMLElement>('#selboxdiv'), previousSurroundId = surround?.dataset.bpbVectorPicker;
     if (surround) surround.dataset.bpbVectorPicker = id;
@@ -369,7 +370,7 @@ export function bindVectorMap(win: LeafletWindow, map: LeafletMap, select: HTMLS
         win.clearTimeout(retryTimer!);
         stop(); if (!handingOff) post('dispose'); for (const element of elements.values()) element.remove(); elements.clear();
         if (vectorBasemap(select.value)) select.value = previous;
-        for (const option of options) option.remove(); status.remove(); credits.remove(); logo.remove(); creditResize.disconnect();
+        group.remove(); status.remove(); credits.remove(); logo.remove(); creditResize.disconnect();
         container.style.removeProperty('--bpb-vector-credit-height');
         if (select.style.width === reservedPickerWidth) select.style.width = previousWidth;
         if (surround?.dataset.bpbVectorPicker === id) {
@@ -396,7 +397,7 @@ export function bindVectorMap(win: LeafletWindow, map: LeafletMap, select: HTMLS
 }
 
 export function installVectorMaps(win = window as LeafletWindow) {
-    const bindings = new Map<LeafletMap, VectorBinding>(), unloaded = new WeakSet<LeafletMap>(); let timer: number | null = null, active = true, allowed = false;
+    const bindings = new Map<LeafletMap, VectorBinding>(), unloaded = new WeakSet<LeafletMap>(); let timer: number | null = null, active = true;
     const maps = () => new Set<LeafletMap | undefined>([win.mapsPlaceholder, win.map, ...win[Symbol.for('bpb.leafletMaps')] || []]);
     const nativeMap = () => {
         const container = win.document.querySelector('#selmap')?.closest('.leaflet-container') ?? win.document.getElementById('map');
@@ -440,7 +441,7 @@ export function installVectorMaps(win = window as LeafletWindow) {
     win.document.addEventListener(NATIVE_PICKER_READY, probe, true);
     win.document.addEventListener(NATIVE_MAP_ACTIVE, probe, true);
     const scan = (handoff: VectorHandoff | null = null) => {
-        if (!active || !allowed || !win.L?.Layer || !win.L?.GridLayer || !win.L?.CRS?.EPSG3857) return;
+        if (!active || !win.L?.Layer || !win.L?.GridLayer || !win.L?.CRS?.EPSG3857) return;
         for (const [map, binding] of bindings) if (!map.getContainer().isConnected || !binding.select.isConnected) { binding.dispose(); bindings.delete(map); }
         for (const map of maps()) {
             if (!map?.getContainer || !map.getContainer().isConnected || bindings.has(map) || unloaded.has(map)
@@ -461,30 +462,16 @@ export function installVectorMaps(win = window as LeafletWindow) {
         if (map) { retire(map); schedule(); }
     };
     win.addEventListener('bpb-map-removed', removed);
-    // The isolated bridge reads the experimental switch. A forged reply can
-    // only add a menu entry, which that bridge still refuses to load.
-    const availability = (event: MessageEvent) => {
-        const data = event.data;
-        if (event.source !== win || event.origin !== win.location.origin || data?.[VECTOR_MESSAGE] !== true
-            || data.dir !== 'toPage' || data.type !== 'availability') return;
-        allowed = data.allowed === true;
-        if (allowed) { scan(); return; }
-        for (const binding of bindings.values()) binding.dispose();
-        bindings.clear();
-    };
-    const requestAvailability = () => win.postMessage({ [VECTOR_MESSAGE]: true, dir: 'toCS', type: 'availability' }, win.location.origin);
-    win.addEventListener('message', availability); requestAvailability();
     const observer = new win.MutationObserver(schedule);
     observer.observe(win.document.documentElement, { childList: true, subtree: true });
     win.addEventListener('bpb-map-ready', schedule); scan();
     return createPageLifecycle({ ownerWindow: win,
         onSuspend() { active = false; for (const binding of bindings.values()) binding.reset(); },
-        onResume() { active = true; requestAvailability(); scan(); },
+        onResume() { active = true; scan(); },
         onDispose() {
             win.document.removeEventListener('change', beforeSwitch, true);
             win.document.removeEventListener(NATIVE_PICKER_READY, probe, true);
             win.document.removeEventListener(NATIVE_MAP_ACTIVE, probe, true);
-            win.removeEventListener('message', availability);
             active = false; observer.disconnect(); clearTimeout(timer!); win.removeEventListener('bpb-map-ready', schedule); win.removeEventListener('bpb-map-removed', removed);
             for (const binding of bindings.values()) binding.dispose(); bindings.clear();
         },

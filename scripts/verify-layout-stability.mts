@@ -1098,7 +1098,7 @@ async function mapCase(page: Page, origin: string, variant: LayoutVariant) {
     await page.waitForFunction(() => Boolean(globalThis.__layoutSnapshot));
     assert.equal(await page.locator('.bpb-map-layers').isVisible(), false, 'pending preferences cannot expose editable defaults');
     const nativeBeforePreferences = await geometry(page, '#map-following');
-    await page.evaluate(() => window.postMessage({ __bpbMapLayers: true, dir: 'toPage', type: 'preferences', snotel: true, sentinel: true,
+    await page.evaluate(() => window.postMessage({ __bpbMapLayers: true, dir: 'toPage', type: 'preferences', snotel: true,
         preferences: { sentinel: 31, slope: 42, land: 73 } }, location.origin));
     const trigger = '.bpb-layers-trigger';
     await page.locator(trigger).waitFor();

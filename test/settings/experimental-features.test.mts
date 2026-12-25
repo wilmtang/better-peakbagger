@@ -50,21 +50,23 @@ test('every listed feature has the text Settings needs', () => {
 });
 
 test('stored choices keep only known features and booleans', () => {
-    assert.deepEqual(cleanExperimentalChoices({ sentinel: false, retired: true, summitCloud: 'no' }), { sentinel: false });
-    for (const value of [null, undefined, 'sentinel', ['sentinel'], 1]) assert.deepEqual(cleanExperimentalChoices(value), {});
+    assert.deepEqual(cleanExperimentalChoices({ summitCloud: false, sentinel: false, maptoolkit: false }), { summitCloud: false }, 'graduated features drop out');
+    assert.deepEqual(cleanExperimentalChoices({ summitCloud: 'no' }), {});
+    for (const value of [null, undefined, 'summitCloud', ['summitCloud'], 1]) assert.deepEqual(cleanExperimentalChoices(value), {});
     assert.equal(Schema.clean({ developmentInstall: 'true' }).developmentInstall, false);
 });
 
-test('switches stay in device storage and two quick changes both survive', async () => {
+test('switches stay in device storage and survive another quick change', async () => {
     const area = makeArea({ bpbSettings: { theme: 'dark' } }), localArea = makeArea();
     const store = createSettingsStore({ area, localArea });
     const sync = structuredClone(area.data);
     await Promise.all([
         store.applyPatch({ experimentalFeatures: { summitCloud: false } }),
-        store.applyPatch({ experimentalFeatures: { sentinel: false } }),
+        store.applyPatch({ mapViewportWidth: 500 }),
     ]);
     const settings = await store.requireCurrent();
-    assert.deepEqual(settings.experimentalFeatures, { summitCloud: false, sentinel: false });
+    assert.deepEqual(settings.experimentalFeatures, { summitCloud: false });
+    assert.equal(settings.mapViewportWidth, 500);
     assert.deepEqual(area.data, sync, 'browser sync is untouched');
     await store.applyPatch({ theme: 'light' });
     const synced = area.data.bpbSettings as Values;
@@ -76,21 +78,20 @@ test('switches stay in device storage and two quick changes both survive', async
 });
 
 test('values planted in browser sync cannot switch a feature or claim a development install', async () => {
-    const area = makeArea({ bpbSettings: { experimentalFeatures: { sentinel: false }, developmentInstall: true } });
+    const area = makeArea({ bpbSettings: { experimentalFeatures: { summitCloud: false }, developmentInstall: true } });
     const settings = await createSettingsStore({ area, localArea: makeArea() }).requireCurrent();
     assert.equal(settings.developmentInstall, false);
     assert.deepEqual(settings.experimentalFeatures, {});
 });
 
 test('the worker records a development install, where every feature is on', async () => {
-    const localArea = makeArea(device({ experimentalFeatures: { sentinel: false } }));
+    const localArea = makeArea(device({ experimentalFeatures: { summitCloud: false } }));
     const store = createSettingsStore({ area: makeArea(), localArea });
     let settings = await store.migrate({ developmentInstall: true });
     for (const id of EXPERIMENTAL_FEATURE_IDS) assert.equal(experimentalFeatureEnabled(settings, id), true);
     // Back on a store installation the earlier choice applies again.
     settings = await store.migrate({ developmentInstall: false });
-    assert.equal(experimentalFeatureEnabled(settings, 'sentinel'), false);
-    assert.equal(experimentalFeatureEnabled(settings, 'summitCloud'), true);
+    assert.equal(experimentalFeatureEnabled(settings, 'summitCloud'), false);
 });
 
 test('an upgrade keeps the old Summit Cloud Cover opt-out on this device', async () => {
@@ -147,26 +148,17 @@ test('forgetting the map layer does not lose an opt-out which has not migrated y
     assert.deepEqual((await store.requireCurrent()).experimentalFeatures, { summitCloud: false });
 });
 
-test('a remembered Maptoolkit map falls back to the last ordinary map while its feature is off', () => {
-    const remembered = { rememberMapLayer: true, rememberedAscentMaptoolkit: true, mapLastLayer: 'L_OT' };
-    assert.equal(Schema.peakMapLayer(Schema.clean(remembered)), 'BPB_MAPTOOLKIT');
-    const off = { experimentalFeatures: { maptoolkit: false } };
-    assert.equal(Schema.peakMapLayer(Schema.clean({ ...remembered, ...off })), 'L_OT');
-    assert.equal(Schema.peakMapLayer(Schema.clean({ rememberMapLayer: true, peakMapLayerFallback: 'BPB_MAPTOOLKIT', ...off })), '');
-});
-
 test('only an explicit settings file carries the switches', () => {
-    const settings = Schema.clean({ experimentalFeatures: { sentinel: false }, developmentInstall: true });
+    const settings = Schema.clean({ experimentalFeatures: { summitCloud: false }, developmentInstall: true });
     const github = Transfer.buildPayload(settings);
-    assert.doesNotMatch(Transfer.serialize(github), /showSummitCloud|experimentalFeatures|developmentInstall|sentinel": false/);
+    assert.doesNotMatch(Transfer.serialize(github), /showSummitCloud|experimentalFeatures|developmentInstall|summitCloud": false/);
     assert.equal(Transfer.signature(settings), Transfer.signature(Schema.clean({})), 'a switch never triggers a GitHub backup');
 
     const file = Transfer.buildPayload(settings, { includeExperimental: true });
-    assert.equal(file.experimentalFeatures?.sentinel, false, 'the stored choice, not the development override');
-    assert.equal(file.experimentalFeatures?.summitCloud, EXPERIMENTAL_FEATURES.summitCloud.defaultOn);
+    assert.equal(file.experimentalFeatures?.summitCloud, false, 'the stored choice, not the development override');
+    assert.equal(Transfer.buildPayload(Schema.clean({}), { includeExperimental: true }).experimentalFeatures?.summitCloud, EXPERIMENTAL_FEATURES.summitCloud.defaultOn);
     assert.doesNotMatch(Transfer.serialize(file), /developmentInstall/);
-    const cloudOff = Transfer.buildPayload(Schema.clean({ experimentalFeatures: { summitCloud: false } }), { includeExperimental: true });
-    assert.equal(cloudOff.settings.showSummitCloud, false, 'older versions read the switch among the ordinary settings');
+    assert.equal(file.settings.showSummitCloud, false, 'older versions read the switch among the ordinary settings');
     const parsed = Transfer.parse(Transfer.serialize(file));
     assert.ok(parsed.ok);
     assert.deepEqual(parsed.experimentalFeatures, file.experimentalFeatures);

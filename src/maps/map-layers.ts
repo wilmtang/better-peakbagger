@@ -71,7 +71,7 @@ export function installMapLayers(win = window as MapOwnerWindow, { fixedMap = nu
     let custom: ReturnType<typeof createCustomOverlayControl> | null = null, handoffActive = !secondary;
     let touched = false, preferencesReady = false, revision = 1, capture: unknown = null, landTypes = Schema.mapLandTypes();
     let binding: MapBinding | null = null, polling: number | null = null, frameMode = false, active = true, disposed = false;
-    let terrainView: TerrainView | null = null, snotelAllowed = false, sentinelAllowed = false, requestId = 0, stations: SnotelMapStation[] = [], coverage: Record<string, boolean> | null = null;
+    let terrainView: TerrainView | null = null, snotelAllowed = false, requestId = 0, stations: SnotelMapStation[] = [], coverage: Record<string, boolean> | null = null;
     let stationTimer: number | null = null, relayFrame: number | null = null, relayed = '', terrainLaunching = false;
     let cardAvailable = false, nearbyRequest = 900000000, nearbyPending = false, nearbyReady = false;
     let revealPending = false, terrainMoving = false;
@@ -142,8 +142,7 @@ export function installMapLayers(win = window as MapOwnerWindow, { fixedMap = nu
             statuses.land = { ...statuses.land, ...info };
         }
         control.render({ state, landTypes, statuses: { ...statuses, snow: { ...statuses.snow, ...snowInfo, pending: statuses.snow.pending === true || snowInfo.metadataPending === true, retry: true } } as unknown as Parameters<typeof control.render>[0]['statuses'], coverage: coverage!, theme: theme(), zoom: frameMode ? terrainView?.zoom : binding?.map.getZoom(),
-            blocked: drawable() ? undefined : basemapBlock!,
-            available: sentinelBlocked() ? Schema.MAP_OVERLAY_IDS.filter(id => id !== 'sentinel') : undefined });
+            blocked: drawable() ? undefined : basemapBlock! });
         custom?.refresh(); position();
     };
     const snapshot = () => ({ revision, state, landTypes, capture, menuOpen: control.isOpen(), landCooldowns: statuses.land.providerCooldowns,
@@ -155,10 +154,8 @@ export function installMapLayers(win = window as MapOwnerWindow, { fixedMap = nu
         relayFrame = win.requestAnimationFrame(() => {
             relayFrame = null;
             // Every 3D settle lands here; an unchanged menu has nothing to tell the frame.
-            const next = snapshot(), key = JSON.stringify([next, sentinelAllowed]);
-            if (key === relayed) return;
-            relayed = key;
-            terrain('layers', { snapshot: sentinelAllowed ? next : { ...next, state: { ...state, sentinel: { ...state.sentinel, enabled: false } } } });
+            const next = snapshot(), key = JSON.stringify(next);
+            if (key !== relayed) { relayed = key; terrain('layers', { snapshot: next }); }
         });
     };
     const save = () => post({ type: 'save', preferences: { ...Object.fromEntries(Schema.MAP_OVERLAY_IDS.map(id => [id, state[id].opacity])), landTypes } });
@@ -178,11 +175,8 @@ export function installMapLayers(win = window as MapOwnerWindow, { fixedMap = nu
                 statuses.snotel = { ...statuses.snotel, pending: false, saved: false, overflow: false, count: 0 };
             }
         }
-        if (sentinelBlocked() && state.sentinel.enabled) { state.sentinel.enabled = false; changed = true; }
         if (changed) revision++;
     };
-    // A handed-off choice waits for the setting instead of being discarded.
-    const sentinelBlocked = () => preferencesReady && !sentinelAllowed;
     const sendStations = (reveal = false) => {
         const shown = state.snotel.enabled && active && drawable() ? stations : [];
         if (frameMode) terrain('snowStations', { snowStations: shown, reveal: reveal && shown.length > 0, occlusions: revealOcclusions(),
@@ -221,10 +215,10 @@ export function installMapLayers(win = window as MapOwnerWindow, { fixedMap = nu
             && ((frameMode ? terrainView?.zoom : binding?.map.getZoom()) ?? -Infinity) >= OVERLAY_MIN_ZOOM);
         if (!frameMode && active && binding) {
             // A blocked basemap keeps the user's choices but draws and fetches nothing.
-            for (const id of opacityId ? [opacityId] : ['sentinel', 'land', 'snow', 'slope', 'wildfire']) binding.engine.set(id, { ...state[id], enabled: state[id].enabled && !basemapBlock && (id !== 'sentinel' || sentinelAllowed), landTypes, retryAt: statuses[id].retryAt, providerCooldowns: statuses[id].providerCooldowns });
+            for (const id of opacityId ? [opacityId] : ['sentinel', 'land', 'snow', 'slope', 'wildfire']) binding.engine.set(id, { ...state[id], enabled: state[id].enabled && !basemapBlock, landTypes, retryAt: statuses[id].retryAt, providerCooldowns: statuses[id].providerCooldowns });
             if (!opacityId || opacityId === 'sentinel') {
                 binding.sentinel.cooldown(statuses.sentinel.retryAt);
-                if (sentinelAllowed && state.sentinel.enabled && state.sentinel.opacity > 0 && !basemapBlock) binding.sentinel.activate(capture);
+                if (state.sentinel.enabled && state.sentinel.opacity > 0 && !basemapBlock) binding.sentinel.activate(capture);
                 else binding.sentinel.deactivate();
             }
         }
@@ -243,7 +237,7 @@ export function installMapLayers(win = window as MapOwnerWindow, { fixedMap = nu
             return (bounds.bottom - footer.top + 8) * scale;
         },
         onToggle(id: string, enabled: boolean) {
-            if (coverage?.[id] === false || id === 'sentinel' && !sentinelAllowed) { paint(); return; }
+            if (coverage?.[id] === false) { paint(); return; }
             state[id].enabled = enabled;
             if (id === 'snotel') {
                 cancelReveal(); revealPending = enabled && !(frameMode ? terrainMoving : binding?.moving);
@@ -509,7 +503,6 @@ export function installMapLayers(win = window as MapOwnerWindow, { fixedMap = nu
                 if (!snotelAllowed) statuses.snotel.message = 'Enable Show SNOTEL in settings.';
                 else if (!wasAllowed) statuses.snotel.message = '';
                 if (!snotelAllowed) { cancelReveal(); state.snotel.enabled = false; stations = []; requestId++; }
-                sentinelAllowed = data.sentinel === true;
                 apply(); if (!wasAllowed && state.snotel.enabled) loadStations();
             } else if (data.type === 'stations' && data.requestId === requestId && state.snotel.enabled && snotelAllowed) {
                 const next = readSnotelMapStations(data.stations);

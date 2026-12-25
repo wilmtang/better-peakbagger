@@ -55,7 +55,7 @@ tracks on a Full Screen GPS map, and discover nearby peaks with a click.
 
 Switch to 3D when you want it, with compatible basemaps and free, open elevation
 data from [Mapterhorn](https://mapterhorn.com/). For a more recent view, try
-**Sentinel-2 (experimental)** imagery in 2D or 3D: choose a satellite capture
+**Sentinel-2** imagery in 2D or 3D: choose a satellite capture
 from the last 30 days and check its date, estimated coverage, and full-image
 cloud cover. Microsoft Planetary Computer supplies the imagery; clouds and
 gaps may still obscure the terrain.

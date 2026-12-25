@@ -12,7 +12,7 @@ const asFetch = (implementation: (url: string, options: RequestInit) => Promise<
 test('built-in vector choices resolve only fixed identifiers and scope resource hosts to their provider', () => {
     assert.equal(vectorBasemap('maptoolkit'), MAPTOOLKIT_BASEMAP); assert.equal(vectorBasemap('BPB_MAPTOOLKIT'), MAPTOOLKIT_BASEMAP);
     for (const id of ['vector', 'BPB_VECTOR']) assert.equal(vectorBasemap(id), null, 'The retired OSM Vector identifiers no longer resolve');
-    assert.equal(MAPTOOLKIT_BASEMAP.name, 'Maptoolkit Hiking (BPB experiment)');
+    assert.equal(MAPTOOLKIT_BASEMAP.name, 'Maptoolkit Hiking');
     for (const id of ['https://evil.example/style', '__proto__', null, {}]) assert.equal(vectorBasemap(id), null);
     for (const url of ['https://tiles.openfreemap.org/tile', 'https://evil.example/tile', 'http://tiles.maptoolkit.org/tile', 'https://user@tiles.maptoolkit.org/tile', 'https://tiles.maptoolkit.org/tile#secret']) assert.equal(vectorProviderUrl(url, MAPTOOLKIT_BASEMAP), null);
     for (const origin of MAPTOOLKIT_BASEMAP.origins) assert.equal(vectorProviderUrl(origin + '/tile', MAPTOOLKIT_BASEMAP), origin + '/tile');

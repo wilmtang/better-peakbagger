@@ -12,13 +12,12 @@ import { registerLayerInspection, notifyLayerInspection } from './map-layer-insp
 import type { LayerControlModel, LayerLegendEntry } from './map-layer-inspection.ts';
 
 export const MAP_LAYER_LABELS: Record<string, string> = { sentinel: 'Sentinel-2', snow: 'Snow depth', slope: 'Slope angle', land: 'Public lands', snotel: 'SNOTEL stations', wildfire: 'Wildfires' };
-export const MAP_LAYER_NAMES: Record<string, string> = { ...MAP_LAYER_LABELS, sentinel: 'Sentinel-2 (experimental)' };
 export const LAND_GUIDANCE: Record<string, [string, string]> = {
     blm: ['BLM camping rules', 'https://www.blm.gov/programs/recreation/camping'],
     bc: ['BC Crown land rules', 'https://www2.gov.bc.ca/gov/content/industry/crown-land-water/crown-land/crown-land-uses'],
     ab: ['Alberta camping rules', 'https://www.alberta.ca/camping-on-public-land'],
 };
-const LABELS = MAP_LAYER_LABELS, NAMES = MAP_LAYER_NAMES;
+const LABELS = MAP_LAYER_LABELS;
 export const mapLayerNeedsZoom = (id: string, zoom: number) => id === 'sentinel' ? zoom < SENTINEL_MIN_ZOOM
     : id === 'snow' ? zoom < OVERLAY_MIN_ZOOM : id === 'wildfire' ? Math.round(zoom) < WILDFIRE_MIN_ZOOM
         : id === 'slope' ? Math.round(zoom) < SLOPE_MIN_ZOOM : id === 'land' && Math.round(zoom) < OVERLAY_MIN_ZOOM;
@@ -92,10 +91,10 @@ export function createMapLayerControl({ document: doc, onToggle = () => {}, onOp
     for (const key of Schema.MAP_OVERLAY_IDS) {
         const row = node('div', 'bpb-layers-row'); row.dataset.layer = key;
         const label = node('label', 'bpb-layers-choice');
-        const checkbox = node('input'); checkbox.type = 'checkbox'; checkbox.setAttribute('aria-label', NAMES[key]);
+        const checkbox = node('input'); checkbox.type = 'checkbox'; checkbox.setAttribute('aria-label', LABELS[key]);
         label.append(checkbox);
         const disclosure = node('button', 'bpb-layers-disclosure'); disclosure.type = 'button';
-        disclosure.setAttribute('aria-label', `Adjust ${NAMES[key]}`); disclosure.setAttribute('aria-expanded', 'false');
+        disclosure.setAttribute('aria-label', `Adjust ${LABELS[key]}`); disclosure.setAttribute('aria-expanded', 'false');
         disclosure.setAttribute('aria-controls', well.id);
         const value = node('span', 'bpb-layers-value'), amount = node('span', 'bpb-layers-value-number');
         if (!['snotel', 'wildfire'].includes(key)) value.append(node('span', 'bpb-layers-value-label', 'Opacity'));
@@ -107,9 +106,9 @@ export function createMapLayerControl({ document: doc, onToggle = () => {}, onOp
         row.append(label, disclosure); panel.append(row);
         const detail = node('section', 'bpb-layers-detail'); detail.hidden = true;
         detail.dataset.overlay = key;
-        detail.setAttribute('aria-label', `${NAMES[key]} settings`);
+        detail.setAttribute('aria-label', `${LABELS[key]} settings`);
         if (key !== 'land') {
-            const title = node('div', 'bpb-layers-detail-title', NAMES[key]);
+            const title = node('div', 'bpb-layers-detail-title', LABELS[key]);
             if (key === 'slope') removeAccuracy = mountSlopeAccuracy(title);
             detail.append(title);
         }
@@ -118,7 +117,7 @@ export function createMapLayerControl({ document: doc, onToggle = () => {}, onOp
             const caption = node('label', 'bpb-layers-opacity'); caption.append(node('span', '', 'Opacity'));
             output = node('output'); caption.append(output);
             slider = node('input'); slider.type = 'range'; slider.min = '0'; slider.max = '100'; slider.step = '1';
-            slider.id = `${id}-${key}`; slider.setAttribute('aria-label', `${NAMES[key]} opacity`); caption.htmlFor = slider.id;
+            slider.id = `${id}-${key}`; slider.setAttribute('aria-label', `${LABELS[key]} opacity`); caption.htmlFor = slider.id;
             const ends = node('div', 'bpb-layers-opacity-ends'); ends.setAttribute('aria-hidden', 'true');
             ends.append(node('span', '', 'Clear'), node('span', '', 'Solid'));
             if (key === 'land') {
@@ -230,8 +229,7 @@ export function createMapLayerControl({ document: doc, onToggle = () => {}, onOp
         const nextRetry = Math.min(...Object.values(model.statuses || {}).map(status => status.retryAt || 0).filter(value => value > Date.now()));
         if (Number.isFinite(nextRetry)) cooldownTimer = win.setTimeout(paint, Math.max(1, Math.min(86400000, nextRetry - Date.now() + 1)));
         element.dataset.theme = model.theme === 'dark' ? 'dark' : 'light';
-        const available = (key: string) => !model.available || model.available.includes(key);
-        panel.hidden = !open; well.hidden = !open || !expanded || !available(expanded);
+        panel.hidden = !open; well.hidden = !open || !expanded;
         trigger.setAttribute('aria-expanded', String(open));
         const state = Schema.mapOverlayState(model.state);
         const landTypes = Schema.mapLandTypes(model.landTypes);
@@ -240,7 +238,7 @@ export function createMapLayerControl({ document: doc, onToggle = () => {}, onOp
         const needsZoom = (key: string) => typeof model.zoom === 'number' && mapLayerNeedsZoom(key, model.zoom);
         const blocked = model.blocked || '';
         note.textContent = blocked; note.hidden = !blocked;
-        const active = blocked ? [] : Schema.MAP_OVERLAY_IDS.filter(key => available(key) && state[key].enabled && model.coverage?.[key] !== false);
+        const active = blocked ? [] : Schema.MAP_OVERLAY_IDS.filter(key => state[key].enabled && model.coverage?.[key] !== false);
         const failed = active.some(key => (key !== 'land' || hasLandTypes) && !needsZoom(key) && (key === 'snotel' || state[key].opacity > 0) && model.statuses?.[key]?.error && !model.statuses[key].permission);
         indicator.dataset.kind = failed ? 'error' : active.length ? 'active' : 'off';
         trigger.setAttribute('aria-label', `Overlays${blocked ? ', unavailable on this basemap' : active.length ? `, ${active.length} active` : ''}${failed ? ', overlay unavailable' : ''}`);
@@ -259,14 +257,14 @@ export function createMapLayerControl({ document: doc, onToggle = () => {}, onOp
                     : kind === 'coverage' ? 'No coverage' : kind === 'basemap' ? 'Not on this map' : kind === 'error' ? cooldown ? 'Service busy' : status.captureError ? 'Search failed' : status.partial ? 'Partly loaded' : 'Couldn’t load' : '';
             const heldRecovery = shown && !zoomedOut && detail.recovering && doc.activeElement === detail.retry && !status.permission;
             const recovered = heldRecovery && !status.pending && !status.error;
-            row.row.hidden = !available(key);
+            row.row.hidden = !!model.available && !model.available.includes(key);
             row.row.dataset.unavailable = String(unavailable);
             if ((unavailable || held) && [row.checkbox, detail.slider, detail.capture].some(item => item === doc.activeElement)) row.disclosure.focus({ preventScroll: true });
             row.checkbox.checked = !unavailable && current.enabled; row.checkbox.disabled = unavailable || held || status.unavailable === true;
             if (held) row.checkbox.setAttribute('aria-describedby', note.id); else row.checkbox.removeAttribute('aria-describedby');
             row.disclosure.setAttribute('aria-expanded', String(open && expanded === key));
             row.row.dataset.selected = String(open && expanded === key);
-            row.disclosure.setAttribute('aria-label', `Adjust ${NAMES[key]}${['snotel', 'wildfire'].includes(key) ? '' : ` opacity, ${current.opacity} percent`}${summary ? `: ${summary}` : ''}`);
+            row.disclosure.setAttribute('aria-label', `Adjust ${LABELS[key]}${['snotel', 'wildfire'].includes(key) ? '' : ` opacity, ${current.opacity} percent`}${summary ? `: ${summary}` : ''}`);
             row.disclosure.setAttribute('aria-busy', String(kind === 'loading'));
             row.amount.textContent = ['snotel', 'wildfire'].includes(key) ? current.enabled ? Number.isInteger(status.count) ? `${status.count} in view` : 'On' : 'Off' : `${current.opacity}%`;
             row.value.hidden = Boolean(kind); row.rowStatus.hidden = !kind; row.rowStatus.textContent = summary;

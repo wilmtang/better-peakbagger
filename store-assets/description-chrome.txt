@@ -8,7 +8,7 @@ PLAN YOUR NEXT SUMMIT
 
 • Put weather in context — Browse up to 16 forecast days and the past 16 completed days. Compare models, explore hourly temperature, rain, snow, and wind in mountain-local time, or choose a nearby map location. These are model estimates; check local mountain forecasts before heading out.
 
-• Get a more recent view — Try experimental Sentinel-2 satellite imagery in 2D or 3D. Choose a capture from the last 30 days with its date, estimated coverage, and cloud cover shown. Clouds and gaps may still obscure the terrain.
+• Get a more recent view — Try Sentinel-2 satellite imagery in 2D or 3D. Choose a capture from the last 30 days with its date, estimated coverage, and cloud cover shown. Clouds and gaps may still obscure the terrain.
 
 • Explore the light — Plan a dawn start or an evening view with offline Sun and Moon directions, sunrise, sunset, Moon phase, and illumination. Move the time slider to explore the day. Times assume a level horizon and do not account for terrain shadows.
 

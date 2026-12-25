@@ -3,7 +3,7 @@
 <script lang="ts">
     import { onMount } from 'svelte';
     import { settingsSchema as Schema } from '../../settings/settings-schema.ts';
-    import { MAP_LAYER_LABELS, MAP_LAYER_NAMES, mapLayerNeedsZoom } from '../map-layer-control.ts';
+    import { MAP_LAYER_LABELS, mapLayerNeedsZoom } from '../map-layer-control.ts';
     import type { PeakOverlayView } from './peak-map-overlays.ts';
     import type { MapControlActions } from './peak-map-state.ts';
     import MapOverlayDetail from './MapOverlayDetail.svelte';
@@ -11,7 +11,6 @@
     interface Props { layers: PeakOverlayView | null; actions: MapControlActions; ready: boolean; }
     const { layers, actions, ready }: Props = $props();
     const uid = $props.id();
-    const ids = $derived(Schema.MAP_OVERLAY_IDS.filter(id => id !== 'sentinel' || layers?.sentinelAllowed));
     let open = $state(false);
     let trigger: HTMLButtonElement;
     let expanded = $state<string | null>(null);
@@ -36,9 +35,6 @@
     }
     $effect(() => {
         if (open && !ready) setOpen(false);
-    });
-    $effect(() => {
-        if (expanded && !ids.includes(expanded)) expanded = null;
     });
     $effect(() => {
         const deadlines = Object.values(layers?.statuses ?? {}).map(status => status.retryAt ?? 0).filter(deadline => deadline > now);
@@ -78,13 +74,13 @@
     </button>
     <div class="bpb-layers-panel" id={uid} hidden={!open} data-bpb-map-panel>
         {#if layers}
-            {#each ids as id (id)}
+            {#each Schema.MAP_OVERLAY_IDS as id (id)}
                 {@const status = layers.statuses[id]}
                 {@const current = layers.state[id]}
                 <div class="bpb-layers-row" data-layer={id} data-unavailable={unavailable(id)}
                     data-selected={id === expanded} data-status={status.error ? 'error' : undefined}>
                     <label class="bpb-layers-choice">
-                        <input type="checkbox" checked={current.enabled} disabled={unavailable(id)} aria-label={MAP_LAYER_NAMES[id]}
+                        <input type="checkbox" checked={current.enabled} disabled={unavailable(id)} aria-label={MAP_LAYER_LABELS[id]}
                             onchange={event => { actions.layer(id, event.currentTarget.checked); expanded = id; }}>
                         <span class="bpb-layers-row-copy">
                             <span class="bpb-layers-row-name">{MAP_LAYER_LABELS[id]}</span>
@@ -95,7 +91,7 @@
                         </span>
                     </label>
                     <button type="button" class="bpb-layers-disclosure" aria-expanded={expanded === id} aria-controls={uid + '-details'}
-                        aria-label={'Adjust ' + MAP_LAYER_NAMES[id]} onclick={() => { expanded = expanded === id ? null : id; }}>
+                        aria-label={'Adjust ' + MAP_LAYER_LABELS[id]} onclick={() => { expanded = expanded === id ? null : id; }}>
                         <svg class="bpb-layers-chevron" viewBox="0 0 12 12" aria-hidden="true"><path d="m2 4 4 4 4-4" fill="none" stroke="currentColor" stroke-width="1.5"/></svg>
                     </button>
                 </div>

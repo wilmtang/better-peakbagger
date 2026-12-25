@@ -52,10 +52,10 @@ stays in place and the saved choice is kept. A switch to a Leaflet basemap
 is saved when the new layer displays a tile. Google and Bing are saved
 when Peakbagger activates their map. Gray Canvas remains excluded.
 
-**Maptoolkit Hiking (BPB experiment)** is available in the native basemap
-picker while its [experimental feature](settings-storage-and-sync.md#experimental-features)
-is on. The isolated bridge reads that switch, tells the page world whether to add
-the menu entry, and refuses to load the map otherwise. It uses Maptoolkit's keyless Hiking style, including
+**Maptoolkit Hiking** is available in the native basemap picker, under **Added by
+Better Peakbagger** so it does not read as one of Peakbagger's maps. The 3D picker
+uses the same heading. The standalone peak map has no heading because the
+extension supplies that whole menu. Maptoolkit Hiking uses Maptoolkit's keyless Hiking style, including
 its contour lines, relief, labels and icons. Maptoolkit requests go directly to
 its style, tile, font and icon hosts; the style's elevation shading also uses
 Mapterhorn. Cookies and referrers are omitted. Selecting it does not require
@@ -359,13 +359,10 @@ Map/page clicks, basemap changes and Escape leave it expanded. Switching between
 
 | Overlay | Default opacity | Coverage and meaning |
 | --- | --- | --- |
-| Sentinel-2 (experimental) | 100% | Natural-color imagery from a selected satellite pass in the past 30 days. Clouds and gaps can obscure terrain. |
+| Sentinel-2 | 100% | Natural-color imagery from a selected satellite pass in the past 30 days. Clouds and gaps can obscure terrain. |
 | Slope angle | 60% | [Estimated slope](#slope-accuracy) from AWS Terrain Tiles. Yellow 20–30°, orange 30–35°, red 35–40°, purple 40–45°, dark purple ≥45°. Below 20° and missing data are clear. Resolution varies; this is not an avalanche forecast. |
 | Public lands | 25% | USGS PAD-US 4.1 fee ownership, ParcelMap BC ownership records and southwestern Alberta regional parcels. BLM and Canadian provincial Crown land are gold; USFS is deep blue; other recorded ownership uses muted colors. Canadian coverage is partial. Uncolored areas remain unknown. Ownership does not grant public access or camping permission; this is not a private-parcel map. |
 | SNOTEL stations | Fully opaque markers | Active NRCS stations in the visible map. If activation finds none, frame the nearest station within 50 km once. Unobscured visible stations keep the camera unchanged; more than 50 visible stations asks the user to zoom in. |
-
-Sentinel-2 is an [experimental feature](settings-storage-and-sync.md#experimental-features).
-While it is off, its row is hidden and no surface requests captures or tiles.
 
 The slope legend lists each angle range beside a compact square swatch, using
 the same colors as the renderer. Its source and no-data caveats remain below.

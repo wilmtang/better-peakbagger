@@ -315,7 +315,7 @@ test('the experimental info popup explains where switches are kept', async () =>
 });
 
 test('a development install shows every experimental feature on and locked', async () => {
-    const dom = await loadOptions({ developmentInstall: true, experimentalFeatures: { sentinel: false } });
+    const dom = await loadOptions({ developmentInstall: true, experimentalFeatures: { summitCloud: false } });
     for (const id of EXPERIMENTAL_FEATURE_IDS) {
         const control = el(dom, `experimental-${id}`);
         assert.equal(control.closest('.row')!.hidden, false);

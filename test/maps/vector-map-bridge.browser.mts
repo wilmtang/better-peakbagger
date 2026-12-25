@@ -6,7 +6,6 @@ import assert from 'node:assert/strict';
 import { FixtureDom } from '../helpers/fixture-dom.mts';
 import { installVectorMapBridge } from '../../src/maps/vector-map-bridge.ts';
 import { MAPTOOLKIT_BASEMAP, VECTOR_MESSAGE, readVectorView, readVectorPaint } from '../../src/maps/vector-basemap.ts';
-import { settingsSchema } from '../../src/settings/settings-schema.ts';
 import { terrainBasemap } from '../../src/terrain/terrain-basemap.ts';
 
 const view = { center: [46.85, -121.76], zoom: 9 };
@@ -24,19 +23,17 @@ const waitForFrame = (frame: HTMLIFrameElement): Promise<void> => {
     return new Promise(resolve => frame.addEventListener('load', () => resolve(), { once: true }));
 };
 
-function setup({ sendMessage, maptoolkit = true }: { sendMessage?: (message: BridgeMessage) => Activation | Promise<Activation>; maptoolkit?: boolean } = {}) {
+function setup({ sendMessage }: { sendMessage?: (message: BridgeMessage) => Activation | Promise<Activation> } = {}) {
     const dom = new FixtureDom('<select data-bpb-vector-map="test"><option value="BPB_MAPTOOLKIT">Maptoolkit</option></select><div id="bpb-vector-slot-test-maptoolkit"></div>', { url: 'https://www.peakbagger.com/map/MasterMap.aspx' });
     const win = dom.window, captures = new Map<string, (event: unknown) => void>(), calls: BridgeMessage[] = [], messages: BridgeMessage[] = [];
     Object.assign(win, { ImageBitmap: class { width = 640; height = 480; closed = false; close() { this.closed = true; } } });
     const add = win.document.addEventListener.bind(win.document);
     Object.assign(win.document, { addEventListener(type: string, callback: (event: unknown) => void, options?: boolean) { if (options === true) captures.set(type, callback); add(type, callback as EventListener, options); } });
     Object.assign(win, { postMessage(message: BridgeMessage) { messages.push(message); } });
-    const switched = (on: boolean) => settingsSchema.clean({ experimentalFeatures: { maptoolkit: on } });
-    let notify: (settings: ReturnType<typeof switched>) => void = () => {};
     const bridge = installVectorMapBridge(win as unknown as Window & typeof globalThis, { runtime: {
         getURL: value => `${FRAME_ORIGIN}/__bpb_ext__/${value}`,
         sendMessage: async (message: unknown) => { calls.push(message as BridgeMessage); return sendMessage ? sendMessage(message as BridgeMessage) : { ok: true, token: 'opaque' }; },
-    } }, { requireCurrent: async () => switched(maptoolkit), subscribe: listener => { notify = listener; listener(switched(maptoolkit)); return () => {}; } });
+    } });
     const send = (type: string, extra: BridgeMessage = {}, source: unknown = win, origin = win.location.origin) => win.dispatchEvent(new win.MessageEvent('message', {
         source: source as MessageEventSource, origin, data: { [VECTOR_MESSAGE]: true, dir: 'toCS', id: 'test', type, view, ...extra },
     }));
@@ -47,27 +44,9 @@ function setup({ sendMessage, maptoolkit = true }: { sendMessage?: (message: Bri
         const button = win.document.createElement('button'); button.dataset.bpbVectorMap = 'test'; button.dataset.bpbVectorBasemap = 'maptoolkit'; button.setAttribute('aria-disabled', String(disabled));
         captures.get('click')!({ type: 'click', isTrusted: true, target: button });
     };
-    return { win, calls, messages, send, choose, frame, fromFrame, retry, switchMaptoolkit: (on: boolean) => notify(switched(on)), close() { bridge.dispose(); dom.window.close(); } };
+    return { win, calls, messages, send, choose, frame, fromFrame, retry, close() { bridge.dispose(); dom.window.close(); } };
 }
 
-test('the Maptoolkit switch gates new maps, announces changes and stops the map on screen', async () => {
-    const env = setup({ maptoolkit: false });
-    const announced = () => env.messages.filter(message => message.type === 'availability').map(message => message.allowed);
-    try {
-        env.choose(); env.send('view');
-        assert.equal(env.frame(), null, 'an old menu entry cannot load the provider while off');
-        env.switchMaptoolkit(true);
-        assert.deepEqual(announced(), [false, true]);
-        env.choose(); env.send('view');
-        assert.ok(env.frame());
-        env.switchMaptoolkit(true);
-        assert.ok(env.frame(), 'an unrelated settings change leaves the map alone');
-        env.switchMaptoolkit(false);
-        assert.equal(env.win.document.querySelector('iframe'), null, 'turning it off stops provider requests');
-        env.send('availability');
-        assert.deepEqual(announced(), [false, true, false, false], 'a page that starts late can ask again');
-    } finally { env.close(); }
-});
 test('planar vector views validate coordinates and preserve world zoom zero', () => {
     assert.deepEqual(readVectorView({ center: [0, 0], zoom: -1 }), { center: [0, 0], zoom: -1 });
     for (const bad of [{ ...view, center: [90, 0] }, { ...view, center: [0, 181] }, { ...view, zoom: NaN }, { ...view, zoom: 24 }, { ...view, center: [0, 0, 0] }]) assert.equal(readVectorView(bad), null);

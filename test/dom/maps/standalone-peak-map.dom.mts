@@ -1434,7 +1434,7 @@ export const standaloneGpuSuite = defineDomSuite({
             await rainier.click();
             const picker = page.getByRole('combobox', { name: 'Base map' });
             assert.deepEqual(await picker.locator('option').allTextContents(),
-                ['Esri Topographic', 'Esri Satellite', 'OpenTopoMap', 'Maptoolkit Hiking (BPB experiment)']);
+                ['Esri Topographic', 'Esri Satellite', 'OpenTopoMap', 'Maptoolkit Hiking']);
             assert.equal(await picker.inputValue(), 'L_AG', 'a retired saved layer opens on Esri Topographic');
             const overlays = page.locator('.bpb-layers-trigger');
             await overlays.click();

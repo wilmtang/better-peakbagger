@@ -44,6 +44,7 @@ html[data-bpb-theme="dark"] .leaflet-control-attribution a {
     color: #aad0ff !important;
 }
 html[data-bpb-theme="dark"] #selmap,
+html[data-bpb-theme="dark"] #selmap optgroup,
 html[data-bpb-theme="dark"] #selmap option {
     color-scheme: dark;
     background: #26362c !important;

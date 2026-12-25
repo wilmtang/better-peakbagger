@@ -280,12 +280,12 @@ try {
             await page.getByRole('heading', { name: 'Following native content', exact: true }).click();
             assert.equal(await page.locator('.bpb-layers-panel').isVisible(), true, 'clicking other page content preserves the open overlay menu');
         }
-        await page.getByRole('checkbox', { name: 'Sentinel-2 (experimental)', exact: true }).check();
-        assert.equal(await page.getByRole('slider', { name: 'Sentinel-2 (experimental) opacity' }).isVisible(), true, 'enabling Sentinel selects its opacity detail');
+        await page.getByRole('checkbox', { name: 'Sentinel-2', exact: true }).check();
+        assert.equal(await page.getByRole('slider', { name: 'Sentinel-2 opacity' }).isVisible(), true, 'enabling Sentinel selects its opacity detail');
         await page.locator('.bpb-layers-detail:not([hidden])').filter({ hasText: 'Coverage' }).waitFor();
         await verifyCaptureMetadata();
         await waitForCondition(() => native!.evaluate(() => Object.values(mapsPlaceholder._layers).some(layer => layer.options?.bpbOverlay && Object.values(layer._tiles || {}).some(({el}) => el.width && el.getContext?.('2d')!.getImageData(128,128,1,1).data[3] === 255))), { description: 'decoded opaque Sentinel mosaic tile' });
-        const slider = page.getByRole('slider', { name: 'Sentinel-2 (experimental) opacity' });
+        const slider = page.getByRole('slider', { name: 'Sentinel-2 opacity' });
         await slider.fill('50'); await slider.dispatchEvent('input'); await slider.dispatchEvent('change');
         assert.ok(await native!.evaluate(() => Object.values(mapsPlaceholder._layers).some(layer => layer.options?.bpbOverlay && layer.options.opacity === 0.5)));
         const pixel = async () => {
@@ -315,7 +315,7 @@ try {
         // the layer here would visibly expose the native basemap again.
         await page.getByRole('checkbox', { name: 'Slope angle', exact: true }).uncheck();
         await page.getByRole('checkbox', { name: 'Public lands', exact: true }).uncheck();
-        const sentinelOpacity = page.getByRole('slider', { name: 'Sentinel-2 (experimental) opacity' });
+        const sentinelOpacity = page.getByRole('slider', { name: 'Sentinel-2 opacity' });
         await page.getByRole('button', { name: /^Adjust Sentinel-2/ }).click();
         await sentinelOpacity.fill('100'); await sentinelOpacity.dispatchEvent('input');
         const painted = await waitForCondition(async () => countImageColors(await (pathname.includes('MasterMap') ? page.locator('#map') : page.locator('iframe#if')).screenshot(), [[52, 125, 97]]),
@@ -503,7 +503,7 @@ try {
     }), 'unsupported native overlays turn off and become unavailable');
     assert.deepEqual(await regionGeometry(), regionalBefore, 'regional availability keeps native headings, map, following content and overview anchored');
     assert.equal(await regionalMap.evaluate(() => Object.values(mapsPlaceholder._layers).some(layer => layer.options?.bpbOverlay)), false, 'unsupported native overlays and stations are removed');
-    assert.equal(await page.getByRole('checkbox', { name: 'Sentinel-2 (experimental)', exact: true }).isEnabled(), true, 'global imagery remains offered');
+    assert.equal(await page.getByRole('checkbox', { name: 'Sentinel-2', exact: true }).isEnabled(), true, 'global imagery remains offered');
     if (output) await page.screenshot({ path: path.join(output, 'regional-alps-native.png') });
     await regionalMap.evaluate(() => mapsPlaceholder.setView([46.78, -121.74], 13, { animate: false }));
     await wait(() => ['slope','land','snotel'].every(id => !document.querySelector<PageElement>(`[data-layer="${id}"] input`)?.disabled), 'returning to coverage restores available controls');
@@ -512,7 +512,7 @@ try {
     // The reported bug: overlays on, then Peakbagger's own basemap picker.
     await page.goto(`${origin}/map/MasterMap.aspx?t=P&switch=1`);
     await page.getByRole('button', { name: /^Overlays/ }).click();
-    for (const label of ['Sentinel-2 (experimental)', 'Slope angle', 'Public lands']) await page.getByRole('checkbox', { name: label, exact: true }).check();
+    for (const label of ['Sentinel-2', 'Slope angle', 'Public lands']) await page.getByRole('checkbox', { name: label, exact: true }).check();
     const overlayIds = ['sentinel', 'slope', 'land'];
     const overlaysPainted = (description: string) => wait(() => ['sentinel', 'slope', 'land'].every(id => document.querySelector<PageElement>(`[data-layer="${id}"] .bpb-layers-value`)?.hidden === false)
         && Object.values(mapsPlaceholder._layers).filter(layer => layer.options?.bpbOverlay && layer._tiles && Object.keys(layer._tiles).length).length === 3, description);
@@ -564,7 +564,7 @@ try {
     await overlaysPainted('re-enabled slope paints after the switches');
     await page.getByRole('checkbox', { name: 'Slope angle', exact: true }).uncheck();
     await page.getByRole('checkbox', { name: 'Public lands', exact: true }).uncheck();
-    await page.getByRole('checkbox', { name: 'Sentinel-2 (experimental)', exact: true }).uncheck();
+    await page.getByRole('checkbox', { name: 'Sentinel-2', exact: true }).uncheck();
     cases.push('native basemap picker keeps Sentinel, slope and land through Leaflet, Google, replaced and regional maps; held state explained; one control');
     await page.goto(`${origin}/Peak.aspx?pid=2296&layersFixture=1`);
     await page.getByRole('button', { name: /^Overlays/ }).click();
@@ -643,7 +643,7 @@ try {
     assert.deepEqual(await recovery.boundingBox(), recoveryBox);
     if (output) await page.screenshot({ path: path.join(output, 'native-recovered.png') });
     cases.push('native readable loading/failure, body wait, guarded retry and focused recovery');
-    await page.getByRole('checkbox', { name: 'Sentinel-2 (experimental)', exact: true }).check();
+    await page.getByRole('checkbox', { name: 'Sentinel-2', exact: true }).check();
     await verifyCaptureMetadata();
     const nativePicker = page.getByRole('combobox', { name: 'Sentinel-2 capture' });
     const nativePinned = await nativePicker.locator('option').nth(1).getAttribute('value');
@@ -659,7 +659,7 @@ try {
     imageryMode = 'ready'; heldImagery.splice(0).forEach(resolve => resolve());
     await wait(() => document.querySelector<PageElement>('[data-layer="sentinel"] .bpb-layers-value')?.hidden === false, 'native imagery recovery clears its partial warning');
     await verifyCaptureMetadata();
-    await page.getByRole('checkbox', { name: 'Sentinel-2 (experimental)', exact: true }).uncheck();
+    await page.getByRole('checkbox', { name: 'Sentinel-2', exact: true }).uncheck();
     await page.getByRole('button', { name: /^Adjust Public lands/ }).click();
     cases.push('native imagery recovers the pinned pass without a new catalog or full redraw');
     // Exercise real MAIN -> isolated -> worker tile messages. Native permission
@@ -757,14 +757,14 @@ try {
     await context.route(`${origin}/map/BigMap.aspx?t=A&d=1&c=900001`, route => route.fulfill({ contentType: 'text/html', body: '<!doctype html><style>html,body,iframe{width:100%;height:100%;margin:0;border:0;display:block}</style><iframe id="if" src="/map/MasterMap.aspx?t=A&d=2296&c=900001"></iframe>' }));
     await page.goto(`${origin}/map/BigMap.aspx?t=A&d=1&c=900001`);
     await page.getByRole('button',{name:/^Overlays/}).click();
-    await page.getByRole('checkbox',{name:'Sentinel-2 (experimental)',exact:true}).check();
-    assert.equal(await page.getByRole('slider',{name:'Sentinel-2 (experimental) opacity'}).isVisible(),true);
+    await page.getByRole('checkbox',{name:'Sentinel-2',exact:true}).check();
+    assert.equal(await page.getByRole('slider',{name:'Sentinel-2 opacity'}).isVisible(),true);
     const capturePicker = page.getByRole('combobox',{name:'Sentinel-2 capture'});
     await wait(() => document.querySelector<PageElement>('[aria-label="Sentinel-2 capture"]')!.options.length > 1,'native capture choices');
     const older = await capturePicker.locator('option').nth(1).getAttribute('value');
     await capturePicker.selectOption(older);
-    await page.getByRole('slider',{name:'Sentinel-2 (experimental) opacity'}).fill('100');
-    await page.getByRole('slider',{name:'Sentinel-2 (experimental) opacity'}).dispatchEvent('input');
+    await page.getByRole('slider',{name:'Sentinel-2 opacity'}).fill('100');
+    await page.getByRole('slider',{name:'Sentinel-2 opacity'}).dispatchEvent('input');
     const toggle = page.locator('#bpb-terrain-toggle');
     await page.waitForFunction(() => (document.getElementById('bpb-terrain-toggle') as HTMLButtonElement | null)?.disabled === false);
     await toggle.click();
@@ -798,9 +798,9 @@ try {
     imageryMode = 'ready'; heldImagery.splice(0).forEach(resolve => resolve()); catalog[1] = originalOldCapture;
     await wait(() => document.querySelector<PageElement>('[data-layer="sentinel"] .bpb-layers-value')?.hidden === false, 'terrain replacement imagery finishes');
     cases.push('native basemap/all raster center tiles and fades remain stable through same-zoom pans on four surfaces; hardware Sentinel retains textures during scene refresh');
-    await page.getByRole('checkbox', { name: 'Sentinel-2 (experimental)', exact: true }).uncheck();
+    await page.getByRole('checkbox', { name: 'Sentinel-2', exact: true }).uncheck();
     imageryMode = 'partial'; missingImageryUrl = null;
-    await page.getByRole('checkbox', { name: 'Sentinel-2 (experimental)', exact: true }).check();
+    await page.getByRole('checkbox', { name: 'Sentinel-2', exact: true }).check();
     await wait(() => document.querySelector('[data-layer="sentinel"] .bpb-layers-row-status')?.textContent === 'Partly loaded', 'terrain imagery explains partial coverage');
     const availableImagery = await waitForCondition(bluePixels, { description: 'available pinned imagery is visible', isReady: count => count > 1000 });
     const terrainImagerySearches = searches; imageryMode = 'hold';
@@ -818,7 +818,7 @@ try {
     await capturePicker.selectOption(older);await waitForCondition(bluePixels,{description:'explicit pinned capture repainted in 3D',timeoutMs:30000,isReady:count=>count>1000});
     await terrain.getByRole('combobox',{name:'Base map',exact:true}).selectOption('terrain');
     await waitForCondition(bluePixels,{description:'Sentinel remains painted over terrain-only base',timeoutMs:30000,isReady:count=>count>1000});
-    assert.equal(await page.getByRole('checkbox',{name:'Sentinel-2 (experimental)',exact:true}).isChecked(),true);
+    assert.equal(await page.getByRole('checkbox',{name:'Sentinel-2',exact:true}).isChecked(),true);
     await terrain.getByRole('combobox',{name:'Base map',exact:true}).click(); await page.keyboard.press('Escape');
     assert.equal(await page.locator('.bpb-layers-panel').isVisible(),true,'3D basemap interaction preserves the expanded menu');
     const canvas = terrain.locator('canvas.maplibregl-canvas');

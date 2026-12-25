@@ -3,7 +3,6 @@
 
 import { settingsSchema as Schema } from '../settings/settings-schema.ts';
 import { settings, type SettingsData } from '../settings/settings.ts';
-import { experimentalFeatureEnabled } from '../settings/experimental-features.ts';
 import { createSnotelClient, type SnotelClient, type SnotelStorage } from '../snow/snotel-client.ts';
 import { readSnotelMapStations } from '../snow/snotel-map-data.ts';
 import { nearbySnotelStations } from '../snow/snotel-data.ts';
@@ -29,7 +28,7 @@ export interface MapLayerBridge {
 export function installMapLayerBridge({ ownerWindow = window, storage = chrome.storage.local,
     client = createSnotelClient({ storage }) }: MapLayerBridgeOptions = {}): MapLayerBridge {
     const post = (detail: Record<string, unknown>) => ownerWindow.postMessage({ __bpbMapLayers: true, dir: 'toPage', ...detail }, ownerWindow.location.origin);
-    let allowed = false, sentinelAllowed = false, active = true, revision = 0, controller: AbortController | null = null, preferences = Schema.mapOverlayPreferences(), retryAt = 0;
+    let allowed = false, active = true, revision = 0, controller: AbortController | null = null, preferences = Schema.mapOverlayPreferences(), retryAt = 0;
     let handoff: ReturnType<typeof readLayerSnapshot> = null, settingsReady = false, preferencesReady = false, preferencesRevision = 0;
     let unitSettings: SettingsData = Schema.clean({});
     const bcRequests = new Set<string>();
@@ -43,7 +42,6 @@ export function installMapLayerBridge({ ownerWindow = window, storage = chrome.s
     const announce = () => {
         if (active && settingsReady && preferencesReady) post({
             type: 'preferences', preferences, snotel: allowed,
-            sentinel: sentinelAllowed,
             units: unitSettings.units, elevationUnits: unitSettings.elevationUnits,
         });
     };
@@ -148,13 +146,11 @@ export function installMapLayerBridge({ ownerWindow = window, storage = chrome.s
         unitSettings = next; settingsReady = true;
         const stored = (next as Record<string, unknown>)[OVERLAY_PREFERENCES_KEY];
         if (stored != null) preferences = Schema.mapOverlayPreferences(stored);
-        sentinelAllowed = experimentalFeatureEnabled(next, 'sentinel');
         allowed = next.showSnotel === true; if (!allowed) cancel(); announce();
     });
     void settings.requireCurrent().then(next => {
         if (settingsReady) return;
         unitSettings = next; settingsReady = true;
-        sentinelAllowed = experimentalFeatureEnabled(next, 'sentinel');
         allowed = next.showSnotel === true; announce();
     }, () => { if (!settingsReady) { settingsReady = true; allowed = false; announce(); } });
     void settings.preferences(OVERLAY_PREFERENCES_KEY).then(next => {

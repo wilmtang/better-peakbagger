@@ -104,13 +104,13 @@ test('active fails closed when there is no map or no selected option', () => {
 
 test('Maptoolkit selected in 2D retains its fixed provider identity when entering 3D', () => {
     assert.deepEqual(terrainBasemap.active({}, {}, { value: 'BPB_MAPTOOLKIT', selectedIndex: 0, options: [{ textContent: 'page-owned label' }] }),
-        { kind: 'vector', provider: 'maptoolkit', name: 'Maptoolkit Hiking (BPB experiment)' });
+        { kind: 'vector', provider: 'maptoolkit', name: 'Maptoolkit Hiking' });
 });
 
 test('the custom Leaflet Sentinel choice starts the matching 3D provider, not its native fallback tiles', () => {
-    const select = makeSelect([option('BPB_SENTINEL', 'Sentinel-2 (experimental)')]);
+    const select = makeSelect([option('BPB_SENTINEL', 'Sentinel-2')]);
     const native = { _url: 'https://native.example/{z}/{x}/{y}.png' };
-    assert.deepEqual(load().active({}, { _layers: { native } }, select), { kind: 'sentinel', name: 'Sentinel-2 (experimental)' });
+    assert.deepEqual(load().active({}, { _layers: { native } }, select), { kind: 'sentinel', name: 'Sentinel-2' });
     const capture = { time: Date.parse('2026-10-03T19:02:31Z'), platform: 'Sentinel-2C', orbit: '13' };
     select.options[0].dataset = { bpbSentinelCapture: JSON.stringify({ ...capture, tiles: ['https://evil.example/'] }) };
     assert.deepEqual(load().active({}, { _layers: { native } }, select)!.capture, capture,

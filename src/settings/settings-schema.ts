@@ -17,7 +17,7 @@
 import { photoToolPreferences as ToolPreferences } from '../photos/photo-tool-preferences.ts';
 import { customOverlaySchema } from '../maps/custom-overlay-schema.ts';
 import { MAPTOOLKIT_CODE, REGIONAL_BASEMAPS } from '../maps/basemap-codes.ts';
-import { cleanExperimentalChoices, experimentalFeatureEnabled, type ExperimentalChoices } from './experimental-features.ts';
+import { cleanExperimentalChoices, type ExperimentalChoices } from './experimental-features.ts';
 
 // Stored and bridged values are untrusted until they pass through this schema.
 const fields = (value: unknown) => (value && typeof value === 'object' ? value : {}) as Record<string, unknown>;
@@ -376,10 +376,8 @@ const clean = (raw: unknown): typeof DEFAULTS => {
 
 function peakMapLayer(settings: typeof DEFAULTS) {
     if (!settings.rememberMapLayer) return '';
-    const maptoolkit = experimentalFeatureEnabled(settings, 'maptoolkit');
-    if (settings.rememberedAscentMaptoolkit && maptoolkit) return MAPTOOLKIT_CODE;
-    if (peakMapRaster(settings.mapLastLayer)) return settings.mapLastLayer;
-    return settings.peakMapLayerFallback === MAPTOOLKIT_CODE && !maptoolkit ? '' : settings.peakMapLayerFallback;
+    if (settings.rememberedAscentMaptoolkit) return MAPTOOLKIT_CODE;
+    return peakMapRaster(settings.mapLastLayer) ? settings.mapLastLayer : settings.peakMapLayerFallback;
 }
 
 const API = {

@@ -188,8 +188,8 @@ Summit Cloud Cover was the synced `showSummitCloud` before this list. The first
 migration on each device turns an old opt-out, including one inherited from
 `showWeather`, into a local choice. The old synced value is left in place, unused,
 so devices that update later still honor it. On a new device the choice stays
-undecided until synced settings are seen, because they can arrive after installation. Related preferences such as
-`bpbSummitCloudModel` and Sentinel-2 opacity remain portable.
+undecided until synced settings are seen, because they can arrive after installation. The related
+`bpbSummitCloudModel` preference remains portable.
 
 ## Migration and settings files
 

@@ -31,18 +31,6 @@ export const EXPERIMENTAL_FEATURES = defineFeatures({
         customerFacing: true,
         defaultOn: true,
     },
-    sentinel: {
-        name: 'Sentinel-2 satellite overlay',
-        description: 'Show recent satellite captures on maps, from Microsoft Planetary Computer. Clouds can hide the ground.',
-        customerFacing: true,
-        defaultOn: true,
-    },
-    maptoolkit: {
-        name: 'Maptoolkit Hiking base map',
-        description: 'Add a hiking map with trails and contours to the base map menu, from Maptoolkit.',
-        customerFacing: true,
-        defaultOn: true,
-    },
 });
 
 export type ExperimentalFeatureId = keyof typeof EXPERIMENTAL_FEATURES;

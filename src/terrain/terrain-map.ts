@@ -7,8 +7,7 @@
 
 import { readVectorPaint } from '../maps/vector-basemap.ts';
 import type { VectorPaint } from '../maps/vector-basemap.ts';
-import { settings, type SettingsData } from '../settings/settings.ts';
-import { experimentalFeatureEnabled } from '../settings/experimental-features.ts';
+import { settings } from '../settings/settings.ts';
 import { terrainCamera } from './terrain-camera.ts';
 import { readSnotelMapStations, readSnotelMapOcclusions } from '../snow/snotel-map-data.ts';
 import { readLayerSnapshot, readLayerStatus, readBasemapChoices, readAttributionInset } from '../maps/map-layer-protocol.ts';
@@ -55,7 +54,6 @@ interface BasicRuntime { sendMessage?(message: unknown): Promise<{ ok?: boolean;
     let pendingDrape: { bitmap: ImageBitmap; paint: VectorPaint } | null = null;
     let terrainEnabled: boolean | null | undefined = false;
     let terrainTheme = 'system';
-    let maptoolkitAllowed = false;
     let settingsRevision = 0;
     let consentElement: HTMLElement | null = null;
     let consentKeyHandler: ((event: KeyboardEvent) => void) | null = null;
@@ -261,15 +259,11 @@ interface BasicRuntime { sendMessage?(message: unknown): Promise<{ ok?: boolean;
     // Named `next`, not `settings`: the module-level import is the settings
     // store, and shadowing it here made `settings.set(...)` inside this file
     // read as though it might mean the snapshot rather than the store.
-    const applySettings = (next: SettingsData | null | undefined) => {
+    const applySettings = (next: { enable3dMap?: unknown; theme?: unknown; [field: string]: unknown } | null | undefined) => {
         terrainEnabled = next && next.enable3dMap === true;
         terrainTheme = next && typeof next.theme === 'string' ? next.theme : 'system';
         if (!terrainEnabled) launchRevision++;
         if (!terrainEnabled && frame) fail('unavailable');
-        const allowed = Boolean(next && experimentalFeatureEnabled(next, 'maptoolkit'));
-        if (allowed === maptoolkitAllowed) return;
-        maptoolkitAllowed = allowed;
-        if (frame) postToFrame('maptoolkit', { allowed });
     };
 
     const dismissConsent = () => {
@@ -336,7 +330,6 @@ interface BasicRuntime { sendMessage?(message: unknown): Promise<{ ok?: boolean;
             providerList.append(item);
         };
         addProvider('Mapterhorn', 'Elevation tiles', 'https://mapterhorn.com/privacy-policy/');
-        // Always disclosed: its experimental switch can be turned on after this consent.
         addProvider('Maptoolkit', 'Hiking map tiles, labels and icons, when selected', 'https://www.maptoolkit.org/privacy');
         addProvider('Microsoft Planetary Computer', 'Sentinel-2 imagery and capture search, when selected', 'https://privacy.microsoft.com/privacystatement');
 
@@ -424,7 +417,7 @@ interface BasicRuntime { sendMessage?(message: unknown): Promise<{ ok?: boolean;
         if (settingsRevision === initialSettingsRevision) terrainEnabled = false;
     });
 
-    settings.subscribe(changed => {
+    settings.subscribe((changed: Record<string, unknown>) => {
         settingsRevision++;
         applySettings(changed);
     });
@@ -479,7 +472,7 @@ interface BasicRuntime { sendMessage?(message: unknown): Promise<{ ok?: boolean;
             awaitingFrameReady = false;
             frameGeneration = frameGeneration >= Number.MAX_SAFE_INTEGER ? 1 : frameGeneration + 1;
             pendingInit = payload;
-            postToFrame('resume', { ...payload, activation, maptoolkit: maptoolkitAllowed });
+            postToFrame('resume', { ...payload, activation });
             flushDrape();
             return;
         }
@@ -670,15 +663,13 @@ interface BasicRuntime { sendMessage?(message: unknown): Promise<{ ok?: boolean;
             if (awaitingFrameReady && pendingInit) {
                 awaitingFrameReady = false;
                 frameLoaded = false;
-                postToFrame('init', { ...pendingInit, maptoolkit: maptoolkitAllowed });
+                postToFrame('init', pendingInit);
                 flushDrape();
             }
         } else if (data.generation !== frameGeneration) {
             return;
         } else if (data.type === 'loaded') {
             postToFrame('zoomControl', { zoomControl: nativeZoomControl() });
-            // The switch can also change while the frame authorizes its launch.
-            postToFrame('maptoolkit', { allowed: maptoolkitAllowed });
             // An overlay can change after init was posted but before the
             // frame's asynchronous authorization completed. Replay the latest
             // snapshot once it can accept updates, including a toggle-off.

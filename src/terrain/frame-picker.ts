@@ -5,7 +5,10 @@
 // <select> paints them. The runtime owns selection state, cooldown timing and
 // posting the choices to the page's shared Layers menu.
 
-export interface PickerChoice { id: string; label: string; disabled?: boolean }
+import { ADDED_BASEMAPS_LABEL } from '../maps/vector-basemap.ts';
+
+// added: the extension offers this choice; the others come from Peakbagger's menu.
+export interface PickerChoice { id: string; label: string; disabled?: boolean; added?: boolean }
 
 // Drapes by index (the page's layers), the vector
 // basemaps by ID, then the empty choice.
@@ -13,8 +16,8 @@ export function basemapChoices(drapes: readonly { name: string }[], vectors: rea
     cooling: (id: string) => boolean): PickerChoice[] {
     return [
         ...drapes.map((basemap, index) => ({ id: String(index), label: basemap.name || `Map ${index + 1}`, disabled: false })),
-        ...vectors.map(basemap => ({ id: basemap.id, label: basemap.name, disabled: cooling(basemap.id) })),
-        { id: 'terrain', label: 'Terrain only' },
+        ...vectors.map(basemap => ({ id: basemap.id, label: basemap.name, disabled: cooling(basemap.id), added: true })),
+        { id: 'terrain', label: 'Terrain only', added: true },
     ];
 }
 
@@ -38,11 +41,14 @@ export function createFramePicker(doc: Document) {
         reserve,
         paint(choices: readonly PickerChoice[], selection: string) {
             if (!element) return;
-            element.replaceChildren(...choices.map(choice => {
+            const options = (added: boolean) => choices.filter(choice => (choice.added === true) === added).map(choice => {
                 const option = doc.createElement('option');
                 option.value = choice.id; option.textContent = choice.label; option.disabled = choice.disabled === true;
                 return option;
-            }));
+            });
+            const group = doc.createElement('optgroup');
+            group.label = ADDED_BASEMAPS_LABEL; group.append(...options(true));
+            element.replaceChildren(...options(false), group);
             element.value = selection;
             reserve();
         },
