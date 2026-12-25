@@ -20,6 +20,12 @@ import { ascentBackupSource as Source } from '../ascent/ascent-backup-source.ts'
 import { githubError as GithubError } from '../github/github-error-copy.ts';
 import { peakbaggerCloudflare as Cloudflare } from '../peakbagger/peakbagger-cloudflare.ts';
 import { peakbaggerError as PeakbaggerError } from '../peakbagger/peakbagger-error.ts';
+import {
+    ALL_YEARS,
+    allYearsPostBody,
+    pendingAllYearsButton,
+    servedListYear,
+} from '../peakbagger/ascent-list-scope.ts';
 import { dom as Dom } from '../ui/dom.ts';
 import { createStableText, type StableText } from '../ui/stable-text.ts';
 import {
@@ -130,7 +136,7 @@ interface SnapshotFromEditDocumentResult {
 
 interface BackupSourceApi {
     fetchPeakbaggerResource(url: string | null, options: { kind: 'edit' | 'gpx'; signal?: AbortSignal }): Promise<SourceTextResult>;
-    fetchPeakbaggerDocument(url: string | null, options: { kind: 'edit' | 'list'; signal?: AbortSignal }): Promise<SourceDocumentResult>;
+    fetchPeakbaggerDocument(url: string | null, options: { kind: 'edit' | 'list'; signal?: AbortSignal; init?: RequestInit }): Promise<SourceDocumentResult>;
     snapshotFromEditDocument(options: SnapshotFromEditDocumentOptions): SnapshotFromEditDocumentResult;
     storedGpxUrl(options: { origin: string; ascentId: number }): string | null;
 }
@@ -536,8 +542,8 @@ const backupSource = Source as unknown as BackupSourceApi;
 
     const responseText = (url: string | null, kind: 'edit' | 'gpx', signal?: AbortSignal): Promise<SourceTextResult> =>
         backupSource.fetchPeakbaggerResource(url, { kind, signal });
-    const responseDocument = (url: string | null, kind: 'edit' | 'list', signal?: AbortSignal): Promise<SourceDocumentResult> =>
-        backupSource.fetchPeakbaggerDocument(url, { kind, signal });
+    const responseDocument = (url: string | null, kind: 'edit' | 'list', signal?: AbortSignal, init?: RequestInit): Promise<SourceDocumentResult> =>
+        backupSource.fetchPeakbaggerDocument(url, { kind, signal, ...(init ? { init } : {}) });
     const rejectedPage = (url: string, kind: 'edit' | 'list', code: 'identity-mismatch' | 'parse'): SourceFailure => {
         const error = PeakbaggerError.failure(code, { resource: kind });
         return { kind: 'wrong-content', url, error, reason: PeakbaggerError.message(error) };
@@ -546,9 +552,23 @@ const backupSource = Source as unknown as BackupSourceApi;
     const completeList = async (signal?: AbortSignal): Promise<ParsedAscentList | SourceFailure> => {
         const target = Core.fullListUrl(location.href);
         const current = new URL(location.href);
-        const result = current.searchParams.get('j') === '-1' && current.searchParams.get('y') === '9999'
-            ? { kind: 'ok' as const, document, url: current.href }
-            : await responseDocument(target, 'list', signal);
+        let result: SourceDocumentResult;
+        if (servedListYear(document) === null) {
+            result = current.searchParams.get('j') === '-1' && current.searchParams.get('y') === ALL_YEARS
+                ? { kind: 'ok' as const, document, url: current.href }
+                : await responseDocument(target, 'list', signal);
+        } else {
+            // Peakbagger opens a short list with every year under a one-year
+            // heading. Only an explicit request resolves that contradiction.
+            const shown = Core.parseAscentList(document, { url: current.href });
+            if (shown.climberId === ownerId && Core.completeOwnerList(document, current.href, shown)) return shown;
+            const form = allYearsPostBody(document);
+            if (!form) return rejectedPage(target, 'list', 'parse');
+            result = await responseDocument(target, 'list', signal, {
+                method: 'POST', redirect: 'error',
+                headers: { 'Content-Type': 'application/x-www-form-urlencoded' }, body: form,
+            });
+        }
         if (result.kind !== 'ok') return result;
         const parsed = Core.parseAscentList(result.document, { url: result.url });
         return parsed.climberId === ownerId && Core.completeOwnerList(result.document, result.url, parsed)
@@ -742,7 +762,12 @@ const backupSource = Source as unknown as BackupSourceApi;
         await confirmPendingDeletion(status);
     };
 
-    const start = (): void => { void initialize(); };
+    const start = (): void => {
+        // The ascent filter is about to replace this page with every year.
+        // Leave any pending cleanup to the page that can finish it.
+        if (pendingAllYearsButton(document, location.href)) return;
+        void initialize();
+    };
     window.addEventListener('pagehide', () => { if (preparation) cancelPreparation(preparation, false); });
     if (document.readyState === 'loading') window.addEventListener('DOMContentLoaded', start, { once: true });
     else start();

@@ -1178,6 +1178,9 @@ views, and the Buddy List at `report/report.aspx?r=b`. It resolves columns from
 header text because Peakbagger serves different column sets for year, unit, and
 detail variants. Rows are modeled from the page that was actually returned; the
 extension never follows a backend sort link to silently change the result set.
+The one exception honors the address: a `ClimbListC.aspx` link that asks for
+every year (`y=9999`) lands on one year, so the filter presses the page's own All
+button (`src/peakbagger/ascent-list-scope.ts`).
 
 Filter chips compose with AND semantics, but a first visit leaves every filter
 off so installing the extension never removes host rows without a choice.

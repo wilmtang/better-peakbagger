@@ -17,6 +17,7 @@ import { createFavoriteSource } from '../favorites/favorite-source.ts';
 import { reportStyle, utilityButton, paintReveal, accountRecovery } from '../favorites/report-controls.ts';
 import { authorInCell } from '../favorites/report-adapters.ts';
 import { numericParam, ownerClimberId } from '../profile/profile-backup-core.ts';
+import { openAllYears } from '../peakbagger/ascent-list-scope.ts';
 import { dom } from '../ui/dom.ts';
 import { createLayoutMenu } from '../ui/layout-menu.ts';
 import { trustedAction as TrustedAction } from '../ui/trusted-action.ts';
@@ -1042,6 +1043,9 @@ const revealStartupTable = () => {
 const init = async () => {
     if (document.getElementById('pbaf-bar')) return;
     if (!isAscentListPage && !isSorterOnlyPage) return optOutInstantSort();
+    // The page is about to be replaced. Posting before it finishes loading also
+    // replaces its history entry, so Back does not return to this stop.
+    if (openAllYears(document, location.href)) return;
 
     const table = isBuddyListPage
         ? document.querySelector<HTMLTableElement>('#RGridView')

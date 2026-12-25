@@ -5,6 +5,9 @@
 - **Sorting and filters are back on your own ascent list.** Peakbagger changed
   that page's column headers, which hid the filter bar, instant column sorting
   and **Newest ascents first**. They work again.
+- **All years load again.** The same Peakbagger change limited **Back up all
+  ascents and TRs**, GitHub cleanup after deleting an ascent, and **All
+  ascents** on the climber card to one year. Each covers every year again.
 - **Sync climber lists across devices.** One switch in **Backup & sync** keeps
   custom favorites, including imported climbing buddies, and ignored climbers in
   sync through GitHub. Independent edits merge, and conflicting edits open a

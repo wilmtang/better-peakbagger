@@ -7,6 +7,7 @@ import { readFile } from 'node:fs/promises';
 import { evalBundle, trustedInput } from '../helpers/fixture-dom.mts';
 import { loadPage, PAGE_FIXTURES, waitFor, type LoadedPage } from '../helpers/fixture-page.mts';
 import type { StubMessage } from '../helpers/page-types.mts';
+import { postbackListHtml } from '../helpers/postback-list.mts';
 import { profileBackupCore as Core } from '../../src/profile/profile-backup-core.ts';
 
 const PAGE_URL = 'https://www.peakbagger.com/climber/ClimbListC.aspx?cid=900001&j=-1&y=9999';
@@ -320,6 +321,92 @@ test('a same-tab deletion intent is confirmed against the complete owner list be
         dom.window.document.querySelector('#bpb-profile-backup a[href="https://github.com/me/backup/commit/D1"]')?.textContent,
         'View commit',
     );
+});
+
+// The live page ignores `y=`: it serves one year until its form asks for more.
+const postbackYear = postbackListHtml(yearHtml);
+const postbackAll = postbackListHtml(yearHtml, { year: '9999' });
+const yearHeading = '<h2>List is for the year 2025 only - Click "All" below to see all ascents.</h2>';
+const loadPostback = async (shown: string, reply: string, { url = 'https://www.peakbagger.com/climber/climblistc.aspx?cid=900001', aids = [3273892] } = {}) => {
+    const sent: StubMessage[] = [], reads: { url: string; init: RequestInit }[] = [];
+    const dom = await loadPage('climber-ascents.html', { fixtures: PAGE_FIXTURES, url, bundles: ['content/profile-backup.js'], prepare: page => {
+        page.window.document.body.innerHTML = new DOMParser().parseFromString(shown, 'text/html').body.innerHTML;
+        prepareRuntime(page, message => {
+            sent.push(message);
+            if (message.type === 'GITHUB_BACKUP_STATUS') return { enabled: true, connected: true, scope: 'original-connection', repo: { fullName: 'me/backup' } };
+            if (message.type === 'GITHUB_ASCENT_DELETE_PENDING') return { ok: true, aids };
+            if (message.type === 'GITHUB_ASCENT_DELETE_CONFIRM') return { ok: true, confirmed: true, result: { noOp: true } };
+            if (message.type === 'GITHUB_BACKUP_PROFILE_STATUS') {
+                return { ok: true, folders: Array.from({ length: 80 }, (_, index) => `2020-01-01-peak-a${9100001 + index}`) };
+            }
+            return null;
+        });
+        page.window.fetch = (async (target: RequestInfo | URL, init: RequestInit) => {
+            reads.push({ url: String(target), init });
+            return { status: 200, ok: true, url: String(target), headers: new Headers(), text: async () => reply };
+        }) as unknown as typeof fetch;
+    } });
+    return { dom, reads, panel: () => dom.window.document.getElementById('bpb-profile-backup')?.textContent || '',
+        confirmed: () => sent.filter(message => message.type === 'GITHUB_ASCENT_DELETE_CONFIRM'), sent };
+};
+const assertAllYearsPost = (read: { url: string; init: RequestInit }) => {
+    assert.equal(read.init.method, 'POST');
+    assert.equal(read.init.redirect, 'error');
+    const body = new URLSearchParams(String(read.init.body));
+    assert.equal(body.get('__EVENTTARGET'), 'YearBtn');
+    assert.equal(body.get('HideYear'), '9999');
+    assert.equal(body.get('__VIEWSTATE'), 'synthetic-viewstate');
+    assert.equal(body.get('__EVENTVALIDATION'), 'synthetic-validation');
+};
+
+test('a postback year page asks its form for every year before cleanup or backup', async t => {
+    for (const [scenario, shown] of [['one year', postbackYear],
+        ['a short list under a one-year heading', postbackAll.replace('</h1>', `</h1>${yearHeading}`)]] as const) {
+        const cleanup = await loadPostback(shown, postbackAll);
+        t.after(() => cleanup.dom.window.close());
+        await waitFor(cleanup.dom, () => /GitHub backup was already clear/.test(cleanup.panel()));
+        assert.equal(cleanup.reads.length, 1, scenario);
+        assertAllYearsPost(cleanup.reads[0]!);
+        assert.equal((cleanup.confirmed()[0]!.allAscentIds as number[]).length, 38, scenario);
+    }
+    const backup = await loadPostback(postbackYear, postbackAll, { aids: [] });
+    t.after(() => backup.dom.window.close());
+    await waitFor(backup.dom, () => backup.dom.window.document.querySelector('.bpb-profile-primary'));
+    await trustedInput(backup.dom.window.document.querySelector('.bpb-profile-primary'), { type: 'click' });
+    await waitFor(backup.dom, () => /backup complete/.test(backup.panel()));
+    assert.match(backup.panel(), /skipped 38/);
+    assertAllYearsPost(backup.reads[0]!);
+});
+
+test('an open all-years postback page is used without another request', async t => {
+    const page = await loadPostback(postbackAll, 'unused');
+    t.after(() => page.dom.window.close());
+    await waitFor(page.dom, () => page.confirmed().length);
+    assert.equal(page.reads.length, 0);
+});
+
+test('cleanup refuses a postback reply that does not prove every year', async t => {
+    for (const [scenario, reply] of [
+        ['still one year', postbackYear],
+        ['one-year heading', postbackAll.replace('</h1>', `</h1>${yearHeading}`)],
+        ['year field missing', postbackAll.replace('id="HideYear"', 'id="Other"')],
+        ['another climber\'s form', postbackAll.replace('climblistc.aspx?cid=900001"', 'climblistc.aspx?cid=900002"')],
+        ['truncated list', postbackAll.split('Sample Peak 2')[0]!],
+    ] as const) {
+        assert.ok(scenario === 'still one year' || reply !== postbackAll, scenario);
+        const page = await loadPostback(postbackYear, reply);
+        t.after(() => page.dom.window.close());
+        await waitFor(page.dom, () => page.confirmed().length || /GitHub cleanup needs attention/.test(page.panel()));
+        assert.equal(page.confirmed().length, 0, scenario);
+    }
+});
+
+test('an all-years landing leaves pending cleanup to the page that replaces it', async t => {
+    const page = await loadPostback(postbackYear, postbackAll, { url: PAGE_URL });
+    t.after(() => page.dom.window.close());
+    await new Promise(resolve => setTimeout(resolve, 20));
+    assert.deepEqual(page.sent, []);
+    assert.equal(page.reads.length, 0);
 });
 
 test('a deletion intent keeps GitHub unchanged when Peakbagger still lists the ascent', async () => {

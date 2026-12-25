@@ -5320,7 +5320,7 @@ try {
                 changeSort: typeof (window as { ChangeSort?: unknown }).ChangeSort,
             });
         }), declined);
-        await listPage.goto(`https://www.peakbagger.com:${port}/climber/climblistc.aspx?cid=900001&postback=1`, { waitUntil: 'load' });
+        await listPage.goto(`https://www.peakbagger.com:${port}/climber/climblistc.aspx?cid=900001`, { waitUntil: 'load' });
         const settled = await listPage.waitForFunction(expectNative => expectNative
             ? document.documentElement.dataset.nativeSort === 'AscentDate desc'
             : document.querySelector('table.gray .pbaf-date-sort')?.closest('th')?.getAttribute('aria-sort') === 'descending'
@@ -5333,6 +5333,29 @@ try {
         check(settled && state.early?.sorterMounted === false && state.early.changeSort === 'function'
             && state.early.native === null && state.native === (declined ? 'AscentDate desc' : null),
         `an early postback sort click was not ${declined ? 'handed back' : 'held and sorted in place'}: ${JSON.stringify({ settled, ...state })}`);
+        await listPage.close();
+    }
+
+    // --- All-years links ---------------------------------------------------
+    // The hover card and Settings link to `y=9999`, which the server ignores.
+    {
+        const listPage = await context.newPage();
+        const start = `https://www.peakbagger.com:${port}/list.aspx?lid=95005&sort=ascent&cid=900001&u=ft`;
+        await listPage.goto(start, { waitUntil: 'load' });
+        await listPage.evaluate(url => { location.href = url; },
+            `https://www.peakbagger.com:${port}/climber/ClimbListC.aspx?cid=900001&sort=ascentdated&j=-1&y=9999`);
+        const state = () => listPage.evaluate(() => ({
+            year: document.querySelector<HTMLInputElement>('#HideYear')?.value ?? null,
+            sort: document.querySelector('table.gray .pbaf-date-sort')?.closest('th')?.getAttribute('aria-sort') ?? null,
+            search: location.search,
+        }));
+        const arrived = await listPage.waitForFunction(() => document.querySelector<HTMLInputElement>('#HideYear')?.value === '9999'
+            && Boolean(document.getElementById('pbaf-bar')), undefined, { timeout: 10000 }).then(() => true).catch(() => false);
+        const landed = await state();
+        // A page restored from the back/forward cache fires no load event.
+        await listPage.goBack({ waitUntil: 'commit' });
+        check(arrived && landed.sort === 'descending' && !/[?&]y=/.test(landed.search) && listPage.url() === start,
+            `an all-years link did not open every year, newest first, with a working Back: ${JSON.stringify({ arrived, landed, back: listPage.url() })}`);
         await listPage.close();
     }
 

@@ -456,8 +456,22 @@ Profile backup mounts only on `ClimbListC.aspx`. The parser requires:
 - an owner-only edit link on every ascent record.
 
 Failure clears the work list rather than treating a public or mismatched list as
-the user. Starting on a one-year page fetches the same climber's all-years URL
-with `j=-1`, `y=9999`, and a default `sort=AscentDate`.
+the user.
+
+Peakbagger ignores `y=` on a GET of this page and serves one year. Choosing a
+year posts `Form1` back with the hidden `HideYear` field. When the open page is
+not a verified all-years list, backup and deletion cleanup copy that form's
+hidden fields and post them with `HideYear=9999`. `completeOwnerList` then
+requires `HideYear=9999`, the owner's id in the form address, and no one-year
+heading. Short lists open with every year under a one-year heading, so they are
+posted too. `src/peakbagger/ascent-list-scope.ts` owns this contract. The older
+link-based page is still accepted under its original `j=-1`, `y=9999` rules.
+
+Links that ask for every year (the hover card's **All ascents**, Settings'
+**Open My Ascents**) land on a one-year page. `ascent-filter.ts` presses the
+page's own All button before the page finishes loading, and drops the year from
+the form address so a year chosen later is not overridden. Profile backup does
+not start on that landing page.
 
 Settings' **Open My Ascents** verifies the first-party Peakbagger session through
 the existing bounded page helper. An existing tab requires a fresh account read;

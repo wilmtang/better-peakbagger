@@ -899,12 +899,21 @@ export async function createBrowserFixtureServer({
             return send('text/html; charset=utf-8', url.searchParams.has('compact') ? compactIgnoredHtml : peakAscentsHtml);
         }
         if (/climblistc\.aspx/i.test(url.pathname)) {
-            if (holdProfileLists && url.searchParams.get('j') === '-1' && url.searchParams.get('y') === '9999') {
+            // Like the live page: a GET always serves one year, whatever `y=`
+            // says, and only a year postback serves another.
+            const posted = request.method === 'POST' ? new URLSearchParams(await readRequestBody(request)) : null;
+            if (posted && (posted.get('__EVENTTARGET') !== 'YearBtn' || posted.get('__VIEWSTATE') !== 'synthetic-viewstate'
+                || posted.get('__EVENTVALIDATION') !== 'synthetic-validation')) {
+                return send('text/plain', 'Invalid list postback', { status: 400 });
+            }
+            if (holdProfileLists && posted?.get('HideYear') === '9999') {
                 requests.profileListReads++;
                 response.once('close', () => { if (!response.writableEnded) requests.cancelledProfileReads++; });
                 await new Promise<void>(resolve => heldProfileLists.add(resolve));
             }
-            return send('text/html; charset=utf-8', url.searchParams.has('postback') ? postbackListHtml(profileAscentsHtml) : profileAscentsHtml);
+            return send('text/html; charset=utf-8', postbackListHtml(profileAscentsHtml, {
+                year: posted?.get('HideYear') || '2025', action: `./climblistc.aspx${url.search}`,
+            }));
         }
         if (/\/climber\/climber\.aspx/i.test(url.pathname)) {
             if (request.method === 'POST') {

@@ -1421,10 +1421,10 @@ test('personal all-years date URLs toggle in place', async () => {
 // HideSort, and ignores `sort=` in the URL.
 const PERSONAL_URL = 'https://www.peakbagger.com/climber/climblistc.aspx?cid=40786';
 const personalHtml = await readFile(new URL('../fixtures/pages/climber-ascents.html', import.meta.url), 'utf8');
-const loadPostbackList = (servedSort: string, options: LoadPageOptions = {}) => loadPage('climber-ascents.html', {
+const loadPostbackList = (servedSort: string, options: LoadPageOptions = {}, year = '2025') => loadPage('climber-ascents.html', {
     fixtures: PAGE_FIXTURES, url: PERSONAL_URL, ...options,
     prepare: page => {
-        const converted = new DOMParser().parseFromString(postbackListHtml(personalHtml, servedSort), 'text/html');
+        const converted = new DOMParser().parseFromString(postbackListHtml(personalHtml, { sort: servedSort, year }), 'text/html');
         page.window.document.body.innerHTML = converted.body.innerHTML;
         // Masking gave every row one date. Number them in served order.
         dataRows(page).forEach((row, index) => {
@@ -1484,6 +1484,32 @@ test('a postback list trusts its served sort over the URL', async () => {
         await waitFor(dom, () => bar(dom));
         assert.ok(isOldestFirst(dateTexts(dom)), `a list served by ${served} is not reordered`);
         assert.equal(arrow(dom).textContent.trim(), expected);
+    }
+});
+
+test('a link to every year presses the page\'s All button once, and drops the request from the address', async () => {
+    const ALL = `${PERSONAL_URL}&sort=ascentdated&j=-1&y=9999`;
+    const load = async (url: string, year: string, removeButton = false) => {
+        const pressed: string[] = [];
+        const dom = await loadPostbackList('AscentDate', { url, prepare: page => {
+            const all = page.window.document.querySelector<HTMLButtonElement>('#YearBtnAll')!;
+            // The site's onclick posts the form. Record where it would go.
+            all.addEventListener('click', () => pressed.push(page.window.document.querySelector('#Form1')!.getAttribute('action')!));
+            if (removeButton) all.remove();
+        } }, year);
+        return { dom, pressed };
+    };
+    const landing = await load(ALL, '2025');
+    await waitFor(landing.dom, () => landing.pressed.length);
+    assert.equal(landing.pressed.length, 1);
+    const target = new URL(landing.pressed[0]!);
+    assert.deepEqual(Object.fromEntries(target.searchParams), { cid: '900001' }, 'the form keeps its own parameters except the year');
+    assert.equal(bar(landing.dom), null, 'the outgoing page is left alone');
+
+    for (const [url, year, removeButton] of [[ALL, '9999', false], [PERSONAL_URL, '2025', false], [ALL, '2025', true]] as const) {
+        const page = await load(url, year, removeButton);
+        await waitFor(page.dom, () => bar(page.dom));
+        assert.deepEqual(page.pressed, []);
     }
 });
 

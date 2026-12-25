@@ -5,6 +5,7 @@
 // fixture/unit tests. No extension APIs or ambient document are read here.
 
 import { PEAKBAGGER_ORIGIN, isPeakbaggerUrl } from '../peakbagger/peakbagger-origin.ts';
+import { ALL_YEARS, listFormUrl, servedListYear } from '../peakbagger/ascent-list-scope.ts';
 import { classifyResponse } from '../peakbagger/peakbagger-response.ts';
 import { peakbaggerAccount, type AccountDocumentLike } from '../peakbagger/peakbagger-account.ts';
 export { classifyResponse } from '../peakbagger/peakbagger-response.ts';
@@ -239,25 +240,36 @@ const parseAscentList = (
 // complete list. In particular, absence can authorize removal of a backup.
 const completeOwnerList = (doc: Document, url: string, parsed: ParsedAscentList): boolean => {
     if (!parsed.isOwner || !parsed.climberId || !isPeakbaggerUrl(url)) return false;
-    const fullScope = (link: URL) => {
+    const ownScope = (link: URL) => {
         const params = link.searchParams;
         return isPeakbaggerUrl(link) && /^\/climber\/climblistc\.aspx$/i.test(link.pathname)
-            && ['cid', 'j', 'y'].every(key => params.getAll(key).length === 1)
-            && params.get('cid') === String(parsed.climberId) && params.get('j') === '-1' && params.get('y') === '9999'
+            && params.getAll('cid').length === 1 && params.get('cid') === String(parsed.climberId)
             && !params.get('oid') && !params.get('oname');
     };
-    if (!fullScope(new URL(url)) || [...doc.querySelectorAll('h2')].some(heading =>
+    const fullScope = (link: URL) => {
+        const params = link.searchParams;
+        return ownScope(link) && ['j', 'y'].every(key => params.getAll(key).length === 1)
+            && params.get('j') === '-1' && params.get('y') === ALL_YEARS;
+    };
+    // A postback page ignores the URL's year. Its form names the served one.
+    const servedYear = servedListYear(doc);
+    if (servedYear !== null) {
+        const form = listFormUrl(doc, url);
+        if (servedYear !== ALL_YEARS || !ownScope(new URL(url)) || !form || !ownScope(form)) return false;
+    } else if (!fullScope(new URL(url))) return false;
+    if ([...doc.querySelectorAll('h2')].some(heading =>
         /list is for the year/i.test(trim(heading.textContent)))) return false;
     const tables = [...doc.querySelectorAll<HTMLTableElement>('table.gray')].filter(table =>
         [...table.rows].some(row => [...row.cells].some(cell => cell.tagName === 'TH' && /^Ascent Date\b/i.test(trim(cell.textContent)))));
     if (tables.length !== 1) return false;
     const table = tables[0];
-    // Instant sorting replaces the header links. The native units link still
-    // carries the served year, and the export link follows the last list row.
+    // Instant sorting replaces the header links. On the older page the native
+    // units link still carries the served year. The export link follows the
+    // last list row.
     const scopeLinks = [...table.querySelectorAll<HTMLAnchorElement>('th a[href]'),
         ...[...doc.querySelectorAll<HTMLAnchorElement>('a[href*="climblistc.aspx" i]')]
             .filter(link => /^Show List using /i.test(trim(link.textContent)))];
-    if (!scopeLinks.length || !scopeLinks.every(link => isPeakbaggerUrl(link.href) && fullScope(new URL(link.href)))) return false;
+    if ((servedYear === null && !scopeLinks.length) || !scopeLinks.every(link => isPeakbaggerUrl(link.href) && fullScope(new URL(link.href)))) return false;
     const footer = doc.querySelector<HTMLAnchorElement>('a[href*="AscentListCSV.aspx" i]');
     if (!footer || !isPeakbaggerUrl(footer.href) || table.contains(footer)
         || !/^\/climber\/AscentListCSV\.aspx$/i.test(footer.pathname)
@@ -273,7 +285,7 @@ const completeOwnerList = (doc: Document, url: string, parsed: ParsedAscentList)
             headerSeen = true;
             continue;
         }
-        if (row.cells.length === 1 && row.cells[0].colSpan > 1 && !row.querySelector('a[href]')
+        if (row.cells.length === 1 && !row.querySelector('a[href]')
             && /^(?:\d{4}|Unknown(?: Year)?)$/i.test(trim(row.textContent))) continue;
         const entry = parsed.ascents[seen.size];
         const ascent = findLink(row, /\/climber\/ascent\.aspx$/i);
