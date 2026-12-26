@@ -17,7 +17,7 @@ function scenario() {
         head_sha: head, head_branch: 'dependabot/npm_and_yarn/pkg', head_repository: repo, pull_requests: [{ number: 87, head: { sha: head }, base: { sha: main, ref: 'main' } }] };
     const state = { pull, comparison, unsigned: '', runs: [run],
         main: { sha: main, parents: [{ sha: 'd'.repeat(40) }] }, open: [87], mainCi: false,
-        mergeReply: { sha: merged, merged: true }, dispatchError: false,
+        mergeReply: { sha: merged, merged: true }, dispatchError: false, rollup: true,
         jobs: ['Node tests and lint', 'Scale tests', 'Something else'] };
     const writes: string[][] = [];
     const api = (endpoint: string, args: string[] = []) => {
@@ -28,6 +28,7 @@ function scenario() {
         if (endpoint === 'pulls/87') return state.pull;
         if (endpoint === `compare/${main}...${head}?per_page=100`) return state.comparison;
         if (endpoint === 'graphql') {
+            if (args.some(arg => arg.includes('statusCheckRollup.state == "SUCCESS"'))) return state.rollup;
             assert.ok(args.some(arg => arg.includes('.wasSignedByGitHub == true') && arg.includes('"web-flow"')));
             return !args.includes(`oid=${state.unsigned}`);
         }
@@ -35,8 +36,8 @@ function scenario() {
         if (endpoint === 'rules/branches/main') return ['Node tests and lint', 'Scale tests'];
         if (endpoint === 'actions/runs/123/jobs?filter=latest&per_page=100') return state.jobs;
         if (endpoint === `statuses/${head}`) {
-            // Like the ruleset: unblocked once every required context is reported.
-            if (writes.filter(call => call[0] === endpoint).length === 2) state.pull.mergeable_state = 'clean';
+            // As GitHub does: every required context unblocks it, but the held run leaves it unstable.
+            if (writes.filter(call => call[0] === endpoint).length === 2) state.pull.mergeable_state = 'unstable';
             return null;
         }
         if (endpoint === 'pulls/87/merge') {
@@ -67,7 +68,7 @@ test('ineligible updates never reach either write endpoint', async t => {
     const mutations: Record<string, (s: ReturnType<typeof scenario>['state']) => void> = {
         fork: s => { s.pull.head.repo = { full_name: 'other/fork' }; },
         otherAuthor: s => { s.pull.user.login = 'maintainer'; }, actions: s => { s.pull.head.ref = 'dependabot/github_actions/group'; },
-        draft: s => { s.pull.draft = true; }, blocked: s => { s.pull.mergeable_state = 'blocked'; },
+        draft: s => { s.pull.draft = true; }, unstable: s => { s.pull.mergeable_state = 'unstable'; }, blocked: s => { s.pull.mergeable_state = 'blocked'; },
         retargeted: s => { s.pull.base.ref = 'release'; }, behind: s => { s.comparison.behind_by = 1; },
         secondCommit: s => { s.pull.commits++; }, unsigned: s => { s.unsigned = head; },
         wrongAuthor: s => { s.comparison.commits[0]!.author.login = 'maintainer'; }, wrongCommit: s => { s.comparison.commits[0]!.sha = merged; },
@@ -131,6 +132,7 @@ test('a refreshed branch may contain nothing but the update and merges of main',
         noUpdate: s => { s.state.comparison.commits[0]!.author.login = 'github-actions[bot]'; },
         twoUpdates: s => { s.state.comparison.commits[1] = { sha: head, author: { login: 'dependabot[bot]' }, parents: [{ sha: s.update }] }; },
         foreignFirstParent: s => { s.state.comparison.commits[1]!.parents[0]!.sha = s.old; },
+        otherCheckFailing: s => { s.state.pull.mergeable_state = 'unstable'; s.state.rollup = false; },
         requiredJobMissing: s => { s.state.jobs = ['Node tests and lint']; },
         ordinaryRunBlocked: s => { Object.assign(s.state.runs[0]!, { event: 'pull_request', pull_requests: scenario().state.runs[0]!.pull_requests }); },
         otherBranchRun: s => { s.state.runs[0]!.head_branch = 'main'; },
