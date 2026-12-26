@@ -473,8 +473,17 @@ interface OnxWork {
         provider.button.addEventListener('click', event => { void run(provider, event); });
     }
     updateButtons();
+    // The store and an unpacked build can both be enabled. Accept a place behind
+    // the other copy's controls: two owners of the first position would move
+    // each other in observer microtasks forever and hang the page.
     const placeBesideDownload = () => {
-        if (trackLink.nextElementSibling !== control) trackLink.after(control);
+        let anchor: Element = trackLink;
+        let next = anchor.nextElementSibling;
+        while (next && next !== control && next.matches('.bpb-map-handoff-control')) {
+            anchor = next;
+            next = anchor.nextElementSibling;
+        }
+        if (next !== control) anchor.after(control);
     };
     const stopPlacement = () => {
         placementObserver?.disconnect();

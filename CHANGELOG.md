@@ -10,6 +10,9 @@
   content on any page**. Scripts and Instagram players embedded in trip reports
   stay blocked. Opening a report that loads an image or video directly from
   Instagram now contacts Instagram.
+- **Two installed copies no longer freeze ascents.** With both the store version
+  and a development build enabled, an ascent with a GPS track could stop
+  responding.
 
 ## 4.2.1 — 2026-12-26
 

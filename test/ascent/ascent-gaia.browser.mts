@@ -115,6 +115,58 @@ test('a persisted history restore re-establishes placement observation', async (
     await waitFor(h.dom, () => download.nextElementSibling === control(h.dom));
 });
 
+// The store build and an unpacked build can both be enabled. Two copies that
+// both insist on being first never let the page go idle, so cap moves to the
+// download link: a regression must fail here rather than hang the browser.
+const capPlacements = (download: Element) => {
+    const after = download.after.bind(download);
+    const placements = { count: 0 };
+    download.after = (...nodes) => { if (++placements.count <= 50) after(...nodes); };
+    return placements;
+};
+const settle = (dom: FixtureDom) => new Promise(resolve => { dom.window.setTimeout(resolve, 50); });
+
+test('two installed copies keep their controls together without chasing each other', async () => {
+    const h = await loadSurface();
+    const download = h.dom.window.document.querySelector('#gpxlinks a');
+    const first = control(h.dom);
+    const placements = capPlacements(download);
+    await evalBundle(h.dom.window, 'content/ascent-gaia.js');
+    await settle(h.dom);
+    const controls = [...h.dom.window.document.querySelectorAll('.bpb-map-handoff-control')];
+    assert.equal(controls.length, 2);
+    assert.equal(placements.count, 0, 'the second copy joins the first without displacing it');
+    assert.equal(download.nextElementSibling, first);
+    assert.equal(first.nextElementSibling, controls[1]);
+
+    const analyzer = h.dom.window.document.createElement('div');
+    download.after(analyzer);
+    await settle(h.dom);
+    assert.ok(placements.count <= 3, `placement settles, moved ${placements.count} times`);
+    assert.equal(download.nextElementSibling, first);
+    assert.equal(first.nextElementSibling, controls[1]);
+    assert.equal(controls[1].nextElementSibling, analyzer);
+});
+
+test('controls yield to an older copy that insists on being first', async () => {
+    const h = await loadSurface();
+    const { document, MutationObserver } = h.dom.window;
+    const download = document.querySelector('#gpxlinks a');
+    const placements = capPlacements(download);
+    // Releases through 4.2.1 reclaim the first position on every change.
+    const older = document.createElement('span');
+    older.className = 'bpb-map-handoff-control';
+    const reclaim = () => { if (download.nextElementSibling !== older) download.after(older); };
+    const observer = new MutationObserver(reclaim);
+    observer.observe(download.parentElement!, { childList: true });
+    reclaim();
+    await settle(h.dom);
+    observer.disconnect();
+    assert.equal(placements.count, 1);
+    assert.equal(download.nextElementSibling, older);
+    assert.ok(older.nextElementSibling?.querySelector('[data-provider="gaia"]'));
+});
+
 for (const provider of [
     { id: 'gaia', permission: 'GAIA_PERMISSION_REQUEST', prepare: 'GAIA_IMPORT_PREPARE', action: 'gaia-import' },
     { id: 'onx', permission: 'ONX_PERMISSION_REQUEST', prepare: 'ONX_IMPORT_PREPARE', action: 'onx-import' },
