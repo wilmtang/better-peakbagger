@@ -166,16 +166,16 @@ test('opacity and provider updates preserve unchanged legend content', () => {
     try {
         control.render({ state, statuses }); control.trigger.click(); doc.querySelector('[data-layer="slope"] button').click();
         const legend = doc.querySelector('.bpb-layers-detail:not([hidden]) .bpb-layers-legend');
-        const swatch = legend.firstElementChild, caption = legend.lastElementChild;
-        const observer = new dom.window.MutationObserver(() => {}); observer.observe(legend, { childList: true });
+        const swatch = legend.firstElementChild, caption = doc.querySelector('[data-overlay="slope"] .bpb-layers-legend-caption');
+        const observer = new dom.window.MutationObserver(() => {}); observer.observe(legend, { childList: true }); observer.observe(caption, { childList: true });
         for (let opacity = 30; opacity <= 60; opacity++) {
             state.slope.opacity = opacity; control.render({ state, statuses: { slope: { ...statuses.slope, pending: opacity < 60 } } });
         }
         assert.equal(legend.firstElementChild, swatch, 'dragging opacity must not rebuild swatches');
-        assert.equal(legend.lastElementChild, caption);
+        assert.equal(caption.textContent, 'Ground slope');
         assert.equal(observer.takeRecords().length, 0, 'unrelated status changes do not replace legend nodes');
         control.render({ state, statuses: { slope: { legend: 'Updated coverage', legendEntries: [] } } });
-        assert.equal(legend.textContent, 'Updated coverage', 'actual legend changes still render');
+        assert.equal(legend.childElementCount, 0); assert.equal(caption.textContent, 'Updated coverage', 'actual legend changes still render');
         observer.disconnect();
     } finally { control.dispose(); dom.window.close(); }
 });

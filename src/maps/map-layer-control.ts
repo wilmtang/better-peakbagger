@@ -34,7 +34,7 @@ interface Row {
 interface Detail {
     fireList: ReturnType<typeof createWildfireList> | null; analysis: HTMLParagraphElement | null; detail: HTMLElement;
     slider: HTMLInputElement | null; output: HTMLOutputElement | null; capture: HTMLSelectElement | null;
-    legend: HTMLDivElement; guidance: HTMLDivElement | null; types: HTMLDivElement | null;
+    legend: HTMLDivElement; caption: HTMLDivElement; guidance: HTMLDivElement | null; types: HTMLDivElement | null;
     allTypes: HTMLInputElement | null; typeCount: HTMLSpanElement | null;
     typeRows: Map<string, {checkbox: HTMLInputElement; only: HTMLButtonElement}>;
     feedback: HTMLDivElement; status: HTMLSpanElement; retry: HTMLButtonElement;
@@ -153,7 +153,7 @@ export function createMapLayerControl({ document: doc, onToggle = () => {}, onOp
         if (fireList) detail.append(fireList.element);
         const analysis = key === 'snow' ? node('p', 'bpb-snow-depth-time') : null;
         if (analysis) detail.append(analysis);
-        const legend = node('div', 'bpb-layers-legend');
+        const legend = node('div', 'bpb-layers-legend'), caption = node('div', 'bpb-layers-legend-caption');
         const guidance = key === 'land' ? node('div', 'bpb-layers-guidance-links') : null;
         if (guidance) {
             const footer = node('div', 'bpb-layers-land-footer'), sources = node('details', 'bpb-layers-sources');
@@ -177,6 +177,11 @@ export function createMapLayerControl({ document: doc, onToggle = () => {}, onOp
         action.append(retry); feedback.append(status, action);
         if (fireList) detail.insertBefore(feedback, fireList.element);
         else if (analysis) detail.insertBefore(feedback, analysis);
+        else if (key === 'slope') {
+            // The short angle list leaves room for status and Retry beside it.
+            const slopeKey = node('div', 'bpb-slope-key');
+            slopeKey.append(legend, feedback); detail.append(slopeKey, caption);
+        }
         else detail.append(feedback);
         well.append(detail);
         checkbox.addEventListener('change', () => {
@@ -190,7 +195,7 @@ export function createMapLayerControl({ document: doc, onToggle = () => {}, onOp
             paint();
         });
         rows.set(key, { row, checkbox, disclosure, value, amount, spinner, rowStatus });
-        details.set(key, { fireList, analysis, detail, slider, output, capture, legend, guidance, types, allTypes, typeCount, typeRows, feedback, status, retry, captureKey: '', guidanceKey: '', legendKey: '', typesKey: '' });
+        details.set(key, { fireList, analysis, detail, slider, output, capture, legend, caption, guidance, types, allTypes, typeCount, typeRows, feedback, status, retry, captureKey: '', guidanceKey: '', legendKey: '', typesKey: '' });
     }
     panel.append(well); element.append(trigger, panel, live);
     const position = () => {
@@ -322,12 +327,13 @@ export function createMapLayerControl({ document: doc, onToggle = () => {}, onOp
             }
             if (legendKey !== detail.legendKey) {
                 detail.legendKey = legendKey;
+                detail.caption.textContent = (key === 'snow' && status.metadataError ? 'Depth legend could not be refreshed. ' : '') + (status.legend || '') + (key === 'snow' ? ' This ArcGIS layer uses different color breaks from Peakbagger’s native NOAA map.' : '');
                 detail.legend.replaceChildren(...(key === 'land' ? [] : status.legendEntries || []).map(entry => {
                     const item = node('span', 'bpb-layers-legend-item'), swatch = node('i');
                     swatch.style.backgroundColor = entry.color || ''; swatch.setAttribute('aria-hidden', 'true');
                     if (key === 'snow' && /^data:image\/png;base64,[A-Za-z0-9+/]+={0,2}$/.test(entry.image || '')) swatch.style.backgroundImage = `url("${entry.image}")`;
                     item.append(swatch, doc.createTextNode(entry.label)); return item;
-                }), node('div', 'bpb-layers-legend-caption', (key === 'snow' && status.metadataError ? 'Depth legend could not be refreshed. ' : '') + (status.legend || '') + (key === 'snow' ? ' This ArcGIS layer uses different color breaks from Peakbagger’s native NOAA map.' : '')));
+                }), ...(key === 'slope' ? [] : [detail.caption]));
                 if (key === 'wildfire') { const link = node('a', '', 'Official NIFC source'); link.href = WILDFIRE_SOURCE; link.target = '_blank'; link.rel = 'noopener noreferrer'; detail.legend.append(link); }
             }
             detail.feedback.dataset.kind = recovered ? 'success' : kind;

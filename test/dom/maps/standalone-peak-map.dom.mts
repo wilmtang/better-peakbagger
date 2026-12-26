@@ -1738,6 +1738,17 @@ export const standaloneGpuSuite = defineDomSuite({
             await page.getByRole('link', { name: 'Add custom layer…' }).waitFor();
             const slope = page.getByRole('checkbox', { name: 'Slope angle', exact: true });
             await slope.check();
+            // Status and Retry sit beside the angle list, not in a gap of their own.
+            const slopeSettings = page.getByRole('region', { name: 'Slope angle settings' });
+            await slopeSettings.getByRole('button', { name: 'Retry' }).waitFor();
+            const fit = await slopeSettings.evaluate(detail => {
+                const box = (selector: string) => detail.querySelector(selector)!.getBoundingClientRect();
+                const list = box('.bpb-layers-legend'), text = box('.bpb-layers-feedback [role=status]'), action = box('.bpb-layers-retry');
+                return { beside: text.left - list.right, separate: action.top - text.bottom, below: detail.getBoundingClientRect().bottom - Math.max(list.bottom, action.bottom),
+                    extra: action.bottom - list.bottom, target: Math.min(action.width, action.height) };
+            });
+            assert.ok(fit.beside > 0 && fit.separate >= -1 && fit.below <= 8 && fit.extra <= 1 && fit.target >= 44, 'compact slope feedback ' + JSON.stringify(fit));
+            if (process.env.BPB_VERIFY_ARTIFACTS) await page.locator('.bpb-layers-panel').screenshot({ path: join(process.env.BPB_VERIFY_ARTIFACTS, `${context.engine}-slope-retry.png`) });
             const accuracy = page.getByRole('button', {name:'Accuracy', exact:true});
             await accuracy.press('Enter');
             const info = page.getByRole('dialog', {name:'Slope accuracy'});

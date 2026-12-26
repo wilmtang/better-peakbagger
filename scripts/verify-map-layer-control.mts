@@ -95,10 +95,19 @@ try {
             assert.equal(reading.text,slopeInfo.legendEntries[index].label);assert.equal(reading.decorative,'true');assert.equal(reading.clipped,false);
             assert.deepEqual(reading.color.match(/\d+/g)?.map(Number),SLOPE_BANDS[index].color,'swatches match the renderer');
         }
+        // Ready shading has no status. The room kept for one must not read as a hole.
+        const blank=await page.locator('[data-overlay="slope"]').evaluate(detail=>{
+            const range=document.createRange();
+            const lines=[...detail.querySelectorAll('.bpb-layers-legend-item, .bpb-layers-legend-caption')].map(element=>{
+                range.selectNodeContents(element);return range.getBoundingClientRect().bottom;});
+            return detail.getBoundingClientRect().bottom-Math.max(...lines);
+        });
+        assert.ok(blank<=8,`slope settings end at their last line: ${blank}px blank at ${width}/${theme}/${scale}x`);
         const surroundings=()=>page.evaluate(()=>['h1','#map','h2','.bpb-layers-trigger'].map(selector=>{
             const box=document.querySelector(selector)!.getBoundingClientRect();return [box.x+scrollX,box.y+scrollY,box.width,box.height];
         }));
         const anchored=await surroundings();
+        const readyHeight=await page.locator('[data-overlay="slope"]').evaluate(detail=>detail.getBoundingClientRect().height);
         const accuracy = page.getByRole('button', {name:'Accuracy', exact:true});
         await accuracy.scrollIntoViewIfNeeded();
         const accuracyBox = await accuracy.boundingBox();
@@ -127,6 +136,12 @@ try {
             await page.evaluate(({info,status})=>{const fixture=(window as unknown as LayerHost).fixture;fixture.statuses.slope={...info,...status};fixture.paint();},{info:slopeInfo,status});
             assert.deepEqual(await surroundings(),anchored,'slope feedback preserves the map, heading, following content and trigger');
             assert.equal(await legend.locator('.bpb-layers-legend-item').count(),5,'provider updates retain the legend');
+            const fit=await page.locator('[data-overlay="slope"]').evaluate(detail=>{
+                const box=(selector:string)=>detail.querySelector(selector)!.getBoundingClientRect(),text=box('.bpb-layers-feedback > span'),action=box('.bpb-layers-retry'),overlaps=action.height>0&&text.bottom>action.top+1&&action.bottom>text.top+1;
+                return {height:detail.getBoundingClientRect().height,text:text.bottom,overlaps,caption:box('.bpb-layers-legend-caption').top,
+                    clipped:detail.querySelector('.bpb-layers-feedback')!.scrollWidth>detail.querySelector('.bpb-layers-feedback')!.clientWidth};});
+            assert.ok(fit.text<=fit.caption+1&&!fit.overlaps&&!fit.clipped,`slope feedback stays readable: ${JSON.stringify(fit)}`);
+            if(scale===1)assert.equal(fit.height,readyHeight,'slope feedback fits beside the legend without moving what follows');
         }
         const retry=page.locator('[data-overlay="slope"] .bpb-layers-retry');assert.equal(await retry.textContent(),'Retry');await retry.scrollIntoViewIfNeeded();await retry.focus();
         const recoveryGeometry=()=>page.evaluate(()=>{
@@ -421,7 +436,7 @@ try {
         });
         assert.deepEqual(drag, { immediate: true, focused: true, reused: true }, 'opacity stays immediate and reuses unchanged legends');
         assert.deepEqual(await geometry(), dragGeometry, 'opacity dragging preserves rows, map and following content');
-        await page.evaluate(() => { (window as unknown as LayerHost).fixture.statuses.slope = { error: true, retry: true, message: 'Some tiles could not load.' }; (window as unknown as LayerHost).fixture.paint(); });
+        await page.evaluate(info => { (window as unknown as LayerHost).fixture.statuses.slope = { ...info, error: true, retry: true, message: 'Some tiles could not load.' }; (window as unknown as LayerHost).fixture.paint(); }, slopeInfo);
         const recovery = page.getByRole('button', { name: /^(Retry|Reload)$/ });
         await recovery.scrollIntoViewIfNeeded(); await recovery.focus();
         const recoveryBox = await recovery.boundingBox(), scrollBeforeRecovery = await page.locator('.bpb-layers-panel').evaluate(element => element.scrollTop);
@@ -437,7 +452,7 @@ try {
         assert.equal(await page.locator('[data-layer="sentinel"] .bpb-layers-row-status').textContent(), 'Search failed'); await stableRecovery();
         await page.evaluate(() => { (window as unknown as LayerHost).fixture.state.sentinel.enabled = false; Object.assign((window as unknown as LayerHost).fixture.statuses.sentinel, { error: false, captureError: false, message: '' }); (window as unknown as LayerHost).fixture.paint(); });
         if (screenshots) await page.screenshot({ path: path.join(screenshots, `${width}-${theme}-${scale}x-failure.png`) });
-        await page.evaluate(() => { (window as unknown as LayerHost).fixture.statuses.slope = { error: true, partial: true, retry: true, message: 'Some slope tiles couldn’t load. Available shading is still shown.' }; (window as unknown as LayerHost).fixture.paint(); });
+        await page.evaluate(info => { (window as unknown as LayerHost).fixture.statuses.slope = { ...info, error: true, partial: true, retry: true, message: 'Some slope tiles couldn’t load. Available shading is still shown.' }; (window as unknown as LayerHost).fixture.paint(); }, slopeInfo);
         await stableRecovery();
         assert.equal(await page.locator('[data-layer="slope"] .bpb-layers-row-status').textContent(), 'Partly loaded');
         assert.equal(await page.getByText('Some slope tiles couldn’t load. Available shading is still shown.', { exact: true }).isVisible(), true);
@@ -453,9 +468,9 @@ try {
         assert.equal(await spinner.evaluate(element => getComputedStyle(element).animationName), 'none');
         if (screenshots) await page.screenshot({ path: path.join(screenshots, `${width}-${theme}-${scale}x-loading.png`) });
         await page.emulateMedia({ colorScheme: theme as 'light' | 'dark', reducedMotion: 'no-preference' });
-        await page.evaluate(() => { (window as unknown as LayerHost).fixture.statuses.slope = { error: true, retry: true, message: 'Some tiles could not load.' }; (window as unknown as LayerHost).fixture.paint(); }); await stableRecovery();
+        await page.evaluate(info => { (window as unknown as LayerHost).fixture.statuses.slope = { ...info, error: true, retry: true, message: 'Some tiles could not load.' }; (window as unknown as LayerHost).fixture.paint(); }, slopeInfo); await stableRecovery();
         await recovery.click();
-        await page.evaluate(() => { (window as unknown as LayerHost).fixture.statuses.slope = {}; (window as unknown as LayerHost).fixture.paint(); }); await stableRecovery();
+        await page.evaluate(info => { (window as unknown as LayerHost).fixture.statuses.slope = { ...info }; (window as unknown as LayerHost).fixture.paint(); }, slopeInfo); await stableRecovery();
         assert.equal(await recovery.textContent(), 'Reload', 'success retains a real action until the user leaves it');
         assert.equal(await page.getByText('Overlay refreshed.', { exact: true }).isVisible(), true);
         assert.equal(await recovery.getAttribute('aria-disabled'), 'false');
@@ -480,11 +495,11 @@ try {
         await slider.focus(); await slider.press('Home'); assert.equal(await slider.inputValue(), '0');
         await slider.press('End'); assert.equal(await slider.inputValue(), '100');
         for (const status of [{ pending: true, message: 'Loading slope…', retry: true }, { error: true, message: 'Slope is unavailable. Try again.', retry: true }, { message: 'Loaded' }]) {
-            await page.evaluate(status => { (window as unknown as LayerHost).fixture.statuses.slope = status as LayerStatus; (window as unknown as LayerHost).fixture.paint(); }, status); await stable();
+            await page.evaluate(status => { (window as unknown as LayerHost).fixture.statuses.slope = status as LayerStatus; (window as unknown as LayerHost).fixture.paint(); }, { ...slopeInfo, ...status }); await stable();
         }
         const zoomGeometry = await geometry(), zoomPanel = await page.locator('.bpb-layers-panel').boundingBox();
         for (const zoom of [7, 8, 10, 11, 7, 11]) {
-            await page.evaluate(zoom => { (window as unknown as LayerHost).fixture.zoom = zoom; (window as unknown as LayerHost).fixture.statuses.slope = { pending: true, retry: true, message: 'Loading slope shading' }; (window as unknown as LayerHost).fixture.paint(); }, zoom);
+            await page.evaluate(({ zoom, info }) => { (window as unknown as LayerHost).fixture.zoom = zoom; (window as unknown as LayerHost).fixture.statuses.slope = { ...info, pending: true, retry: true, message: 'Loading slope shading' }; (window as unknown as LayerHost).fixture.paint(); }, { zoom, info: slopeInfo });
             assert.equal(await page.locator('[data-layer="slope"] .bpb-layers-row-status').textContent(), zoom < 11 ? 'Zoom in' : 'Loading');
             assert.equal(await page.locator('[data-layer="sentinel"] .bpb-layers-row-status').textContent(), zoom < 9 ? 'Zoom in' : '', 'Sentinel has a separate zoom limit');
             assert.equal(await page.locator('.bpb-layers-detail:not([hidden]) .bpb-layers-retry').isVisible(), zoom >= 11);
@@ -493,7 +508,7 @@ try {
             assert.equal(await slider.evaluate(element => document.activeElement === element), true);
             if (screenshots && zoom === 7) await page.screenshot({ path: path.join(screenshots, `${width}-${theme}-${scale}x-zoom.png`) });
         }
-        await page.evaluate(() => { (window as unknown as LayerHost).fixture.statuses.slope = { message: 'Loaded' }; (window as unknown as LayerHost).fixture.paint(); });
+        await page.evaluate(info => { (window as unknown as LayerHost).fixture.statuses.slope = { ...info, message: 'Loaded' }; (window as unknown as LayerHost).fixture.paint(); }, slopeInfo);
         if (screenshots) await page.screenshot({ path: path.join(screenshots, `${width}-${theme}-${scale}x-detail.png`) });
         await slider.press('Escape'); assert.equal(await page.locator('.bpb-layers-panel').isVisible(), true);
         assert.equal(await slider.evaluate(element => document.activeElement === element), true, 'Escape keeps focus with the current control');

@@ -47,12 +47,7 @@
     function mixed(node: HTMLInputElement) { node.indeterminate = selected > 0 && selected < typeIds.length; }
 </script>
 
-<section class="bpb-layers-detail" data-overlay={id} aria-label={MAP_LAYER_LABELS[id] + ' settings'}>
-    {#if id === 'slope'}
-        <div class="bpb-layers-detail-title" {@attach mountSlopeAccuracy}>{MAP_LAYER_LABELS[id]}</div>
-    {:else if id !== 'land'}
-        <div class="bpb-layers-detail-title">{MAP_LAYER_LABELS[id]}</div>
-    {/if}
+{#snippet feedback()}
     <div class="bpb-layers-feedback" data-kind={status.error ? 'error' : undefined}>
         <span role="status">{unavailable ? id === 'snotel' && !layers.snotelAllowed ? 'Enable Show SNOTEL in settings.' : 'Outside coverage'
             : zoomedOut && current.enabled ? 'Zoom in to see this layer.' : status.message ?? ''}</span>
@@ -63,6 +58,26 @@
                 onclick={event => { if (!busy) actions.retryLayer(id, event); }}>{actionLabel}</button>
         </span>
     </div>
+{/snippet}
+
+{#snippet legend()}
+    <div class="bpb-layers-legend">
+        {#each status.legendEntries ?? [] as entry (entry.label)}
+            <span class="bpb-layers-legend-item">
+                {#if entry.image}<img src={entry.image} alt="" width="20" height="16">{:else}<i style:background={entry.color} aria-hidden="true"></i>{/if}
+                {entry.label}
+            </span>
+        {/each}
+    </div>
+{/snippet}
+
+<section class="bpb-layers-detail" data-overlay={id} aria-label={MAP_LAYER_LABELS[id] + ' settings'}>
+    {#if id === 'slope'}
+        <div class="bpb-layers-detail-title" {@attach mountSlopeAccuracy}>{MAP_LAYER_LABELS[id]}</div>
+    {:else if id !== 'land'}
+        <div class="bpb-layers-detail-title">{MAP_LAYER_LABELS[id]}</div>
+    {/if}
+    {#if id !== 'slope'}{@render feedback()}{/if}
     {#if showOpacity}
         <label class="bpb-layers-opacity" for={uid}>Opacity <output for={uid}>{current.opacity}%</output></label>
         <input id={uid} type="range" min="0" max="100" step="1" value={current.opacity} disabled={!eligible}
@@ -107,13 +122,8 @@
         </div>
     {:else}
         <p class="map-layer-source">{status.legend}</p>
-        <div class="bpb-layers-legend">
-            {#each status.legendEntries ?? [] as entry (entry.label)}
-                <span class="bpb-layers-legend-item">
-                    {#if entry.image}<img src={entry.image} alt="" width="20" height="16">{:else}<i style:background={entry.color} aria-hidden="true"></i>{/if}
-                    {entry.label}
-                </span>
-            {/each}
-        </div>
+        {#if id === 'slope'}
+            <div class="bpb-slope-key">{@render legend()}{@render feedback()}</div>
+        {:else}{@render legend()}{/if}
     {/if}
 </section>

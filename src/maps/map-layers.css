@@ -252,6 +252,17 @@ html:is([data-bpb-theme="dark"], [data-theme="dark"]) #bpb-peak-weather-menu:foc
 .bpb-layers-detail[data-overlay='slope'] .bpb-layers-legend-item { flex-direction: row; align-items: center; gap: 7px; white-space: nowrap; }
 .bpb-layers-detail[data-overlay='slope'] .bpb-layers-legend-item i { width: 9px; height: 9px; flex: 0 0 9px; border-color: var(--bpb-layer-border); }
 
+/* Status and Retry use the space beside the short angle list. Its rows set
+   the height, so feedback neither leaves a gap below nor moves the panel. */
+.bpb-slope-key { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 0 14px; }
+.bpb-map-layers .bpb-slope-key .bpb-layers-feedback { grid-template-columns: minmax(0, 1fr); grid-template-rows: 1fr auto; min-height: 0; margin-top: 0; font-size: .85em; line-height: 1.35; }
+.bpb-slope-key + .bpb-layers-legend-caption { margin-top: 7px; font-size: .85em; color: var(--bpb-layer-muted); overflow-wrap: anywhere; }
+/* Enlarged messages can outgrow the list. Lead with Retry so it stays put. */
+@container (max-width: 14em) {
+    .bpb-map-layers .bpb-slope-key .bpb-layers-feedback { grid-template-rows: auto 1fr; }
+    .bpb-slope-key .bpb-layers-recovery { order: -1; }
+}
+
 .bpb-layers-legend-caption, .bpb-layers-legend > a { grid-column: 1 / -1; }
 #bpb-peak-weather-menu .bpb-map-location-layers { margin: 8px 0 0; padding: 6px 0 0; border-top: 1px solid #8895a333; }
 #bpb-peak-weather-menu .bpb-map-location-layer { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.35fr); gap: 8px; align-items: baseline; padding: 3px 0; font-size: 12px; }
