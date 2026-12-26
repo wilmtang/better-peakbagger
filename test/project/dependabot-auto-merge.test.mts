@@ -152,9 +152,10 @@ test('Test wakes the merger from an isolated job, only for refreshed update bran
     assert.deepEqual(wake.permissions, { actions: 'write' });
     assert.deepEqual(wake.needs, ['node', 'scale', 'chrome-required', 'firefox-required']);
     assert.match(wake.if!, /!cancelled\(\) && github\.event_name == 'workflow_dispatch'\s+&& startsWith\(github\.ref, 'refs\/heads\/dependabot\/npm_and_yarn\/'\)/);
-    assert.deepEqual(wake.steps.map(step => [step.uses, step.run]), [
-        [undefined, 'gh workflow run dependabot-auto-merge.yml --ref main -f tested_run="$GITHUB_RUN_ID"'],
-    ]);
+    assert.equal(wake.steps.length, 1);
+    assert.equal(wake.steps[0]!.uses, undefined);
+    assert.match(wake.steps[0]!.run!, /^gh workflow run dependabot-auto-merge\.yml --ref main -f tested_run="\$GITHUB_RUN_ID" \\\n\s+\|\| echo "::warning::[^"$`]+"\n$/,
+        'a lost wake must not fail a green run, which would then never merge');
     assert.match(testWorkflow, /event_name == 'workflow_dispatch' && 'origin\/main'/);
 });
 

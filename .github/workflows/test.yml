@@ -643,8 +643,11 @@ jobs:
     permissions:
       actions: write
     steps:
+      # A lost wake must not fail the tested run: the scheduled wake merges only a success.
       - name: Dispatch the merger from main
-        run: gh workflow run dependabot-auto-merge.yml --ref main -f tested_run="$GITHUB_RUN_ID"
+        run: |
+          gh workflow run dependabot-auto-merge.yml --ref main -f tested_run="$GITHUB_RUN_ID" \
+            || echo "::warning::Could not wake the merger; its next scheduled wake will pick this update up."
         env:
           GH_REPO: ${{ github.repository }}
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
