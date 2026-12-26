@@ -44,6 +44,8 @@ interface SavedBuddyAttributes {
     title: string | null;
     disabled: string | null;
     description: string | null;
+    /** The unavailable reason this copy last wrote into the title. */
+    reason: string | null;
 }
 
 type BuddyControlElement = HTMLElement & {
@@ -160,15 +162,24 @@ const BUDDY_CONTROL_SELECTOR = F.BUDDY_CONTROL_SELECTOR;
                             ? busyBuddyAria.get(control) ?? null
                             : control.getAttribute('aria-disabled'),
                         description: control.getAttribute('aria-describedby'),
+                        reason: null,
                     });
                 }
-                control.dataset.bpbBuddyBlocked = 'true';
-                setAttribute(control, 'aria-disabled', 'true');
-                setAttribute(control, 'title', buddyActionBlocked()
+                const saved = buddyTitles.get(control)!;
+                const reason = buddyActionBlocked()
                     ? buddyLock().buddyCheckBlocked
                         ? 'Check buddy status from the original account.'
                         : 'Buddy change in progress.'
-                    : blockedReason());
+                    : blockedReason();
+                // The store and an unpacked build can both be enabled, each with
+                // its own reason. Write only a new reason, or one the other copy
+                // cleared: undoing its title from the observer never ends.
+                if (saved.reason !== reason || !control.dataset.bpbBuddyBlocked) {
+                    saved.reason = reason;
+                    setAttribute(control, 'title', reason);
+                }
+                control.dataset.bpbBuddyBlocked = 'true';
+                setAttribute(control, 'aria-disabled', 'true');
                 setAttribute(control, 'aria-describedby', [buddyTitles.get(control)?.description,
                     'bpb-climber-membership-note'].filter(Boolean).join(' '));
             } else if (buddyTitles.has(control)) {

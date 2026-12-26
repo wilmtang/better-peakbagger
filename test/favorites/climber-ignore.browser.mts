@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { loadPage, PAGE_FIXTURES, waitFor, type LoadPageOptions } from '../helpers/fixture-page.mts';
+import { evalBundle, loadPage, makeChromeStub, PAGE_FIXTURES, waitFor, type LoadPageOptions, type PageChrome } from '../helpers/fixture-page.mts';
 import type { StubMessage } from '../helpers/page-types.mts';
 
 const load = (source: string, cid = 900002, options: LoadPageOptions = {}) => loadPage(cid === 900001 ? 'climber-home.html' : 'climber-other.html', {
@@ -209,6 +209,66 @@ test('ignored climbers cannot use pointer or form submission to add a native cli
         assert.equal(nativeActions, 1);
         dom.window.close();
     }
+});
+
+// Two enabled copies (store and unpacked) decorate the same native button from
+// separate storage. Each copy's lists stay unread until its gate opens.
+const gateLocalReads = (chrome: PageChrome) => {
+    let open!: () => void;
+    const gate = new Promise<void>(resolve => { open = resolve; });
+    const read = chrome.storage.local.get.bind(chrome.storage.local);
+    Object.defineProperty(chrome.storage.local, 'get', { value: async (keys: never) => { await gate; return read(keys); } });
+    return open;
+};
+const loadTwoCopies = async (firstLocal: Record<string, unknown>, secondLocal: Record<string, unknown>) => {
+    let openFirst!: () => void;
+    const dom = await load('buddies', 900002, { local: firstLocal, prepare: page => { openFirst = gateLocalReads(page.chrome); } });
+    const buddy = dom.window.document.getElementById('BuddyButton');
+    // An endless exchange would hang the browser, so later title writes are dropped.
+    const write = buddy.setAttribute.bind(buddy);
+    const titles: string[] = [];
+    buddy.setAttribute = (name: string, value: string) => {
+        if (name === 'title' && titles.push(value) > 50) return;
+        write(name, value);
+    };
+    const second = makeChromeStub({ bpbSettings: { favoritesSource: 'buddies' } }, secondLocal, {
+        getSender: () => ({ url: dom.window.location.href, tab: { id: 1 } }),
+    });
+    const openSecond = gateLocalReads(second);
+    (dom.window as { chrome?: unknown }).chrome = second;
+    await evalBundle(dom.window, 'content/climber-favorite.js');
+    assert.equal(buddy.title, 'Loading climber lists…');
+    return { dom, buddy, titles, openFirst, openSecond };
+};
+const ignoredLocal = () => ({ bpbIgnoredClimbers: { schemaVersion: 1, revision: 1, entries: [entry] } });
+
+test('two installed copies do not fight over why Add Buddy is unavailable', async t => {
+    for (const order of ['first', 'second'] as const) {
+        const page = await loadTwoCopies(ignoredLocal(), ignoredLocal());
+        t.after(() => page.dom.window.close());
+        const [openEarlier, openLater] = order === 'first' ? [page.openFirst, page.openSecond] : [page.openSecond, page.openFirst];
+        openEarlier();
+        await waitFor(page.dom, () => page.titles.some(title => /^Unignore/.test(title)));
+        assert.match(page.buddy.title, /^Unignore/, `${order} copy ready: its reason stays while the other copy loads`);
+        openLater();
+        await new Promise(resolve => { page.dom.window.setTimeout(resolve, 50); });
+        assert.ok(page.titles.length <= 2, `${order} copy ready: title settles, written ${page.titles.length} times`);
+        assert.match(page.buddy.title, /^Unignore/);
+        assert.equal(page.buddy.getAttribute('aria-disabled'), 'true');
+    }
+});
+
+test('a copy that still blocks Add Buddy explains it again after the other copy releases it', async t => {
+    const page = await loadTwoCopies({}, ignoredLocal());
+    t.after(() => page.dom.window.close());
+    page.openSecond();
+    await waitFor(page.dom, () => /^Unignore/.test(page.buddy.title));
+    page.openFirst();
+    await new Promise(resolve => { page.dom.window.setTimeout(resolve, 50); });
+    assert.match(page.buddy.title, /^Unignore/);
+    assert.equal(page.buddy.getAttribute('aria-disabled'), 'true');
+    assert.equal(page.buddy.dataset.bpbBuddyBlocked, 'true');
+    assert.ok(page.titles.length <= 4, `title settles, written ${page.titles.length} times`);
 });
 
 test('native and saved Buddy membership blocks Ignore, and native Remove stays available', async () => {
