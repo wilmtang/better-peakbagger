@@ -548,7 +548,7 @@ uses them.
 | `connections` | Packaged Garmin, ImgBB and GitHub disconnect controls in hidden Chrome and Firefox. Checks pending/error/retry/success, duplicate keyboard/pointer activation, focus and surrounding geometry at 1180×1000 and 390×1000, both themes and 200% CSS zoom, features on/off and missing host access. Service/storage replies are stubbed; no real account or credential is changed. |
 | `garmin` | Builds and checks Garmin connection, inbox and popup in hidden Chrome and Firefox. Covers rejected keys, range descriptions, dismissal Undo, refreshed matches, draft-opening recovery and stable pending/error controls at 1180/390px, both themes and 200% CSS zoom. Uses shipped UI with stubbed permissions and provider/session replies; native permission prompts and live sessions remain separate checks. |
 | `capture-popup` | Builds and opens the real Chrome toolbar popup without a viewport override; asserts 390px sizing in light/dark over tabs at 100% and 200% zoom. Also renders every recovery family in hidden Chrome and Firefox at 390×600 CSS pixels, including 2x pixel density, asserting one action and no clipping. Runs in CI; does not prove visible chrome or focus. |
-| `popup-photo-entry` | Builds and loads the real unpacked extension in hidden Chrome. With the popup as a tab, checks the Photo editor header button's geometry and focus in both themes at 100%/200% zoom, reuse of an open editor tab, and that a report-bound tab is left alone. Then opens the real toolbar popup for its sizing and tab-less sender, and checks that reuse focuses another window, as the browser reports it. |
+| `popup-photo-entry` | Builds and loads the real unpacked extension in hidden Chrome. With the popup as a tab, checks the Photo editor header button's geometry and focus in both themes at 100%/200% zoom, reuse of an open editor tab, and that a report-bound tab is left alone. As a store installation, checks that the experimental peak map button starts hidden, appears without moving its neighbors, and that its page follows the switch. Then opens the real toolbar popup for its sizing and tab-less sender, and checks that reuse focuses another window, as the browser reports it. |
 | `layout-stability` | Builds and checks state-dependent action geometry across 24 surface groups in hidden Chrome and Firefox at 390×900 and 1280×900, light/dark. Uses controlled pending/error/retry/completion responses, repeated progress and enlarged-text cases; movement tolerance is one CSS pixel. Set `BPB_JITTER_ARTIFACTS` to retain screenshots or pass `--surface=maps` after the target for one group. The `settings-actions` and `photo-backup` groups run shipped page code with held replies, checking keyboard focus, duplicate activation, deliberate focus changes, restore confirmation and doubled control text. Text scaling does not establish native zoom. These HTTPS fixtures load shipped assets and selected component layouts; run `verify -- browsers` separately for real manifest/worker proof. |
 | `gpx-header` | Builds and checks the real extension's compact GPX header in hidden Chrome at 1600×900, 800×900 and 390×900, light/dark, including doubled panel text and segment review controls. Samples series-toggle geometry through keyboard and pointer activation (1px tolerance). GPX and map APIs use HTTPS fixtures; no live provider or native focus proof. Set `BPB_VERIFY_GPX_HEADER_ARTIFACTS` to retain screenshots. The shared header checks also run in `browsers`, including Firefox. |
 | `multi-summit` | Verifies sequential Preview and simulated manual Save for multiple summit drafts in hidden Chrome with isolated HTTPS Peakbagger fixtures. Navigates one queued tab away and checks that Review preserves the unrelated tab, replaces only the missing draft and avoids duplicate Preview. Checks complete GPX retention, shared trip identity and session payload cleanup. |
@@ -937,7 +937,7 @@ Four pieces carry that:
 | --- | --- |
 | Schedule, grouping, cooldown | `.github/dependabot.yml` |
 | npm auto-merge trigger and provenance gate | `.github/workflows/dependabot-auto-merge.yml` |
-| Rebasing behind updates, reporting stuck ones and retrying branch cleanup | `.github/workflows/dependabot-queue-sweep.yml` |
+| Updating behind branches, retrying lost runners, reporting stuck ones and retrying branch cleanup | `.github/workflows/dependabot-queue-sweep.yml` |
 | Checks that must pass first | `.github/workflows/test.yml` |
 | Enforcement of those checks | the `main` ruleset, in repository settings |
 
@@ -1047,9 +1047,9 @@ upstream change and the workflows it reaches before merging one.
 ### How the merge happens
 
 1. Dependabot opens a PR against `main`. The read-only `Test` workflow builds and tests the proposed change.
-2. A successful npm PR test or queue sweep wakes `dependabot-auto-merge.yml` through `workflow_run`. It checks out the trusted default-branch revision and reads PR metadata through GitHub's API.
-3. The merger scans open Dependabot npm branches in this repository. A qualifying PR is ready for merge, targets current `main`, and contains exactly one verified Dependabot commit parented by that revision. Every changed file must be a modification to the root `package.json` or `package-lock.json`. Drafts and GitHub Actions updates stay manual.
-4. The latest canonical `Test` PR run for that head must have succeeded for the same PR and base. GitHub's merge endpoint checks the expected head SHA atomically and enforces the live ruleset. A new commit needs fresh verification. Each scan merges at most one update.
+2. A finished npm PR test or successful queue sweep wakes `dependabot-auto-merge.yml` through `workflow_run`. It checks out the trusted default-branch revision and reads PR metadata through GitHub's API.
+3. The merger scans open Dependabot npm branches in this repository. A qualifying PR is ready for merge and contains current `main`. Beyond `main` it holds exactly one Dependabot commit, plus any merges of `main` that the queue sweep added, all signed by GitHub. Every changed file must be a modification to the root `package.json` or `package-lock.json`. Drafts and GitHub Actions updates stay manual.
+4. The latest `Test` run for that head must have succeeded: either the PR's own run for the same PR and base, or the run the sweep started on the branch. GitHub ignores the checks of such a dispatched run, so the merger reports each required check as a commit status, but only when the job of that name passed in the run it verified. GitHub's merge endpoint checks the expected head SHA atomically and enforces the live ruleset. A new commit needs fresh verification. Each scan merges at most one update.
 5. After GitHub confirms a merge, the workflow dispatches `dependabot-merged` to run full `Test` verification on the current default-branch revision. A later scan can recover a missed dispatch when the bot's merge is still the tip of `main` and has no push or dispatch verification. A newer tip supersedes the old revision.
 
 The ruleset does not require a pull request, so ordinary work still commits
@@ -1060,14 +1060,33 @@ ruleset—squash and rebase merges are disabled.
 
 ### Keeping the queue moving
 
-The queue sweep runs on pushes to `main`, every six hours, and on manual dispatch. It identifies open, same-repository Dependabot npm branches directly. It requests a rebase of the oldest behind update after outstanding checks and the three-hour rebase cooldown clear. Rebasing through Dependabot preserves the single signed commit. If Dependabot declines the Actions account's comment, the sweep reports the need for a maintainer to comment `@dependabot rebase`.
+The ruleset requires a branch to contain current `main`, but Dependabot rebases
+only for a conflict or a newer release, and it refuses `@dependabot rebase` from
+the Actions account. The queue sweep therefore updates branches itself. It runs
+on pushes to `main`, after each automatic merge, every six hours, and on manual
+dispatch. Once no queued update is running checks, it takes the first step that
+applies:
 
-A single issue, **Dependabot auto-merge needs attention**, reports refused rebases and updates stuck for three days. The sweep closes the issue when the list clears. Its successful completion also wakes the merge workflow so already-green updates can proceed after a missed event.
+1. Start `Test` on a current branch that has no test run.
+2. Rerun the failed jobs of a run whose only failures are jobs GitHub cancelled,
+   usually because no macOS runner was free. It stops after eight attempts.
+3. Merge `main` into the oldest behind branch and start `Test` there. The merge
+   message carries `[dependabot skip]`, which lets Dependabot still replace the
+   branch when it conflicts or a newer release arrives.
+
+GitHub holds the pull-request run of a push made with `GITHUB_TOKEN` for approval,
+and a run dispatched with that token emits no `workflow_run` event when it
+finishes. So the chain is dispatched at every link: the sweep starts `Test`, the
+last `Test` job wakes the merger, and the merger starts the next sweep. That last
+job holds an actions-write token but runs no repository code. The held run stays
+listed on the pull request and can be ignored. No personal token is involved.
+
+A single issue, **Dependabot auto-merge needs attention**, reports updates stuck for three days and steps GitHub refused. The sweep closes the issue when the list clears. A push or scheduled sweep also wakes the merge workflow so already-green updates can proceed after a missed event.
 
 GitHub's **Automatically delete head branches** setting is enabled, but a missed
 deletion otherwise has no retry, and GitHub can skip it without reporting why
 even for an unprotected branch. A separate `cleanup-branches` job in the same scheduled workflow retries cleanup
-with its own contents-write token; the queue job keeps contents-read access.
+with its own token, separate from the queue job's.
 It considers only same-repository Dependabot PRs merged into `main`, paginates
 all branches and PRs, and leaves branches used by any open PR alone. A branch
 must still match the merged PR's exact head and be an ancestor of the observed
@@ -1098,7 +1117,7 @@ For npm updates, three automated controls remain:
 - **Cooldown.** npm version updates wait 3, 7, or 21 days by semver level, which
   lets an ecosystem find a bad release first. Security updates ignore cooldown
   by design and arrive immediately.
-- **Complete branch provenance.** The trusted merger verifies the signed commit, its parent, the changed paths and the latest PR test run. The merge request names the verified head SHA.
+- **Complete branch provenance.** The trusted merger verifies every signed commit on the branch, its ancestry, the changed paths and the latest test run. The merge request names the verified head SHA.
 
 GitHub Actions updates add a fourth control—a person—because the extension tests
 cannot establish that a new action implementation handles release credentials

@@ -36,11 +36,11 @@ export const REVIEWED_DEPENDENCIES: Readonly<Record<string, ReviewedDependency>>
     svelte: { packageName: 'svelte', label: 'Svelte', shipped: true },
 });
 
-// SunCalc 2.0.1 ships its full BSD text but omits the package.json `license`
-// field. Keep the exception exact so a package update has to restore metadata
-// or receive an explicit review instead of silently inheriting this value.
-export const REVIEWED_PACKAGE_LICENSES: Readonly<Record<string, { readonly version: string; readonly license: string }>> = Object.freeze({
-    suncalc: Object.freeze({ version: '2.0.1', license: 'BSD-3-Clause' }),
+// SunCalc ships its full BSD text but omits the package.json `license` field.
+// The review covers that exact text, so releases that keep it need no edit here,
+// while any change to the shipped license file requires a new review.
+export const REVIEWED_PACKAGE_LICENSES: Readonly<Record<string, { readonly textSha256: string; readonly license: string }>> = Object.freeze({
+    suncalc: Object.freeze({ textSha256: '75b950ee32cc8c95f899f7dcff43a8e5a49c78c55b6a3c3b10ae60daff33e5c4', license: 'BSD-2-Clause' }),
 });
 
 function lockedVersion(packageLock: PackageLockLike, packageName: string): string {

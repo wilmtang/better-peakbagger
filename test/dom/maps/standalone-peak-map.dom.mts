@@ -629,7 +629,8 @@ const locationUnsupported: DomCase = {
     viewport: { width: 390, height: 790 },
     async run(context) {
         const { page } = context;
-        await prepare(context);
+        // The loaded map's controls need a renderer, and CI's Firefox has no WebGL 2.
+        await prepare(context, true);
         await stubLocation(context, null, false);
         await context.open('/dist/map/peak-map.html');
         await page.getByRole('button', { name: 'Load map' }).waitFor();

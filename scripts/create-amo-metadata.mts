@@ -57,7 +57,7 @@ export function buildAmoMetadata({ licenseText, description, dependencyVersions 
         '',
         `tz-lookup ${versions.tzLookup} (CC0-1.0) is bundled unchanged into content/gpx-analyzer.js and content/ascent-editor.js for offline coordinate-to-IANA-timezone lookup. Package: https://www.npmjs.com/package/tz-lookup/v/${versions.tzLookup} ; source: https://github.com/darkskyapp/tz-lookup`,
         '',
-        `SunCalc ${versions.sunCalc} (BSD-3-Clause) is bundled only into Peak-page and GPX-analyzer consumers for offline Sun/Moon positions, events, and phase. Package: https://www.npmjs.com/package/suncalc/v/${versions.sunCalc} ; source: https://github.com/mourner/suncalc/tree/v${versions.sunCalc}`,
+        `SunCalc ${versions.sunCalc} (BSD-2-Clause) is bundled only into Peak-page and GPX-analyzer consumers for offline Sun/Moon positions, events, and phase. Package: https://www.npmjs.com/package/suncalc/v/${versions.sunCalc} ; source: https://github.com/mourner/suncalc/tree/v${versions.sunCalc}`,
         '',
         `The report editor bundles TipTap core ${versions.tiptap}, ProseMirror view ${versions.prosemirrorView}, and their dependency graph into content/ascent-editor.js. THIRD_PARTY_NOTICES.txt records their package metadata and licenses.`,
         '',

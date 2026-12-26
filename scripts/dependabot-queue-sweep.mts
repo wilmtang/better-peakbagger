@@ -2,27 +2,30 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 // Keeps queued Dependabot pull requests moving. The `main` ruleset requires a
-// branch to be current, and nothing else rebases one that fell behind: GitHub's
-// auto-merge just waits, while the update job still reports success. Asking
-// Dependabot to rebase keeps its single signed commit, which the provenance check
-// in dependabot-auto-merge.yml requires; an update-branch merge commit would not.
+// branch to be current, and nothing else updates one that fell behind: Dependabot
+// rebases only on a conflict or a new release, and refuses this account's
+// `@dependabot rebase`. So this merges main into the branch itself. GitHub holds
+// the pull-request run of a push made with GITHUB_TOKEN for approval, so it also
+// dispatches Test there. dependabot-merge.mts verifies the history and result.
 //
-// This only asks for rebases and reports. It holds no merge authority, never reads
-// pull-request code, and treats everything it reads from GitHub as data.
+// It never merges into main or reads pull-request code, and treats everything
+// it reads from GitHub as data.
 import { execFileSync } from 'node:child_process';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { npmBranchPrefix } from './dependabot-merge.mts';
 
-const HOUR = 3_600_000;
-const DAY = 24 * HOUR;
-const REBASE_COMMAND = '@dependabot rebase';
-// A rebase restarts about an hour of checks, so one at a time is enough.
-const REBASE_RETRY_AFTER = 3 * HOUR;
+const DAY = 24 * 3_600_000;
 const STUCK_AFTER = 3 * DAY;
+// GitHub cancels a job it finds no runner for. Each attempt already waits a while.
+const MAX_ATTEMPTS = 8;
 export const ISSUE_TITLE = 'Dependabot auto-merge needs attention';
 
-type Check = { name?: string; context?: string; status?: string; state?: string; conclusion?: string };
+// The latest Test run of a head. A pull request's own check list omits dispatched runs.
+export type TestRun = {
+    databaseId: number; attempt: number; status: string; conclusion: string;
+    jobs?: { name: string; conclusion: string }[];
+};
 export type QueuedPullRequest = {
     number: number;
     title: string;
@@ -33,50 +36,51 @@ export type QueuedPullRequest = {
     isCrossRepository: boolean;
     isDraft: boolean;
     headRefName: string;
+    headRefOid: string;
     author: { login: string };
-    comments: { body: string; createdAt: string; author?: { login: string } }[];
-    statusCheckRollup: Check[];
+    test?: TestRun;
 };
-type Sweep = { rebase: number | null; problems: string[] };
+// Steps are alternatives in order of preference; a sweep performs the first that succeeds.
+type Step = { action: 'test' | 'retry' | 'update'; pull: QueuedPullRequest };
+type Sweep = { steps: Step[]; problems: string[] };
 
-const FAILED = new Set(['FAILURE', 'TIMED_OUT', 'CANCELLED', 'ACTION_REQUIRED', 'ERROR']);
-const isRunning = ({ status, state }: Check) => status
-    ? status !== 'COMPLETED' : state === 'PENDING' || state === 'EXPECTED';
-const failedChecks = (pull: QueuedPullRequest) => pull.statusCheckRollup
-    .filter(check => FAILED.has(check.conclusion ?? check.state ?? ''))
-    .map(check => check.name ?? check.context ?? 'unnamed check');
-const requestedRebaseRecently = (pull: QueuedPullRequest, now: number) => pull.comments.some(comment =>
-    comment.body.trim() === REBASE_COMMAND
-    && now - Date.parse(comment.createdAt) < REBASE_RETRY_AFTER);
+const FAILED = new Set(['failure', 'timed_out', 'cancelled', 'startup_failure']);
+const failedJobs = (pull: QueuedPullRequest) => pull.test?.jobs?.filter(job => FAILED.has(job.conclusion)) ?? [];
+// These jobs only summarise others, so they fail whenever one they need was cancelled.
+const SUMMARY_CHECKS = new Set(['Chrome extension smoke', 'Firefox extension smoke']);
+const onlyLostRunners = (pull: QueuedPullRequest) => {
+    const failed = failedJobs(pull);
+    return pull.test!.attempt < MAX_ATTEMPTS && failed.some(job => job.conclusion === 'cancelled')
+        && failed.every(job => job.conclusion === 'cancelled' || SUMMARY_CHECKS.has(job.name));
+};
 
-// Dependabot refuses a rebase comment from github-actions[bot] on some repositories.
-const rebaseRefused = (pull: QueuedPullRequest) => pull.comments.some(comment =>
-    comment.author?.login === 'dependabot' && comment.body.includes('only users with push access can use that command'));
+// Hand-managed updates, such as the GitHub Actions group, are not queued.
+const queuedPulls = (pulls: QueuedPullRequest[]) => pulls
+    .filter(pull => pull.author.login === 'app/dependabot' && !pull.isDraft && pull.isCrossRepository === false
+        && pull.headRefName.startsWith(npmBranchPrefix))
+    .sort((a, b) => a.number - b.number);
 
 export function planSweep(pulls: QueuedPullRequest[], now: number): Sweep {
-    // Hand-managed updates, such as the GitHub Actions group, are not queued.
-    const queued = pulls
-        .filter(pull => pull.author.login === 'app/dependabot' && !pull.isDraft && pull.isCrossRepository === false
-            && pull.headRefName.startsWith(npmBranchPrefix))
-        .sort((a, b) => a.number - b.number);
-    const busy = queued.some(pull => pull.statusCheckRollup.some(isRunning)
-        || requestedRebaseRecently(pull, now));
-    const behind = queued.find(pull => pull.mergeStateStatus === 'BEHIND' && !rebaseRefused(pull));
+    const queued = queuedPulls(pulls);
+    const current = queued.filter(pull => pull.mergeStateStatus !== 'BEHIND' && pull.mergeable === 'MERGEABLE');
+    // Each merge makes the others stale again, so one full test run at a time is enough.
+    const busy = queued.some(pull => pull.test && pull.test.status !== 'completed');
+    const untested = current.find(pull => !pull.test);
+    const steps: Step[] = busy ? [] : untested ? [{ action: 'test', pull: untested }] : [
+        ...current.filter(onlyLostRunners).map(pull => ({ action: 'retry' as const, pull })),
+        ...queued.filter(pull => pull.mergeStateStatus === 'BEHIND').map(pull => ({ action: 'update' as const, pull })),
+    ];
 
     const problems = queued
-        .filter(pull => now - Date.parse(pull.createdAt) >= STUCK_AFTER
-            || (pull.mergeStateStatus === 'BEHIND' && rebaseRefused(pull)))
+        .filter(pull => now - Date.parse(pull.createdAt) >= STUCK_AFTER)
         .map(pull => {
-            if (pull.mergeStateStatus === 'BEHIND' && rebaseRefused(pull)) {
-                return `#${pull.number} ${pull.title} (a maintainer must comment @dependabot rebase)`;
-            }
-            const failed = failedChecks(pull);
+            const failed = failedJobs(pull).map(job => job.name);
             const reason = failed.length ? `failing: ${failed.slice(0, 8).join(', ')}${failed.length > 8 ? `, and ${failed.length - 8} more` : ''}`
                 : pull.mergeable === 'CONFLICTING' ? 'merge conflict'
                     : `merge state ${pull.mergeStateStatus}`;
             return `#${pull.number} ${pull.title} (${reason})`;
         });
-    return { rebase: !busy && behind ? behind.number : null, problems };
+    return { steps, problems };
 }
 
 export function issueBody(problems: string[]): string {
@@ -86,11 +90,57 @@ export function issueBody(problems: string[]): string {
 type Gh = (args: string[]) => string;
 const gh: Gh = args => execFileSync('gh', args, { encoding: 'utf8' });
 
-export function sweep(run: Gh = gh, now = Date.now()): Sweep {
-    const pulls = JSON.parse(run(['pr', 'list', '--author', 'app/dependabot', '--state', 'open', '--base', 'main', '--limit', '50', '--json',
-        'number,title,url,createdAt,mergeStateStatus,mergeable,isCrossRepository,isDraft,headRefName,author,comments,statusCheckRollup'])) as QueuedPullRequest[];
+const sleep = (milliseconds: number) => { Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, milliseconds); };
+
+function latestTest(run: Gh, branch: string, head: string): TestRun | undefined {
+    const runs = JSON.parse(run(['run', 'list', '--workflow', 'test.yml', '--branch', branch, '--commit', head,
+        '--limit', '20', '--json', 'databaseId,attempt,status,conclusion,event'])) as (TestRun & { event: string })[];
+    // A run held for approval executed nothing, so it is not a result.
+    const latest = runs.filter(item => ['pull_request', 'workflow_dispatch'].includes(item.event) && item.conclusion !== 'action_required')
+        .sort((a, b) => b.databaseId - a.databaseId)[0];
+    if (!latest || !FAILED.has(latest.conclusion)) return latest;
+    return { ...latest, ...JSON.parse(run(['run', 'view', String(latest.databaseId), '--json', 'jobs'])) as Pick<TestRun, 'jobs'> };
+}
+
+function perform(run: Gh, { action, pull }: Step, pause: typeof sleep) {
+    if (action === 'retry') {
+        run(['run', 'rerun', String(pull.test!.databaseId), '--failed']);
+        return;
+    }
+    let head = pull.headRefOid;
+    if (action === 'update') {
+        // The marker lets Dependabot still replace the branch when it conflicts or is superseded.
+        head = run(['api', 'repos/{owner}/{repo}/merges', '--method', 'POST', '-f', `base=${pull.headRefName}`, '-f', 'head=main',
+            '-f', `commit_message=Merge main into ${pull.headRefName}\n\n[dependabot skip]`, '--jq', '.sha']).trim();
+    }
+    run(['workflow', 'run', 'test.yml', '--ref', pull.headRefName]);
+    // Let the run appear, so that the next sweep sees it and does not start another.
+    for (let reads = 0; reads < 10 && !latestTest(run, pull.headRefName, head); reads++) pause(3_000);
+}
+
+export function sweep(run: Gh = gh, now = Date.now(), pause = sleep): { done: Step | null; problems: string[] } {
+    const list = () => JSON.parse(run(['pr', 'list', '--author', 'app/dependabot', '--state', 'open', '--base', 'main', '--limit', '50', '--json',
+        'number,title,url,createdAt,mergeStateStatus,mergeable,isCrossRepository,isDraft,headRefName,headRefOid,author'])) as QueuedPullRequest[];
+    let pulls = list();
+    // GitHub recomputes mergeability lazily after main moves, and reports UNKNOWN meanwhile.
+    for (let reads = 1; reads < 8 && queuedPulls(pulls).some(pull => pull.mergeStateStatus === 'UNKNOWN' || pull.mergeable === 'UNKNOWN'); reads++) {
+        pause(5_000);
+        pulls = list();
+    }
+    for (const pull of queuedPulls(pulls)) pull.test = latestTest(run, pull.headRefName, pull.headRefOid);
     const plan = planSweep(pulls, now);
-    if (plan.rebase !== null) run(['pr', 'comment', String(plan.rebase), '--body', REBASE_COMMAND]);
+    let done: Step | null = null;
+    // One update GitHub refuses must not hold up the others or the report.
+    for (const step of plan.steps) {
+        try {
+            perform(run, step, pause);
+            done = step;
+            break;
+        } catch (error) {
+            console.error(error);
+            plan.problems.push(`#${step.pull.number} ${step.pull.title} (GitHub refused the ${step.action} step; see the sweep log)`);
+        }
+    }
 
     // The search filter takes the bot's account name, though `author.login` reads app/github-actions.
     const issues = JSON.parse(run(['issue', 'list', '--state', 'open', '--limit', '100', '--author', 'github-actions[bot]',
@@ -107,14 +157,14 @@ export function sweep(run: Gh = gh, now = Date.now()): Sweep {
     } else if (issue) {
         run(['issue', 'close', String(issue.number), '--comment', 'The Dependabot queue is healthy again.']);
     }
-    return plan;
+    return { done, problems: plan.problems };
 }
 
 const isCli = process.argv[1]
     && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url);
 
 if (isCli) {
-    const { rebase, problems } = sweep();
-    console.log(rebase === null ? 'No rebase requested.' : `Requested a rebase of #${rebase}.`);
+    const { done, problems } = sweep();
+    console.log(done ? `Queue step: ${done.action} #${done.pull.number}.` : 'No queue step needed.');
     console.log(problems.length ? `Reported problems:\n${problems.join('\n')}` : 'No problems to report.');
 }

@@ -31,7 +31,6 @@ test('SunCalc 2 reference Sun and Moon vector stays north-based and degree-value
     assert.equal(result.sunriseDayRelation, 'same-day');
     assert.equal(result.sunsetDayRelation, 'same-day');
     assert.ok(Math.abs(required(result.moonIlluminationFraction) - 0.4911928) < 0.000001);
-    assert.ok(Math.abs(required(result.moonPhase) - 0.7528036) < 0.000001);
     assert.equal(result.moonPhaseIndex, 6);
     assert.equal(result.moonPhaseLabel, 'Last Quarter');
     assert.ok(Math.abs(required(result.moonAzimuthDeg) - 124.6408) < 0.001);
@@ -44,6 +43,20 @@ test('SunCalc 2 reference Sun and Moon vector stays north-based and degree-value
     assert.ok(Number.isFinite(result.moonriseAzimuthDeg));
     assert.ok(Number.isFinite(result.moonVisibleMidpointAzimuthDeg));
     assert.ok(Number.isFinite(result.moonsetAzimuthDeg));
+});
+
+// Published lunar phase instants rather than one library version's output, so a
+// more accurate SunCalc release passes. A quarter of a day is 0.0085 of a cycle.
+test('the Moon phase matches published almanac instants within six hours', () => {
+    for (const [instant, expected] of [
+        ['2013-03-04T21:53:00Z', 0.75], ['2024-01-18T03:53:00Z', 0.25],
+        ['2024-04-08T18:21:00Z', 0], ['2024-09-18T02:34:00Z', 0.5],
+    ] as const) {
+        const ms = Date.parse(instant);
+        const result = calculate({ lat: 0, lon: 0, ms, date: instant.slice(0, 10), zone: MountainTime.resolve(0, 0) });
+        const error = required(result.moonPhase) - expected;
+        assert.ok(Math.abs(error - Math.round(error)) < 0.0085, `${instant}: ${result.moonPhase}`);
+    }
 });
 
 test('16-point directions cover cardinal quadrants and screen bearing wraps across north', () => {
@@ -166,6 +179,25 @@ test('a two-interval Denver date selects the active or upcoming Moon band withou
     assert.equal(MountainTime.localMinute(zone, gap.moonriseMs), 19 * 60 + 5);
 });
 
+test('a day with only one Sun event at the edge of polar day is not unavailable', () => {
+    const zone = MountainTime.resolve(0, 0);
+    const noon = new Date('1970-01-01T12:00:00Z');
+    const state = (sunrise: Date | null, sunset: Date | null) => {
+        const result = calculate({
+            lat: 0, lon: 0, ms: 0, date: '1970-01-01', zone,
+            sunCalc: {
+                getPosition: () => ({ azimuth: 90, altitude: 1 }),
+                getTimes: () => ({ solarNoon: noon, sunrise, sunset }),
+            },
+        });
+        return [result.daylightState, result.sunriseMs, result.sunsetMs];
+    };
+    const event = new Date('1970-01-01T00:20:00Z'), invalid = new Date(Number.NaN);
+    assert.deepEqual(state(event, null), ['polar-day', null, null]);
+    assert.deepEqual(state(null, event), ['polar-day', null, null]);
+    assert.deepEqual(state(event, invalid), ['unavailable', null, null], 'a malformed event is not a polar day');
+});
+
 test('Moon visibility distinguishes polar always-up and always-down dates', () => {
     const lat = 78.2232;
     const lon = 15.6469;
@@ -285,6 +317,7 @@ test('event search is bounded and rejects cycles whose solar noon belongs to ano
 test('Moon event search is bounded and its failure does not erase valid Sun events', () => {
     const zone = MountainTime.resolve(0, 0);
     let calls = 0;
+    const offsets: (number | undefined)[] = [];
     const result = calculate({
         lat: 0, lon: 0, ms: 0, date: '1970-01-01', zone,
         sunCalc: {
@@ -295,7 +328,8 @@ test('Moon event search is bounded and its failure does not erase valid Sun even
                 sunset: new Date('1970-01-01T18:00:00Z'),
             }),
             getMoonPosition: () => ({ azimuth: 225, altitude: -5 }),
-            getMoonTimes: () => {
+            getMoonTimes: (_date, _lat, _lng, utcOffset) => {
+                offsets.push(utcOffset);
                 calls++;
                 if (calls === 3) throw new Error('malformed Moon event source');
                 return {};
@@ -303,6 +337,7 @@ test('Moon event search is bounded and its failure does not erase valid Sun even
         },
     });
     assert.equal(calls, 3);
+    assert.deepEqual(offsets, [0, 0, 0], 'every search window is an exact UTC day, so adjacent windows tile');
     assert.equal(result.daylightState, 'ordinary');
     assert.equal(result.moonVisibilityState, 'unavailable');
     assert.equal(result.sunriseMs, Date.parse('1970-01-01T06:00:00Z'));
