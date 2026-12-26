@@ -196,13 +196,16 @@ jobs:
           compression-level: 0
           retention-days: 30
 
+  # Tags skip the browser matrix, and the implicit success() check counts skipped
+  # transitive dependencies. Each store job therefore needs its own status
+  # function and must name every result it relies on, or it is silently skipped.
   chrome-upload:
     name: Upload Chrome Web Store
     needs: [verify]
     outputs:
       receipt-id: ${{ steps.receipt.outputs.artifact-id }}
       receipt-sha256: ${{ steps.receipt-hash.outputs.sha256 }}
-    if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
+    if: ${{ !cancelled() && github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v') && needs.verify.result == 'success' }}
     env:
       RELEASE_VERSION: ${{ needs.verify.outputs.version }}
       EXPECTED_IDENTITY: ${{ needs.verify.outputs.identity-sha256 }}
@@ -283,7 +286,7 @@ jobs:
   chrome-metadata:
     name: Review Chrome metadata
     needs: [verify, chrome-upload]
-    if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
+    if: ${{ !cancelled() && github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v') && needs.verify.result == 'success' && needs['chrome-upload'].result == 'success' }}
     runs-on: ubuntu-latest
     timeout-minutes: 5
     environment:
@@ -308,7 +311,7 @@ jobs:
   chrome:
     name: Submit Chrome Web Store
     needs: [verify, chrome-upload, chrome-metadata]
-    if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
+    if: ${{ !cancelled() && github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v') && needs.verify.result == 'success' && needs['chrome-upload'].result == 'success' && needs['chrome-metadata'].result == 'success' }}
     env:
       RELEASE_VERSION: ${{ needs.verify.outputs.version }}
       EXPECTED_IDENTITY: ${{ needs.verify.outputs.identity-sha256 }}
@@ -380,7 +383,7 @@ jobs:
   firefox:
     name: Submit Firefox Add-ons
     needs: [verify]
-    if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
+    if: ${{ !cancelled() && github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v') && needs.verify.result == 'success' }}
     env:
       RELEASE_VERSION: ${{ needs.verify.outputs.version }}
       EXPECTED_IDENTITY: ${{ needs.verify.outputs.identity-sha256 }}

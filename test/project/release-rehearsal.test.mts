@@ -12,19 +12,57 @@ type Workflow = { on: { workflow_dispatch: { inputs: Record<string, { required?:
 const load = async (name: string): Promise<Workflow> => yaml.load(await readFile(new URL(`../../.github/workflows/${name}`, import.meta.url), 'utf8'));
 const workflow = await load('release.yml');
 
+type Result = 'success' | 'failure' | 'cancelled' | 'skipped';
+type Trigger = { event_name: string; ref: string };
+const needsOf = (name: string): string[] => [workflow.jobs[name]!.needs ?? []].flat();
+const ancestorsOf = (name: string): string[] => needsOf(name).flatMap(need => [need, ...ancestorsOf(need)]);
+/** Runs the job graph as GitHub does: without a status function in `if`, success() also covers transitive needs. */
+function simulate(github: Trigger, outcomes: Record<string, Result> = {}, cancelled = false) {
+    const results: Record<string, Result> = {};
+    const settle = (name: string): Result => {
+        if (results[name]) return results[name];
+        for (const need of needsOf(name)) settle(need);
+        const succeeded = !cancelled && ancestorsOf(name).every(ancestor => results[ancestor] === 'success');
+        const expression = (workflow.jobs[name]!.if ?? 'success()').replace(/^\$\{\{([\s\S]*)\}\}$/, '$1').trim();
+        const needs = Object.fromEntries(needsOf(name).map(need => [need, { result: results[need] }]));
+        const permitted = new Function('github', 'needs', 'startsWith', 'always', 'cancelled', 'success', `return ${expression};`)(
+            github, needs, (value: string, prefix: string) => value.startsWith(prefix), () => true, () => cancelled, () => succeeded);
+        const checksStatus = /\b(?:always|cancelled|success|failure)\(\)/.test(expression);
+        return results[name] = permitted && (checksStatus || succeeded) ? outcomes[name] ?? 'success' : 'skipped';
+    };
+    for (const name of Object.keys(workflow.jobs)) settle(name);
+    return results;
+}
+const stores = ['chrome-upload', 'chrome-metadata', 'chrome', 'firefox'];
+const storeResults = (...args: Parameters<typeof simulate>) => { const results = simulate(...args); return stores.map(store => results[store]); };
+const tagPush: Trigger = { event_name: 'push', ref: 'refs/tags/v4.2.0' };
+
 test('dispatches never authorize store jobs, including on a release tag', () => {
-    for (const store of ['chrome-upload', 'chrome-metadata', 'chrome', 'firefox']) {
-        const job = workflow.jobs[store]!;
-        assert.equal(job.if, "github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')");
-        const permits = new Function('github', 'startsWith', `return ${job.if};`);
-        const startsWith = (value: string, prefix: string) => value.startsWith(prefix);
-        for (const github of [{ event_name: 'workflow_dispatch', ref: 'refs/heads/main' }, { event_name: 'workflow_dispatch', ref: 'refs/tags/v4.2.0' },
-            { event_name: 'push', ref: 'refs/heads/main' }, { event_name: 'pull_request', ref: 'refs/tags/v4.2.0' }]) assert.equal(permits(github, startsWith), false);
-        assert.equal(permits({ event_name: 'push', ref: 'refs/tags/v4.2.0' }, startsWith), true);
-        assert.deepEqual(job.needs, store === 'chrome' ? ['verify', 'chrome-upload', 'chrome-metadata'] : store === 'chrome-metadata' ? ['verify', 'chrome-upload'] : ['verify']);
+    for (const github of [{ event_name: 'workflow_dispatch', ref: 'refs/heads/main' }, { event_name: 'workflow_dispatch', ref: 'refs/tags/v4.2.0' },
+        { event_name: 'push', ref: 'refs/heads/main' }, { event_name: 'pull_request', ref: 'refs/tags/v4.2.0' }]) {
+        assert.deepEqual(storeResults(github), ['skipped', 'skipped', 'skipped', 'skipped'], JSON.stringify(github));
     }
+    for (const store of stores) assert.deepEqual(workflow.jobs[store]!.needs,
+        store === 'chrome' ? ['verify', 'chrome-upload', 'chrome-metadata'] : store === 'chrome-metadata' ? ['verify', 'chrome-upload'] : ['verify']);
     assert.equal(workflow.jobs.prepare!.permissions['id-token'], undefined);
     assert.equal(workflow.jobs.prepare!.environment, undefined);
+});
+
+test('a tag reaches both stores even though it skips the browser matrix', () => {
+    const results = simulate(tagPush);
+    assert.equal(results.compatibility, 'skipped');
+    assert.equal(results.verify, 'success');
+    assert.deepEqual(stores.map(store => results[store]), ['success', 'success', 'success', 'success']);
+});
+
+test('no store job runs after a gate it depends on fails, is cancelled or is skipped', () => {
+    for (const outcome of ['failure', 'cancelled', 'skipped'] as const) {
+        for (const gate of ['prepare', 'verify']) assert.deepEqual(storeResults(tagPush, { [gate]: outcome }), ['skipped', 'skipped', 'skipped', 'skipped'], `${gate} ${outcome}`);
+        assert.deepEqual(storeResults(tagPush, { 'chrome-upload': outcome }), [outcome, 'skipped', 'skipped', 'success']);
+        assert.deepEqual(storeResults(tagPush, { 'chrome-metadata': outcome }), ['success', outcome, 'skipped', 'success']);
+        assert.deepEqual(storeResults(tagPush, { firefox: outcome }), ['success', 'success', 'success', outcome]);
+    }
+    assert.deepEqual(storeResults(tagPush, {}, true), ['skipped', 'skipped', 'skipped', 'skipped']);
 });
 
 test('four independent browser jobs execute frozen archives without rebuilding or serial current pairs', () => {
