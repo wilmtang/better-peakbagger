@@ -72,7 +72,8 @@ try {
         legend: SLOPE_LEGEND,
     };
     await page.route('**/slope-legend.aspx', route => route.fulfill({contentType:'text/html',body:'<!doctype html><style>body{margin:16px;font:14px system-ui}#map{height:420px;background:#c4cdc3}</style><h1>Dynamic Map</h1><div id="map"></div><h2>Following native content</h2>'}));
-    for (const width of [736,320]) for (const theme of ['light','dark']) for (const scale of [1,2]) {
+    // 1.2x is past the switch to the enlarged-text arrangement.
+    for (const width of [736,320]) for (const theme of ['light','dark']) for (const scale of [1,1.2,2]) {
         await page.setViewportSize({width,height:900}); await page.emulateMedia({colorScheme:theme as 'light'|'dark'});
         await page.goto(`${origin}/slope-legend.aspx`); await page.addStyleTag({content:css}); await page.addScriptTag({content:bundle.outputFiles[0].text});
         await page.locator('.bpb-map-layers').evaluate((element,scale)=>{element.style.fontSize=`${13*scale}px`;},scale);
@@ -138,10 +139,11 @@ try {
             assert.equal(await legend.locator('.bpb-layers-legend-item').count(),5,'provider updates retain the legend');
             const fit=await page.locator('[data-overlay="slope"]').evaluate(detail=>{
                 const box=(selector:string)=>detail.querySelector(selector)!.getBoundingClientRect(),text=box('.bpb-layers-feedback > span'),action=box('.bpb-layers-retry'),overlaps=action.height>0&&text.bottom>action.top+1&&action.bottom>text.top+1;
-                return {height:detail.getBoundingClientRect().height,text:text.bottom,overlaps,caption:box('.bpb-layers-legend-caption').top,
+                return {height:detail.getBoundingClientRect().height,width:action.width,target:action.height,inset:detail.getBoundingClientRect().right-action.right,text:text.bottom,overlaps,caption:box('.bpb-layers-legend-caption').top,
                     clipped:detail.querySelector('.bpb-layers-feedback')!.scrollWidth>detail.querySelector('.bpb-layers-feedback')!.clientWidth};});
             assert.ok(fit.text<=fit.caption+1&&!fit.overlaps&&!fit.clipped,`slope feedback stays readable: ${JSON.stringify(fit)}`);
-            if(scale===1)assert.equal(fit.height,readyHeight,'slope feedback fits beside the legend without moving what follows');
+            if('retry' in status)assert.ok(fit.width>=44&&fit.width<=60*scale&&fit.target>=24&&Math.abs(fit.inset)<=1,`Retry is a compact action at the panel edge: ${JSON.stringify(fit)}`);
+            if(scale<2)assert.equal(fit.height,readyHeight,'slope feedback fits beside the legend without moving what follows');
         }
         const retry=page.locator('[data-overlay="slope"] .bpb-layers-retry');assert.equal(await retry.textContent(),'Retry');await retry.scrollIntoViewIfNeeded();await retry.focus();
         const recoveryGeometry=()=>page.evaluate(()=>{
@@ -161,7 +163,7 @@ try {
         if(screenshots){await mkdir(screenshots,{recursive:true});await page.screenshot({path:path.join(screenshots,`slope-${width}-${theme}-${scale}x.png`)});}
         slopeLegendCases.push({width,theme,textScale:scale,bands:readings.length,anchored:true});
     }
-    assert.equal(slopeLegendCases.length,8,'all slope legend selections executed');
+    assert.equal(slopeLegendCases.length,12,'all slope legend selections executed');
     // Match the live native selector's white, black-bordered surround. The
     // full site sheet belongs only to the parent; its scoped map sheet must
     // reach this iframe without recoloring the map underneath the control.

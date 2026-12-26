@@ -1745,9 +1745,9 @@ export const standaloneGpuSuite = defineDomSuite({
                 const box = (selector: string) => detail.querySelector(selector)!.getBoundingClientRect();
                 const list = box('.bpb-layers-legend'), text = box('.bpb-layers-feedback [role=status]'), action = box('.bpb-layers-retry');
                 return { beside: text.left - list.right, separate: action.top - text.bottom, below: detail.getBoundingClientRect().bottom - Math.max(list.bottom, action.bottom),
-                    extra: action.bottom - list.bottom, target: Math.min(action.width, action.height) };
+                    extra: action.bottom - list.bottom, target: Math.min(action.width, action.height), width: action.width };
             });
-            assert.ok(fit.beside > 0 && fit.separate >= -1 && fit.below <= 8 && fit.extra <= 1 && fit.target >= 44, 'compact slope feedback ' + JSON.stringify(fit));
+            assert.ok(fit.beside > 0 && fit.separate >= -1 && fit.below <= 8 && fit.extra <= 1 && fit.target >= 44 && fit.width <= 72, 'compact slope feedback ' + JSON.stringify(fit));
             if (process.env.BPB_VERIFY_ARTIFACTS) await page.locator('.bpb-layers-panel').screenshot({ path: join(process.env.BPB_VERIFY_ARTIFACTS, `${context.engine}-slope-retry.png`) });
             const accuracy = page.getByRole('button', {name:'Accuracy', exact:true});
             await accuracy.press('Enter');

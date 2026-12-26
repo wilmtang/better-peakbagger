@@ -256,6 +256,9 @@ html:is([data-bpb-theme="dark"], [data-theme="dark"]) #bpb-peak-weather-menu:foc
    the height, so feedback neither leaves a gap below nor moves the panel. */
 .bpb-slope-key { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 0 14px; }
 .bpb-map-layers .bpb-slope-key .bpb-layers-feedback { grid-template-columns: minmax(0, 1fr); grid-template-rows: 1fr auto; min-height: 0; margin-top: 0; font-size: .85em; line-height: 1.35; }
+/* Keep the action compact. The rest of the column is not a click target. */
+.bpb-slope-key .bpb-layers-recovery { justify-self: end; width: min(100%, max(44px, 4.8em)); }
+.bpb-slope-key .bpb-layers-retry { min-height: 24px; }
 .bpb-slope-key + .bpb-layers-legend-caption { margin-top: 7px; font-size: .85em; color: var(--bpb-layer-muted); overflow-wrap: anywhere; }
 /* Enlarged messages can outgrow the list. Lead with Retry so it stays put. */
 @container (max-width: 14em) {
