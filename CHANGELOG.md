@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## 4.2.0 — 2026-12-26
+
 - **Sorting and filters are back on your own ascent list.** Peakbagger changed
   that page's column headers, which hid the filter bar, instant column sorting
   and **Newest ascents first**. They work again.
