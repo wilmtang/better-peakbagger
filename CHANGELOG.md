@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- **Jump from someone's peak list to yours.** A peak list showing another
+  climber's ascent dates now has a **Show my ascent dates** button when you are
+  signed in. It opens the same list with your dates, where Peakbagger lets you
+  update the list's priority and add ascents.
+
 ## 4.2.1 — 2026-12-26
 
 - **Everything in 4.2.0, now in the browser stores.** A release problem kept

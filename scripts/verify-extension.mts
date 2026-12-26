@@ -5456,6 +5456,19 @@ try {
                 && after.url === before.url,
             `the Chrome Peak List did not expose eight in-place sort controls: ${JSON.stringify({ before, after })}`);
         }
+        // Another climber's list links to yours; yours needs no link.
+        const mine = listPage.locator('#bpb-list-my-ascents');
+        const onOwnList = await mine.count();
+        const otherList = `https://www.peakbagger.com:${port}/list.aspx?lid=95005&sort=ascent&cid=710001&u=ft`;
+        await listPage.goto(otherList, { waitUntil: 'load' });
+        const styled = await mine.evaluate(link => getComputedStyle(link).display).catch(() => 'missing');
+        if (styled === 'flex') await mine.click();
+        await listPage.waitForURL(/[?&]cid=900001(?:&|$)/, { timeout: 10000 }).catch(() => {});
+        const arrived = { url: listPage.url(), links: await mine.count() };
+        await listPage.goBack({ waitUntil: 'commit' });
+        check(onOwnList === 0 && styled === 'flex' && arrived.links === 0
+            && arrived.url === otherList.replace('710001', '900001') && listPage.url() === otherList,
+        `the Chrome Peak List did not link another climber's list to your own: ${JSON.stringify({ onOwnList, styled, arrived, back: listPage.url() })}`);
         await listPage.close();
     }
 

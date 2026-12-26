@@ -3054,6 +3054,19 @@ async function main() {
             { before: listStateBefore, after: listStateAfter },
         );
 
+        const ownListLinks = (await driver.findElements(By.css('#bpb-list-my-ascents'))).length;
+        const otherListUrl = listUrl.replace('cid=900001', 'cid=710001');
+        await driver.get(otherListUrl);
+        const myAscentsLink = await driver.wait(until.elementLocated(By.css('#bpb-list-my-ascents')), 10_000);
+        const myAscentsDisplay = await myAscentsLink.getCssValue('display');
+        await myAscentsLink.click();
+        await driver.wait(until.urlIs(listUrl), 10_000);
+        await driver.wait(until.elementLocated(By.css('table.gray .pbaf-table-sort')), 10_000);
+        const arrivedLinks = (await driver.findElements(By.css('#bpb-list-my-ascents'))).length;
+        assertState(ownListLinks === 0 && myAscentsDisplay === 'flex' && arrivedLinks === 0,
+            "Firefox Peak List did not link another climber's list to your own",
+            { ownListLinks, myAscentsDisplay, arrivedLinks });
+
         await driver.get(
             `https://${fixtureHost}:${fixture.port}/climber/ClimbListC.aspx?cid=900001&j=-1&y=9999`,
         );

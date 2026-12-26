@@ -1,0 +1,63 @@
+/* Copyright (C) 2026 wilmtang <wilm.tang@outlook.com>
+ * SPDX-License-Identifier: AGPL-3.0-or-later */
+
+.bpb-list-mine {
+    --list-mine-note: #5f5f58;
+    --list-mine-surface: #fff;
+    --list-mine-border: #7f8a80;
+    --list-mine-accent: #2f6b3f;
+    --list-mine-paper: #f3f6f3;
+    --list-mine-line: #b9c2b9;
+
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    box-sizing: border-box;
+    width: fit-content;
+    max-width: calc(100vw - 32px);
+    margin: 10px auto 14px;
+    padding: 7px 14px 7px 8px;
+    font: 13px/1.4 -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+    text-align: left;
+    text-decoration: none;
+    background: var(--list-mine-surface);
+    border: 1px solid var(--list-mine-border);
+    border-radius: 8px;
+}
+/* The dark theme repaints links with !important, so the text colours live on
+ * the children, where visited and hovered links cannot change them. */
+.bpb-list-mine:hover { border-color: var(--list-mine-accent); }
+.bpb-list-mine:hover strong { text-decoration: underline; text-underline-offset: 2px; }
+.bpb-list-mine:active { background: var(--list-mine-paper); }
+.bpb-list-mine:focus-visible { outline: 2px solid var(--list-mine-accent); outline-offset: 2px; }
+.bpb-list-mine-copy { display: grid; gap: 1px; min-width: 0; overflow-wrap: anywhere; }
+.bpb-list-mine-copy strong { font-size: 14px; font-weight: 600; color: var(--list-mine-accent); }
+.bpb-list-mine-copy span { font-size: 12px; color: var(--list-mine-note); text-wrap: balance; }
+
+.bpb-list-mine-art { flex: none; display: block; width: 72px; height: 44px; }
+.bpb-list-mine-go { flex: none; display: block; width: 8px; height: 14px; }
+.bpb-list-mine .page { fill: var(--list-mine-paper); stroke: var(--list-mine-line); }
+.bpb-list-mine .faint { fill: none; stroke: var(--list-mine-line); stroke-width: 2; stroke-linecap: round; }
+.bpb-list-mine .menu { fill: var(--list-mine-surface); stroke: var(--list-mine-accent); stroke-width: 1.5; }
+.bpb-list-mine .update { fill: var(--list-mine-accent); }
+.bpb-list-mine .mark { fill: none; stroke: var(--list-mine-accent); stroke-width: 1.5; stroke-linecap: round; stroke-linejoin: round; }
+
+@media (prefers-color-scheme: dark) {
+    :root:not([data-bpb-theme]) .bpb-list-mine {
+        --list-mine-note: #aaa49a; --list-mine-surface: #2b2f34;
+        --list-mine-border: #7c8792; --list-mine-accent: #7ac78d; --list-mine-paper: #23262a; --list-mine-line: #5b626b;
+    }
+}
+:root[data-bpb-theme="dark"] .bpb-list-mine {
+    --list-mine-note: #aaa49a; --list-mine-surface: #2b2f34;
+    --list-mine-border: #7c8792; --list-mine-accent: #7ac78d; --list-mine-paper: #23262a; --list-mine-line: #5b626b;
+}
+/* Drawings keep their own colours in forced-colors mode; text does not. */
+@media (forced-colors: active) {
+    :root .bpb-list-mine.bpb-list-mine {
+        --list-mine-surface: Canvas; --list-mine-paper: Canvas; --list-mine-line: CanvasText;
+        --list-mine-border: LinkText; --list-mine-accent: LinkText;
+    }
+    .bpb-list-mine:focus-visible { outline-color: Highlight; }
+}
+@media print { .bpb-list-mine { display: none; } }

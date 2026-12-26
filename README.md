@@ -131,6 +131,9 @@ Export and import custom favorites or ignored climbers as separate JSON files.
 Lists stay local unless you choose GitHub backup or two-way sync.
 [Climber lists guide](docs/climber-lists.md)
 
+Looking at someone else's progress on a peak list? **Show my ascent dates**
+opens the same list with yours, where you can also update its priority.
+
 Peak pages also put weather, satellite imagery, fire and smoke information,
 regional avalanche bulletins, and your favorite mapping apps within reach.
 Planning links vary by region; bulletin links do not assess avalanche danger

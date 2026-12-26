@@ -408,6 +408,17 @@ test('the ascent sorter also reaches the Buddy List and Peak List endpoints', ()
     }
 });
 
+test('the link to your own list view starts early on list pages only', () => {
+    const script = contentEntry('content/list-my-ascents.js');
+    assert.ok(script);
+    assert.deepEqual(script.css, ['css/list-my-ascents.css']);
+    assert.equal(script.run_at, 'document_start', 'the link is placed before the list paints');
+    assert.equal(script.world, undefined);
+    assert.deepEqual(bundleSources('content/list-my-ascents.js'), ['lists/list-my-ascents.ts']);
+    assert.deepEqual([...script.matches].sort(), ['https://peakbagger.com', 'https://www.peakbagger.com']
+        .flatMap(host => [`${host}/List.aspx*`, `${host}/list.aspx*`]).sort());
+});
+
 test('climber pages get the favorite toggle and confirmed Buddy refresh in the extension world', () => {
     const script = contentEntry('content/climber-favorite.js');
     assert.ok(script);
