@@ -11,6 +11,15 @@
 - **British Columbia land maps load as soon as you allow them.** Allowing access
   while the map was still loading could leave the layer asking again. If you
   decline, **BC access not granted.** now stays until you try again.
+- **Filter ascents by month.** Choose one month or a three-month range across
+  years on ascent lists. **Reset filters** beside it clears the current list's
+  filters in one click.
+- **Your base map follows you.** With **Remember map layer** on, Peakbagger's
+  maps on peaks, ascents and groups open on the last compatible layer you chose.
+- **Slope shading is now drawn in your browser.** It uses open elevation tiles
+  instead of waiting for USGS to render each one. Shading can differ slightly
+  from before, depending on zoom. Clicking a point still reads its slope from
+  USGS.
 - **Try the standalone peak map.** Search and browse summits on a full-page map
   opened from the toolbar popup. It is experimental and off until you turn on
   **Standalone Peak Map** in **Settings → General → Experimental**. Once you
