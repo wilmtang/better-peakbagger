@@ -92,7 +92,10 @@ async function snapshot(runId: number, workflow: string, event: string | readonl
     const browsers = validateVerificationJobs(jobs, rehearsal);
     validateFreshJobs(run, jobs, deps.now());
     if (rehearsal) {
-        const counts = await Promise.all(browsers.map(async job => validateConsecutivePasses(await deps.log(evidenceId(job.id)), job.name)));
+        // Every job log shares one gh cache file per run, and gh writes it in place.
+        // Parallel reads on a fresh runner can open it half-written, so go one at a time.
+        const counts: ReturnType<typeof validateConsecutivePasses>[] = [];
+        for (const job of browsers) counts.push(validateConsecutivePasses(await deps.log(evidenceId(job.id)), job.name));
         assert.equal(new Set(counts).size, 1, 'Every browser must complete the same repetition count');
     }
     const artifacts = await deps.paginate(`actions/runs/${run.id}/artifacts?per_page=100`, 'artifacts') as EvidenceArtifact[];

@@ -73,6 +73,20 @@ test('rehearsal and publication consume the same exact CI packages and reconstru
         assert.equal(await readFile(path.join(f.root, 'tag', `better_peakbagger-${version}.zip`), 'utf8'), 'exact  bytes');
     } finally { await f.clean(); }
 });
+test('job logs are read one at a time because gh shares one cache file per run', async () => {
+    const f = await fixture();
+    try {
+        let active = 0, peak = 0, reads = 0;
+        f.deps.log = async () => {
+            peak = Math.max(peak, ++active); reads++;
+            await new Promise(resolve => setImmediate(resolve));
+            active--;
+            return f.state.logs;
+        };
+        await acquireEvidence({ mode: 'publication', commit, version, ciRunId: 1, rehearsalRunId: 2, directory: path.join(f.root, 'tag') }, f.deps);
+        assert.deepEqual({ peak, reads }, { peak: 1, reads: 4 });
+    } finally { await f.clean(); }
+});
 test('acquisition rejects untrusted, incomplete, stale, changed and rerun evidence', async t => {
     const mutations: Record<string, (f: Awaited<ReturnType<typeof fixture>>) => void> = {
         fork: f => { f.state.ci.head_repository = { full_name: 'fork/repo' }; },
