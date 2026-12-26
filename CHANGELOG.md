@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## 4.2.1 — 2026-12-26
+
 - **Everything in 4.2.0, now in the browser stores.** A release problem kept
   4.2.0 from being submitted. This version has the same features and fixes.
 
