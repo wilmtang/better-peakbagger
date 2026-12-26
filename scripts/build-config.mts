@@ -96,6 +96,7 @@ export const ENTRIES: BundleEntry[] = [
     { out: 'content/vector-map-bridge.js', sources: ['maps/vector-map-bridge.ts'] },
     { out: 'map/place-worker.js', sources: ['maps/places-data/bundled-worker.ts'] },
     { out: 'map/peak-map-head.js', sources: ['theme/panel-theme.ts'] },
+    { out: 'map/peak-map-gate.js', sources: ['maps/standalone/peak-map-gate.ts'] },
     { out: 'map/peak-map.js', sources: ['maps/standalone/peak-map-page.ts'], format: 'esm',
         browserImports: { 'maplibre-gl': '../vendor/maplibre-gl.mjs' } },
     { out: 'terrain/vector-map-frame.js', sources: ['maps/vector-map-frame.ts'], format: 'esm',

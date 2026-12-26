@@ -839,7 +839,7 @@ try {
             else await patchVerificationSettings(options, patch);
         };
         const configure = (enabled: boolean) => patchSettings({ rememberMapLayer: enabled, ...(!enabled && { mapLastLayer: '' }),
-            showWeather: false, ...SUMMIT_CLOUD_OFF, showSnotel: false });
+            showWeather: false, ...SUMMIT_CLOUD_OFF, experimentalFeatures: { summitCloud: false, peakMap: true }, showSnotel: false });
         const remembered = (expected: boolean) => waitForCondition(async () => {
             const device = firefoxMode ? stub._localStore.bpbDeviceSettings?.settings
                 : await options.evaluate(async () => {

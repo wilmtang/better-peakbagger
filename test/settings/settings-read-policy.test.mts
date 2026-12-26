@@ -34,7 +34,7 @@ const FAIL_SOFT = Object.freeze({
 const AUTHORITATIVE = Object.freeze({
     'src/settings/bridge.ts': [{ count: 1, kind: 'privacy', reason: 'confirm the Sun and Moon opt-out before the summit request' }],
     'options/inbox.ts': [{ count: 1, kind: 'privacy', reason: 'hide the inbox until the master switch is read authoritatively' }],
-    'popup/popup.ts': [{ count: 1, kind: 'privacy', reason: 'hide the inbox entry until the master switch is read authoritatively' }],
+    'popup/popup.ts': [{ count: 1, kind: 'privacy', reason: 'hide the inbox entry and the experimental map button until their switches are read authoritatively' }],
     'options/garmin.ts': [{ count: 1, kind: 'preservation', reason: 'populate import range controls without replacing unreadable settings with defaults' }],
     'src/garmin/garmin-badge.ts': [{ count: 1, kind: 'privacy', reason: 'keep the last accurate badge instead of drawing the queue from default settings' }],
     'options/inbox-toolbar-setting.ts': [{ count: 1, kind: 'preservation', reason: 'populate the toolbar count control without replacing unreadable settings with defaults' }],
@@ -44,6 +44,7 @@ const AUTHORITATIVE = Object.freeze({
     'src/weather/summit-cloud.ts': [{ count: 1, kind: 'privacy', reason: 'respect summit-cloud visibility and the saved model before profile requests' }],
     'src/maps/map-layer-bridge.ts': [{ count: 1, kind: 'privacy', reason: 'respect the SNOTEL opt-out before viewport catalog requests' }],
     'src/maps/basemap-memory.ts': [{ count: 1, kind: 'privacy', reason: 'confirm local Maptoolkit selection before restoring a native map' }],
+    'src/maps/standalone/peak-map-gate.ts': [{ count: 1, kind: 'privacy', reason: 'load no map code until its experimental switch is known to be on' }],
     'src/maps/standalone/peak-map-page.ts': [{ count: 1, kind: 'privacy', reason: 'apply provider feature opt-outs and units to the standalone map' }],
     'src/snow/peak-snow.ts': [{ count: 1, kind: 'privacy', reason: 'respect the SNOTEL opt-out before public snow catalog and observation requests' }],
     'src/favorites/favorite-source.ts': [{ count: 1, kind: 'preservation', reason: 'resolve the selected source without substituting defaults after a failed settings read' }],

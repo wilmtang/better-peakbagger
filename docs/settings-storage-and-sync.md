@@ -180,7 +180,9 @@ also repeats Summit Cloud Cover as `settings.showSummitCloud`, which they read. 
 GitHub backup carries neither: restoring a new one into an older version derives
 that old switch from `showWeather`.
 
-- **Add a feature:** add an entry, then gate the feature on its ID.
+- **Add a feature:** add an entry, then gate the feature on its ID. A feature with
+  its own page must gate the page too, because a bookmark can open it: see
+  [`peak-map-gate.ts`](../src/maps/standalone/peak-map-gate.ts).
 - **Graduate or remove one:** delete its entry and its gate. Stored choices for
   unknown IDs are dropped.
 
@@ -188,7 +190,9 @@ Summit Cloud Cover was the synced `showSummitCloud` before this list. The first
 migration on each device turns an old opt-out, including one inherited from
 `showWeather`, into a local choice. The old synced value is left in place, unused,
 so devices that update later still honor it. On a new device the choice stays
-undecided until synced settings are seen, because they can arrive after installation. The related
+undecided until synced settings are seen, because they can arrive after installation.
+The device record carries `legacyChoicesPending` until then, so switching another
+feature first does not hide the old opt-out. The related
 `bpbSummitCloudModel` preference remains portable.
 
 ## Migration and settings files

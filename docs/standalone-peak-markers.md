@@ -1,6 +1,7 @@
 # Summit dots on the standalone map
 
-The popup opens the extension’s map tab. Choose **Load map** to start the
+The map is an [experimental feature](settings-storage-and-sync.md#experimental-features),
+off by default in store installs. Once it is on, the popup opens the extension’s map tab. Choose **Load map** to start the
 basemap and load the peak snapshot. Once you have allowed location, the map
 opens near you by itself. At MapLibre zoom 11 and higher, the map
 draws bundled peaks for the visible area first. It then asks Peakbagger for

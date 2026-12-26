@@ -24,7 +24,21 @@
     <link rel="stylesheet" href="peak-map.css">
 </head>
 <body>
-    <div id="peak-map"></div>
-    <script type="module" src="peak-map.js"></script>
+    <div id="peak-map">
+        <main id="peak-map-notice" class="map-gate-notice" hidden>
+            <div id="peak-map-off" class="map-start-card" hidden>
+                <h1>The peak map is off</h1>
+                <p>It’s an experimental feature. You can turn it on in Settings.</p>
+                <a class="panel-button primary" href="../options/options.html#general-experimental">Open Settings</a>
+            </div>
+            <div id="peak-map-unread" class="map-start-card" hidden>
+                <h1>Couldn’t check your settings</h1>
+                <p>Reload this page to try again.</p>
+                <a class="panel-button primary" href="peak-map.html">Reload</a>
+            </div>
+        </main>
+    </div>
+    <!-- Loads peak-map.js only while the feature is on. -->
+    <script src="peak-map-gate.js"></script>
 </body>
 </html>

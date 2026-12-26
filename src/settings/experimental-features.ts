@@ -31,6 +31,12 @@ export const EXPERIMENTAL_FEATURES = defineFeatures({
         customerFacing: true,
         defaultOn: true,
     },
+    peakMap: {
+        name: 'Standalone Peak Map',
+        description: 'Search and browse summits on a full-page map. Open it from the toolbar popup.',
+        customerFacing: true,
+        defaultOn: false,
+    },
 });
 
 export type ExperimentalFeatureId = keyof typeof EXPERIMENTAL_FEATURES;

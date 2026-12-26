@@ -684,6 +684,122 @@ const locateOnHardware: DomCase = {
 // Every other case starts at Mount Rainier, the start for zones with no summit.
 const atDefaultStart = (cases: DomCase[]) => cases.map(item => ({ timezoneId: 'UTC', ...item }));
 
+// The page loads the map only while its experimental switch is on.
+const mapOn = (cases: DomCase[]) => cases.map((item): DomCase => {
+    const record = item.stub?.local?.bpbDeviceSettings as { settings?: object } | undefined;
+    return { ...item, stub: { ...item.stub, local: { ...item.stub?.local,
+        bpbDeviceSettings: { schemaVersion: 1, settings: { ...record?.settings, experimentalFeatures: { peakMap: true } } } } } };
+});
+
+const gateProbe = (page: DomContext['page']) => {
+    const requested: string[] = [];
+    page.on('request', request => requested.push(new URL(request.url()).pathname));
+    return () => requested.filter(file => /peak-map\.js$|maplibre|peak-catalog|place-worker/.test(file) && !file.endsWith('.css'));
+};
+const setMapSwitch = (page: DomContext['page'], peakMap: boolean) => page.evaluate(on => chrome.storage.local.set({
+    bpbDeviceSettings: { schemaVersion: 1, settings: { experimentalFeatures: { peakMap: on } } },
+}), peakMap);
+
+const gateOff = (narrow: boolean): DomCase => ({
+    name: 'the switched-off page loads no map code until the feature is turned on' + (narrow ? ' at 200% text' : ''),
+    viewport: narrow ? { width: 390, height: 600 } : { width: 1280, height: 800 },
+    stub: { settings: { theme: narrow ? 'dark' : 'light' } },
+    async run(context) {
+        const { page } = context;
+        await prepare(context, true);
+        await stubLocation(context, 'granted');
+        const mapFiles = gateProbe(page);
+        await context.open('/dist/map/peak-map.html');
+        await page.getByRole('heading', { name: 'The peak map is off' }).waitFor();
+        if (narrow) await page.evaluate(() => { document.documentElement.style.fontSize = '200%'; });
+        await afterRender(page);
+        const link = page.getByRole('link', { name: 'Open Settings' });
+        assert.equal(new URL(await link.evaluate(node => (node as HTMLAnchorElement).href)).pathname, '/dist/options/options.html');
+        assert.equal(new URL(await link.evaluate(node => (node as HTMLAnchorElement).href)).hash, '#general-experimental');
+        await page.keyboard.press('Tab');
+        assert.equal(await link.evaluate(node => node === document.activeElement), true);
+        assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
+        assert.equal(await page.getByRole('heading').count(), 1);
+        const directory = process.env.BPB_VERIFY_ARTIFACTS;
+        if (directory) await page.screenshot({ path: join(directory, `${context.engine}-gate-off-${narrow ? 'narrow' : 'desktop'}.png`) });
+        await page.evaluate(() => chrome.storage.sync.set({ bpbSettings: { units: 'metric' } }));
+        await afterRender(page);
+        assert.deepEqual(mapFiles(), []);
+        assert.equal(await page.evaluate(() => window.bpbLocation.calls()), 0);
+
+        await setMapSwitch(page, true);
+        await page.getByRole('button', { name: 'Load map' }).waitFor();
+        assert.equal(await page.locator('#peak-map-notice').count(), 0);
+        await setMapSwitch(page, true);
+        await afterRender(page);
+        assert.equal(mapFiles().filter(file => file.endsWith('/peak-map.js')).length, 1);
+    },
+});
+
+const gateSwitchedOff: DomCase = {
+    name: 'switching the feature off reloads an open map',
+    async run(context) {
+        const { page } = context;
+        await prepare(context, true);
+        await context.open('/dist/map/peak-map.html');
+        await setMapSwitch(page, true);
+        await page.getByRole('button', { name: 'Load map' }).waitFor();
+        // The stub starts over with the page, so the reloaded page is off again.
+        const reloaded = page.waitForEvent('domcontentloaded');
+        await setMapSwitch(page, false).catch(() => { /* The reload can end this call. */ });
+        await reloaded;
+        await page.getByRole('heading', { name: 'The peak map is off' }).waitFor();
+        assert.equal(await page.getByRole('button', { name: 'Load map' }).count(), 0);
+    },
+};
+
+const gateRestored = (loaded: boolean): DomCase => ({
+    name: `a Back/Forward restore rechecks the switch with the map ${loaded ? 'open' : 'off'}`,
+    stub: { local: { bpbDeviceSettings: { schemaVersion: 1, settings: { experimentalFeatures: { peakMap: loaded } } } } },
+    async run(context) {
+        const { page } = context;
+        await prepare(context, true);
+        await context.open('/dist/map/peak-map.html');
+        const shown = () => (loaded ? page.getByRole('button', { name: 'Load map' }) : page.getByRole('heading', { name: 'The peak map is off' })).waitFor();
+        await shown();
+        // A frozen page misses the change event and learns the new value by reading.
+        const restore = (change: boolean) => page.evaluate(([changed, on]) => {
+            if (changed) chrome.storage.local.get = (async () => ({
+                bpbDeviceSettings: { schemaVersion: 1, settings: { experimentalFeatures: { peakMap: on } } },
+            })) as unknown as typeof chrome.storage.local.get;
+            dispatchEvent(new PageTransitionEvent('pageshow', { persisted: true }));
+        }, [change, !loaded] as const);
+        if (loaded) {
+            await page.evaluate(() => { document.documentElement.dataset.kept = ''; });
+            await restore(false);
+            await afterRender(page);
+            assert.equal(await page.evaluate(() => 'kept' in document.documentElement.dataset), true, 'an unchanged switch keeps the map');
+        }
+        const reloaded = page.waitForEvent('domcontentloaded');
+        await restore(true);
+        await reloaded;
+        await shown();
+    },
+});
+
+const gateUnread: DomCase = {
+    name: 'an unreadable switch keeps the map closed without calling it off',
+    async run(context) {
+        const { page } = context;
+        await prepare(context, true);
+        const mapFiles = gateProbe(page);
+        await page.addInitScript(() => {
+            chrome.storage.local.get = (async () => { throw new Error('storage unavailable'); }) as typeof chrome.storage.local.get;
+        });
+        await context.open('/dist/map/peak-map.html');
+        await page.getByRole('heading', { name: 'Couldn’t check your settings' }).waitFor();
+        assert.equal(await page.getByRole('heading').count(), 1);
+        assert.deepEqual(mapFiles(), []);
+        await Promise.all([page.waitForEvent('domcontentloaded'), page.getByRole('link', { name: 'Reload' }).click()]);
+        await page.getByRole('heading', { name: 'Couldn’t check your settings' }).waitFor();
+    },
+};
+
 const webGlDenial: DomCase = {
     name: 'WebGL denial leaves local peak planning usable without a map or provider requests',
     viewport: { width: 390, height: 790 },
@@ -1596,7 +1712,7 @@ const reselectUnavailableMap = (limited: boolean): DomCase => ({
 
 export const standaloneGpuSuite = defineDomSuite({
     name: 'standalone peak map GPU',
-    cases: atDefaultStart([delayedMapSettings(false), delayedMapSettings(true), pointForecast(false), graphicsActions(false), graphicsActions(true), locateOnHardware, webGlDenial, liveSupplement(false), liveSupplement(true), liveSupplement(true, true), ...outdoorSearchCases, {
+    cases: mapOn(atDefaultStart([delayedMapSettings(false), delayedMapSettings(true), pointForecast(false), graphicsActions(false), graphicsActions(true), locateOnHardware, webGlDenial, liveSupplement(false), liveSupplement(true), liveSupplement(true, true), ...outdoorSearchCases, {
         name: 'native overlay choices, exact search inspections and coverage reset',
         viewport: { width: 1280, height: 800 },
         stub: { settings: { rememberMapLayer: true, mapLastLayer: 'L_XX' } },
@@ -2507,7 +2623,7 @@ export const standaloneGpuSuite = defineDomSuite({
     }, {
         name: 'the peaks panel resizes by drag and keyboard, keeps the map usable and remembers its width',
         viewport: { width: 1280, height: 800 },
-        stub: { settings: { peakMapPanelWidth: 500 } },
+        stub: { local: { bpbDeviceSettings: { schemaVersion: 1, settings: { peakMapPanelWidth: 500 } } } },
         async run(context) {
             const { page } = context;
             await prepare(context);
@@ -2631,18 +2747,21 @@ export const standaloneGpuSuite = defineDomSuite({
             await page.getByRole('button', { name: 'Show peaks and planning' }).click();
             await splitter.waitFor();
         },
-    }]),
+    }])),
 });
 
 export default defineDomSuite({ name: 'standalone peak map', cases: [
-    ...atDefaultStart([pointForecast(true), webGlDenial, expiringLiveReply]),
-    ...atDefaultStart([startCardFits(false), startCardFits(true)]),
-    ...atDefaultStart([realLocation, locationTiming, locationBlocked, locationUnsupported, opensNearby, opening, openingWithoutSettings, openingHidden, locateOnMap]),
-    zoneStartCase('America/Denver', 'Mount Elbert', 5736),
-    zoneStartCase('Europe/Ljubljana', 'Triglav', 10160),
-    zoneStartCase('Asia/Tokyo', 'Mount Fuji', 10882),
-    // Firefox's automation refuses link names such as Asia/Katmandu as an
-    // override, so pass the canonical zone. Chrome's Intl still reports ICU's
-    // legacy Asia/Katmandu for it, which exercises the link table.
-    zoneStartCase('Asia/Kathmandu', 'Mount Everest', 10640),
+    gateOff(false), gateOff(true), gateSwitchedOff, gateRestored(false), gateRestored(true), gateUnread,
+    ...mapOn([
+        ...atDefaultStart([pointForecast(true), webGlDenial, expiringLiveReply]),
+        ...atDefaultStart([startCardFits(false), startCardFits(true)]),
+        ...atDefaultStart([realLocation, locationTiming, locationBlocked, locationUnsupported, opensNearby, opening, openingWithoutSettings, openingHidden, locateOnMap]),
+        zoneStartCase('America/Denver', 'Mount Elbert', 5736),
+        zoneStartCase('Europe/Ljubljana', 'Triglav', 10160),
+        zoneStartCase('Asia/Tokyo', 'Mount Fuji', 10882),
+        // Firefox's automation refuses link names such as Asia/Katmandu as an
+        // override, so pass the canonical zone. Chrome's Intl still reports ICU's
+        // legacy Asia/Katmandu for it, which exercises the link table.
+        zoneStartCase('Asia/Kathmandu', 'Mount Everest', 10640),
+    ]),
 ] });

@@ -624,7 +624,12 @@ credits Open-Meteo; underlying datasets retain their provider licences.
 
 ## Standalone peak map
 
-The popup's **Open peak map** button opens or reuses an extension tab. The
+This map is experimental and off by default in store installs. The **Standalone Peak Map** switch
+in **Settings → General → Experimental** adds it. While it is off, the map page
+only says so: it loads no map code, reads no location and contacts no provider.
+Turning it off reloads any open map tab, which ends its requests.
+
+With it on, the popup's **Open peak map** button opens or reuses an extension tab. The
 bundled Wikidata catalog supplies peak locations, public metadata and links
 to Peakbagger. The extension also includes a compressed worldwide GeoNames
 index of outdoor places. Names, aliases, region filters and **Search this

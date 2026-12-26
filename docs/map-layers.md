@@ -2,6 +2,8 @@
 
 ## Standalone peak map
 
+This map is an [experimental feature](settings-storage-and-sync.md#experimental-features),
+off by default in store installs. Once **Standalone Peak Map** is on,
 **Open peak map** beside Photo Topos opens the extension's map tab. The map
 requires WebGL 2 in 2D and 3D. **Load map** starts the selected basemap.
 Choose Esri Topographic, Esri Satellite, OpenTopoMap or Maptoolkit

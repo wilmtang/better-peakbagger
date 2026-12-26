@@ -23,6 +23,7 @@ import { pathToFileURL } from 'node:url';
 import { chromium, firefox, type Browser, type BrowserContext, type Page, type Route } from 'playwright';
 import { retainBrowserFailure, watchFixtureRequests } from './browser-verification-evidence.mts';
 import { fixtureContentType, fixtureHost, projectRoot } from './browser-verification-fixtures.mts';
+import { settingsSchema } from '../src/settings/settings-schema.ts';
 import { assertChromeLaunchAllowed } from './chrome-launch-guard.mts';
 import { assertFirefoxLaunchAllowed } from './browser-launch-guard.mts';
 import { createResourceStack, settleWithTimeout } from './resource-stack.mts';
@@ -70,7 +71,7 @@ export const defineDomSuite = (suite: DomSuite): DomSuite => suite;
 
 // Installed by init script before any page script runs. It must stay
 // self-contained: Playwright serializes it into each engine's page.
-function installExtensionStub({ settings, local }: { settings: Record<string, unknown>; local: Record<string, unknown> }) {
+function installExtensionStub({ settings, local, deviceKeys }: { settings: Record<string, unknown>; local: Record<string, unknown>; deviceKeys: readonly string[] }) {
     type Values = Record<string, unknown>;
     type Listener = (changes: Record<string, { oldValue?: unknown; newValue?: unknown }>, area: string) => void;
     const listeners = new Set<Listener>();
@@ -104,10 +105,10 @@ function installExtensionStub({ settings, local }: { settings: Record<string, un
     });
     const event = () => ({ addListener() {}, removeListener() {}, hasListener: () => false });
     const sync: Values = { bpbSettings: { ...settings } }, stored: Values = { ...local };
-    const syncArea = area(sync, 'sync');
+    const syncArea = area(sync, 'sync'), localArea = area(stored, 'local');
     const api = {
         storage: {
-            sync: syncArea, local: area(stored, 'local'), session: area({}, 'session'),
+            sync: syncArea, local: localArea, session: area({}, 'session'),
             onChanged: { addListener: (fn: Listener) => { listeners.add(fn); }, removeListener: (fn: Listener) => { listeners.delete(fn); } },
         },
         runtime: {
@@ -120,9 +121,12 @@ function installExtensionStub({ settings, local }: { settings: Record<string, un
             async sendMessage(message: { type?: string; patch?: Values }) {
                 messages.push(structuredClone(message));
                 if (message?.type === 'SETTINGS_PATCH') {
-                    const next = { ...(sync.bpbSettings as Values), ...message.patch };
-                    await syncArea.set({ bpbSettings: next });
-                    return { ok: true, settings: next };
+                    const patch = Object.entries(message.patch ?? {});
+                    const device = patch.filter(([key]) => deviceKeys.includes(key)), portable = patch.filter(([key]) => !deviceKeys.includes(key));
+                    const record = () => (stored.bpbDeviceSettings as { settings?: Values } | undefined)?.settings;
+                    if (device.length) await localArea.set({ bpbDeviceSettings: { schemaVersion: 1, settings: { ...record(), ...Object.fromEntries(device) } } });
+                    if (portable.length) await syncArea.set({ bpbSettings: { ...(sync.bpbSettings as Values), ...Object.fromEntries(portable) } });
+                    return { ok: true, settings: { ...(sync.bpbSettings as Values), ...record() } };
                 }
                 return {};
             },
@@ -242,7 +246,8 @@ const createContext = async (browser: Browser, engine: DomEngine, item: DomCase,
         return route.fulfill({ status: 404, body: 'Not a DOM tier fixture' });
     });
     const requests = watchFixtureRequests(context, DOM_ORIGIN);
-    await context.addInitScript(installExtensionStub, { settings: item.stub?.settings ?? {}, local: item.stub?.local ?? {} });
+    await context.addInitScript(installExtensionStub, { settings: item.stub?.settings ?? {}, local: item.stub?.local ?? {},
+        deviceKeys: settingsSchema.DEVICE_KEYS });
     const page = await openDomTestPage(context, `${engine} ${label}`);
     page.setDefaultTimeout(10_000);
     const pageErrors: string[] = [];

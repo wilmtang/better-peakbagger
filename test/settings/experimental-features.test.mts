@@ -148,6 +148,35 @@ test('forgetting the map layer does not lose an opt-out which has not migrated y
     assert.deepEqual((await store.requireCurrent()).experimentalFeatures, { summitCloud: false });
 });
 
+test('switching another feature before synced settings arrive keeps the old opt-out reachable', async () => {
+    const area = makeArea(), localArea = makeArea();
+    const store = createSettingsStore({ area, localArea });
+    await store.migrate({ developmentInstall: false });
+    await store.applyPatch({ experimentalFeatures: { peakMap: true } });
+    await store.applyPatch({ mapViewportWidth: 500 });
+    assert.deepEqual((await store.requireCurrent()).experimentalFeatures, { peakMap: true });
+    area.data.bpbSettings = { showSummitCloud: false };
+    const both = { summitCloud: false, peakMap: true };
+    assert.deepEqual((await store.requireCurrent()).experimentalFeatures, both);
+    await store.applyPatch({ mapViewportWidth: 600 });
+    delete area.data.bpbSettings;
+    assert.deepEqual((await store.requireCurrent()).experimentalFeatures, both, 'the opt-out is now this device’s own choice');
+
+    // Once settled, a later weather change is not an old opt-out.
+    const settledArea = makeArea({ bpbSettings: { theme: 'dark' } });
+    const settled = createSettingsStore({ area: settledArea, localArea: makeArea() });
+    await settled.applyPatch({ experimentalFeatures: { peakMap: true } });
+    settledArea.data.bpbSettings = { theme: 'dark', showWeather: false };
+    assert.deepEqual((await settled.requireCurrent()).experimentalFeatures, { peakMap: true });
+});
+
+test('the standalone peak map stays off until it is switched on', () => {
+    const settings = (experimentalFeatures = {}, developmentInstall = false) => Schema.clean({ experimentalFeatures, developmentInstall });
+    assert.equal(experimentalFeatureEnabled(settings(), 'peakMap'), false);
+    assert.equal(experimentalFeatureEnabled(settings({ peakMap: true }), 'peakMap'), true);
+    assert.equal(experimentalFeatureEnabled(settings({}, true), 'peakMap'), true);
+});
+
 test('forgetting the map layer without browser sync does not reopen a settled choice', async () => {
     const area = makeArea({ bpbSettings: { theme: 'dark' } });
     const store = createSettingsStore({ area, localArea: makeArea(device({ experimentalFeatures: {}, rememberedAscentMaptoolkit: true })) });

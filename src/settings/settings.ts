@@ -67,6 +67,7 @@ type ExtensionApiLike = {
 type DeviceSettingsRecord = {
     schemaVersion?: unknown;
     settings?: unknown;
+    legacyChoicesPending?: unknown;
 };
 
 type SettingsSnapshot = {
@@ -96,6 +97,14 @@ const installedDeviceSettings = (value: unknown): Record<string, unknown> | null
     if (installed?.schemaVersion !== 1 || !installed.settings || typeof installed.settings !== 'object'
         || Array.isArray(installed.settings)) throw unavailable();
     return installed.settings as Record<string, unknown>;
+};
+
+// Until this account's synced settings have been seen, an old Summit Cloud Cover
+// opt-out in them can still arrive, even if another feature was switched here.
+const legacyChoicesPending = (value: unknown): boolean => {
+    const device = installedDeviceSettings(value);
+    return !device || !Object.hasOwn(device, 'experimentalFeatures')
+        || (value as DeviceSettingsRecord).legacyChoicesPending === true;
 };
 
 const hasLegacyGithubConnection = (local: Record<string, unknown>): boolean => {
@@ -163,7 +172,10 @@ export const createSettingsStore = ({
         // Neither key is ever trusted from sync. An installation from before the
         // experimental list still honors its old synced Summit Cloud Cover opt-out.
         merged.developmentInstall = device?.developmentInstall;
-        merged.experimentalFeatures = device?.experimentalFeatures ?? legacyExperimentalChoices(raw);
+        merged.experimentalFeatures = {
+            ...(legacyChoicesPending(installed) ? legacyExperimentalChoices(raw) : {}),
+            ...cleanExperimentalChoices(device?.experimentalFeatures),
+        };
         for (const key of Schema.PERSONAL_KEYS) {
             if (!Object.hasOwn(raw, key) && local?.[key] !== undefined) merged[key] = local[key];
         }
@@ -191,13 +203,11 @@ export const createSettingsStore = ({
     ): Promise<SettingsData> => {
         if (!area || !localArea) throw unavailable();
         const nextRecord = next as Record<string, unknown>;
-        // Until this account's synced settings have been seen, an empty choice is
-        // not recorded: an old opt-out in them can still arrive.
-        // A recorded choice stays settled, even when this write could not read sync.
-        const settled = Object.hasOwn(installedDeviceSettings(snapshot.installed) ?? {}, 'experimentalFeatures');
-        const undecided = mode !== 'full' && !settled && !Object.keys(snapshot.raw).length && !Object.keys(next.experimentalFeatures).length;
-        const device = { schemaVersion: 1, settings: Object.fromEntries(Schema.DEVICE_KEYS
-            .filter(key => key !== 'experimentalFeatures' || !undecided).map(key => [key, nextRecord[key]])) };
+        // A settled record stays settled, even when this write could not read sync.
+        const undecided = mode !== 'full' && legacyChoicesPending(snapshot.installed) && !Object.keys(snapshot.raw).length
+            && !Object.hasOwn(next.experimentalFeatures, 'summitCloud');
+        const device = { schemaVersion: 1, ...(undecided && { legacyChoicesPending: true }),
+            settings: Object.fromEntries(Schema.DEVICE_KEYS.map(key => [key, nextRecord[key]])) };
         // Installation must not publish a new default-filled sync item before
         // the browser has downloaded this account's existing preferences.
         const synced = mode === 'device' ? snapshot.raw : Object.fromEntries(Object.entries(nextRecord).filter(([key, value]) => !Schema.DEVICE_KEYS.includes(key)

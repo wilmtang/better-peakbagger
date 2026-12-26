@@ -87,6 +87,10 @@ html[data-bpb-theme='dark'] .map-viewport { --map-ground: #354b3e; }
     display: grid; gap: 12px; box-shadow: 0 3px 14px #14281c1a;
 }
 .map-start-card p { color: var(--sub); }
+/* Shown instead of the map while its experimental switch is off. */
+.map-gate-notice { grid-row: 1 / -1; display: grid; justify-items: center; align-content: start; padding: clamp(16px, 15vh, 120px) 16px 16px; overflow: auto; }
+#peak-map .map-gate-notice h1 { font-size: 1.5rem; line-height: 1.18; overflow-wrap: anywhere; }
+#peak-map .map-gate-notice .panel-button { justify-self: start; min-block-size: 44px; color: var(--accent-fg); text-decoration: none; }
 /* Reserve the provider line at the current text size while settings load. */
 .map-start-source { display: grid; }
 .map-start-source > span { grid-area: 1 / 1; }

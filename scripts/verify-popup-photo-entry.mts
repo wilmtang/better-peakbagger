@@ -3,7 +3,8 @@
 // Copyright (C) 2026 wilmtang <wilm.tang@outlook.com>
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Hidden packaged check of the popup's photo editor entry against the real
-// worker route and real tabs. State geometry runs with the popup as a tab, where
+// worker route and real tabs, then of the experimental peak map entry and the
+// page it opens, as a store installation sees them. State geometry runs with the popup as a tab, where
 // only the pending and failure replies are stubbed. The real toolbar popup then
 // proves native sizing and the sender it actually presents, which has no tab.
 // Window focus is what the browser reports; a hidden run shows no real window.
@@ -13,6 +14,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import type { Page } from 'playwright';
 import { createResourceStack } from './resource-stack.mts';
+import { writeVerificationInstallation } from './browser-verification-fixtures.mts';
 import { createVerificationRoot, launchVerificationChrome } from './verification-launch.mts';
 
 declare global { interface Window { photoOpenReply?: (value: unknown) => void } }
@@ -52,10 +54,12 @@ try {
     const photoUrl = `chrome-extension://${id}/photos/photos.html`;
     const photoPages = () => context!.pages().filter(page => page.url().startsWith(photoUrl));
     const closePhotoPages = () => Promise.all(photoPages().map(page => page.close()));
-    const openPopup = async () => {
+    const openPopup = async (mapShown = true) => {
         const page = await context!.newPage();
         await page.goto(popupUrl);
         await page.locator(ENTRY).waitFor();
+        // A development install shows the map button once its settings are read.
+        if (mapShown) await page.locator('#open-peak-map').waitFor();
         return page;
     };
     // The worker keeps running while the popup that asked is gone, as it does
@@ -122,6 +126,56 @@ try {
         assert(await entry.isVisible(), 'The entry must stay available beside capture results');
         await page.close();
     }
+
+    // A store installation starts without the experimental peak map.
+    await setup.goto(popupUrl);
+    const install = (developmentInstall: boolean, settle = false) => setup.evaluate(writeVerificationInstallation,
+        { installation: { developmentInstall, experimentalFeatures: {} }, settle });
+    const switchMap = (peakMap: boolean) => setup.evaluate(async on => {
+        const reply = await chrome.runtime.sendMessage({ type: 'SETTINGS_PATCH', patch: { experimentalFeatures: { peakMap: on } } });
+        if (!reply?.ok) throw new Error('The map switch was not saved.');
+    }, peakMap);
+    await install(false, true);
+    for (const theme of ['light', 'dark']) for (const zoom of [1, 2]) {
+        await switchMap(false);
+        const page = await openPopup(false);
+        await page.setViewportSize({ width: 390 * zoom, height: 600 * zoom });
+        await page.evaluate(([theme, zoom]) => { document.documentElement.dataset.bpbTheme = theme as string; document.documentElement.style.zoom = String(zoom); }, [theme, zoom] as const);
+        await page.waitForFunction(() => document.querySelector('#state')!.textContent!.length > 0);
+        assert.equal(await page.locator('#open-peak-map').isVisible(), false, 'The peak map button must start hidden');
+        const others = async () => (await geometry(page)).slice(1);
+        const before = await others();
+        const shot = (state: string) => screenshots
+            ? page.screenshot({ path: path.join(screenshots, `popup-map-${theme}-${zoom}x-${state}.png`) }) : null;
+        await shot('off');
+        await switchMap(true);
+        await page.locator('#open-peak-map').waitFor();
+        assert.deepEqual(await others(), before, `${theme} ${zoom}x: the peak map button moved its neighbors`);
+        await shot('on');
+        states.push(`${theme}/${zoom}x/map-switch`);
+        await page.close();
+    }
+    const launcher = await openPopup();
+    const [mapPage] = await Promise.all([context.waitForEvent('page'), launcher.locator('#open-peak-map').click()]);
+    const loadMap = mapPage.getByRole('button', { name: 'Load map' }), mapOff = mapPage.getByRole('heading', { name: 'The peak map is off' });
+    await loadMap.waitFor();
+    await switchMap(false);
+    await mapOff.waitFor();
+    assert.equal(await loadMap.count(), 0, 'Switching the map off must close an open map');
+    if (screenshots) await mapPage.screenshot({ path: path.join(screenshots, 'peak-map-off.png') });
+    await mapPage.getByRole('link', { name: 'Open Settings' }).click();
+    const mapSwitch = mapPage.getByRole('checkbox', { name: 'Standalone Peak Map' });
+    await mapSwitch.waitFor();
+    assert.equal(await mapSwitch.isChecked(), false);
+    await mapSwitch.locator('xpath=ancestor::label').click();
+    await setup.waitForFunction(async () => {
+        const { bpbDeviceSettings } = await chrome.storage.local.get('bpbDeviceSettings') as { bpbDeviceSettings?: { settings?: { experimentalFeatures?: { peakMap?: boolean } } } };
+        return bpbDeviceSettings?.settings?.experimentalFeatures?.peakMap === true;
+    });
+    await mapPage.goBack();
+    await loadMap.waitFor();
+    await mapPage.close();
+    await install(true);
 
     // No "tabs" permission is declared. Finding an existing tab therefore relies
     // on the browser exposing the extension's own URLs, which only a real

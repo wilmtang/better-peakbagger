@@ -33,8 +33,9 @@ Find Settings in the extension's Details or Preferences page.
 
 ### Explore peaks from the popup
 
-Choose **Open peak map** beside Photo Topos. **Search places or coordinates**
-works offline before **Load map**. Search worldwide by name or alias for
+**Standalone Peak Map · Experimental** is off until you turn it on in
+**Settings → General → Experimental**, then choose **Open peak map** beside
+Photo Topos in the toolbar popup. **Search places or coordinates** works offline before **Load map**. Search worldwide by name or alias for
 mountains, passes, lakes, reservoirs, glaciers, streams and waterfalls. Add a
 region such as **Lake Serene, WA**, or search **lakes** after choosing
 **Search this area** on a loaded map. Map imagery needs a connection. Zoom in

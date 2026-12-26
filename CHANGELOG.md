@@ -11,9 +11,10 @@
 - **British Columbia land maps load as soon as you allow them.** Allowing access
   while the map was still loading could leave the layer asking again. If you
   decline, **BC access not granted.** now stays until you try again.
-- **The peak map opens near you once you allow location.** It no longer asks you
-  to choose **Load map** or **Use my location** every time. Without location
-  access, the start card stays as it was.
+- **Try the standalone peak map.** Search and browse summits on a full-page map
+  opened from the toolbar popup. It is experimental and off until you turn on
+  **Standalone Peak Map** in **Settings → General → Experimental**. Once you
+  allow location, it opens near you.
 - **Retry stays put on ascent lists.** The button no longer jumps sideways when
   climbing buddies load after an error.
 - **3D maps, Sentinel-2 and Maptoolkit Hiking are no longer experimental.** 3D
@@ -23,9 +24,10 @@
   map menu list Maptoolkit Hiking under **Added by Better Peakbagger**, below
   Peakbagger's own maps. In 3D, **Terrain only** is there too.
 - **Choose which experimental features to use.** **Settings → General →
-  Experimental** has a switch for Summit Cloud Cover. It stays on unless you turn
-  it off, and an earlier choice is kept. This switch stays on this device: browser
-  sync and GitHub backup never include it, but **Export settings** does.
+  Experimental** has switches for Summit Cloud Cover and the standalone peak map.
+  Summit Cloud Cover stays on unless you turn it off, and an earlier choice is
+  kept. These switches stay on this device: browser sync and GitHub backup never
+  include them, but **Export settings** does.
 - **Sync climber lists across devices.** One switch in **Backup & sync** keeps
   custom favorites, including imported climbing buddies, and ignored climbers in
   sync through GitHub. Independent edits merge, and conflicting edits open a

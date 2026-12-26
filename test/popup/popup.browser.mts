@@ -1543,6 +1543,44 @@ test('the inbox chip counts only activities waiting for peak checks', async () =
     } finally { dom.window.close(); }
 });
 
+test('the peak map button appears only while its experimental switch is on', async () => {
+    let settings: Record<string, unknown> = {};
+    let failRead = false;
+    type Listener = (changes: Record<string, unknown>, area: string) => void;
+    const listeners = new Set<Listener>();
+    const open = () => {
+        const dom = fixtureDom(html, { url: 'https://popup.better-peakbagger.test/popup/popup.html', runScripts: 'outside-only' });
+        const record = () => ({ bpbDeviceSettings: { schemaVersion: 1, settings } });
+        dom.window.chrome = { storage: {
+            local: { get: async () => { if (failRead) throw new Error('unavailable'); return record(); } }, sync: { get: async () => ({}) },
+            onChanged: { addListener: (listener: Listener) => { listeners.add(listener); }, removeListener: (listener: Listener) => { listeners.delete(listener); } },
+        }, tabs: { query: async () => [{ id: 9 }] }, runtime: { sendMessage: async () => null } };
+        dom.window.eval(source);
+        const button = dom.window.document.getElementById('open-peak-map');
+        return { dom, button, change: (next: Record<string, unknown>) => {
+            settings = next;
+            for (const listener of listeners) listener({ bpbDeviceSettings: { newValue: record().bpbDeviceSettings } }, 'local');
+        } };
+    };
+    const popup = open();
+    try {
+        await new Promise(resolve => setTimeout(resolve, 20));
+        assert.equal(popup.button.hidden, true, 'off by default');
+        // The switch must not depend on the Garmin inbox, which is off here.
+        popup.change({ experimentalFeatures: { peakMap: true } });
+        await waitFor(() => popup.button.hidden === false);
+        popup.change({ experimentalFeatures: { peakMap: false } });
+        await waitFor(() => popup.button.hidden === true);
+    } finally { popup.dom.window.close(); }
+    listeners.clear();
+    failRead = true; settings = { experimentalFeatures: { peakMap: true } };
+    const unread = open();
+    try {
+        await new Promise(resolve => setTimeout(resolve, 20));
+        assert.equal(unread.button.hidden, true, 'an unreadable switch counts as off');
+    } finally { unread.dom.window.close(); }
+});
+
 const photoEntryPopup = (open: () => Promise<unknown>) => {
     const dom = fixtureDom(html, { url: 'https://popup.better-peakbagger.test/popup/popup.html', runScripts: 'outside-only' });
     const messages: PopupMessage[] = [];

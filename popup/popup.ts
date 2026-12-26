@@ -8,6 +8,7 @@ import { providerFromUrl } from '../src/capture/provider-url.ts';
 import { PEAKBAGGER_ORIGIN } from '../src/peakbagger/peakbagger-origin.ts';
 import { waitingCountLabel } from '../src/garmin/garmin-badge.ts';
 import { settings as Settings } from '../src/settings/settings.ts';
+import { experimentalFeatureEnabled } from '../src/settings/experimental-features.ts';
 import { units as Units } from '../src/ui/units.ts';
 import { createStableText } from '../src/ui/stable-text.ts';
 import { rateLimitMessage } from '../src/net/rate-limit.ts';
@@ -712,7 +713,11 @@ interface CardOptions { actions?: CardAction[]; action?: CardAction; loading?: b
                 : !inboxSummary.configured ? 'Connect Garmin to import your activities.' : inboxSummary.manual
                     ? 'Your Garmin activities, ready when you check.' : 'Your Garmin activities, imported automatically.';
     };
-    void Settings.requireCurrent().then(refreshInbox).catch(() => {});
-    const unsubscribeInbox = Settings.subscribe((settings: typeof Settings.DEFAULTS) => { void refreshInbox(settings).catch(() => {}); });
-    addEventListener('pagehide', unsubscribeInbox, { once: true });
+    const applySettings = (settings: typeof Settings.DEFAULTS) => {
+        document.getElementById('open-peak-map')!.hidden = !experimentalFeatureEnabled(settings, 'peakMap');
+        return refreshInbox(settings);
+    };
+    void Settings.requireCurrent().then(applySettings).catch(() => {});
+    const unsubscribe = Settings.subscribe((settings: typeof Settings.DEFAULTS) => { void applySettings(settings).catch(() => {}); });
+    addEventListener('pagehide', unsubscribe, { once: true });
 })();
