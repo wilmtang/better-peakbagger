@@ -70,9 +70,15 @@ function isDependabotBranch({ commits }: Comparison, head: string): boolean {
                 && added.has(parents[0]!.sha) && !added.has(parents[1]!.sha));
 }
 
+// The pull-request run GitHub holds for approval never executes, yet keeps a
+// dispatch-tested pull request "unstable" for good. The commit's combined result
+// leaves that run out, so it still catches any other failing or pending check.
+const everyCheckPassed = (api: Api, head: string) => api('graphql', ['-f', 'query=query($oid: GitObjectID!) {repository(owner:"wilmtang",name:"better-peakbagger"){object(oid:$oid){... on Commit { statusCheckRollup { state } }}}}',
+    '-f', `oid=${head}`, '--jq', '.data.repository.object.statusCheckRollup.state == "SUCCESS"']) === true;
+
 /** The successful Test run that verified this exact update against main, if any. */
 function passedRun(api: Api, pull: Pull, main: string): WorkflowRun | null {
-    if (!isCandidate(pull, main, ['clean', 'blocked'])) return null;
+    if (!isCandidate(pull, main, ['clean', 'blocked', 'unstable'])) return null;
     // Pin file and ancestry reads to immutable objects. Git author fields
     // alone cannot identify who signed a commit.
     const comparison = api(`compare/${main}...${pull.head.sha}?per_page=100`, ['--jq',
@@ -164,13 +170,16 @@ export function mergeTestedUpdates(api: Api = github, pause = sleep): number | n
         const pull = getSettledPull(api, number, pause);
         const run = pull.number === number ? passedRun(api, pull, main.sha) : null;
         if (!run) continue;
+        const dispatched = run.event === 'workflow_dispatch';
         const unreported = pull.mergeable_state === 'blocked';
-        if (unreported && (run.event !== 'workflow_dispatch' || !reportRequiredChecks(api, pull, run))) continue;
+        if (unreported && !(dispatched && reportRequiredChecks(api, pull, run))) continue;
         // GitHub atomically compares the head SHA and enforces the live ruleset.
         // A successful merge advances main, so every other candidate needs a fresh comparison.
         const current = unreported ? getSettledPull(api, number, pause, ['unknown', 'blocked']) : getPull(api, number);
         if (unreported) console.log(`Reported the required checks of #${number}; merge state ${current.mergeable_state}.`);
-        if (!isCandidate(current, main.sha) || current.head.sha !== pull.head.sha
+        const states = dispatched ? ['clean', 'unstable'] : ['clean'];
+        if (current.mergeable_state === 'unstable' && !(dispatched && everyCheckPassed(api, pull.head.sha))) continue;
+        if (!isCandidate(current, main.sha, states) || current.head.sha !== pull.head.sha
             || current.head.ref !== pull.head.ref || current.number !== number) continue;
         let merged: { merged: boolean; sha: string };
         try {
@@ -184,7 +193,7 @@ export function mergeTestedUpdates(api: Api = github, pause = sleep): number | n
                 return number;
             }
             if (after.state !== 'open' || after.head.sha !== pull.head.sha
-                || after.base.sha !== main.sha || after.mergeable_state !== 'clean') continue;
+                || after.base.sha !== main.sha || !states.includes(after.mergeable_state)) continue;
             throw error;
         }
         if (merged.merged !== true || !sha.test(merged.sha)) throw new Error(`GitHub did not confirm the merge of #${number}`);
