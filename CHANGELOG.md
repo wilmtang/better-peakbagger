@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- **Everything in 4.2.0, now in the browser stores.** A release problem kept
+  4.2.0 from being submitted. This version has the same features and fixes.
+
 ## 4.2.0 — 2026-12-26
 
 - **Sorting and filters are back on your own ascent list.** Peakbagger changed
