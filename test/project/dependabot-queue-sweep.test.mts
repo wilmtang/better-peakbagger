@@ -11,9 +11,15 @@ import {
     planSweep,
     sweep,
     type QueuedPullRequest,
+    type TestRun,
 } from '../../scripts/dependabot-queue-sweep.mts';
 
 const now = Date.parse('2026-11-10T00:00:00Z');
+const steps = (pulls: QueuedPullRequest[]) => planSweep(pulls, now).steps.map(step => `${step.action} ${step.pull.number}`);
+const tested = (jobs: Record<string, string> = {}, extra: Partial<TestRun> = {}): TestRun => ({
+    databaseId: 42, attempt: 1, status: 'completed', conclusion: Object.keys(jobs).length ? 'failure' : 'success',
+    jobs: Object.entries(jobs).map(([name, conclusion]) => ({ name, conclusion })), ...extra,
+});
 const pull = (number: number, extra: Partial<QueuedPullRequest> = {}): QueuedPullRequest => ({
     number,
     title: `bump ${number}`,
@@ -21,30 +27,37 @@ const pull = (number: number, extra: Partial<QueuedPullRequest> = {}): QueuedPul
     createdAt: '2026-11-09T12:00:00Z',
     mergeStateStatus: 'BLOCKED',
     mergeable: 'MERGEABLE',
-    headRefName: 'dependabot/npm_and_yarn/pkg', isDraft: false, isCrossRepository: false,
+    headRefName: 'dependabot/npm_and_yarn/pkg', headRefOid: 'a'.repeat(40), isDraft: false, isCrossRepository: false,
     author: { login: 'app/dependabot' },
-    comments: [],
-    statusCheckRollup: [{ name: 'Node tests and lint', status: 'COMPLETED', conclusion: 'SUCCESS' }],
+    test: tested(),
     ...extra,
 });
 
-test('asks for the oldest behind update only', () => {
-    const pulls = [pull(9, { mergeStateStatus: 'BEHIND' }), pull(7, { mergeStateStatus: 'BEHIND' })];
-    assert.equal(planSweep(pulls, now).rebase, 7);
+test('updates the oldest behind update only', () => {
+    assert.deepEqual(steps([pull(9, { mergeStateStatus: 'BEHIND' }), pull(7, { mergeStateStatus: 'BEHIND' })]), ['update 7', 'update 9'],
+        'the second is only a fallback for when GitHub refuses the first');
 });
 
 test('waits while any queued update is still running checks', () => {
-    for (const check of [{ status: 'IN_PROGRESS' }, { status: 'QUEUED' }, { state: 'PENDING' }]) {
-        const pulls = [pull(7, { mergeStateStatus: 'BEHIND' }), pull(8, { statusCheckRollup: [check] })];
-        assert.equal(planSweep(pulls, now).rebase, null);
+    for (const status of ['in_progress', 'queued', 'waiting']) {
+        assert.deepEqual(steps([pull(7, { mergeStateStatus: 'BEHIND' }), pull(8, { test: tested({}, { status, conclusion: '' }) })]), []);
     }
 });
 
-test('does not repeat a recent rebase request, but retries an ignored one', () => {
-    const asked = (createdAt: string) => pull(7, { mergeStateStatus: 'BEHIND',
-        comments: [{ body: '@dependabot rebase', createdAt }] });
-    assert.equal(planSweep([asked('2026-11-09T23:00:00Z')], now).rebase, null);
-    assert.equal(planSweep([asked('2026-11-09T20:00:00Z')], now).rebase, 7);
+test('starts Test on a current update whose dispatch was lost, before touching another', () => {
+    const untested = pull(8, { test: undefined });
+    assert.deepEqual(steps([pull(7, { mergeStateStatus: 'BEHIND' }), untested]), ['test 8']);
+    assert.deepEqual(steps([{ ...untested, mergeable: 'CONFLICTING', mergeStateStatus: 'DIRTY' }]), []);
+});
+
+test('retries only failures caused by jobs that never got a runner', () => {
+    const lost = { 'SNOTEL map GPU (chrome)': 'cancelled', 'Chrome extension smoke': 'failure' };
+    assert.deepEqual(steps([pull(7, { test: tested(lost) }), pull(8, { mergeStateStatus: 'BEHIND' })]), ['retry 7', 'update 8']);
+    assert.deepEqual(steps([pull(7, { test: tested(lost, { attempt: 8 }) }), pull(8, { mergeStateStatus: 'BEHIND' })]), ['update 8'],
+        'an exhausted retry must not hold up the next update');
+    assert.deepEqual(steps([pull(7, { test: tested({ ...lost, 'Browser DOM tier (firefox)': 'failure' }) })]), []);
+    assert.deepEqual(steps([pull(7, { test: tested({ 'Chrome extension smoke': 'failure' }) })]), []);
+    assert.deepEqual(steps([pull(7, { mergeStateStatus: 'BEHIND', test: tested(lost) })]), ['update 7']);
 });
 
 test('leaves hand-managed updates and other authors alone', () => {
@@ -54,28 +67,18 @@ test('leaves hand-managed updates and other authors alone', () => {
         pull(6, { mergeStateStatus: 'BEHIND', isDraft: true }),
         pull(8, { mergeStateStatus: 'BEHIND', author: { login: 'someone' }, createdAt: '2026-10-01T00:00:00Z' }),
     ];
-    assert.deepEqual(planSweep(pulls, now), { rebase: null, problems: [] });
+    assert.deepEqual(planSweep(pulls, now), { steps: [], problems: [] });
 });
 
-test('reports a refused rebase without repeating an ineffective command', () => {
-    const behind = pull(7, { mergeStateStatus: 'BEHIND', comments: [{
-        author: { login: 'dependabot' }, body: 'Sorry, only users with push access can use that command.',
-        createdAt: '2026-11-09T23:15:00Z',
-    }] });
-    assert.deepEqual(planSweep([behind], now), {
-        rebase: null, problems: ['#7 bump 7 (a maintainer must comment @dependabot rebase)'],
-    });
-});
-
-test('does not rebase a current update whose checks really failed, and reports it once stuck', () => {
+test('does not touch a current update whose checks really failed, and reports it once stuck', () => {
     const failed = pull(7, {
         createdAt: '2026-11-01T00:00:00Z',
-        statusCheckRollup: [{ name: 'Scale tests', status: 'COMPLETED', conclusion: 'FAILURE' }],
+        test: tested({ 'Scale tests': 'failure' }),
     });
-    const { rebase, problems } = planSweep([failed], now);
-    assert.equal(rebase, null);
+    const { steps: planned, problems } = planSweep([failed], now);
+    assert.deepEqual(planned, []);
     assert.deepEqual(problems, ['#7 bump 7 (failing: Scale tests)']);
-    assert.deepEqual(planSweep([pull(7, { statusCheckRollup: failed.statusCheckRollup })], now).problems, []);
+    assert.deepEqual(planSweep([pull(7, { test: failed.test })], now).problems, []);
 });
 
 test('reports conflicts and an unmoving merge state after three days', () => {
@@ -84,19 +87,28 @@ test('reports conflicts and an unmoving merge state after three days', () => {
     assert.match(planSweep([pull(7, { createdAt: old, mergeStateStatus: 'BEHIND' })], now).problems[0], /merge state BEHIND/);
 });
 
-const stub = (pulls: QueuedPullRequest[], issues: { number: number; title: string }[]) => {
+type Listed = Pick<TestRun, 'databaseId' | 'attempt' | 'status' | 'conclusion'> & { event: string };
+const listed = (extra: Partial<Listed> = {}): Listed => ({
+    databaseId: 42, attempt: 1, status: 'completed', conclusion: 'success', event: 'pull_request', ...extra });
+const stub = (pulls: QueuedPullRequest[], issues: { number: number; title: string }[], runs = [listed()],
+    jobs: TestRun['jobs'] = [], fail = (_args: string[]) => false) => {
     const calls: string[][] = [];
     return {
         calls,
         run: (args: string[]) => {
             calls.push(args);
+            if (fail(args)) throw new Error('HTTP 403');
             if (args[0] === 'pr' && args[1] === 'list') return JSON.stringify(pulls);
+            if (args[0] === 'run' && args[1] === 'list') return JSON.stringify(runs);
+            if (args[0] === 'run' && args[1] === 'view') return JSON.stringify({ jobs });
+            if (args[0] === 'api') return `${'b'.repeat(40)}\n`;
             if (args[0] === 'issue' && args[1] === 'list') return JSON.stringify(issues);
             return '';
         },
     };
 };
-const writes = (calls: string[][]) => calls.filter(call => call[1] !== 'list').map(call => call.slice(0, 3).join(' '));
+const isWrite = (call: string[]) => !['list', 'view'].includes(call[1]!);
+const writes = (calls: string[][]) => calls.filter(isWrite).map(call => call.slice(0, 3).join(' '));
 
 test('keeps one tracking issue: create, update, then close', () => {
     const stuck = pull(7, { createdAt: '2026-09-01T00:00:00Z' });
@@ -125,23 +137,72 @@ test('finds its own issue by the author filter GitHub accepts, and closes duplic
     assert.deepEqual(writes(calls), ['issue close 66', 'issue close 65']);
 });
 
-test('comments the exact Dependabot command on the chosen pull request', () => {
+const branch = 'dependabot/npm_and_yarn/pkg';
+
+test('merges main into the chosen branch, then starts Test there', () => {
     const { calls, run } = stub([pull(7, { mergeStateStatus: 'BEHIND' })], []);
-    sweep(run, now);
-    assert.deepEqual(calls.find(call => call[1] === 'comment'), ['pr', 'comment', '7', '--body', '@dependabot rebase']);
+    assert.equal(sweep(run, now).done?.action, 'update');
+    assert.deepEqual(calls.filter(isWrite), [
+        ['api', 'repos/{owner}/{repo}/merges', '--method', 'POST', '-f', `base=${branch}`, '-f', 'head=main',
+            '-f', `commit_message=Merge main into ${branch}\n\n[dependabot skip]`, '--jq', '.sha'],
+        ['workflow', 'run', 'test.yml', '--ref', branch],
+    ]);
 });
 
-test('the sweep stays unprivileged and on trusted code', async () => {
+test('a finished dispatched run counts as tested although the pull request does not list it', () => {
+    // GitHub also holds a newer pull_request run of the same head for approval.
+    const runs = [listed({ databaseId: 43, conclusion: 'action_required' }), listed({ event: 'workflow_dispatch' })];
+    const { calls, run } = stub([pull(7)], [], runs);
+    assert.equal(sweep(run, now).done, null);
+    assert.deepEqual(calls.filter(isWrite), []);
+    const held = stub([pull(7)], [], [runs[0]!]);
+    assert.equal(sweep(held.run, now, () => {}).done?.action, 'test');
+});
+
+test('reruns the failed jobs of a dispatched run that lost its runners', () => {
+    const runs = [listed({ databaseId: 43, conclusion: 'action_required' }), listed({ event: 'workflow_dispatch', conclusion: 'failure' })];
+    const { calls, run } = stub([pull(7)], [], runs, [
+        { name: 'Node tests and lint', conclusion: 'success' }, { name: 'SNOTEL map GPU (chrome)', conclusion: 'cancelled' }]);
+    sweep(run, now);
+    assert.deepEqual(calls.filter(isWrite), [['run', 'rerun', '42', '--failed']]);
+});
+
+test('an update GitHub refuses is reported and does not hold up the next', () => {
+    const behind = (number: number, name: string) => pull(number, { mergeStateStatus: 'BEHIND', headRefName: `dependabot/npm_and_yarn/${name}` });
+    const { calls, run } = stub([behind(7, 'refused'), behind(8, 'fine')], [], undefined, undefined,
+        args => args.includes('base=dependabot/npm_and_yarn/refused'));
+    const { done, problems } = sweep(run, now);
+    assert.equal(done?.pull.number, 8);
+    assert.match(problems[0]!, /^#7 .*refused the update step/);
+    assert.ok(calls.some(call => call[0] === 'issue' && call[1] === 'create'));
+});
+
+test('waits for GitHub to recompute mergeability after main moves', () => {
+    const { calls, run } = stub([], []);
+    let reads = 0, pauses = 0;
+    const lazy = (args: string[]) => {
+        const reply = run(args);
+        return args[0] === 'pr' ? JSON.stringify([pull(7, { mergeStateStatus: ++reads < 3 ? 'UNKNOWN' : 'BEHIND' })]) : reply;
+    };
+    assert.equal(sweep(lazy, now, () => { pauses++; }).done?.action, 'update');
+    assert.equal(pauses, 2);
+    assert.equal(calls.filter(call => call[0] === 'pr').length, 3);
+});
+
+test('the sweep runs trusted code and wakes after each automatic merge', async () => {
     const workflow = await readFile(new URL('../../.github/workflows/dependabot-queue-sweep.yml', import.meta.url), 'utf8');
-    assert.doesNotMatch(workflow, /pull_request/);
+    assert.doesNotMatch(workflow, /pull_request|workflow_run/);
     const parsed = yaml.load(workflow) as {
+        on: { repository_dispatch: object };
         permissions: Record<string, string>;
         jobs: { sweep: { permissions: Record<string, string> } };
     };
     assert.deepEqual(parsed.permissions, { contents: 'read' });
     assert.deepEqual(parsed.jobs.sweep.permissions, {
-        contents: 'read', issues: 'write', 'pull-requests': 'write',
+        actions: 'write', contents: 'write', issues: 'write', 'pull-requests': 'read',
     });
+    assert.deepEqual(parsed.on.repository_dispatch, { types: ['dependabot-merged'] });
+    assert.doesNotMatch(workflow, /npm (?:ci|install)|secrets\.(?!GITHUB_TOKEN)/);
     assert.match(workflow, /persist-credentials: false/);
     assert.match(workflow, /run: node scripts\/dependabot-queue-sweep\.mts/);
     assert.match(workflow, /schedule:/);

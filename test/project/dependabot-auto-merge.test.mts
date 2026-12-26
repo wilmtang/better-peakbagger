@@ -116,21 +116,46 @@ const bundledPackagesForEntries = async (
 
 test('the merge workflow runs trusted default-branch code after CI or a queue sweep', () => {
     const config = yaml.load(workflow) as { on: unknown; permissions: object; jobs: { 'auto-merge': {
-        if: string; permissions: object; steps: { uses?: string; with?: Record<string, unknown>; run?: string }[];
+        if: string; permissions: object; steps: { if?: string; uses?: string; with?: Record<string, unknown>; run?: string }[];
     } } };
-    assert.deepEqual(config.on, { workflow_run: { workflows: ['Test', 'Dependabot queue sweep'], types: ['completed'] } });
+    assert.deepEqual(config.on, {
+        workflow_run: { workflows: ['Test', 'Dependabot queue sweep'], types: ['completed'] },
+        workflow_dispatch: { inputs: { tested_run: { description: 'Test run to wait for before scanning', required: false, type: 'string' } } },
+    });
     assert.deepEqual(config.permissions, {});
     const job = config.jobs['auto-merge'];
-    assert.deepEqual(job.permissions, { actions: 'read', contents: 'write', 'pull-requests': 'write' });
+    assert.deepEqual(job.permissions, { actions: 'write', contents: 'write', 'pull-requests': 'write', statuses: 'write' });
+    assert.match(job.if, /event_name == 'workflow_dispatch' && github\.ref == 'refs\/heads\/main'/);
     assert.match(job.if, /workflow_run\.event == 'pull_request'/);
     assert.match(job.if, /workflow_run\.path == '\.github\/workflows\/test\.yml'/);
-    assert.match(job.if, /workflow_run\.conclusion == 'success'/);
+    assert.match(job.if, /dependabot-queue-sweep\.yml'\s+&& github\.event\.workflow_run\.conclusion == 'success'/);
+    assert.equal(job.steps.at(-1)?.if, "always() && (github.event_name == 'workflow_dispatch' || github.event.workflow_run.path == '.github/workflows/test.yml')",
+        'a finished Test run must move the queue; a sweep must not start another sweep');
     assert.deepEqual(job.steps.find(step => step.uses?.startsWith('actions/checkout@'))?.with,
         { ref: '${{ github.sha }}', 'persist-credentials': false });
-    assert.deepEqual(job.steps.filter(step => step.run).map(step => step.run), ['node scripts/dependabot-merge.mts']);
+    assert.deepEqual(job.steps.filter(step => step.run).map(step => step.run), [
+        'node scripts/dependabot-merge.mts', 'gh workflow run dependabot-queue-sweep.yml --ref main',
+    ]);
     assert.doesNotMatch(workflow, /download-artifact|pull_request_target|npm (?:ci|install)|secrets\.(?!GITHUB_TOKEN)/);
     assert.match(testWorkflow, /repository_dispatch:\n    types: \[dependabot-merged\]/);
     assert.match(testWorkflow, /event_name == 'repository_dispatch' && '0{40}'/);
+});
+
+test('Test wakes the merger from an isolated job, only for refreshed update branches', () => {
+    const { jobs, permissions } = yaml.load(testWorkflow) as { permissions: object; jobs: Record<string, {
+        if?: string; needs?: string[]; permissions?: object; steps: { uses?: string; run?: string }[];
+    }> };
+    assert.deepEqual(permissions, { contents: 'read' });
+    assert.deepEqual(Object.keys(jobs).filter(name => jobs[name]!.permissions), ['wake-merger'],
+        'jobs that run proposed code must keep the read-only token');
+    const wake = jobs['wake-merger']!;
+    assert.deepEqual(wake.permissions, { actions: 'write' });
+    assert.deepEqual(wake.needs, ['node', 'scale', 'chrome-required', 'firefox-required']);
+    assert.match(wake.if!, /!cancelled\(\) && github\.event_name == 'workflow_dispatch'\s+&& startsWith\(github\.ref, 'refs\/heads\/dependabot\/npm_and_yarn\/'\)/);
+    assert.deepEqual(wake.steps.map(step => [step.uses, step.run]), [
+        [undefined, 'gh workflow run dependabot-auto-merge.yml --ref main -f tested_run="$GITHUB_RUN_ID"'],
+    ]);
+    assert.match(testWorkflow, /event_name == 'workflow_dispatch' && 'origin\/main'/);
 });
 
 test('npm groups preserve release paths and catch otherwise separate updates', () => {
