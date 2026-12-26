@@ -40,9 +40,10 @@ export type QueuedPullRequest = {
     author: { login: string };
     test?: TestRun;
 };
-// Steps are alternatives in order of preference; a sweep performs the first that succeeds.
 type Step = { action: 'test' | 'retry' | 'update'; pull: QueuedPullRequest };
-type Sweep = { steps: Step[]; problems: string[] };
+// A sweep performs every retry. The steps are alternatives in order of preference:
+// it performs the first that succeeds, and only when it retried nothing.
+type Sweep = { retries: Step[]; steps: Step[]; problems: string[] };
 
 const FAILED = new Set(['failure', 'timed_out', 'cancelled', 'startup_failure']);
 const failedJobs = (pull: QueuedPullRequest) => pull.test?.jobs?.filter(job => FAILED.has(job.conclusion)) ?? [];
@@ -50,7 +51,7 @@ const failedJobs = (pull: QueuedPullRequest) => pull.test?.jobs?.filter(job => F
 const SUMMARY_CHECKS = new Set(['Chrome extension smoke', 'Firefox extension smoke']);
 const onlyLostRunners = (pull: QueuedPullRequest) => {
     const failed = failedJobs(pull);
-    return pull.test!.attempt < MAX_ATTEMPTS && failed.some(job => job.conclusion === 'cancelled')
+    return failed.some(job => job.conclusion === 'cancelled')
         && failed.every(job => job.conclusion === 'cancelled' || SUMMARY_CHECKS.has(job.name));
 };
 
@@ -63,16 +64,21 @@ const queuedPulls = (pulls: QueuedPullRequest[]) => pulls
 export function planSweep(pulls: QueuedPullRequest[], now: number): Sweep {
     const queued = queuedPulls(pulls);
     const current = queued.filter(pull => pull.mergeStateStatus !== 'BEHIND' && pull.mergeable === 'MERGEABLE');
+    // A retry repeats only the lost jobs, so it never waits for another update. A tested
+    // update that waited could be overtaken by a merge and need a full run again.
+    const lost = current.filter(onlyLostRunners);
+    const exhausted = lost.filter(pull => pull.test!.attempt >= MAX_ATTEMPTS);
+    const retries = lost.filter(pull => !exhausted.includes(pull)).map(pull => ({ action: 'retry' as const, pull }));
     // Each merge makes the others stale again, so one full test run at a time is enough.
-    const busy = queued.some(pull => pull.test && pull.test.status !== 'completed');
+    // The run of an update that already fell behind or conflicts cannot lead to a merge.
+    const busy = queued.some(pull => pull.mergeStateStatus !== 'BEHIND' && pull.mergeable !== 'CONFLICTING'
+        && pull.test && pull.test.status !== 'completed');
     const untested = current.find(pull => !pull.test);
-    const steps: Step[] = busy ? [] : untested ? [{ action: 'test', pull: untested }] : [
-        ...current.filter(onlyLostRunners).map(pull => ({ action: 'retry' as const, pull })),
-        ...queued.filter(pull => pull.mergeStateStatus === 'BEHIND').map(pull => ({ action: 'update' as const, pull })),
-    ];
+    const steps: Step[] = busy ? [] : untested ? [{ action: 'test', pull: untested }]
+        : queued.filter(pull => pull.mergeStateStatus === 'BEHIND').map(pull => ({ action: 'update' as const, pull }));
 
     const problems = queued
-        .filter(pull => now - Date.parse(pull.createdAt) >= STUCK_AFTER)
+        .filter(pull => exhausted.includes(pull) || now - Date.parse(pull.createdAt) >= STUCK_AFTER)
         .map(pull => {
             const failed = failedJobs(pull).map(job => job.name);
             const reason = failed.length ? `failing: ${failed.slice(0, 8).join(', ')}${failed.length > 8 ? `, and ${failed.length - 8} more` : ''}`
@@ -80,7 +86,7 @@ export function planSweep(pulls: QueuedPullRequest[], now: number): Sweep {
                     : `merge state ${pull.mergeStateStatus}`;
             return `#${pull.number} ${pull.title} (${reason})`;
         });
-    return { steps, problems };
+    return { retries, steps, problems };
 }
 
 export function issueBody(problems: string[]): string {
@@ -118,7 +124,7 @@ function perform(run: Gh, { action, pull }: Step, pause: typeof sleep) {
     for (let reads = 0; reads < 10 && !latestTest(run, pull.headRefName, head); reads++) pause(3_000);
 }
 
-export function sweep(run: Gh = gh, now = Date.now(), pause = sleep): { done: Step | null; problems: string[] } {
+export function sweep(run: Gh = gh, now = Date.now(), pause = sleep): { done: Step[]; problems: string[] } {
     const list = () => JSON.parse(run(['pr', 'list', '--author', 'app/dependabot', '--state', 'open', '--base', 'main', '--limit', '50', '--json',
         'number,title,url,createdAt,mergeStateStatus,mergeable,isCrossRepository,isDraft,headRefName,headRefOid,author'])) as QueuedPullRequest[];
     let pulls = list();
@@ -129,17 +135,21 @@ export function sweep(run: Gh = gh, now = Date.now(), pause = sleep): { done: St
     }
     for (const pull of queuedPulls(pulls)) pull.test = latestTest(run, pull.headRefName, pull.headRefOid);
     const plan = planSweep(pulls, now);
-    let done: Step | null = null;
+    const done: Step[] = [];
     // One update GitHub refuses must not hold up the others or the report.
-    for (const step of plan.steps) {
+    const attempt = (step: Step) => {
         try {
             perform(run, step, pause);
-            done = step;
-            break;
+            done.push(step);
         } catch (error) {
             console.error(error);
             plan.problems.push(`#${step.pull.number} ${step.pull.title} (GitHub refused the ${step.action} step; see the sweep log)`);
         }
+    };
+    plan.retries.forEach(attempt);
+    for (const step of plan.steps) {
+        if (done.length) break;
+        attempt(step);
     }
 
     // The search filter takes the bot's account name, though `author.login` reads app/github-actions.
@@ -165,6 +175,6 @@ const isCli = process.argv[1]
 
 if (isCli) {
     const { done, problems } = sweep();
-    console.log(done ? `Queue step: ${done.action} #${done.pull.number}.` : 'No queue step needed.');
+    console.log(done.length ? `Queue steps: ${done.map(step => `${step.action} #${step.pull.number}`).join(', ')}.` : 'No queue step needed.');
     console.log(problems.length ? `Reported problems:\n${problems.join('\n')}` : 'No problems to report.');
 }

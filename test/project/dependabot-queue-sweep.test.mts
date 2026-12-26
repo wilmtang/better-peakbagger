@@ -15,7 +15,10 @@ import {
 } from '../../scripts/dependabot-queue-sweep.mts';
 
 const now = Date.parse('2026-11-10T00:00:00Z');
-const steps = (pulls: QueuedPullRequest[]) => planSweep(pulls, now).steps.map(step => `${step.action} ${step.pull.number}`);
+const steps = (pulls: QueuedPullRequest[]) => {
+    const plan = planSweep(pulls, now);
+    return [...plan.retries, ...plan.steps].map(step => `${step.action} ${step.pull.number}`);
+};
 const tested = (jobs: Record<string, string> = {}, extra: Partial<TestRun> = {}): TestRun => ({
     databaseId: 42, attempt: 1, status: 'completed', conclusion: Object.keys(jobs).length ? 'failure' : 'success',
     jobs: Object.entries(jobs).map(([name, conclusion]) => ({ name, conclusion })), ...extra,
@@ -40,8 +43,21 @@ test('updates the oldest behind update only', () => {
 
 test('waits while any queued update is still running checks', () => {
     for (const status of ['in_progress', 'queued', 'waiting']) {
-        assert.deepEqual(steps([pull(7, { mergeStateStatus: 'BEHIND' }), pull(8, { test: tested({}, { status, conclusion: '' }) })]), []);
+        const running = tested({}, { status, conclusion: '' });
+        assert.deepEqual(steps([pull(7, { mergeStateStatus: 'BEHIND' }), pull(8, { test: running })]), []);
+        assert.deepEqual(steps([pull(7, { mergeStateStatus: 'BEHIND', test: running })]), ['update 7'],
+            'the run of an update that fell behind cannot lead to a merge');
+        assert.deepEqual(steps([pull(7, { mergeStateStatus: 'BEHIND' }),
+            pull(8, { mergeable: 'CONFLICTING', mergeStateStatus: 'DIRTY', test: running })]), ['update 7'], 'nor can that of a conflicting one');
     }
+});
+
+test('retries every update that lost its runners, even while another is running checks', () => {
+    // #109 waited here for #107, whose merge then superseded it.
+    const lost = tested({ 'SNOTEL map GPU (firefox)': 'cancelled', 'Chrome extension smoke': 'failure' });
+    const running = pull(107, { test: tested({}, { status: 'in_progress', conclusion: '' }) });
+    assert.deepEqual(steps([running, pull(109, { test: lost }), pull(108, { mergeStateStatus: 'BEHIND' })]), ['retry 109']);
+    assert.deepEqual(steps([pull(107, { test: lost }), pull(109, { test: lost })]), ['retry 107', 'retry 109']);
 });
 
 test('starts Test on a current update whose dispatch was lost, before touching another', () => {
@@ -55,6 +71,8 @@ test('retries only failures caused by jobs that never got a runner', () => {
     assert.deepEqual(steps([pull(7, { test: tested(lost) }), pull(8, { mergeStateStatus: 'BEHIND' })]), ['retry 7', 'update 8']);
     assert.deepEqual(steps([pull(7, { test: tested(lost, { attempt: 8 }) }), pull(8, { mergeStateStatus: 'BEHIND' })]), ['update 8'],
         'an exhausted retry must not hold up the next update');
+    assert.deepEqual(planSweep([pull(7, { test: tested(lost, { attempt: 8 }) })], now).problems,
+        ['#7 bump 7 (failing: SNOTEL map GPU (chrome), Chrome extension smoke)'], 'nothing else would move it, so it is reported at once');
     assert.deepEqual(steps([pull(7, { test: tested({ ...lost, 'Browser DOM tier (firefox)': 'failure' }) })]), []);
     assert.deepEqual(steps([pull(7, { test: tested({ 'Chrome extension smoke': 'failure' }) })]), []);
     assert.deepEqual(steps([pull(7, { mergeStateStatus: 'BEHIND', test: tested(lost) })]), ['update 7']);
@@ -67,7 +85,7 @@ test('leaves hand-managed updates and other authors alone', () => {
         pull(6, { mergeStateStatus: 'BEHIND', isDraft: true }),
         pull(8, { mergeStateStatus: 'BEHIND', author: { login: 'someone' }, createdAt: '2026-10-01T00:00:00Z' }),
     ];
-    assert.deepEqual(planSweep(pulls, now), { steps: [], problems: [] });
+    assert.deepEqual(planSweep(pulls, now), { retries: [], steps: [], problems: [] });
 });
 
 test('does not touch a current update whose checks really failed, and reports it once stuck', () => {
@@ -141,7 +159,7 @@ const branch = 'dependabot/npm_and_yarn/pkg';
 
 test('merges main into the chosen branch, then starts Test there', () => {
     const { calls, run } = stub([pull(7, { mergeStateStatus: 'BEHIND' })], []);
-    assert.equal(sweep(run, now).done?.action, 'update');
+    assert.equal(sweep(run, now).done[0]?.action, 'update');
     assert.deepEqual(calls.filter(isWrite), [
         ['api', 'repos/{owner}/{repo}/merges', '--method', 'POST', '-f', `base=${branch}`, '-f', 'head=main',
             '-f', `commit_message=Merge main into ${branch}\n\n[dependabot skip]`, '--jq', '.sha'],
@@ -153,10 +171,10 @@ test('a finished dispatched run counts as tested although the pull request does 
     // GitHub also holds a newer pull_request run of the same head for approval.
     const runs = [listed({ databaseId: 43, conclusion: 'action_required' }), listed({ event: 'workflow_dispatch' })];
     const { calls, run } = stub([pull(7)], [], runs);
-    assert.equal(sweep(run, now).done, null);
+    assert.deepEqual(sweep(run, now).done, []);
     assert.deepEqual(calls.filter(isWrite), []);
     const held = stub([pull(7)], [], [runs[0]!]);
-    assert.equal(sweep(held.run, now, () => {}).done?.action, 'test');
+    assert.equal(sweep(held.run, now, () => {}).done[0]?.action, 'test');
 });
 
 test('reruns the failed jobs of a dispatched run that lost its runners', () => {
@@ -167,12 +185,26 @@ test('reruns the failed jobs of a dispatched run that lost its runners', () => {
     assert.deepEqual(calls.filter(isWrite), [['run', 'rerun', '42', '--failed']]);
 });
 
+test('performs every retry and then no other step, unless GitHub refuses them all', () => {
+    const jobs = [{ name: 'SNOTEL map GPU (chrome)', conclusion: 'cancelled' }];
+    const runs = [listed({ conclusion: 'failure' })];
+    const pulls = [pull(7), pull(8), pull(9, { mergeStateStatus: 'BEHIND' })];
+    const reruns = ['run rerun 42', 'run rerun 42'];
+    const accepted = stub(pulls, [], runs, jobs);
+    assert.deepEqual(sweep(accepted.run, now).done.map(step => step.pull.number), [7, 8]);
+    assert.deepEqual(writes(accepted.calls), reruns);
+    const refused = stub(pulls, [], runs, jobs, args => args[1] === 'rerun');
+    const { done, problems } = sweep(refused.run, now);
+    assert.deepEqual(done.map(step => `${step.action} ${step.pull.number}`), ['update 9']);
+    assert.equal(problems.length, 2);
+});
+
 test('an update GitHub refuses is reported and does not hold up the next', () => {
     const behind = (number: number, name: string) => pull(number, { mergeStateStatus: 'BEHIND', headRefName: `dependabot/npm_and_yarn/${name}` });
     const { calls, run } = stub([behind(7, 'refused'), behind(8, 'fine')], [], undefined, undefined,
         args => args.includes('base=dependabot/npm_and_yarn/refused'));
     const { done, problems } = sweep(run, now);
-    assert.equal(done?.pull.number, 8);
+    assert.deepEqual(done.map(step => step.pull.number), [8]);
     assert.match(problems[0]!, /^#7 .*refused the update step/);
     assert.ok(calls.some(call => call[0] === 'issue' && call[1] === 'create'));
 });
@@ -184,7 +216,7 @@ test('waits for GitHub to recompute mergeability after main moves', () => {
         const reply = run(args);
         return args[0] === 'pr' ? JSON.stringify([pull(7, { mergeStateStatus: ++reads < 3 ? 'UNKNOWN' : 'BEHIND' })]) : reply;
     };
-    assert.equal(sweep(lazy, now, () => { pauses++; }).done?.action, 'update');
+    assert.equal(sweep(lazy, now, () => { pauses++; }).done[0]?.action, 'update');
     assert.equal(pauses, 2);
     assert.equal(calls.filter(call => call[0] === 'pr').length, 3);
 });
