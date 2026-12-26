@@ -10,6 +10,9 @@ import { readBoundedResponseText } from '../src/net/bounded-text.ts';
 
 const API_ROOT = 'https://chromewebstore.googleapis.com';
 const DEFAULT_REQUEST_TIMEOUT_MS = 30_000;
+// The package is about 50 MB. A status-sized deadline can expire mid-upload and
+// leave an unknown outcome, which must not be replayed.
+const DEFAULT_UPLOAD_TIMEOUT_MS = 5 * 60_000;
 const DEFAULT_POLL_TIMEOUT_MS = 5 * 60_000;
 const DEFAULT_RESPONSE_BYTES = 64 * 1024;
 const IN_PROGRESS_STATES = new Set(['IN_PROGRESS', 'UPLOAD_IN_PROGRESS']);
@@ -39,7 +42,7 @@ export type ChromePublishResult = { uploadState?: string; uploadedVersion: strin
 export type ChromeOptions = {
     token?: string; publisherId?: string; extensionId?: string; packageBytes: Uint8Array; expectedVersion: string;
     fetchImpl?: typeof fetch; sleep?: (milliseconds: number) => Promise<void>; pollIntervalMs?: number;
-    maxPolls?: number; requestTimeoutMs?: number; pollTimeoutMs?: number; maxResponseBytes?: number;
+    maxPolls?: number; requestTimeoutMs?: number; uploadTimeoutMs?: number; pollTimeoutMs?: number; maxResponseBytes?: number;
     now?: () => number; setTimeoutImpl?: (callback: () => void, milliseconds: number) => ReturnType<typeof setTimeout>;
     clearTimeoutImpl?: (timer: ReturnType<typeof setTimeout> | undefined) => void;
 };
@@ -309,6 +312,7 @@ async function executeChrome({
     pollIntervalMs = 5_000,
     maxPolls = 60,
     requestTimeoutMs = DEFAULT_REQUEST_TIMEOUT_MS,
+    uploadTimeoutMs = DEFAULT_UPLOAD_TIMEOUT_MS,
     pollTimeoutMs = DEFAULT_POLL_TIMEOUT_MS,
     maxResponseBytes = DEFAULT_RESPONSE_BYTES,
     now = Date.now,
@@ -328,6 +332,7 @@ async function executeChrome({
     }
     for (const [name, value] of [
         ['requestTimeoutMs', requestTimeoutMs],
+        ['uploadTimeoutMs', uploadTimeoutMs],
         ['pollTimeoutMs', pollTimeoutMs],
         ['maxResponseBytes', maxResponseBytes],
         ['maxPolls', maxPolls],
@@ -390,6 +395,9 @@ async function executeChrome({
     };
     const fetchStatus = async (phase: string, timeout = requestTimeoutMs) => {
         const status = await request(`${itemUrl}:fetchStatus`, { phase, requestTimeoutMs: timeout });
+        // Google documents NOT_FOUND as "no upload attempt was found", the same
+        // meaning as an absent field.
+        if (status.lastAsyncUploadState === 'NOT_FOUND') delete status.lastAsyncUploadState;
         if (mode !== 'combined') {
             for (const key of ['publishedItemRevisionStatus', 'submittedItemRevisionStatus'] as const) {
                 const revision = status[key];
@@ -469,6 +477,7 @@ async function executeChrome({
                 body: ownedPackage,
                 phase: 'upload',
                 mutates: true,
+                requestTimeoutMs: uploadTimeoutMs,
             });
         } catch (error) {
             if (!(error instanceof ChromeWebStoreRequestError) || !error.outcomeUnknown) throw error;

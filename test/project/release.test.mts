@@ -1039,7 +1039,7 @@ function submittedStatus(version = '1.4.0', state = 'PENDING_REVIEW') {
 type ChromeTestOverrides = {
     token?: string; publisherId?: string; extensionId?: string; packageBytes?: Uint8Array; expectedVersion?: string;
     fetchImpl?: typeof fetch; sleep?: (milliseconds: number) => Promise<void>; pollIntervalMs?: number;
-    maxPolls?: number; requestTimeoutMs?: number; maxResponseBytes?: number;
+    maxPolls?: number; requestTimeoutMs?: number; uploadTimeoutMs?: number; maxResponseBytes?: number;
     setTimeoutImpl?: typeof setTimeout; clearTimeoutImpl?: typeof clearTimeout;
 };
 function chromeArguments(overrides: ChromeTestOverrides = {}) {
@@ -1204,6 +1204,7 @@ test('Chrome publisher bounds headers, bodies, and malformed responses', async (
                 signal!.addEventListener('abort', () => reject(signal!.reason), { once: true });
             }),
             requestTimeoutMs: 5,
+            uploadTimeoutMs: 5,
         })),
         error => error instanceof ChromeWebStoreRequestError
             && error.code === 'deadline-exceeded'
@@ -1215,6 +1216,7 @@ test('Chrome publisher bounds headers, bodies, and malformed responses', async (
         publishChrome(chromeArguments({
             fetchImpl: async () => new Response(new ReadableStream({ start() {} })),
             requestTimeoutMs: 5,
+            uploadTimeoutMs: 5,
         })),
         error => error instanceof ChromeWebStoreRequestError
             && error.code === 'deadline-exceeded'
@@ -1279,6 +1281,7 @@ test('Chrome publisher reconciles an upload timeout without replaying the mutati
             return jsonResponse(submittedStatus());
         },
         requestTimeoutMs: 5,
+        uploadTimeoutMs: 5,
     }));
 
     assert.equal(result.uploadedVersion, '1.4.0');
@@ -1304,6 +1307,7 @@ test('Chrome publisher reconciles a publish timeout without replaying the mutati
             return jsonResponse(submittedStatus());
         },
         requestTimeoutMs: 5,
+        uploadTimeoutMs: 5,
     }));
 
     assert.equal(result.uploadedVersion, '1.4.0');
@@ -1326,6 +1330,7 @@ test('Chrome publisher stops after an unreconciled mutation timeout', async () =
                 return jsonResponse({ lastAsyncUploadState: 'UPLOAD_SUCCEEDED' });
             },
             requestTimeoutMs: 5,
+            uploadTimeoutMs: 5,
         })),
         /outcome is unknown.*not replayed/,
     );

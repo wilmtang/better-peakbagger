@@ -124,6 +124,30 @@ test('publish-only accepts missing async state for sync uploads and proves the e
     }
 });
 
+test('a NOT_FOUND async state means no recent upload, so neither upload nor publish stops on it', async () => {
+    const upload = mockClient([{ lastAsyncUploadState: 'NOT_FOUND' }, { uploadState: 'SUCCEEDED' }]);
+    const receipt = await uploadChrome({ ...options(), ...upload });
+    assert.equal(receipt.outcome, 'uploaded');
+    const publish = mockClient([{ lastAsyncUploadState: 'NOT_FOUND' }, { state: 'PENDING_REVIEW' }, submitted()]);
+    assert.equal((await publishChromeFromReceipt({ ...options(), ...publish, receipt, metadataReviewed: true })).publishState, 'PENDING_REVIEW');
+    // An upload that was accepted for processing and then vanished is still a failure.
+    const vanished = mockClient([{}, { uploadState: 'IN_PROGRESS' }, { lastAsyncUploadState: 'NOT_FOUND' }]);
+    await assert.rejects(uploadChrome({ ...options(), ...vanished }), /did not succeed/);
+    for (const state of ['UPLOAD_STATE_UNSPECIFIED', 'UNKNOWN']) {
+        const unknown = mockClient([{ lastAsyncUploadState: state }]);
+        await assert.rejects(uploadChrome({ ...options(), ...unknown }), /unknown upload state/);
+        assert.equal(unknown.calls.length, 1);
+    }
+});
+
+test('only the package upload gets a deadline sized for a 50 MB transfer', async () => {
+    const deadlines: number[] = [];
+    const setTimeoutImpl = (callback: () => void, milliseconds: number) => { deadlines.push(milliseconds); return setTimeout(callback, milliseconds); };
+    const receipt = await uploadChrome({ ...options(), ...mockClient([{}, { uploadState: 'SUCCEEDED' }]), setTimeoutImpl });
+    await publishChromeFromReceipt({ ...options(), ...mockClient([{}, { state: 'PENDING_REVIEW' }, submitted()]), setTimeoutImpl, receipt, metadataReviewed: true });
+    assert.deepEqual(deadlines, [30_000, 300_000, 30_000, 30_000, 30_000]);
+});
+
 test('publish-only blocks contradictory upload or submission states before mutating', async () => {
     const receipt = await uploadedReceipt();
     for (const status of [{ lastAsyncUploadState: 'IN_PROGRESS' }, { lastAsyncUploadState: 'FAILED' },
@@ -169,7 +193,7 @@ test('publish warnings and missing, rejected or mismatched remote version proof 
 test('ambiguous upload never mints a successful-upload receipt or replays upload', async () => {
     for (const reconciled of [false, true]) {
         let calls = 0;
-        const promise = uploadChrome({ ...options(), requestTimeoutMs: 5, fetchImpl: async (_url, init) => {
+        const promise = uploadChrome({ ...options(), uploadTimeoutMs: 5, fetchImpl: async (_url, init) => {
             calls++;
             if (calls === 1) return json({});
             if (calls === 2) return new Promise<Response>((_resolve, reject) => {

@@ -236,7 +236,8 @@ The workflow requests a short-lived token scoped only to
 `https://www.googleapis.com/auth/chromewebstore`, uploads the verified ZIP,
 waits for package processing, and submits it with automatic publication after
 approval. Store warnings fail the job instead of being accepted silently. Each
-API request has its own deadline and bounded response. After submission, the
+API request has its own deadline and bounded response: five minutes for the
+package upload, 30 seconds for the rest. After submission, the
 publisher requires `fetchStatus` to show the manifest version in the submitted
 revision with an accepted submitted state; it never reports the local package
 version as a substitute for that remote evidence. If an upload or publish
