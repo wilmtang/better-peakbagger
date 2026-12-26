@@ -193,7 +193,9 @@ export const createSettingsStore = ({
         const nextRecord = next as Record<string, unknown>;
         // Until this account's synced settings have been seen, an empty choice is
         // not recorded: an old opt-out in them can still arrive.
-        const undecided = mode !== 'full' && !Object.keys(snapshot.raw).length && !Object.keys(next.experimentalFeatures).length;
+        // A recorded choice stays settled, even when this write could not read sync.
+        const settled = Object.hasOwn(installedDeviceSettings(snapshot.installed) ?? {}, 'experimentalFeatures');
+        const undecided = mode !== 'full' && !settled && !Object.keys(snapshot.raw).length && !Object.keys(next.experimentalFeatures).length;
         const device = { schemaVersion: 1, settings: Object.fromEntries(Schema.DEVICE_KEYS
             .filter(key => key !== 'experimentalFeatures' || !undecided).map(key => [key, nextRecord[key]])) };
         // Installation must not publish a new default-filled sync item before

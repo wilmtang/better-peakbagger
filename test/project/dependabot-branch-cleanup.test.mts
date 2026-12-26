@@ -126,7 +126,6 @@ test('missed Dependabot branch deletions have a scheduled retry with isolated wr
     assert.ok(workflow.jobs['cleanup-branches'], 'a successful merge must not leave missed branch deletion without a retry');
     assert.ok(workflow.on.schedule);
     assert.ok('workflow_dispatch' in workflow.on);
-    assert.equal(workflow.jobs.sweep.permissions.contents, 'read');
     const cleanup = workflow.jobs['cleanup-branches'];
     assert.deepEqual(cleanup.permissions, { contents: 'write', 'pull-requests': 'read' });
     assert.ok(cleanup.steps.some(step => step.run === 'node scripts/dependabot-branch-cleanup.mts'));

@@ -1,11 +1,19 @@
 name: Dependabot auto-merge
 
-# Successful PR tests wake the merger. The existing queue sweep also wakes it
+# Finished PR tests wake the merger. The existing queue sweep also wakes it
 # on main pushes, its six-hour schedule and manual dispatch to recover missed runs.
 on:
   workflow_run:
     workflows: [Test, Dependabot queue sweep]
     types: [completed]
+  # Runs started with GITHUB_TOKEN emit no workflow_run event, so Test wakes the
+  # merger itself after testing a branch the sweep brought up to date.
+  workflow_dispatch:
+    inputs:
+      tested_run:
+        description: Test run to wait for before scanning
+        required: false
+        type: string
 
 permissions: {}
 
@@ -14,24 +22,28 @@ jobs:
     name: Merge tested npm updates
     if: >-
       github.repository == 'wilmtang/better-peakbagger'
-      && github.event.workflow_run.head_repository.full_name == github.repository
-      && github.event.workflow_run.conclusion == 'success'
-      && ((github.event.workflow_run.path == '.github/workflows/test.yml'
-           && github.event.workflow_run.event == 'pull_request'
-           && startsWith(github.event.workflow_run.head_branch, 'dependabot/npm_and_yarn/'))
-          || (github.event.workflow_run.path == '.github/workflows/dependabot-queue-sweep.yml'
-              && github.event.workflow_run.head_branch == 'main'
-              && contains(fromJSON('["push","schedule","workflow_dispatch"]'), github.event.workflow_run.event)))
+      && ((github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main')
+          || (github.event.workflow_run.head_repository.full_name == github.repository
+              && ((github.event.workflow_run.path == '.github/workflows/test.yml'
+                   && github.event.workflow_run.event == 'pull_request'
+                   && startsWith(github.event.workflow_run.head_branch, 'dependabot/npm_and_yarn/'))
+                  || (github.event.workflow_run.path == '.github/workflows/dependabot-queue-sweep.yml'
+                      && github.event.workflow_run.conclusion == 'success'
+                      && github.event.workflow_run.head_branch == 'main'
+                      && contains(fromJSON('["push","schedule","workflow_dispatch"]'), github.event.workflow_run.event)))))
     # Each wake scans every candidate, including those from coalesced events.
     concurrency:
       group: dependabot-verified-merge
       cancel-in-progress: false
+      # Every wake counts: a replaced one would not move the queue along.
+      queue: max
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions:
-      actions: read
+      actions: write
       contents: write
       pull-requests: write
+      statuses: write
     steps:
       - name: Check out the trusted default-branch revision
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -46,4 +58,13 @@ jobs:
       - name: Merge eligible heads and start main verification
         run: node scripts/dependabot-merge.mts
         env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TESTED_RUN: ${{ inputs.tested_run }}
+      # The tested update may have failed or fallen behind again. A wake from the
+      # sweep must not start another one, or the two would alternate forever.
+      - name: Move the queue along
+        if: always() && (github.event_name == 'workflow_dispatch' || github.event.workflow_run.path == '.github/workflows/test.yml')
+        run: gh workflow run dependabot-queue-sweep.yml --ref main
+        env:
+          GH_REPO: ${{ github.repository }}
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}

@@ -148,6 +148,18 @@ test('forgetting the map layer does not lose an opt-out which has not migrated y
     assert.deepEqual((await store.requireCurrent()).experimentalFeatures, { summitCloud: false });
 });
 
+test('forgetting the map layer without browser sync does not reopen a settled choice', async () => {
+    const area = makeArea({ bpbSettings: { theme: 'dark' } });
+    const store = createSettingsStore({ area, localArea: makeArea(device({ experimentalFeatures: {}, rememberedAscentMaptoolkit: true })) });
+    const read = area.get;
+    area.get = async () => { throw new Error('unavailable'); };
+    await store.forgetSyncedMapChoice();
+    area.get = read;
+    // Weather turned off later on another device is not an opt-out from before the list.
+    area.data.bpbSettings = { theme: 'dark', showWeather: false };
+    assert.deepEqual((await store.requireCurrent()).experimentalFeatures, {});
+});
+
 test('only an explicit settings file carries the switches', () => {
     const settings = Schema.clean({ experimentalFeatures: { summitCloud: false }, developmentInstall: true });
     const github = Transfer.buildPayload(settings);

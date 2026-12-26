@@ -44,7 +44,7 @@ import {
     resolveReleaseDate,
     validateReleasePreflight,
 } from '../../scripts/release-bump.mts';
-import { validatePackageNoticeMetadata } from '../../scripts/third-party-notices.mts';
+import { reviewedPackageLicense, validatePackageNoticeMetadata } from '../../scripts/third-party-notices.mts';
 import {
     isRetryableFirefoxStartup,
     ownedFirefoxPids,
@@ -972,6 +972,15 @@ test('notice generation fails closed for missing package metadata or notice text
         }),
         /empty license or notice file/,
     );
+});
+
+test('a reviewed license follows the exact license text, not the package version', async () => {
+    const text = (await readFile(path.join(root, 'node_modules/suncalc/LICENSE'), 'utf8')).trim();
+    assert.equal(reviewedPackageLicense('suncalc', [{ name: 'LICENSE', text }]), 'BSD-2-Clause');
+    assert.equal(reviewedPackageLicense('suncalc', [{ name: 'LICENSE', text: `${text} Changed.` }]), null);
+    assert.equal(reviewedPackageLicense('suncalc', [{ name: 'LICENSE', text }, { name: 'NOTICE', text: 'More.' }]), null);
+    assert.equal(reviewedPackageLicense('suncalc', []), null);
+    assert.equal(reviewedPackageLicense('other', [{ name: 'LICENSE', text }]), null);
 });
 
 test('release archive requires every MapLibre main and module-worker artifact', async () => {

@@ -2,7 +2,9 @@ name: Test
 
 # A pull request branch on this repository would otherwise match both triggers
 # and run every job twice. Pushes to main still run the suite after a merge.
+# The Dependabot queue sweep dispatches Test on update branches it refreshed.
 on:
+  workflow_dispatch:
   repository_dispatch:
     types: [dependabot-merged]
   push:
@@ -47,7 +49,7 @@ jobs:
         id: impact
         env:
           # A dispatch verifies the default-branch SHA with full terrain coverage.
-          BASE_REVISION: ${{ github.event_name == 'repository_dispatch' && '0000000000000000000000000000000000000000' || github.event.pull_request.base.sha || github.event.before }}
+          BASE_REVISION: ${{ github.event_name == 'repository_dispatch' && '0000000000000000000000000000000000000000' || github.event_name == 'workflow_dispatch' && 'origin/main' || github.event.pull_request.base.sha || github.event.before }}
         run: node scripts/copied-runtime-impact.mts "$BASE_REVISION"
 
   node:
@@ -623,3 +625,26 @@ jobs:
           else
             test "$GPU_RESULT" = skipped
           fi
+
+  wake-merger:
+    # A run started with GITHUB_TOKEN emits no workflow_run event when it ends.
+    # This job holds the only write token here and runs no repository code.
+    name: Wake the Dependabot merger
+    needs:
+      - node
+      - scale
+      - chrome-required
+      - firefox-required
+    if: >-
+      !cancelled() && github.event_name == 'workflow_dispatch'
+      && startsWith(github.ref, 'refs/heads/dependabot/npm_and_yarn/')
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      actions: write
+    steps:
+      - name: Dispatch the merger from main
+        run: gh workflow run dependabot-auto-merge.yml --ref main -f tested_run="$GITHUB_RUN_ID"
+        env:
+          GH_REPO: ${{ github.repository }}
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}

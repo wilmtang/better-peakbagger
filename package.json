@@ -47,18 +47,18 @@
     "@codemirror/view": "^6.44.3",
     "@lezer/highlight": "^1.2.5",
     "@mapbox/vector-tile": "3.0.0",
-    "@maplibre/vt-pbf": "4.3.2",
-    "@tiptap/core": "3.35.2",
-    "@tiptap/extension-highlight": "3.35.2",
-    "@tiptap/extension-image": "3.35.2",
-    "@tiptap/extension-link": "3.35.2",
-    "@tiptap/extension-subscript": "3.35.2",
-    "@tiptap/extension-superscript": "3.35.2",
-    "@tiptap/extension-table": "3.35.2",
-    "@tiptap/extension-text-style": "3.35.2",
-    "@tiptap/extensions": "3.35.2",
-    "@tiptap/pm": "3.35.2",
-    "@tiptap/starter-kit": "3.35.2",
+    "@maplibre/vt-pbf": "4.3.5",
+    "@tiptap/core": "3.35.3",
+    "@tiptap/extension-highlight": "3.35.3",
+    "@tiptap/extension-image": "3.35.3",
+    "@tiptap/extension-link": "3.35.3",
+    "@tiptap/extension-subscript": "3.35.3",
+    "@tiptap/extension-superscript": "3.35.3",
+    "@tiptap/extension-table": "3.35.3",
+    "@tiptap/extension-text-style": "3.35.3",
+    "@tiptap/extensions": "3.35.3",
+    "@tiptap/pm": "3.35.3",
+    "@tiptap/starter-kit": "3.35.3",
     "@types/chrome": "0.3.7",
     "@types/node": "24.19.2",
     "@types/selenium-webdriver": "^4.35.7",
@@ -72,7 +72,7 @@
     "jszip": "^3.10.2",
     "maplibre-gl": "^6.22.0",
     "marked": "^18.4.2",
-    "pbf": "5.1.2",
+    "pbf": "5.2.1",
     "playwright": "^1.65.2",
     "rolldown": "1.2.19",
     "selenium-webdriver": "^4.54.0",
@@ -99,7 +99,7 @@
     "artifactsDir": "web-ext-artifacts"
   },
   "dependencies": {
-    "suncalc": "2.0.1"
+    "suncalc": "2.1.4"
   },
   "engines": {
     "node": ">=24"
