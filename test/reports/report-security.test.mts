@@ -31,11 +31,17 @@ test('packaged rules and Firefox transport retain one challenge marker and polic
         assert.deepEqual(rule.condition.excludedResponseHeaders, [{header:Cloudflare.CHALLENGE_HEADER,values:[Cloudflare.CHALLENGE_VALUE]}]);
         assert.equal(rule.action.responseHeaders![0].value, REPORT_CSP);
     }
-    type Manifest = { permissions:string[]; declarative_net_request:{rule_resources:{id:string;enabled:boolean}[]} };
+    type Manifest = { permissions:string[]; declarative_net_request?:{rule_resources:{id:string;enabled:boolean}[]} };
     const source=JSON.parse(await readFile('manifest.json','utf8')) as Manifest;const firefox=createFirefoxManifest(source) as Manifest;
-    assert(source.declarative_net_request.rule_resources.some(rule=>rule.id==='report-protection'&&rule.enabled));
-    assert(!firefox.declarative_net_request.rule_resources.some(rule=>rule.id==='report-protection'));
-    assert(firefox.declarative_net_request.rule_resources.some(rule=>rule.id==='report-media'&&rule.enabled));
+    // Host-scoped DNR ignores rules for sites the extension cannot access, so
+    // every packaged rule must stay on the required Peakbagger hosts. The
+    // unscoped permission would restore Chrome's "Block content on any page".
+    assert.deepEqual(source.declarative_net_request?.rule_resources.map(rule=>[rule.id,rule.enabled]),[['report-protection',true]]);
+    assert(source.permissions.includes('declarativeNetRequestWithHostAccess'));
+    assert(!source.permissions.includes('declarativeNetRequest'));
+    assert.equal(firefox.declarative_net_request,undefined);
+    assert(!firefox.permissions.some(name=>name.startsWith('declarativeNetRequest')));
+    assert(firefox.permissions.includes('webRequest'));
     assert(firefox.permissions.includes('webRequestBlocking'));
     assert(!source.permissions.includes('webRequestBlocking'));
 });

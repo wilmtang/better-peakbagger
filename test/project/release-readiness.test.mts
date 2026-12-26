@@ -22,13 +22,13 @@ function png() {
 const response = () => new Response(new Uint8Array(png()), {headers:{'access-control-allow-origin':'*','content-type':'image/png'}});
 
 test('maintained readiness copy covers every current permission without claiming dashboard validation', () => {
-    const report = validateReadiness(manifest, metadata, {permissions:manifest.permissions.filter((permission: string) => permission!=='declarativeNetRequest')});
-    assert.deepEqual(report.addedPermissions,['declarativeNetRequest']);
+    const report = validateReadiness(manifest, metadata, {permissions:manifest.permissions.filter((permission: string) => permission!=='declarativeNetRequestWithHostAccess')});
+    assert.deepEqual(report.addedPermissions,['declarativeNetRequestWithHostAccess']);
     assert.match(report.dashboardSession,/not checked/); assert.match(report.googleMetadata,/not checked/);
     assert.deepEqual(Object.keys(report.metadata.permissionJustifications).sort(),manifest.permissions.slice().sort());
     assert.equal(validateReadiness(manifest, metadata).addedPermissions,null,'missing previous manifest stays unknown');
-    const missing=clone();delete missing.permissionJustifications.declarativeNetRequest;
-    assert.throws(()=>validateReadiness(manifest,missing),/declarativeNetRequest justification/);
+    const missing=clone();delete missing.permissionJustifications.declarativeNetRequestWithHostAccess;
+    assert.throws(()=>validateReadiness(manifest,missing),/declarativeNetRequestWithHostAccess justification/);
     const stale=clone();stale.permissionJustifications.tabs='obsolete';assert.throws(()=>validateReadiness(manifest,stale),/stale/);
     const empty=clone();empty.hostPermissionJustification='';assert.throws(()=>validateReadiness(manifest,empty),/Host justification/);
     const long=clone();long.purpose='x'.repeat(1001);assert.throws(()=>validateReadiness(manifest,long),/Single purpose/);

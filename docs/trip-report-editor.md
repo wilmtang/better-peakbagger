@@ -1321,8 +1321,7 @@ each compiled regular expression to 2 KiB, so small filename partitions and
 folder exclusions compose the route instead of one oversized expression.
 Document-only `allow` rules use priority 2, inverse map-folder denials use 3,
 and ambiguity denials use 4; future main-document rules must respect this
-priority contract. These are never `allowAllRequests` exceptions, and do not
-disable the separate Instagram-resource rules.
+priority contract. These are never `allowAllRequests` exceptions.
 
 Single percent-encoded ASCII unreserved characters in ordinary profile/editor
 paths no longer trigger report-only protection. Report aliases stay protected;
@@ -1368,9 +1367,12 @@ extension-origin API selects this narrow quirk; report markers cannot grant
 trust. A future browser change that aligns those semantics will require updating
 the compatibility behavior and native-count fixture together.
 
-Instagram resources initiated by Peakbagger are blocked before network contact,
-including native embedded images and scripts. Loading a post requires the
-extension-owned per-post flow. This protection applies to BPB readers; Plain
+Native Instagram frames and scripts in saved ascents are blocked before network
+contact. Loading a post requires the extension-owned per-post flow. Images,
+video and stylesheets hotlinked from Instagram can load like those from any other
+host: blocking them needs either access to Instagram's hosts or Chrome's
+unscoped `declarativeNetRequest` permission, which warns "Block content on any
+page". This protection applies to BPB readers; Plain
 markup submitted to Peakbagger is still the author's responsibility for readers
 without BPB. This is not a guarantee against an already-compromised site or a
 pre-existing service worker synthesizing documents outside the network stack.

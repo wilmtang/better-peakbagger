@@ -853,20 +853,24 @@ Instagram permission or changing Instagram's controls.
 `src/reports/report-protection.json` installs Chrome's saved-ascent response CSP
 before parsing. Firefox uses the synchronous `report-protection-firefox.js`
 header listener with the shared policy because its DNR implementation lacks the
-Cloudflare response-header exclusion. Existing site CSP is preserved. A separate
-static rule blocks Instagram resources initiated by Peakbagger; user activation
-does not unlock the tab. The first document-start content entry rebuilds native
-report cells through the allowlisted AST at DOM readiness, before visibility
-controls mount, and supplies a fixed native Quick Search replacement. Before
-rebuilding, `report-script-source.ts` snapshots bounded original executable
-source; `report-script-notice.ts` renders it only through text nodes in a compact
-native disclosure. Detached frame-source parsing never inserts or fetches its
-contents. Private WeakSet ownership and outer-root selection prevent repeated
-sanitization or overlapping cells from counting BPB's own controls. Native
-MasterMap frames retain their scripts; unrelated top-level lists retain their
-native behavior. The boundary does not protect readers without BPB or documents
-synthesized by a pre-existing hostile site service worker outside the network
-stack. See [PRIVACY](../PRIVACY.md#trip-report-reader-protection).
+Cloudflare response-header exclusion. Existing site CSP is preserved. Chrome
+uses `declarativeNetRequestWithHostAccess`, so rules act only on the required
+Peakbagger hosts and Chrome shows no "Block content on any page" warning; a rule
+for another host would be ignored without access to it. The CSP blocks native
+Instagram frames and scripts in saved ascents, and user activation does not
+unlock them. Images, video and stylesheets hotlinked from Instagram can load.
+The first document-start content entry rebuilds native report cells through the
+allowlisted AST at DOM readiness, before visibility controls mount, and supplies
+a fixed native Quick Search replacement. Before rebuilding,
+`report-script-source.ts` snapshots bounded original executable source;
+`report-script-notice.ts` renders it only through text nodes in a compact native
+disclosure. Detached frame-source parsing never inserts or fetches its contents.
+Private WeakSet ownership and outer-root selection prevent repeated sanitization
+or overlapping cells from counting BPB's own controls. Native MasterMap frames
+retain their scripts; unrelated top-level lists retain their native behavior.
+The boundary does not protect readers without BPB or documents synthesized by a
+pre-existing hostile site service worker outside the network stack. See
+[PRIVACY](../PRIVACY.md#trip-report-reader-protection).
 
 ## Deep dive: photo topo editor and local library
 

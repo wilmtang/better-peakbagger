@@ -27,7 +27,7 @@ export async function verifyReportSecurity(kind: string, { baseline = false } = 
         const certificate = await createFixtureCertificate({directory:root as never});
         assert.ok(certificate);
         const base = await readFile(path.join(projectRoot,'test/fixtures/pages/ascent-ignored-report.html'),'utf8');
-        let providerRequests = 0, attackRequests = 0;
+        let embedRequests = 0, directImageRequests = 0, attackRequests = 0;
         const payload = '<script>document.documentElement.dataset.attackInline="ran";document.documentElement.dataset.attackCookie=document.cookie;</script>'
             + '<script type="module">document.documentElement.dataset.attackModule="ran";</script>'
             + '<script src="/security-attack.js"></script><img src="/missing" onerror="document.documentElement.dataset.attackEvent=\'ran\'">'
@@ -38,7 +38,10 @@ export async function verifyReportSecurity(kind: string, { baseline = false } = 
         const server = createServer(certificate, (request,response) => {
             const url = new URL(request.url || '/','https://www.peakbagger.com');
             const send = (body: string,headers={}) => {response.writeHead(200,{'content-type':'text/html',...headers});response.end(body);};
-            if (request.headers.host?.startsWith('www.instagram.com')) {providerRequests++;return send('<p>Unexpected provider contact</p>');}
+            if (request.headers.host?.startsWith('www.instagram.com')) {
+                if (url.pathname==='/direct-image') directImageRequests++; else embedRequests++;
+                return send('<p>Provider fixture</p>');
+            }
             if (url.pathname === '/search.aspx') return send('<html><body>Search fixture</body></html>');
             if (url.pathname === '/report/report.aspx') return send('<html><script>document.documentElement.dataset.nativeList="ready"</script><body>Native buddy list fixture</body></html>');
             if (url.pathname === '/missing') {response.writeHead(404);return response.end();}
@@ -46,8 +49,10 @@ export async function verifyReportSecurity(kind: string, { baseline = false } = 
             if (/mastermap\.aspx/i.test(url.pathname)) return send('<html><script>document.documentElement.dataset.nativeMap="ready"</script><body>Native map fixture</body></html>');
             if (url.searchParams.has('cf')) return send('<html><script>document.documentElement.dataset.challenge="ran"</script><body>Challenge fixture</body></html>',{'cf-mitigated':'challenge'});
             const native = '<form name="Form1"><input id="QuickSearchTB" name="QuickSearchTB" onkeypress="return SearchKeyPress(event)"><input type="button" id="QSButton" value="Search" onclick="DoQuickSearch()"></form>';
+            const provider = `https://www.instagram.com:${(server.address() as AddressInfo).port}`;
             const html = base.replace('<main>',native+'<main>').replace('src="about:blank"></iframe>','src="/map/MasterMap.aspx"></iframe>')
-                .replace('Synthetic report text', payload+`<img src="https://www.instagram.com:${(server.address() as AddressInfo).port}/native-image">Safe report text`);
+                .replace('Synthetic report text', payload
+                    +`<iframe src="${provider}/p/fixture/embed/"></iframe><script async src="${provider}/embed.js"></script><img src="${provider}/direct-image">Safe report text`);
             return send(html);
         });
         resources.defer('security server',()=>closeServer(server));await listenServer(server,0,'127.0.0.1');
@@ -86,15 +91,17 @@ export async function verifyReportSecurity(kind: string, { baseline = false } = 
             await navigate(origin+route);
             const state=await waitForCondition(inspect,{description:'protected report and native map',isReady:v=>v.sanitized&&v.map==='ready'});
             assert.deepEqual(state.flags,[],'report-supplied script must never execute');assert(state.safe);assert.equal(state.active,false);
-            assert.equal(providerRequests,0,'native Instagram resources must be blocked before contacting the provider');assert.equal(attackRequests,0);
+            assert.equal(embedRequests,0,'native Instagram players and scripts must be blocked before contacting the provider');assert.equal(attackRequests,0);
         }
+        // Positive control: zero embed requests proves nothing if the provider is unreachable.
+        assert(directImageRequests>0,'the provider fixture must be reachable; direct images are not blocked');
         await evaluate(()=>{(document.getElementById('QuickSearchTB') as HTMLInputElement).value='snow & ice';});await click('#QSButton');
         await waitForCondition(()=>evaluate(()=>window.location.href),{description:'packaged quick-search behavior',isReady:v=>new URL(v).pathname==='/search.aspx'&&new URL(v).searchParams.get('ss')==='snow & ice'});
         await navigate(origin+'/climber/ascent.aspx?cf=1');
         await waitForCondition(()=>evaluate(()=>document.documentElement.dataset.challenge),{description:'Cloudflare exception',isReady:v=>v==='ran'});
         await navigate(origin+'/report/report.aspx?r=b');
         await waitForCondition(()=>evaluate(()=>document.documentElement.dataset.nativeList),{description:'native list scripts',isReady:v=>v==='ready'});
-        console.log(JSON.stringify({verification:'report-security',kind,version,hidden:true,viewport:[1000,760],cases:6,baseline,providerRequests,attackRequests}));
+        console.log(JSON.stringify({verification:'report-security',kind,version,hidden:true,viewport:[1000,760],cases:6,baseline,embedRequests,directImageRequests,attackRequests}));
     } finally {await resources.dispose();}
 }
 if(process.argv[1]&&path.resolve(process.argv[1])===fileURLToPath(import.meta.url)){

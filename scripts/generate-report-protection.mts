@@ -82,7 +82,7 @@ export function buildReportProtection(): ReportRule[] {
     });
     // Priority contract: default denial 1; folder/map exceptions 2; inverse map
     // folder denial 3; ambiguous encoding denial 4. allow is document-only,
-    // never allowAllRequests, and cannot suppress report-media's non-PB requests.
+    // never allowAllRequests.
     add(AUTHORITY + '/', ['sub_frame'], 1);
     for (const prefix of REPORT_PARTITIONS) add(AUTHORITY + '/+' + ROOT_CHAR + '+/+' + spelling('ascent.aspx', prefix) + '\\.*' + END, ['main_frame'], 1);
     for (const regex of folderComplement('climber')) add(regex, ['main_frame'], 2, true);

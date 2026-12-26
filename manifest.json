@@ -17,7 +17,7 @@
     "scripting",
     "tabGroups",
     "alarms",
-    "declarativeNetRequest"
+    "declarativeNetRequestWithHostAccess"
   ],
   "host_permissions": [
     "https://peakbagger.com/*",
@@ -557,11 +557,6 @@
         "id": "report-protection",
         "enabled": true,
         "path": "rules/report-protection.json"
-      },
-      {
-        "id": "report-media",
-        "enabled": true,
-        "path": "rules/report-media.json"
       }
     ]
   }

@@ -64,6 +64,7 @@ date, time, map bearing, and astronomical results remain in the Peakbagger tab.
 | `scripting` | Injects packaged adapters into the clicked provider tab to verify ownership and request its same-origin GPX export, into a Peakbagger tab for login and summit requests, and into Gaia, onX, AllTrails, or CalTopo after the matching **Send** click. Optional Instagram access additionally registers the confined display helper described below. It never downloads or executes remote code. |
 | `tabGroups` | Groups newly opened ascent drafts under **Peak Drafts** without inspecting or reorganizing unrelated groups. |
 | `alarms` | Removes expired session records every five minutes and schedules automatic backups and the 30-second trailing / 15-minute periodic climber-list sync checks when enabled. |
+| `declarativeNetRequestWithHostAccess` (Chrome) or `webRequest` and `webRequestBlocking` (Firefox) | Adds the response policy that stops scripts and embedded players in saved trip reports. It acts only on Peakbagger pages and does not read page contents or record browsing. See [Trip-report reader protection](#trip-report-reader-protection). |
 | Peakbagger host access | Supports GPX analysis, offline Sun and Moon planning, filters, theme, login and summit checks, draft filling, and climber-list management on Peakbagger. |
 | Optional GitHub host access | Access to `github.com` and `api.github.com` is requested only when the user connects GitHub. It supports device-flow sign-in and the one repository the user grants. |
 | Optional ImgBB host access | Access to `api.imgbb.com` is requested only from the photo editor when the user uploads or from Settings when the user saves an API key. It does not inspect unrelated browsing. |
@@ -1024,7 +1025,7 @@ backup or sync may later transfer the imported change.
 | ImgBB | A user-initiated flattened image upload and later requests for its public URL. |
 | AllTrails, CalTopo, Gaia GPS, and onX Backcountry | The saved Peakbagger GPX after the matching **Send** click, including CalTopo's server-side parsing; review and final Upload, Import, and Save actions remain manual. |
 | YouTube or a user-provided media host | Remote report media requested by the editor, preview, published report, or report reader. |
-| Instagram | One post after **Load post**, or visible posts after this device opts into automatic loading. No metadata, thumbnail, caption or player request before activation. The isolated provider page may use Instagram cookies subject to browser restrictions; its privacy policy applies. |
+| Instagram | One post after **Load post**, or visible posts after this device opts into automatic loading. BPB makes no metadata, thumbnail, caption or player request before activation. Images, video or stylesheets a report loads directly from Instagram are requested when the report opens. The isolated provider page may use Instagram cookies subject to browser restrictions; its privacy policy applies. |
 | GitHub | User-triggered backups, automatic ascent backups when enabled, and device-opted-in settings/photo metadata backups and two-way climber-list sync, all to the selected repository; validation reads for an imported connection; explicit restores. |
 | Windy, Copernicus Browser, and AirNow | Only when the user follows the corresponding summit link. |
 | Avalanche forecast and backcountry conditions sites | Only when the user opens a planning link. Canada links include the summit coordinates; EAWS map links include a small area around the summit. Other configured destinations are gateways without coordinates. |
@@ -1052,8 +1053,13 @@ The listener inspects URL/type and response headers only, never response bodies
 or cookies. Website policies remain in effect. Cloudflare challenge responses are
 excluded so ordinary site validation can run. Known native map frames remain
 available. This client-side protection does not change stored reports or protect
-people who do not run BPB. Instagram resources initiated by Peakbagger are blocked
-by default, without inspecting their contents.
+people who do not run BPB. Instagram players and scripts embedded in a saved
+ascent's report are blocked by the same policy. An image, video or stylesheet
+that a report loads directly from Instagram's servers is not blocked: like any
+other image host, Instagram can then receive your IP address and ordinary browser
+request details when you open the report, along with its own cookies if your
+browser allows third-party cookies. BPB does not block Instagram content on other
+Peakbagger pages.
 
 Instagram authoring stores a canonical ordinary post link. Pasting Instagram's
 embed code extracts only that link; supplied HTML and scripts are discarded.
@@ -1073,10 +1079,10 @@ loader can make same-origin requests. It remains cross-origin from the packaged
 wrapper and Peakbagger, without access to the Peakbagger document,
 extension APIs, forms or top-level navigation. Links you click inside the
 player open in an ordinary new tab. BPB performs no oEmbed API
-lookup, proxying or provider-content scraping. The persistent network rule blocks
-Instagram resources initiated by Peakbagger; loading a post never unlocks the
-whole tab. Protection does not cover readers without BPB or a pre-existing
-hostile service worker synthesizing documents outside the network stack.
+lookup, proxying or provider-content scraping. Loading a post never unlocks
+Instagram players or scripts embedded in the report itself. Protection does not
+cover readers without BPB or a pre-existing hostile service worker synthesizing
+documents outside the network stack.
 
 After loading, Instagram's captioned player displays the author's caption inside
 the sandbox. BPB does not read, extract or store that text. A bounded numeric

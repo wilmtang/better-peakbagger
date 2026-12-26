@@ -6,6 +6,10 @@
   climber's ascent dates now has a **Show my ascent dates** button when you are
   signed in. It opens the same list with your dates, where Peakbagger lets you
   update the list's priority and add ascents.
+- **One fewer permission warning.** The extension no longer asks to **Block
+  content on any page**. Scripts and Instagram players embedded in trip reports
+  stay blocked. Opening a report that loads an image or video directly from
+  Instagram now contacts Instagram.
 
 ## 4.2.1 — 2026-12-26
 
