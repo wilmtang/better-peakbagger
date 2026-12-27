@@ -34,8 +34,8 @@ interface Menu {
     closedTrigger: number[];
     /** Trigger, rows, map and following content. */
     read(): Promise<number[][]>;
-    /** Fails if any of them moved since the menu opened. */
-    still(label: string): Promise<void>;
+    /** Fails if any of them moved since the menu opened, or since `from`. */
+    still(label: string, from?: number[][]): Promise<void>;
 }
 
 const caretTurn = (page: Page) => page.locator(`${TRIGGER} .bpb-layers-caret`).evaluate(caret => getComputedStyle(caret).transform);
@@ -52,10 +52,14 @@ const openMenu = async (page: Page, layout: LayerLayout): Promise<Menu> => {
     // The open panel floats over a short map's neighbours.
     assert.deepEqual(await readBoxes(page, [TRIGGER, 'h2']), closed, 'opening moves neither the button nor page content');
     // One compact row per overlay and only the panel's own padding, so the limit
-    // follows the overlay list instead of pinning how many overlays exist.
+    // follows the overlay list instead of pinning how many overlays exist. Only
+    // enlarged names may wrap, which depends on how wide the system font is.
     const rows = await page.locator('.bpb-layers-row').evaluateAll(elements => elements.map(element => (element as HTMLElement).dataset.layer!));
+    const wrappedNames = scale === 1 ? 0 : await page.locator('.bpb-layers-row-name').evaluateAll(names => names.reduce((extra, name) =>
+        extra + name.getBoundingClientRect().height - parseFloat(getComputedStyle(name).lineHeight), 0));
     const [panel] = await readBoxes(page, [PANEL]);
-    assert.ok(panel![2]! <= 233 && panel![3]! <= (rows.length * 36 + 16) * scale, `the overview is compact: ${JSON.stringify({ panel, rows })}`);
+    assert.ok(panel![2]! <= 233 && panel![3]! <= (rows.length * 36 + 16) * scale + wrappedNames,
+        `the overview is compact: ${JSON.stringify({ panel, rows, wrappedNames })}`);
 
     // Every row stays reachable when the window itself is short.
     await page.setViewportSize({ width, height: 240 });
@@ -73,7 +77,7 @@ const openMenu = async (page: Page, layout: LayerLayout): Promise<Menu> => {
     assert.equal(await page.locator(`${PANEL} [aria-label="Base map"]`).count(), 0);
 
     const read = () => readBoxes(page, [TRIGGER, ...rows.map(id => row(id)), '#map', 'h2']), opened = await read();
-    return { page, layout, trigger, closedTrigger: closed[0]!, read, still: async label => assertBoxesWithin(opened, await read(), label) };
+    return { page, layout, trigger, closedTrigger: closed[0]!, read, still: async (label, from = opened) => assertBoxesWithin(from, await read(), label) };
 };
 
 const checkRows = async ({ page, still }: Menu) => {
@@ -277,9 +281,11 @@ const checkSlopeStates = async ({ page, read, still }: Menu) => {
     assert.equal(await slider.inputValue(), '0');
     await slider.press('End');
     assert.equal(await slider.inputValue(), '100');
+    // Focusing scrolls a menu taller than the window to the slider.
+    const placed = await read();
     for (const status of [{ pending: true, message: 'Loading slope…', retry: true }, { error: true, message: 'Slope is unavailable. Try again.', retry: true }, { message: 'Loaded' }]) {
         await setStatus(page, 'slope', { ...SLOPE_INFO, ...status });
-        await still(`“${status.message}”`);
+        await still(`“${status.message}”`, placed);
     }
     const before = [await read(), await readBoxes(page, [PANEL])];
     for (const zoom of [7, 8, 10, 11, 7, 11]) {
@@ -292,6 +298,7 @@ const checkSlopeStates = async ({ page, read, still }: Menu) => {
         assert.equal(await isOn(slider), true);
     }
     await setStatus(page, 'slope', { ...SLOPE_INFO, message: 'Loaded' });
+    await scrollPanelToTop(page);
 };
 
 const checkClosing = async ({ page, layout, trigger, closedTrigger, still }: Menu) => {
@@ -336,7 +343,7 @@ const checkCaptures = async ({ page, still }: Menu) => {
     }
 };
 
-const checkStations = async ({ page, still }: Menu) => {
+const checkStations = async ({ page, read: readMenu, still }: Menu) => {
     await page.locator(row('snotel', 'button')).click();
     await setEnabled(page, 'snotel', true);
     await patchStatus(page, 'snotel', { error: true, saved: true, retry: true, count: 3, message: 'Showing loaded locations.' });
@@ -344,22 +351,23 @@ const checkStations = async ({ page, still }: Menu) => {
     await action.scrollIntoViewIfNeeded();
     await action.focus();
     const read = async () => ({ action: await action.boundingBox(), panel: await readBoxes(page, [PANEL]), scroll: await panelScroll(page) });
-    const before = await read();
+    const before = await read(), placed = await readMenu();
     assert.equal(await rowStatus.textContent(), 'Refresh failed');
     await action.click();
-    await still('a pending station refresh');
+    await still('a pending station refresh', placed);
     assert.deepEqual(await read(), before);
     const retries = await readFixture(page, 'retries');
     await action.press('Enter');
     assert.equal(await readFixture(page, 'retries'), retries, 'a pending refresh ignores repeated activation');
     await patchStatus(page, 'snotel', { pending: false, error: false, saved: false, retry: false, count: 3, message: '3 stations in view.' });
-    await still('refreshed stations');
+    await still('refreshed stations', placed);
     assert.equal(await action.textContent(), 'Reload');
     assert.deepEqual(await read(), before);
     assert.equal(await isOn(action), true);
     await page.locator(row('snotel', 'input')).focus();
+    const focused = await readMenu();
     await patchStatus(page, 'snotel', { count: 0, overflow: true, message: 'More than 50 stations. Zoom in.' });
-    await still('too many stations');
+    await still('too many stations', focused);
     assert.equal(await rowStatus.textContent(), 'Zoom in');
     await patchStatus(page, 'snotel', { overflow: false, message: 'No coverage here.' });
 };

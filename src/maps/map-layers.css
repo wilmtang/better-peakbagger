@@ -108,7 +108,9 @@
 .bpb-layers-legend-item { display: flex; flex-direction: column; align-items: stretch; gap: 3px; min-width: 0; }
 .bpb-layers-legend-item i { display: block; box-sizing: border-box; width: 100%; height: 18px; border: 1px solid #0003; border-radius: 2px; }
 .bpb-map-layers .bpb-layers-guidance { display: inline-block; margin: 4px 7px 0 0; color: var(--bpb-layer-accent); font-size: .85em; text-decoration: underline; }
-.bpb-layers-feedback { display: grid; grid-template-columns: minmax(0, 1fr) max(38px, 3.3em); gap: 6px; min-height: 4.2em; margin-top: 7px; color: var(--bpb-layer-muted); overflow-wrap: anywhere; }
+/* The action column fits "Reload" on one line even in DejaVu Sans, a common
+   Linux default, so replacing "Retry" cannot change the button's height. */
+.bpb-layers-feedback { display: grid; grid-template-columns: minmax(0, 1fr) max(38px, 3.6em); gap: 6px; min-height: 4.2em; margin-top: 7px; color: var(--bpb-layer-muted); overflow-wrap: anywhere; }
 .bpb-layers-detail[data-overlay='land'] .bpb-layers-opacity-line { display: flex; align-items: center; gap: 8px; }
 .bpb-layers-opacity-line .bpb-layers-opacity { font-size: .85em; }
 .bpb-layers-detail .bpb-layers-opacity-line input[type='range'] { flex: 1; width: 0; margin: 0; min-width: 24px; }
@@ -131,8 +133,9 @@
 .bpb-layers-sources .bpb-layers-legend { order: 1; width: 100%; }
 .bpb-map-layers .bpb-layers-land-footer .bpb-layers-guidance { margin: 0; }
 .bpb-layers-detail[data-overlay='land'] .bpb-layers-feedback { font-size: .85em; min-height: 3.8em; }
+/* Enlarged messages wrap to five lines in a wide system font. */
 @container (max-width: 16em) {
-    .bpb-layers-detail[data-overlay='land'] .bpb-layers-feedback { min-height: 6em; }
+    .bpb-layers-detail[data-overlay='land'] .bpb-layers-feedback { min-height: 7em; }
 }
 .bpb-layers-retry { width: 100%; border: 0; padding: 0; background: transparent; color: var(--bpb-layer-accent) !important; text-align: right; text-decoration: underline; cursor: pointer; }
 .bpb-layers-retry[aria-disabled='true'] { opacity: .6; cursor: default; }
