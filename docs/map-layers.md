@@ -1062,11 +1062,13 @@ The legend uses 18 × 18-pixel square swatches beside each complete depth range.
 Two equal-width columns become one when enlarged text needs more room. The
 NOAA analysis time remains above the legend.
 
-Run `node scripts/verify-layer-inspection.mts chrome` and the matching `firefox`
-command for hidden HTTPS component fixtures. They exercise pending, success,
+The [layer inspection suite](../test/dom/maps/layer-inspection.dom.mts) covers
+this in Chrome and Firefox, in CI and with
+`npm run verify -- dom --suite layer-inspection`. It exercises pending, success,
 error, keyboard retry, layer invalidation, square swatches and single-line depth
-ranges at desktop and narrow widths, both themes and enlarged text. Public
-provider replies and elevation are stubbed; real extension loading and rendering
+ranges at desktop and narrow widths, both themes and enlarged text, then a
+Leaflet right-click through the shipped bundle. Public provider replies and
+elevation are stubbed; real extension loading and rendering
 are checked separately by the browser and snow-depth verifiers.
 
 ### Verification and boundaries (November 3, 2026)

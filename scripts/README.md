@@ -241,12 +241,3 @@ independent of the existing targets.
   and [provider comparison](../docs/plans/local-slope-shading.md) before opting into public requests.
 - [usgs-trace.mts](usgs-trace.mts) — pins the two public grids, times loader
   stages in the test bundle and checks cache, coverage and pixel evidence.
-- [verify-layer-inspection.mts](verify-layer-inspection.mts) — hidden Chrome/Firefox
-  HTTPS fixtures for compact right-click overlay readings, pending/success/error
-  geometry, keyboard retry, layer invalidation and 18-pixel square legend
-  swatches beside complete depth ranges.
-  Run with exactly `chrome` or `firefox`; `BPB_INSPECTION_SCREENSHOT_DIR` retains
-  the desktop/narrow, light/dark and enlarged-text renders.
-
-  `BPB_INSPECTION_CSS` can select a read-only historical stylesheet to prove that
-  the swatch regression assertion rejects the previous full-width bars.
