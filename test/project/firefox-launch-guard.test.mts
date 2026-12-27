@@ -40,6 +40,6 @@ test('direct Playwright and Selenium Firefox verifiers run the preflight before 
                 `${name} must check before launching Firefox`);
         }
     }
-    assert.ok(playwright >= 14, `expected the Playwright launch sites, found ${playwright}`);
+    assert.ok(playwright >= 13, `expected the Playwright launch sites, found ${playwright}`);
     assert.ok(selenium >= 14, `expected the Selenium launch sites, found ${selenium}`);
 });

@@ -51,6 +51,6 @@ test('every repository Chrome launcher runs the shared preflight before launchin
         direct++;
     }
     // Floors at today's counts, so losing a launcher or a whole file is noticed.
-    assert.ok(direct >= 14, `expected the direct Chrome launchers, found ${direct}`);
+    assert.ok(direct >= 13, `expected the direct Chrome launchers, found ${direct}`);
     assert.ok(shared >= 43, `expected the shared-launcher verifiers, found ${shared}`);
 });
