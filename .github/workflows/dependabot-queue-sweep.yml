@@ -1,7 +1,7 @@
 name: Dependabot queue sweep
 
 # Bring behind npm updates up to date, test them, retry jobs that lost their
-# runner, and report stalled updates. A push or scheduled sweep also wakes the
+# runner (also on main), and report stalled updates. A push or scheduled sweep also wakes the
 # trusted merger to reconcile open PRs and missing main verification.
 on:
   push:
@@ -9,7 +9,13 @@ on:
       - main
   schedule:
     - cron: '23 */6 * * *'
+  # A failed Test run on main wakes the sweep to retry jobs that lost their runner.
   workflow_dispatch:
+    inputs:
+      tested_run:
+        description: Test run to wait for before sweeping
+        required: false
+        type: string
   # A merge made with GITHUB_TOKEN triggers no push event, so the merger sends
   # this to move the next update along.
   repository_dispatch:
@@ -50,6 +56,7 @@ jobs:
         run: node scripts/dependabot-queue-sweep.mts
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TESTED_RUN: ${{ inputs.tested_run }}
 
   # GitHub's delete_branch_on_merge setting is enabled, but missed deletions
   # need reconciliation. Keep its write token separate from queue management.

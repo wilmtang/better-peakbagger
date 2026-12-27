@@ -1063,8 +1063,8 @@ ruleset—squash and rebase merges are disabled.
 The ruleset requires a branch to contain current `main`, but Dependabot rebases
 only for a conflict or a newer release, and it refuses `@dependabot rebase` from
 the Actions account. The queue sweep therefore updates branches itself. It runs
-on pushes to `main`, after each automatic merge, every six hours, and on manual
-dispatch.
+on pushes to `main`, after each automatic merge, when `Test` fails on `main`,
+every six hours, and on manual dispatch.
 
 It first reruns the failed jobs of every current update whose only failures are
 jobs GitHub cancelled, usually because no macOS runner was free. It stops after
@@ -1079,14 +1079,22 @@ step that applies:
    message carries `[dependabot skip]`, which lets Dependabot still replace the
    branch when it conflicts or a newer release arrives.
 
+Separately, the sweep covers `main` itself. When the newest `Test` run there failed
+only because GitHub found no runner for some macOS jobs, it reruns those jobs and
+the summary checks that need them, up to eight attempts, then reports the run. A
+test job that started is never retried there, so a real failure or timeout stays
+red. This does not hold up the steps above. A run completed this way does not
+count as release evidence; see [releasing](releasing.md).
+
 GitHub holds the pull-request run of a push made with `GITHUB_TOKEN` for approval,
 and a run dispatched with that token emits no `workflow_run` event when it
 finishes. So the chain is dispatched at every link: the sweep starts `Test`, the
-last `Test` job wakes the merger, and the merger starts the next sweep. That last
-job holds an actions-write token but runs no repository code. The held run stays
+last `Test` job wakes the merger, and the merger starts the next sweep. That
+job, and the one that wakes the sweep when `main` fails, hold an actions-write
+token but run no repository code. The held run stays
 listed on the pull request and can be ignored. No personal token is involved.
 
-A single issue, **Dependabot auto-merge needs attention**, reports updates stuck for three days, updates out of retries and steps GitHub refused. The sweep closes the issue when the list clears. A push or scheduled sweep also wakes the merge workflow so already-green updates can proceed after a missed event.
+A single issue, **Dependabot auto-merge needs attention**, reports updates stuck for three days, updates or `main` runs out of retries, and steps GitHub refused. The sweep closes the issue when the list clears. A push or scheduled sweep also wakes the merge workflow so already-green updates can proceed after a missed event.
 
 GitHub's **Automatically delete head branches** setting is enabled, but a missed
 deletion otherwise has no retry, and GitHub can skip it without reporting why

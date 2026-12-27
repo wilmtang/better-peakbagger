@@ -8,12 +8,14 @@
 // the pull-request run of a push made with GITHUB_TOKEN for approval, so it also
 // dispatches Test there. dependabot-merge.mts verifies the history and result.
 //
+// It also retries main's own Test run when that lost its runners.
+//
 // It never merges into main or reads pull-request code, and treats everything
 // it reads from GitHub as data.
 import { execFileSync } from 'node:child_process';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { npmBranchPrefix } from './dependabot-merge.mts';
+import { npmBranchPrefix, waitForRun } from './dependabot-merge.mts';
 
 const DAY = 24 * 3_600_000;
 const STUCK_AFTER = 3 * DAY;
@@ -24,7 +26,7 @@ export const ISSUE_TITLE = 'Dependabot auto-merge needs attention';
 // The latest Test run of a head. A pull request's own check list omits dispatched runs.
 export type TestRun = {
     databaseId: number; attempt: number; status: string; conclusion: string;
-    jobs?: { name: string; conclusion: string }[];
+    jobs?: { name: string; conclusion: string; steps?: unknown[] }[];
 };
 export type QueuedPullRequest = {
     number: number;
@@ -46,14 +48,24 @@ type Step = { action: 'test' | 'retry' | 'update'; pull: QueuedPullRequest };
 type Sweep = { retries: Step[]; steps: Step[]; problems: string[] };
 
 const FAILED = new Set(['failure', 'timed_out', 'cancelled', 'startup_failure']);
-const failedJobs = (pull: QueuedPullRequest) => pull.test?.jobs?.filter(job => FAILED.has(job.conclusion)) ?? [];
+const failedJobs = (test?: TestRun) => test?.jobs?.filter(job => FAILED.has(job.conclusion)) ?? [];
 // These jobs only summarise others, so they fail whenever one they need was cancelled.
 const SUMMARY_CHECKS = new Set(['Chrome extension smoke', 'Firefox extension smoke']);
-const onlyLostRunners = (pull: QueuedPullRequest) => {
-    const failed = failedJobs(pull);
+const onlyLostRunners = (test?: TestRun) => {
+    const failed = failedJobs(test);
     return failed.some(job => job.conclusion === 'cancelled')
         && failed.every(job => job.conclusion === 'cancelled' || SUMMARY_CHECKS.has(job.name));
 };
+
+const failingJobs = (test?: TestRun) => {
+    const failed = failedJobs(test).map(job => job.name);
+    return failed.length ? `failing: ${failed.slice(0, 8).join(', ')}${failed.length > 8 ? `, and ${failed.length - 8} more` : ''}` : '';
+};
+
+// A superseded or stopped main run concludes as cancelled and must stay stopped. A job
+// that started and then hit its timeout is a real failure, although GitHub also calls it cancelled.
+const mainLostRunners = (test?: TestRun) => test?.conclusion === 'failure' && onlyLostRunners(test)
+    && failedJobs(test).every(job => job.conclusion !== 'cancelled' || !job.steps?.length);
 
 // Hand-managed updates, such as the GitHub Actions group, are not queued.
 const queuedPulls = (pulls: QueuedPullRequest[]) => pulls
@@ -66,7 +78,7 @@ export function planSweep(pulls: QueuedPullRequest[], now: number): Sweep {
     const current = queued.filter(pull => pull.mergeStateStatus !== 'BEHIND' && pull.mergeable === 'MERGEABLE');
     // A retry repeats only the lost jobs, so it never waits for another update. A tested
     // update that waited could be overtaken by a merge and need a full run again.
-    const lost = current.filter(onlyLostRunners);
+    const lost = current.filter(pull => onlyLostRunners(pull.test));
     const exhausted = lost.filter(pull => pull.test!.attempt >= MAX_ATTEMPTS);
     const retries = lost.filter(pull => !exhausted.includes(pull)).map(pull => ({ action: 'retry' as const, pull }));
     // Each merge makes the others stale again, so one full test run at a time is enough.
@@ -80,10 +92,8 @@ export function planSweep(pulls: QueuedPullRequest[], now: number): Sweep {
     const problems = queued
         .filter(pull => exhausted.includes(pull) || now - Date.parse(pull.createdAt) >= STUCK_AFTER)
         .map(pull => {
-            const failed = failedJobs(pull).map(job => job.name);
-            const reason = failed.length ? `failing: ${failed.slice(0, 8).join(', ')}${failed.length > 8 ? `, and ${failed.length - 8} more` : ''}`
-                : pull.mergeable === 'CONFLICTING' ? 'merge conflict'
-                    : `merge state ${pull.mergeStateStatus}`;
+            const reason = failingJobs(pull.test) || (pull.mergeable === 'CONFLICTING' ? 'merge conflict'
+                : `merge state ${pull.mergeStateStatus}`);
             return `#${pull.number} ${pull.title} (${reason})`;
         });
     return { retries, steps, problems };
@@ -98,14 +108,31 @@ const gh: Gh = args => execFileSync('gh', args, { encoding: 'utf8' });
 
 const sleep = (milliseconds: number) => { Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, milliseconds); };
 
-function latestTest(run: Gh, branch: string, head: string): TestRun | undefined {
-    const runs = JSON.parse(run(['run', 'list', '--workflow', 'test.yml', '--branch', branch, '--commit', head,
+function latestTest(run: Gh, branch: string, head?: string): TestRun | undefined {
+    const events = head ? ['pull_request', 'workflow_dispatch'] : ['push', 'repository_dispatch', 'workflow_dispatch'];
+    const runs = JSON.parse(run(['run', 'list', '--workflow', 'test.yml', '--branch', branch, ...(head ? ['--commit', head] : []),
         '--limit', '20', '--json', 'databaseId,attempt,status,conclusion,event'])) as (TestRun & { event: string })[];
     // A run held for approval executed nothing, so it is not a result.
-    const latest = runs.filter(item => ['pull_request', 'workflow_dispatch'].includes(item.event) && item.conclusion !== 'action_required')
+    const latest = runs.filter(item => events.includes(item.event) && item.conclusion !== 'action_required')
         .sort((a, b) => b.databaseId - a.databaseId)[0];
     if (!latest || !FAILED.has(latest.conclusion)) return latest;
     return { ...latest, ...JSON.parse(run(['run', 'view', String(latest.databaseId), '--json', 'jobs'])) as Pick<TestRun, 'jobs'> };
+}
+
+// Only main's newest run is eligible: its runs share a concurrency group, so rerunning
+// an older one would cancel the newer. A push in the second between the list and the
+// rerun can still lose its run. Returns whether it retried, and any problem.
+function retryMain(run: Gh): { retried: boolean; problem?: string } {
+    const test = latestTest(run, 'main');
+    if (!test || !mainLostRunners(test)) return { retried: false };
+    if (test.attempt >= MAX_ATTEMPTS) return { retried: false, problem: `Test run ${test.databaseId} on main (${failingJobs(test)})` };
+    try {
+        run(['run', 'rerun', String(test.databaseId), '--failed']);
+        return { retried: true };
+    } catch (error) {
+        console.error(error);
+        return { retried: false, problem: `Test run ${test.databaseId} on main (GitHub refused the retry; see the sweep log)` };
+    }
 }
 
 function perform(run: Gh, { action, pull }: Step, pause: typeof sleep) {
@@ -124,7 +151,8 @@ function perform(run: Gh, { action, pull }: Step, pause: typeof sleep) {
     for (let reads = 0; reads < 10 && !latestTest(run, pull.headRefName, head); reads++) pause(3_000);
 }
 
-export function sweep(run: Gh = gh, now = Date.now(), pause = sleep): { done: Step[]; problems: string[] } {
+export function sweep(run: Gh = gh, now = Date.now(), pause = sleep): { done: Step[]; retriedMain: boolean; problems: string[] } {
+    const main = retryMain(run);
     const list = () => JSON.parse(run(['pr', 'list', '--author', 'app/dependabot', '--state', 'open', '--base', 'main', '--limit', '50', '--json',
         'number,title,url,createdAt,mergeStateStatus,mergeable,isCrossRepository,isDraft,headRefName,headRefOid,author'])) as QueuedPullRequest[];
     let pulls = list();
@@ -135,6 +163,7 @@ export function sweep(run: Gh = gh, now = Date.now(), pause = sleep): { done: St
     }
     for (const pull of queuedPulls(pulls)) pull.test = latestTest(run, pull.headRefName, pull.headRefOid);
     const plan = planSweep(pulls, now);
+    if (main.problem) plan.problems.push(main.problem);
     const done: Step[] = [];
     // One update GitHub refuses must not hold up the others or the report.
     const attempt = (step: Step) => {
@@ -167,14 +196,16 @@ export function sweep(run: Gh = gh, now = Date.now(), pause = sleep): { done: St
     } else if (issue) {
         run(['issue', 'close', String(issue.number), '--comment', 'The Dependabot queue is healthy again.']);
     }
-    return { done, problems: plan.problems };
+    return { done, retriedMain: main.retried, problems: plan.problems };
 }
 
 const isCli = process.argv[1]
     && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url);
 
 if (isCli) {
-    const { done, problems } = sweep();
+    if (process.env.TESTED_RUN) waitForRun(process.env.TESTED_RUN);
+    const { done, retriedMain, problems } = sweep();
+    if (retriedMain) console.log('Retried the jobs of the latest main Test run that lost their runners.');
     console.log(done.length ? `Queue steps: ${done.map(step => `${step.action} #${step.pull.number}`).join(', ')}.` : 'No queue step needed.');
     console.log(problems.length ? `Reported problems:\n${problems.join('\n')}` : 'No problems to report.');
 }

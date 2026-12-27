@@ -146,7 +146,7 @@ test('Test wakes the merger from an isolated job, only for refreshed update bran
         if?: string; needs?: string[]; permissions?: object; steps: { uses?: string; run?: string }[];
     }> };
     assert.deepEqual(permissions, { contents: 'read' });
-    assert.deepEqual(Object.keys(jobs).filter(name => jobs[name]!.permissions), ['wake-merger'],
+    assert.deepEqual(Object.keys(jobs).filter(name => jobs[name]!.permissions), ['wake-merger', 'wake-sweep'],
         'jobs that run proposed code must keep the read-only token');
     const wake = jobs['wake-merger']!;
     assert.deepEqual(wake.permissions, { actions: 'write' });
@@ -157,6 +157,14 @@ test('Test wakes the merger from an isolated job, only for refreshed update bran
     assert.match(wake.steps[0]!.run!, /^gh workflow run dependabot-auto-merge\.yml --ref main -f tested_run="\$GITHUB_RUN_ID" \\\n\s+\|\| echo "::warning::[^"$`]+"\n$/,
         'a lost wake must not fail a green run, which would then never merge');
     assert.match(testWorkflow, /event_name == 'workflow_dispatch' && 'origin\/main'/);
+
+    const sweep = jobs['wake-sweep']!;
+    assert.deepEqual(sweep.permissions, { actions: 'write' });
+    assert.deepEqual(sweep.needs, wake.needs, 'a rerun repeats this job only as a dependent of the failed summary jobs');
+    assert.equal(sweep.if, "failure() && !cancelled() && github.ref == 'refs/heads/main'");
+    assert.equal(sweep.steps.length, 1);
+    assert.equal(sweep.steps[0]!.uses, undefined);
+    assert.match(sweep.steps[0]!.run!, /^gh workflow run dependabot-queue-sweep\.yml --ref main -f tested_run="\$GITHUB_RUN_ID" \\\n\s+\|\| echo "::warning::[^"$`]+"\n$/);
 });
 
 test('npm groups preserve release paths and catch otherwise separate updates', () => {

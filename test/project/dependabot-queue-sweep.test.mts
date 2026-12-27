@@ -109,7 +109,7 @@ type Listed = Pick<TestRun, 'databaseId' | 'attempt' | 'status' | 'conclusion'> 
 const listed = (extra: Partial<Listed> = {}): Listed => ({
     databaseId: 42, attempt: 1, status: 'completed', conclusion: 'success', event: 'pull_request', ...extra });
 const stub = (pulls: QueuedPullRequest[], issues: { number: number; title: string }[], runs = [listed()],
-    jobs: TestRun['jobs'] = [], fail = (_args: string[]) => false) => {
+    jobs: TestRun['jobs'] = [], fail = (_args: string[]) => false, mainRuns: Listed[] = []) => {
     const calls: string[][] = [];
     return {
         calls,
@@ -117,7 +117,7 @@ const stub = (pulls: QueuedPullRequest[], issues: { number: number; title: strin
             calls.push(args);
             if (fail(args)) throw new Error('HTTP 403');
             if (args[0] === 'pr' && args[1] === 'list') return JSON.stringify(pulls);
-            if (args[0] === 'run' && args[1] === 'list') return JSON.stringify(runs);
+            if (args[0] === 'run' && args[1] === 'list') return JSON.stringify(args.includes('main') ? mainRuns : runs);
             if (args[0] === 'run' && args[1] === 'view') return JSON.stringify({ jobs });
             if (args[0] === 'api') return `${'b'.repeat(40)}\n`;
             if (args[0] === 'issue' && args[1] === 'list') return JSON.stringify(issues);
@@ -199,6 +199,58 @@ test('performs every retry and then no other step, unless GitHub refuses them al
     assert.equal(problems.length, 2);
 });
 
+const lostOnMain = [
+    { name: 'Node tests and lint', conclusion: 'success', steps: [{}] },
+    { name: 'SNOTEL map GPU (chrome)', conclusion: 'cancelled', steps: [] },
+    { name: 'Chrome extension smoke', conclusion: 'failure', steps: [{}] },
+];
+const mainRun = (extra: Partial<Listed> = {}) => listed({ databaseId: 90, event: 'push', conclusion: 'failure', ...extra });
+const sweepMain = (runs: Listed[], jobs: TestRun['jobs'] = lostOnMain, fail?: (args: string[]) => boolean) => {
+    const { calls, run } = stub([], [], undefined, jobs, fail, runs);
+    return { ...sweep(run, now), writes: calls.filter(isWrite).map(call => call.join(' ')) };
+};
+
+test('retries the newest main run that lost its runners, whichever event started it', () => {
+    for (const event of ['push', 'repository_dispatch', 'workflow_dispatch']) {
+        const result = sweepMain([mainRun({ databaseId: 80 }), mainRun({ event })]);
+        assert.deepEqual(result.writes, ['run rerun 90 --failed']);
+        assert.equal(result.retriedMain, true);
+    }
+});
+
+test('ignores the pull request of a fork whose branch is also called main', () => {
+    const fork = mainRun({ databaseId: 91, event: 'pull_request' });
+    assert.deepEqual(sweepMain([mainRun(), fork]).writes, ['run rerun 90 --failed']);
+});
+
+test('never reruns an older main run, which would cancel the newer one', () => {
+    for (const newer of [{ status: 'in_progress', conclusion: '' }, { conclusion: 'success' }]) {
+        assert.deepEqual(sweepMain([mainRun(), mainRun({ databaseId: 91, ...newer })]).writes, []);
+    }
+});
+
+test('leaves real, timed-out and stopped main failures alone', () => {
+    assert.deepEqual(sweepMain([mainRun()], [...lostOnMain, { name: 'Scale tests', conclusion: 'failure', steps: [{}] }]).writes, []);
+    assert.deepEqual(sweepMain([mainRun()], lostOnMain.map(job => ({ ...job, steps: [{}] }))).writes, [],
+        'a job that started and was cancelled at its timeout did not lose its runner');
+    assert.deepEqual(sweepMain([mainRun({ conclusion: 'cancelled' })]).writes, []);
+});
+
+test('reports a main run that is out of retries or that GitHub refuses to rerun', () => {
+    const exhausted = sweepMain([mainRun({ attempt: 8 })]);
+    assert.deepEqual(exhausted.problems, ['Test run 90 on main (failing: SNOTEL map GPU (chrome), Chrome extension smoke)']);
+    assert.ok(exhausted.writes.every(call => call.startsWith('issue create')));
+    const refused = sweepMain([mainRun()], lostOnMain, args => args[1] === 'rerun');
+    assert.equal(refused.retriedMain, false);
+    assert.match(refused.problems[0]!, /^Test run 90 on main \(GitHub refused the retry/);
+});
+
+test('a main retry does not hold up the queue', () => {
+    const { calls, run } = stub([pull(7, { mergeStateStatus: 'BEHIND' })], [], [], lostOnMain, undefined, [mainRun()]);
+    assert.equal(sweep(run, now, () => {}).done[0]?.action, 'update');
+    assert.ok(writes(calls).includes('run rerun 90'));
+});
+
 test('an update GitHub refuses is reported and does not hold up the next', () => {
     const behind = (number: number, name: string) => pull(number, { mergeStateStatus: 'BEHIND', headRefName: `dependabot/npm_and_yarn/${name}` });
     const { calls, run } = stub([behind(7, 'refused'), behind(8, 'fine')], [], undefined, undefined,
@@ -237,5 +289,6 @@ test('the sweep runs trusted code and wakes after each automatic merge', async (
     assert.doesNotMatch(workflow, /npm (?:ci|install)|secrets\.(?!GITHUB_TOKEN)/);
     assert.match(workflow, /persist-credentials: false/);
     assert.match(workflow, /run: node scripts\/dependabot-queue-sweep\.mts/);
+    assert.match(workflow, /TESTED_RUN: \$\{\{ inputs\.tested_run \}\}/);
     assert.match(workflow, /schedule:/);
 });

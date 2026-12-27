@@ -628,7 +628,7 @@ jobs:
 
   wake-merger:
     # A run started with GITHUB_TOKEN emits no workflow_run event when it ends.
-    # This job holds the only write token here and runs no repository code.
+    # The wake jobs hold the only write tokens here and run no repository code.
     name: Wake the Dependabot merger
     needs:
       - node
@@ -648,6 +648,30 @@ jobs:
         run: |
           gh workflow run dependabot-auto-merge.yml --ref main -f tested_run="$GITHUB_RUN_ID" \
             || echo "::warning::Could not wake the merger; its next scheduled wake will pick this update up."
+        env:
+          GH_REPO: ${{ github.repository }}
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+  wake-sweep:
+    # GitHub cancels a macOS job once it has found no runner for 15 to 25 minutes. The
+    # sweep reruns only such jobs, after this run ends; real failures stay failed.
+    name: Retry lost runners on main
+    needs:
+      - node
+      - scale
+      - chrome-required
+      - firefox-required
+    if: failure() && !cancelled() && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      actions: write
+    steps:
+      # The sweep's own schedule recovers a lost wake.
+      - name: Dispatch the queue sweep from main
+        run: |
+          gh workflow run dependabot-queue-sweep.yml --ref main -f tested_run="$GITHUB_RUN_ID" \
+            || echo "::warning::Could not wake the queue sweep; its next scheduled run will retry lost jobs."
         env:
           GH_REPO: ${{ github.repository }}
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
