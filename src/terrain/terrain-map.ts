@@ -10,7 +10,7 @@ import type { VectorPaint } from '../maps/vector-basemap.ts';
 import { settings } from '../settings/settings.ts';
 import { terrainCamera } from './terrain-camera.ts';
 import { readSnotelMapStations, readSnotelMapOcclusions } from '../snow/snotel-map-data.ts';
-import { readLayerSnapshot, readLayerStatus, readBasemapChoices, readAttributionInset } from '../maps/map-layer-protocol.ts';
+import { readLayerSnapshot, readLayerStatus, readBasemapChoices, readAttributionInset, readTerrainStats } from '../maps/map-layer-protocol.ts';
 import { sentinelTarget } from '../maps/sentinel-core.ts';
 import { overlayBounds } from '../maps/map-overlay-providers.ts';
 import { terrainFailure } from './terrain-failure.ts';
@@ -594,6 +594,9 @@ interface BasicRuntime { sendMessage?(message: unknown): Promise<{ ok?: boolean;
                 const focus = message.focus && active;
                 latestSearchPin = { ...message, focus: false };
                 if (frameLoaded && !suspended) postToFrame('searchPin', { ...message, focus });
+            } else if (data.type === 'stats') {
+                // Opt-in camera numbers for Stats for nerds. The page asks again after each launch.
+                if (frameLoaded && !suspended) postToFrame('stats', { enabled: data.enabled === true });
             } else if (data.type === 'resetNorth') {
                 postToFrame('resetNorth');
             } else if (data.type === 'prefetch') {
@@ -719,6 +722,11 @@ interface BasicRuntime { sendMessage?(message: unknown): Promise<{ ok?: boolean;
             postToPage('metrics', { navTop: data.navTop });
         } else if (data.type === 'view') {
             postToPage('view', { bearing: data.bearing, pitch: data.pitch });
+        } else if (data.type === 'stats') {
+            const stats = readTerrainStats(data);
+            if (!suspended && frameLoaded && stats) postToPage('stats', { ...stats });
+        } else if (data.type === 'statsClose') {
+            if (!suspended && frameLoaded) postToPage('statsClose');
         } else if (data.type === 'peaksRequest') {
             postToPage('peaksRequest', { requestId: data.requestId, bounds: data.bounds });
         } else if (data.type === 'snowSelect') {

@@ -79,6 +79,39 @@ test('the sole forecast action respects card availability, cooldown, pointer and
     } finally { env.close(); }
 });
 
+test('Stats is last in the menu, shows the zoom before any reading and stays reachable by keyboard', async () => {
+    const env = setup(), doc = env.win.document, asked: { focus: boolean; returnTo: HTMLElement | null }[] = [];
+    let label = 'Zoom 16.25', open = false, changes = 0;
+    const menu = createMapLocationMenu({ window: browserWindow(env.win), client: { lookup: () => new Promise(() => {}), clear() {} }, stats: {
+        label: () => label, isOpen: () => open, open(how) { open = true; asked.push(how); }, close() { open = false; }, menuChanged() { changes++; },
+    } });
+    const node = [...doc.querySelectorAll('#bpb-peak-weather-menu')].at(-1)!, stats = node.querySelector<HTMLButtonElement>('.bpb-map-location-stats')!;
+    const show = () => menu.show({ latitude: 46.8, longitude: -121.7, x: 50, y: 60, keyboard: true }, env.target);
+    const press = (key: string, extra = {}) => node.dispatchEvent(new env.win.KeyboardEvent('keydown', { key, bubbles: true, cancelable: true, ...extra }));
+    try {
+        show(); assert.equal(node.dataset.state, 'loading'); assert.equal(node.lastElementChild, stats);
+        assert.equal(stats.getAttribute('aria-label'), 'Stats for nerds'); assert.equal(stats.getAttribute('aria-pressed'), 'false');
+        assert.equal(doc.getElementById(stats.getAttribute('aria-describedby')!)!.textContent, 'Zoom 16.25');
+        label = 'Zoom 15.00'; menu.refreshStats(); assert.match(stats.textContent!, /Zoom 15\.00/);
+        press('Tab'); assert.equal(doc.activeElement, stats, 'Tab reaches Stats without weather');
+        const card = doc.createElement('section'); card.id = 'bpb-peak-weather'; card.dataset.bpbMapWeather = 'ready'; doc.body.append(card);
+        const weather = node.querySelector<HTMLButtonElement>('.bpb-map-location-weather')!;
+        for (const state of ['ready', 'limited', 'ready']) {
+            card.dataset.bpbMapWeather = state; doc.dispatchEvent(new env.win.Event('bpb-map-weather-change'));
+            assert.equal(doc.activeElement, stats, `weather ${state} leaves focus on Stats`);
+        }
+        press('Tab', { shiftKey: true }); assert.equal(doc.activeElement, weather);
+        press('ArrowDown'); assert.equal(doc.activeElement, stats); press('ArrowDown'); assert.equal(doc.activeElement, weather);
+        press('End'); assert.equal(doc.activeElement, stats); press('Home'); assert.equal(doc.activeElement, weather); press('ArrowUp'); assert.equal(doc.activeElement, stats);
+        press('Tab'); assert.equal(node.hidden, true); assert.equal(doc.activeElement, env.target, 'Tab leaves past the last button');
+        show(); assert.equal(doc.activeElement, weather); press('Tab', { shiftKey: true }); assert.equal(node.hidden, true, 'Shift+Tab leaves before the first');
+        show(); stats.click(); assert.equal(node.hidden, true); assert.deepEqual(asked, [{ focus: true, returnTo: env.target }]);
+        show(); assert.equal(stats.getAttribute('aria-pressed'), 'true'); stats.click(); assert.equal(open, false); assert.equal(asked.length, 1);
+        assert.equal(changes, 8, 'every opening and closing reports once');
+        assert.equal(env.messages.length, 0);
+    } finally { menu.dispose(); env.close(); }
+});
+
 test('invalid and out-of-map points neither display nor fetch', () => {
     const env = setup();
     try {

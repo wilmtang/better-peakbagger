@@ -235,6 +235,8 @@ independent of the existing targets.
   at fixed U.S. sites with `--live`. See [which source is more accurate](../docs/map-layers.md#which-source-is-more-accurate).
 - [slope-source-verification.mts](slope-source-verification.mts) — the installed map follows the slope
   source chosen in Settings, in 3D and 2D. `verify -- custom-overlays` runs it in both browsers.
+- [map-stats-verification.mts](map-stats-verification.mts) — Stats for nerds on the installed map in 2D
+  and 3D: zoom, placement, requests and Escape. `verify -- custom-overlays` runs it in both browsers.
 - [verify-local-slope.mts](verify-local-slope.mts) — development-only slope comparison
   in guarded hidden Chrome and Firefox. Use `--slope-live` for the current overlay.
   See the [USGS trace](../docs/map-layers.md#usgs-slope-timing)

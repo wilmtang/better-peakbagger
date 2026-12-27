@@ -9,6 +9,7 @@ import { mountIsland } from '../../ui/svelte-island.ts';
 import { requestDeadline } from '../../net/request-deadline.ts';
 import { readBoundedResponseText } from '../../net/bounded-text.ts';
 import { MAP_MAX_LATITUDE, validPoint } from '../coordinate-parse.ts';
+import { createMapStats, statsZoomLabel, type MapStatsReading } from '../map-stats.ts';
 import { createInspectionLayers, inspectionContext, subscribeLayerInspection, type InspectionPoint } from '../map-layer-inspection.ts';
 import { mapOverlayCoverage } from '../map-overlay-providers.ts';
 import { installCustomOverlayBridge } from '../custom-overlay-bridge.ts';
@@ -20,7 +21,7 @@ import { createLivePeaks, viewKey } from './peak-map-live.ts';
 import { createPeakMapRenderer, isMapGPUError, type NamedMapSelection, type PeakMapCamera, type MapPoint } from './peak-map-renderer.ts';
 import { startingPeakBasemap, type PeakBasemap } from './peak-map-basemaps.ts';
 import { NARROW_LAYOUT, type MapControlActions, type PeakMapState } from './peak-map-state.ts';
-import { createPeakMapOverlays } from './peak-map-overlays.ts';
+import { layerZoom, createPeakMapOverlays } from './peak-map-overlays.ts';
 import { createPeakMapCards } from './peak-map-cards.ts';
 import { SEARCH_METADATA_LIMIT, createSummitSearch, normalizePlaceName, placeDistance, readSearchMetadata, validSearchEndpoint,
     type NamedPlace, type PlaceHit, type SearchMetadataRow } from './place-search-model.ts';
@@ -45,6 +46,7 @@ const state: PeakMapState = {
     terrain: 'flat', terrainRetryAt: 0, terrainConsent: false, terrainSaving: false, terrainError: false, bearing: 0, layers: null, mapOnly: false,
     start: firstStart.point, startSource: firstStart.source, startName: firstStart.name, location: 'unsupported', opening: false,
     pin: null, place: null, nearbyPeak: null,
+    zoomLabel: statsZoomLabel({ zoom: null }), statsOpen: false,
     inspecting: false, inspection: null, weatherPoint: null, weatherLimited: false, status: 'loading', peaks: EMPTY_PEAKS, total: 0, catalogDate: null,
     selected: null, choices: EMPTY_PEAKS,
     liveVisible: false, livePending: false, liveLimited: false, liveState: 'idle', locateNotice: false,
@@ -77,6 +79,28 @@ const live = createLivePeaks({
     canRequest: () => !!renderer && !renderer.map.isMoving() && state.webgl === 'ready'
         && lifecycle.state === 'active' && !document.hidden && !cameraMoving,
     onPeaks(value) { showPeaks(value); updateNearbySummit(); },
+});
+
+const readStats = (): MapStatsReading => {
+    const map = state.webgl === 'ready' ? renderer?.map : null, control = state.layers, canvas = map?.getCanvas();
+    return { renderer: state.terrain === 'terrain' ? 'MapLibre · 3D' : 'MapLibre', zoom: map ? layerZoom(map.getZoom()) : null, camera: map?.getZoom() ?? null,
+        pitch: map?.getPitch() ?? null, bearing: map?.getBearing() ?? null, width: canvas?.clientWidth ?? null, height: canvas?.clientHeight ?? null,
+        slope: { source: control?.slopeSource ?? null, enabled: control?.state.slope.enabled ?? false, opacity: control?.state.slope.opacity ?? 0,
+            covered: control?.coverage.slope !== false, status: control?.statuses.slope ?? {} } };
+};
+const stats = createMapStats({ window, read: readStats,
+    host: () => host!.parentElement!,
+    area: () => state.webgl === 'ready' && host ? host.getBoundingClientRect() : null,
+    obstacles: () => [...document.querySelectorAll('.map-top-controls > *, .map-navigation, .map-navigation .map-compass, .map-attribution, .map-notice, .maplibregl-ctrl-scale, .map-viewport .bpb-layers-panel:not([hidden]), .place-search-panel:not([hidden])')]
+        .map(node => node.getBoundingClientRect()).filter(box => box.width > 1 && box.height > 1),
+    cover: () => focus.get('pointPanel')?.getBoundingClientRect() ?? null,
+    watch(update) {
+        const map = renderer?.map, events = ['move', 'moveend', 'resize'] as const;
+        for (const type of map ? events : []) map!.on(type, update);
+        return () => { for (const type of map ? events : []) map!.off(type, update); };
+    },
+    focusMap: () => renderer?.canvas.focus({ preventScroll: true }),
+    onToggle(open) { state.statsOpen = open; render(); },
 });
 
 function clearPeaks(status: PeakMapState['status']) {
@@ -123,6 +147,7 @@ function setCamera(next: NonNullable<typeof view>) {
     cameraMoving = false;
     view = next;
     if (renderer && state.webgl === 'ready') overlays?.refresh();
+    stats.update(); stats.place();
     const point = state.inspection?.point ?? state.choicePoint;
     if (point && renderer) {
         const anchor = renderer.project(point);
@@ -236,6 +261,7 @@ function inspect(point: InspectionPoint, source: HTMLElement) {
     dropLocate();
     const returnTo = state.inspecting && invoker ? invoker : source;
     closePoint({ repaint: false }); invoker = returnTo;
+    state.zoomLabel = statsZoomLabel({ zoom: layerZoom(renderer.map.getZoom()) });
     const context = inspectionContext(document, point);
     if (context) context.coverage = { ...context.coverage, ...mapOverlayCoverage([point.longitude - .00001, point.latitude - .00001, point.longitude + .00001, point.latitude + .00001]) };
     const readings = prepareMapPointReadings(point, context, layers);
@@ -298,7 +324,7 @@ function stopGraphics(kind: 'lost' | 'error') {
     previousCustom = overlays?.customSelection();
     const active = document.activeElement;
     const restoreFocus = focus.contains('viewport', active) || focus.contains('pointPanel', active) || focus.is('panelToggle', active);
-    renderer = null; overlays = null; state.webgl = kind; state.graphicsRetrying = false; state.mapOnly = false; state.terrainConsent = false;
+    renderer = null; overlays = null; state.webgl = kind; stats.rebind(); state.graphicsRetrying = false; state.mapOnly = false; state.terrainConsent = false;
     state.basemap = state.basemap && { ...state.basemap, active: null };
     closePoint({ repaint: false });
     if (!view || view.zoom < PEAK_MAP_ZOOM) fallbackCamera(recoveryCamera.center);
@@ -338,7 +364,7 @@ function startMap(takeFocus = true) {
                     customBridge ??= installCustomOverlayBridge(window, { packagedPage: true });
                     overlays = createPeakMapOverlays({ renderer, customHost, client: cards.stationClient,
                         hasSubject: () => state.selected !== null, previous: state.layers, previousCustom,
-                        onView(next) { state.layers = next; render(); },
+                        onView(next) { state.layers = next; render(); stats.update(); },
                     });
                     if (state.settings) overlays.preferences(state.settings);
                 } else overlays.resume();
@@ -351,7 +377,7 @@ function startMap(takeFocus = true) {
                 state.bearing = renderer.map.getBearing();
                 if (restoreTerrain) toggleTerrain();
                 previousCustom = undefined; rebuildTerrain = false; recoveryCamera = null; recoveryBase = null;
-                render();
+                render(); stats.rebind();
                 // The status region mounts with the ready map. Fill it afterwards,
                 // so screen readers announce why the map opened elsewhere.
                 if (noticeOnReady) void tick().then(() => {
@@ -395,7 +421,7 @@ function startMap(takeFocus = true) {
             onBasemap: basemapCommitted,
             onTerrain(mode, retryAt) {
                 const restore = mode !== 'terrain' && focus.is('compass', document.activeElement);
-                state.terrain = mode; state.terrainRetryAt = retryAt; render();
+                state.terrain = mode; state.terrainRetryAt = retryAt; render(); stats.update();
                 if (restore) void tick().then(() => focus.focus('terrain'));
             },
             onBearing(bearing) {
@@ -656,7 +682,7 @@ const controls: MapControlActions = {
     north() { if (state.webgl === 'ready') renderer?.north(); },
     locate: onLocate,
     customHost(target) { customHost = target; },
-    overlaysOpen(open) { overlays?.setOpen(open); },
+    overlaysOpen(open) { overlays?.setOpen(open); void tick().then(stats.place); },
     layer(id, enabled) { overlays?.select(id, enabled); },
     opacity(id, value) { overlays?.opacity(id, value); },
     saveLayers() { overlays?.save(); },
@@ -711,6 +737,13 @@ const island = mountIsland(PeakMapPage, { target: mount, props: {
         state.inspecting = true; renderer.setMode(true); render(); renderer.canvas.focus({ preventScroll: true });
     },
     onClosePoint: () => closePoint({ restore: true }),
+    onStats(keyboard: boolean) {
+        const returnTo = invoker, turnOff = stats.isOpen();
+        closePoint({ restore: true });
+        if (turnOff) stats.close(); else stats.open({ focus: keyboard, returnTo });
+    },
+    onStatsEscape: (event: KeyboardEvent) => stats.escape(event),
+    onPanelsMoved: () => stats.place(),
     onSelectPeak: selectPeak,
     onBack() {
         state.selected = null; state.place = null; state.nearbyPeak = null;
@@ -767,6 +800,7 @@ function suspend() {
 const lifecycle = createPageLifecycle({
     onSuspend: suspend,
     onResume() {
+        stats.update();
         search.resume();
         if (!state.authorized) { openNearby(); return; }
         weatherCooldown.resume(); live.resume(); renderedBounds = ''; renderer?.resume(); loadCatalog();
@@ -775,6 +809,6 @@ const lifecycle = createPageLifecycle({
     onDispose() {
         suspend(); unsubscribe(); unsubscribeInspection(); document.removeEventListener('visibilitychange', hide);
         document.removeEventListener('pointerdown', dismissOutside, true); document.removeEventListener('focusin', dismissOutside);
-        startLocation.dispose(); search.dispose(); weatherCooldown.dispose(); live.dispose(); elevation.clear(); overlays?.dispose(); customBridge?.dispose(); renderer?.dispose(); island.dispose(); cards.dispose();
+        startLocation.dispose(); search.dispose(); weatherCooldown.dispose(); live.dispose(); elevation.clear(); stats.dispose(); overlays?.dispose(); customBridge?.dispose(); renderer?.dispose(); island.dispose(); cards.dispose();
     },
 });

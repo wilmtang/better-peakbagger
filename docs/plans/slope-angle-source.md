@@ -1,6 +1,7 @@
 # Choose a slope angle source
 
-**Source choice implemented. [Stats for nerds](#stats-for-nerds) is next.**
+**Implemented:** the [source choice](../map-layers.md#slope-source) and [Stats for nerds](../map-layers.md#stats-for-nerds).
+
 BPB shades [AWS Terrain Tiles locally](../map-layers.md#slope-accuracy) by default.
 People can choose USGS 3DEP shading instead. Where the U.S. has 1 m lidar,
 USGS is more accurate at zoom 14 and closer. AWS serves elevation tiles
@@ -345,9 +346,8 @@ during saves. Only explicit disclosure expansion should move later content.
   AWS for slope, allows only that URL and `edits.nationalmap.gov`, and
   expects exactly five results. Update all three. Retry USGS gateway errors a bounded number of times and
   report a lasting outage. Never count a failed USGS probe as a pass.
-- Ship the source choice first. Stats for nerds does not depend on it and
-  should be a separate change with its own checks. Until Stats ships, omit
-  its button and keep the current zoom in the Accuracy dialog.
+- The source choice shipped first. Stats for nerds does not depend on it and
+  is a separate change with its own checks.
 
 ## Review and acceptance
 

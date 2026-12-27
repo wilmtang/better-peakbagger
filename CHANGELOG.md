@@ -7,6 +7,10 @@
   U.S. has 1 m lidar, USGS is more accurate up close. AWS loads new areas faster.
   Open maps switch as soon as you choose, and **Accuracy** in the overlay shows
   how both compare with lidar at your zoom.
+- **See the map's zoom.** Right-click a map with overlays and the last row shows
+  its current zoom. Select **Stats for nerds** there to keep the zoom, tilt,
+  slope source and slope status on screen while you move. It works in 2D, 3D and
+  on the standalone map, where **Inspect point** opens it by touch.
 - **Jump from someone's peak list to yours.** A peak list showing another
   climber's ascent dates now has a **Show my ascent dates** button when you are
   signed in. It opens the same list with your dates, where Peakbagger lets you

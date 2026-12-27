@@ -141,6 +141,10 @@ export async function verifyWeatherLocation({ evaluate, click, clickPoint, press
             for (const key of [firefoxMode ? '\uE00C' : 'Escape', firefoxMode ? '\uE004' : 'Tab', firefoxMode ? '\uE008\uE004\uE000' : 'Shift+Tab']) {
                 const scroll = await evaluate(() => window.scrollY);
                 await press(key);
+                if (key === (firefoxMode ? '\uE004' : 'Tab')) {
+                    assert.equal(await evaluate(() => document.activeElement?.className), 'bpb-map-location-stats', 'Tab reaches Stats before leaving');
+                    await press(key);
+                }
                 assert.equal(await evaluate(() => document.getElementById('bpb-peak-weather-menu')!.hidden), true);
                 assert.equal(await evaluate(() => document.activeElement === document.getElementById('Gmap')), true);
                 assert.equal(await evaluate(() => window.scrollY), scroll, 'dismissal does not restart page navigation');
@@ -172,7 +176,7 @@ export async function verifyWeatherLocation({ evaluate, click, clickPoint, press
                 requestAnimationFrame(collect);
                 return { scroll: window.scrollY, days: rect(document.querySelector('.bpb-week-days')!).top, card: rect(document.getElementById('bpb-peak-weather')!) };
             });
-            await click('#bpb-peak-weather-menu button');
+            await click('#bpb-peak-weather-menu .bpb-map-location-weather');
             await wait(() => document.getElementById('bpb-peak-weather')!.getAttribute('aria-busy') === 'true', 'selected-location loading state');
             assert.equal(await evaluate(() => document.querySelector('.bpb-week-location-name')!.textContent), 'At the summit');
             assert.ok(await evaluate(() => document.querySelector('.bpb-week-status')!.textContent?.startsWith('Loading ')));
@@ -211,7 +215,7 @@ export async function verifyWeatherLocation({ evaluate, click, clickPoint, press
     setMode('service-error');
     await clickPoint(point.x, point.y, 'right');
     await wait(() => !document.getElementById('bpb-peak-weather-menu')!.hidden, 'failed-location menu');
-    await click('#bpb-peak-weather-menu button');
+    await click('#bpb-peak-weather-menu .bpb-map-location-weather');
     await wait(() => document.querySelector('.bpb-week-refresh')!.textContent === 'Retry', 'failed location has an explicit retry action');
     assert.equal(await evaluate(() => document.querySelector('.bpb-week-location-name')!.textContent), 'At the summit');
     const failedRequests = evidence.length;
@@ -221,7 +225,7 @@ export async function verifyWeatherLocation({ evaluate, click, clickPoint, press
     await evaluate(() => document.getElementById('Gmap')!.scrollIntoView({ block: 'center', behavior: 'instant' }));
     await clickPoint(point.x, point.y, 'right');
     await wait(() => !document.getElementById('bpb-peak-weather-menu')!.hidden, 'same-point retry menu');
-    await click('#bpb-peak-weather-menu button');
+    await click('#bpb-peak-weather-menu .bpb-map-location-weather');
     await wait(() => document.querySelector('.bpb-week-location-name')!.textContent !== 'At the summit'
         && document.getElementById('bpb-peak-weather')!.getAttribute('aria-busy') === 'false', 'same map point retries successfully');
     assert.equal(evidence.length, failedRequests + 1);
@@ -237,7 +241,7 @@ export async function verifyWeatherLocation({ evaluate, click, clickPoint, press
     const initialPoint = await mapPoint(64);
     await clickPoint(initialPoint.x, initialPoint.y, 'right');
     await wait(() => !document.getElementById('bpb-peak-weather-menu')!.hidden, 'point selected before first summit response');
-    await click('#bpb-peak-weather-menu button');
+    await click('#bpb-peak-weather-menu .bpb-map-location-weather');
     await wait(() => document.querySelector('.bpb-week-location-name')!.textContent !== 'At the summit', 'initial loading labels identify selected point');
     assert.equal(await evaluate(() => document.querySelectorAll('.bpb-week-day').length), 0);
     assert.ok(await evaluate(() => document.querySelector('.bpb-week-sub')!.textContent?.startsWith('Terrain elevation')));

@@ -174,6 +174,45 @@ export async function verifyMapLocationCases({
         }
         assert.equal(await evaluate(() => document.querySelector('.bpb-weather-menu-coordinates')!.textContent), await evaluate(() => (window as unknown as LocationWindow).__bpbExpectedPoint));
     };
+    // Opens Stats from the visible Map location menu, then dismisses it from the map.
+    const checkStats = async (state: string) => {
+        const label = await evaluate(() => document.querySelector('.bpb-map-location-stats > :last-child')!.textContent), requests = elevationEvidence.length;
+        const mapScroll = await evaluate(() => window.scrollY);
+        await click('.bpb-map-location-stats');
+        await wait(() => document.querySelector('.bpb-map-stats'), `${state} Stats opens`);
+        // The panel settles after its first measured frame.
+        await waitForCondition(() => evaluate(() => { const node = document.querySelector<HTMLElement>('.bpb-map-stats'); return !!node?.style.left && getComputedStyle(node).visibility === 'visible'; }), { description: `${state} Stats is placed` });
+        const inspect = () => evaluate(() => {
+            const frame = document.querySelector<HTMLIFrameElement>('iframe[src*="MasterMap" i]'), owner = (frame?.contentWindow || window) as unknown as LocationWindow;
+            const container = owner.mapsPlaceholder!.getContainer(), panel = document.querySelector<HTMLElement>('.bpb-map-stats')!, box = panel.getBoundingClientRect();
+            const outer = frame?.getBoundingClientRect(), dx = frame ? outer!.left + frame.clientLeft : 0, dy = frame ? outer!.top + frame.clientTop : 0;
+            const at = (node: Element, nested: boolean) => { const r = node.getBoundingClientRect(); return { left: r.left + (nested ? dx : 0), right: r.right + (nested ? dx : 0), top: r.top + (nested ? dy : 0), bottom: r.bottom + (nested ? dy : 0), name: node.id || node.className }; };
+            const map = at(container, !!frame);
+            const controls = [...[...owner.document.querySelectorAll('.leaflet-control, #mapselect, select')].map(node => at(node, !!frame)), ...[...document.querySelectorAll('.bpb-layers-trigger, #bpb-terrain-toggle')].map(node => at(node, false))];
+            const covered = controls.filter(other => other.right > other.left && box.left < other.right - .5 && box.right > other.left + .5 && box.top < other.bottom - .5 && box.bottom > other.top + .5).map(other => other.name);
+            return { covered, inside: box.left >= map.left - .5 && box.right <= map.right + .5 && box.top >= map.top - .5 && box.bottom <= map.bottom + .5,
+                box: { left: box.left, top: box.top, width: box.width, height: box.height }, map, compact: panel.dataset.compact === 'true',
+                clipped: [...panel.querySelectorAll<HTMLElement>('dt, dd, .bpb-map-stats-zoom')].filter(node => node.getClientRects().length && node.scrollWidth > node.clientWidth + 1).map(node => node.textContent),
+                trigger: at(document.querySelector('.bpb-layers-trigger')!, false), zoom: panel.querySelector('strong')!.textContent, menuHidden: document.getElementById('bpb-peak-weather-menu')!.hidden };
+        });
+        const first = await inspect();
+        if (output) await screenshotPage(path.join(output, `${firefoxMode ? 'firefox' : 'chrome'}-stats-${state.replace(/[^a-z0-9]+/gi, '-')}.png`));
+        assert.deepEqual([first.covered, first.inside, first.clipped, first.menuHidden], [[], true, [], true], `${state}: ${JSON.stringify(first)}`);
+        assert.equal(`Zoom ${first.zoom}`, label);
+        if (first.compact) {
+            await click('.bpb-map-stats [aria-expanded]');
+            const expanded = await inspect();
+            assert.deepEqual([expanded.inside, expanded.clipped, expanded.compact], [true, [], false], `${state} expanded: ${JSON.stringify(expanded)}`);
+            if (output) await screenshotPage(path.join(output, `${firefoxMode ? 'firefox' : 'chrome'}-stats-${state.replace(/[^a-z0-9]+/gi, '-')}-expanded.png`));
+        }
+        assert.equal(elevationEvidence.length, requests, 'Stats requests nothing');
+        assert.equal(await evaluate(() => window.scrollY), mapScroll, 'Stats never scrolls the page');
+        await evaluate(() => ((document.querySelector<HTMLIFrameElement>('iframe[src*="MasterMap" i]')?.contentWindow || window) as unknown as LocationWindow).mapsPlaceholder!.getContainer().focus({ preventScroll: true }));
+        await press(firefoxMode ? '\uE00C' : 'Escape');
+        assert.equal(await evaluate(() => document.querySelector('.bpb-map-stats')), null, `${state} Escape closes Stats`);
+        return first;
+    };
+    const stats: { url: string; width: number; compact: boolean }[] = [];
     for (const url of urls) for (const theme of ['light', 'dark']) for (const width of [1440, 375]) {
         await setSettings({ ...settings, theme }); setMode('elevation-loading');
         await resize(width, 1000); await navigate(origin + url);
@@ -181,7 +220,7 @@ export async function verifyMapLocationCases({
         const count = elevationEvidence.length;
         await open();
         await wait(() => document.getElementById('bpb-peak-weather-menu')!.dataset.state === 'loading', 'elevation pending');
-        assert.equal(await evaluate(() => document.querySelector<HTMLButtonElement>('#bpb-peak-weather-menu button')!.hidden), true, 'weather opt-out preserves elevation only');
+        assert.equal(await evaluate(() => document.querySelector<HTMLButtonElement>('#bpb-peak-weather-menu .bpb-map-location-weather')!.hidden), true, 'weather opt-out preserves elevation only');
         const before = await evaluate(geometry);
         if (output && url.startsWith('/Peak') && theme === 'dark' && width === 375) {
             await screenshotPage(path.join(output, `${firefoxMode ? 'firefox' : 'chrome'}-location-pending.png`));
@@ -218,7 +257,7 @@ export async function verifyMapLocationCases({
             return { width: menu.offsetWidth, height: menu.offsetHeight,
                 sharedLine: secondary.left >= primary.right && secondary.top < primary.bottom };
         });
-        assert.ok(compact.width <= 244 && compact.height <= 112 && compact.sharedLine,
+        assert.ok(compact.width <= 244 && compact.height <= 152 && compact.sharedLine,
             `elevation readout must stay compact with both units on one line: ${JSON.stringify(compact)}`);
         // Stress the complete accepted elevation range in both unit orders.
         // Only the visible labels change; the real sizing reservations and CSS
@@ -232,6 +271,7 @@ export async function verifyMapLocationCases({
         }
         await press(firefoxMode ? '\uE00C' : 'Escape');
         assert.equal(await evaluate(() => document.getElementById('bpb-peak-weather-menu')!.hidden), true);
+        await open(); stats.push({ url, width, ...await checkStats(`${url.split('?')[0]!.slice(1)} ${theme} ${width}`) });
         cases.push(`${url} ${theme} ${width} pending/success`); measurements.push(before);
     }
     // No-data and service failures keep the identical menu footprint. Reopening
@@ -261,17 +301,19 @@ export async function verifyMapLocationCases({
     await evaluate(() => { const menu = document.getElementById('bpb-peak-weather-menu')!; menu.style.top = `${parseFloat(menu.style.top) + 5}px`; });
     const moved = await evaluate(geometry);
     assert.throws(() => stable(enlarged, moved), /menu.y/);
+    await press(firefoxMode ? '\uE00C' : 'Escape'); await open(); await checkStats('zoom 200');
+    await open();
     await press(firefoxMode ? '\uE00C' : 'Escape'); await setZoom(1);
     await open(); const weatherCount = evidence.length;
     if (output) await screenshotPage(path.join(output, `${firefoxMode ? 'firefox' : 'chrome'}-location-forecast.png`));
-    await click(`#${menuId} button`);
+    await click(`#${menuId} .bpb-map-location-weather`);
     await wait(() => document.querySelector('.bpb-week-location-name')!.textContent !== 'At the summit', 'shared menu selects weather point');
     assert.ok(evidence.length > weatherCount, 'forecast action requests selected coordinates');
     cases.push('200% browser zoom, wrapped text, geometry negative control, forecast pointer activation');
     setMode('error'); await click('.bpb-week-refresh');
     await wait(() => document.querySelector<HTMLElement>('.bpb-week-status')?.dataset.kind === 'rate-limit', 'weather cooldown');
     await open();
-    assert.equal(await evaluate(() => document.querySelector<HTMLButtonElement>('#bpb-peak-weather-menu button')!.disabled), true);
+    assert.equal(await evaluate(() => document.querySelector<HTMLButtonElement>('#bpb-peak-weather-menu .bpb-map-location-weather')!.disabled), true);
     assert.equal(await evaluate(() => document.activeElement === document.getElementById('bpb-peak-weather-menu')), true);
     const limitedCount = evidence.length;
     await press(firefoxMode ? '\uE007' : 'Enter'); assert.equal(evidence.length, limitedCount, 'disabled weather cannot activate');
@@ -363,5 +405,5 @@ export async function verifyMapLocationCases({
     await press(firefoxMode ? '\uE00C' : 'Escape');
     cases.push('hardware 3D pointer and keyboard reading without a weather card');
     assert.ok(cases.length >= 23, 'zero or missing cases must fail');
-    return { cases, viewports: [[1440, 1000], [375, 1000]], zoom: '100%, 200%', renderer, measurements: measurements.length };
+    return { cases, viewports: [[1440, 1000], [375, 1000]], zoom: '100%, 200%', renderer, measurements: measurements.length, stats: stats.map(({ url, width, compact }) => `${url.split('?')[0]} ${width}${compact ? ' compact' : ''}`) };
 }

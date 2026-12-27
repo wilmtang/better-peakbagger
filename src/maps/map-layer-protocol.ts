@@ -3,11 +3,23 @@
 import { settingsSchema as Schema, type SlopeProvider } from '../settings/settings-schema.ts';
 import { readWildfireRecords } from './wildfire-core.ts';
 import { sentinelTarget } from './sentinel-core.ts';
+import { readSnotelMapOcclusions, type SnotelMapOcclusion } from '../snow/snotel-map-data.ts';
 
 type Fields = Record<string, unknown>;
 const finite = (value: unknown): value is number => Number.isFinite(value);
 const text = (value: unknown, limit = 400) => typeof value === 'string' ? value.replace(/[\u0000-\u001f\u007f]/g, '').slice(0, limit) : '';
 export const readAttributionInset = (value: unknown) => finite(value) && value >= 0 && value <= 1 ? value : 0;
+// The 3D camera while Stats for nerds is open: numbers only, no position. The
+// frame and the page each check it, because page scripts can post here too.
+export interface TerrainStats { camera: number; pitch: number; bearing: number; width: number; height: number; boxes?: SnotelMapOcclusion[] }
+export function readTerrainStats(input: unknown): TerrainStats | null {
+    const value = input as Fields | null | undefined;
+    const within = (number: unknown, low: number, high: number): number is number => finite(number) && number >= low && number <= high;
+    if (!value || !within(value.camera, -2, 24) || !within(value.pitch, 0, 90) || !within(value.bearing, -360, 360)
+        || !within(value.width, 1, 16384) || !within(value.height, 1, 16384)) return null;
+    return { camera: value.camera, pitch: value.pitch, bearing: (value.bearing + 360) % 360, width: Math.round(value.width), height: Math.round(value.height),
+        ...(value.boxes === undefined ? {} : { boxes: readSnotelMapOcclusions(value.boxes) }) };
+}
 const cooldownEntry = (value: unknown) => finite(value) && value > Date.now() && value <= Date.now() + 86400000 ? value : 0;
 export const readLandCooldowns = (input: unknown): Record<string, number> => {
     const value = input as Fields | null | undefined;

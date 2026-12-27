@@ -65,6 +65,9 @@ export interface PeakMapState {
     locateNotice: boolean;
     choicePoint?: InspectionPoint;
     pointAnchor?: { x: number; y: number };
+    /** The current zoom for the point panel's Stats for nerds button. */
+    zoomLabel: string;
+    statsOpen: boolean;
 }
 
 // Below this width the rail becomes a docked sheet (peak-map.css uses the same query).

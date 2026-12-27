@@ -4,7 +4,7 @@
 import { createLeafletWildfires } from './wildfire-leaflet.ts';
 import { createOverlayTiles, type OverlayActivityState, type OverlayScene, type OverlayTileError } from './map-overlay-tiles.ts';
 import { createPageBCTileFetch } from './bc-land-client.ts';
-import { overlayAttribution, OVERLAY_MIN_ZOOM, SLOPE_MIN_ZOOM, type OverlayTile } from './map-overlay-providers.ts';
+import { overlayAttribution, OVERLAY_MAX_TILE_ZOOM, OVERLAY_MIN_ZOOM, SLOPE_MIN_ZOOM, type OverlayTile } from './map-overlay-providers.ts';
 import { SNOW_DEPTH_MAX_ZOOM } from './snow-depth.ts';
 import { SENTINEL_ATTRIBUTION } from './sentinel-core.ts';
 import { creditLeafletLayer, type CreditedMap } from './leaflet-credit.ts';
@@ -146,7 +146,7 @@ export function createLeafletOverlays({ win, map, onError, onActivity, slopeSour
                 return canvas;
             },
         });
-        const layer = new Grid({ pane, tileSize: 256, minZoom: id === 'slope' ? SLOPE_MIN_ZOOM : OVERLAY_MIN_ZOOM, maxNativeZoom: id === 'sentinel' ? 14 : id === 'snow' ? SNOW_DEPTH_MAX_ZOOM : 15,
+        const layer = new Grid({ pane, tileSize: 256, minZoom: id === 'slope' ? SLOPE_MIN_ZOOM : OVERLAY_MIN_ZOOM, maxNativeZoom: id === 'sentinel' ? 14 : id === 'snow' ? SNOW_DEPTH_MAX_ZOOM : OVERLAY_MAX_TILE_ZOOM,
             maxZoom: 24, keepBuffer: 1, updateWhenIdle: true, bpbOverlay: true });
         // No Leaflet attribution: the native basemap switch removes attributed layers.
         creditLeafletLayer(layer, map, id === 'sentinel' ? SENTINEL_ATTRIBUTION : overlayAttribution(id, slopeSource));

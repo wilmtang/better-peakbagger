@@ -21,6 +21,7 @@ import { quitFirefoxDriver, stopOwnedFirefoxProcesses } from './firefox-verifier
 import { verifyCustomEditor, verifyCustomHelp, readEditorFit } from './custom-overlay-editor-verification.mts';
 import { setFirefoxContentViewport } from './firefox-content-viewport.mts';
 import { SLOPE_HOSTS, verifySlopeSourceSwitch } from './slope-source-verification.mts';
+import { verifyMapStats } from './map-stats-verification.mts';
 import { slopePng, steepTerrain } from '../test/helpers/slope-png.mts';
 import { readCustomLayerNavigation, assertCustomLayerNavigation } from './verify-settings-navigation.mts';
 
@@ -412,8 +413,16 @@ try {
                 await admin.waitForURL('**/options/options.html#map-chart-map');
                 await admin.locator(`#slope-source input[value="${source}"]`).check();
             } });
+        await page.getByRole('button', { name: /^Overlays/ }).click();
+        const statsRequests: string[] = []; page.on('request', request => statsRequests.push(request.url()));
+        const stats = await verifyMapStats({ requests: statsRequests,
+            evaluate: (fn, value) => page.evaluate(fn as (value: string) => never, value), click: selector => page.locator(selector).click(),
+            wait: (condition, description) => waitFor(condition, { description, timeoutMs: 20000 }),
+            context: (x, y) => page.mouse.click(x, y, { button: 'right' }), escape: () => page.keyboard.press('Escape'),
+            focusMap: surface => (surface === '3D' ? terrain.locator('canvas.maplibregl-canvas') : page.frameLocator('#if').locator('#map')).focus(),
+            screenshot: async name => { if (screenshots) await page.screenshot({ path: path.join(screenshots, `${name}-chrome.png`) }); } });
         assert.deepEqual(errors, []);
-        console.log(JSON.stringify({ verification: 'custom-overlays', scope: loadingOnly ? 'loading-only' : 'full', browser: browser.browser()!.version(), hidden: true, requests: requests.length, surfaces: surfaces.length, renderer, slopeSource, rasterPixels: true, vectorWorkers: true, corsRecovery: true, retryAnchored: true, scrollBoundaries: true, editorProof, helpProof, previousCanvasProof: !!process.env.BPB_PREVIOUS_PANEL_CSS }));
+        console.log(JSON.stringify({ verification: 'custom-overlays', scope: loadingOnly ? 'loading-only' : 'full', browser: browser.browser()!.version(), hidden: true, requests: requests.length, surfaces: surfaces.length, renderer, slopeSource, stats, rasterPixels: true, vectorWorkers: true, corsRecovery: true, retryAnchored: true, scrollBoundaries: true, editorProof, helpProof, previousCanvasProof: !!process.env.BPB_PREVIOUS_PANEL_CSS }));
     }
 } catch (error) { failure = error; try { const live = await failurePage?.frameLocator('iframe[title="Custom map overlays"]').locator('#feedback').textContent({ timeout: 1000 }); console.error(JSON.stringify({ live, ...diagnostics?.() })); } catch { /* Preserve the original failure. */ } }
 await resources.dispose().catch((error: unknown) => { if (!failure) failure = error; else console.error(error); });
@@ -627,7 +636,13 @@ async function verifyFirefox({ temporaryRoot, origin, providerOrigin, setPng, de
             if (screenshots) await writeFile(path.join(screenshots, `slope-source-firefox-${source}.png`), await driver.takeScreenshot(), 'base64');
             await driver.switchTo().window(map);
         } });
+    await click('.bpb-layers-trigger');
+    const stats = await verifyMapStats({ requests: slopeRequests, evaluate, click, wait,
+        context: (x, y) => driver.actions({ async: true }).move({ x: Math.round(x), y: Math.round(y) }).contextClick().perform(),
+        escape: () => driver.actions({ async: true }).sendKeys(Key.ESCAPE).perform(),
+        focusMap: surface => evaluate(name => { const frame = document.querySelector<HTMLIFrameElement>(name === '3D' ? '#bpb-terrain-frame' : '#if')!; frame.focus(); if (name === '2D') frame.contentDocument!.getElementById('map')!.focus(); }, surface),
+        screenshot: async name => { if (screenshots) await writeFile(path.join(screenshots, `${name}-firefox.png`), await driver.takeScreenshot(), 'base64'); } });
     assert.ok(origins.has(origin) && [...origins].some(value => value?.startsWith('moz-extension://')), 'both real request origins reached the provider');
     assert.deepEqual(networkErrors, []);
-    console.log(JSON.stringify({ verification: 'custom-overlays-firefox', scope: loadingOnly ? 'loading-only' : 'full', browser: (await driver.getCapabilities()).getBrowserVersion(), hidden: true, renderer, slopeSource, requests: requests.length, nativePixels: true, vectorWorkers: true, corsRecovery: true, keyboardRetry: true, scrollBoundaries: true }));
+    console.log(JSON.stringify({ verification: 'custom-overlays-firefox', scope: loadingOnly ? 'loading-only' : 'full', browser: (await driver.getCapabilities()).getBrowserVersion(), hidden: true, renderer, slopeSource, stats, requests: requests.length, nativePixels: true, vectorWorkers: true, corsRecovery: true, keyboardRetry: true, scrollBoundaries: true }));
 }

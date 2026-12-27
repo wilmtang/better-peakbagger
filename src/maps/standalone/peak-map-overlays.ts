@@ -86,7 +86,7 @@ export function createPeakMapOverlays({ renderer, customHost, client, hasSubject
     });
     const reveal = createSnotelMapReveal({ window, terrain: true, getMap: () => map, getOcclusions: () => {
         const bounds = renderer.canvas.getBoundingClientRect();
-        return [...document.querySelectorAll('.map-top-controls, .map-navigation, .bpb-layers-panel:not([hidden])')]
+        return [...document.querySelectorAll('.map-top-controls, .map-navigation, .bpb-layers-panel:not([hidden]), .bpb-map-stats')]
             .map(node => node.getBoundingClientRect())
             .filter(rect => rect.width && rect.height && bounds.width && bounds.height)
             .map(rect => [(rect.left - bounds.left) / bounds.width, (rect.top - bounds.top) / bounds.height,

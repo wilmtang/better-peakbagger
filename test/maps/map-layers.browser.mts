@@ -23,7 +23,7 @@ function setup(terrain = false, { preferences = true } = {}) {
     const dom = fixtureDom('<body><div id="map"></div></body>', { url: 'https://www.peakbagger.com/Peak.aspx?pid=2296' });
     const win = dom.window, messages: Posted[] = [], moves: unknown[] = [], removed: unknown[] = [], popups: HTMLElement[] = [], rasterPaints: [string, number][] = [], events = new Map<string, Set<MapHandler>>(); let currentBounds = bounds;
     const container = win.document.getElementById('map')!;
-    container.getBoundingClientRect = () => rect({ left: 20, top: 40, bottom: 440, width: 800, height: 400 });
+    container.getBoundingClientRect = () => rect({ left: 20, top: 40, right: 820, bottom: 440, width: 800, height: 400 });
     const map = { getBounds: () => ({ getWest: () => currentBounds[0], getSouth: () => currentBounds[1], getEast: () => currentBounds[2], getNorth: () => currentBounds[3] }),
         getCenter: () => ({ lat: 46.85, lng: -121.76 }), getZoom: () => 17, getSize: () => ({ x: 800, y: 400 }),
         getContainer: () => container, eachLayer() {}, removeLayer: (layer: unknown) => removed.push(layer), getPane: () => ({}),
@@ -290,6 +290,72 @@ for (const terrain of [false, true]) test(`${terrain ? '3D' : 'native'} navigati
     } finally { env.close(); }
 });
 
+const openStats = (env: ReturnType<typeof setup>, terrain = false) => {
+    const doc = env.win.document, target = doc.getElementById('map')!;
+    if (terrain) env.send({ type: 'context', map: 'terrain', latitude: 46.85, longitude: -121.76, x: 100, y: 100 }, '__bpbMapLocation');
+    else target.dispatchEvent(new env.win.MouseEvent('contextmenu', { bubbles: true, cancelable: true, button: 2, clientX: 100, clientY: 100 }));
+    return doc.querySelector<HTMLButtonElement>('.bpb-map-location-stats')!;
+};
+const frames = (env: ReturnType<typeof setup>) => new Promise<void>(resolve => env.win.requestAnimationFrame(() => env.win.requestAnimationFrame(() => resolve())));
+const stat = (env: ReturnType<typeof setup>, id: string) => env.win.document.querySelector(`.bpb-map-stats [data-stat="${id}"] dd`)!.textContent;
+
+test('3D Stats asks for camera numbers only while open and never repeats overlay or station work', async () => {
+    const env = setup(true), doc = env.win.document, asked = () => env.messages.filter(message => message.type === 'stats').map(message => (message as { enabled?: boolean }).enabled);
+    try {
+        env.view(bounds);
+        const button = openStats(env, true); assert.match(button.textContent!, /Zoom 16\.00/, `the settled view supplies the zoom at once: ${button.textContent}`);
+        assert.deepEqual(asked(), []);
+        button.click(); assert.deepEqual(asked(), [true]);
+        assert.equal(doc.querySelector('.bpb-map-stats strong')!.textContent, '16.00'); assert.equal(stat(env, 'camera'), '—');
+        await frames(env); const before = env.messages.length, rasters = env.rasterPaints.length;
+        for (let step = 0; step < 30; step++) env.send({ type: 'stats', camera: 15 + step / 116, pitch: 45, bearing: -45, width: 798, height: 398 }, '__bpbTerrain');
+        await frames(env);
+        assert.equal(doc.querySelector('.bpb-map-stats strong')!.textContent, '16.25');
+        assert.deepEqual([stat(env, 'renderer'), stat(env, 'camera'), stat(env, 'angle'), stat(env, 'size')], ['MapLibre · 3D', '15.25', '45° / 315°', '798 × 398 px']);
+        assert.equal(env.messages.length, before, 'camera readings post nothing'); assert.equal(env.rasterPaints.length, rasters);
+        for (const bad of [{ camera: NaN }, { camera: 99 }, { pitch: '4' }]) env.send({ type: 'stats', camera: 9, pitch: 1, bearing: 1, width: 10, height: 10, ...bad }, '__bpbTerrain');
+        await frames(env); assert.equal(stat(env, 'camera'), '15.25');
+        env.send({ type: 'destroyed' }, '__bpbTerrain'); await frames(env);
+        assert.equal(stat(env, 'renderer'), 'Leaflet'); assert.equal(doc.querySelector('.bpb-map-stats strong')!.textContent, '17.00');
+        assert.equal(doc.querySelector<HTMLElement>('.bpb-map-stats [data-stat="camera"]')!.hidden, true);
+        env.send({ type: 'stats', camera: 3, pitch: 1, bearing: 1, width: 10, height: 10 }, '__bpbTerrain'); await frames(env);
+        assert.equal(doc.querySelector('.bpb-map-stats strong')!.textContent, '17.00', 'a late 3D reading cannot reach the 2D map');
+    } finally { env.close(); }
+});
+
+test('one Escape from the 3D frame closes Stats and the frame is told to stop', () => {
+    const env = setup(true), doc = env.win.document;
+    try {
+        env.view(bounds); openStats(env, true).click(); assert.ok(doc.querySelector('.bpb-map-stats'));
+        env.send({ type: 'statsClose' }, '__bpbTerrain'); assert.equal(doc.querySelector('.bpb-map-stats'), null);
+        assert.equal((env.messages.filter(message => message.type === 'stats').at(-1) as { enabled?: boolean }).enabled, false);
+    } finally { env.close(); }
+});
+
+test('with nothing focused in 3D, Escape closes Stats and leaves the press after it for 3D', () => {
+    const env = setup(true), doc = env.win.document;
+    const press = (target: Element) => { const event = new env.win.KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }); target.dispatchEvent(event); return event.defaultPrevented; };
+    try {
+        env.view(bounds); openStats(env, true).click();
+        const field = doc.createElement('input'); doc.body.append(field);
+        assert.equal(press(field), false, 'another control keeps its own Escape'); assert.ok(doc.querySelector('.bpb-map-stats'));
+        assert.equal(press(doc.body), true); assert.equal(doc.querySelector('.bpb-map-stats'), null);
+        assert.equal(press(doc.body), false);
+    } finally { env.close(); }
+});
+
+test('opening Overlays moves Stats out from under it, and scrolling Stats does not re-place it', async () => {
+    const env = setup(), doc = env.win.document;
+    try {
+        openStats(env).click(); const stats = doc.querySelector<HTMLElement>('.bpb-map-stats')!, body = stats.querySelector('.bpb-map-stats-body')!;
+        doc.querySelector<HTMLButtonElement>('.bpb-layers-trigger')!.click(); await frames(env);
+        const panel = doc.querySelector('.bpb-layers-panel')!.getBoundingClientRect(), box = stats.getBoundingClientRect();
+        assert.ok(panel.width > 0 && (box.left >= panel.right || box.right <= panel.left || box.top >= panel.bottom || box.bottom <= panel.top), JSON.stringify({ panel, box }));
+        stats.style.left = '3px'; body.dispatchEvent(new env.win.Event('scroll')); assert.equal(stats.style.left, '3px');
+        doc.getElementById('map')!.dispatchEvent(new env.win.Event('scroll')); assert.notEqual(stats.style.left, '3px');
+    } finally { env.close(); }
+});
+
 test('terrain discovery receives the union of the overlay trigger and expanded menu', () => {
     const env = setup(true), doc = env.win.document;
     try {
@@ -337,6 +403,31 @@ const nativeSettled = async (env: ReturnType<typeof setup>) => { await Promise.r
 const rows = (doc: Document) => ['slope', 'sentinel', 'snotel'].map(id => {
     const row = doc.querySelector<HTMLElement>(`[data-layer="${id}"]`)!, checkbox = row.querySelector('input')!;
     return { id, checked: checkbox.checked, disabled: checkbox.disabled, status: row.dataset.status };
+});
+
+test('native Stats follows its Leaflet map, closes on the map’s Escape and drops the zoom of a covered map', async () => {
+    const env = setup(), doc = env.win.document, page = env.win as unknown as NativePage & { mapsPlaceholder: { getZoom(): number } }, map = doc.getElementById('map')!;
+    const zoom = () => doc.querySelector('.bpb-map-stats strong')!.textContent, note = () => doc.querySelector('.bpb-map-stats p')!.textContent;
+    const escape = (target: Element) => { const event = new env.win.KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }); target.dispatchEvent(event); return event.defaultPrevented; };
+    const open = () => { doc.querySelector<HTMLButtonElement>('.bpb-map-location-stats')!.click(); };
+    page.maptype = 'LL';
+    try {
+        const listeners = () => env.events.get('zoom')?.size ?? 0;
+        assert.equal(listeners(), 0); open(); assert.equal(listeners(), 1); assert.equal(zoom(), '17.00');
+        assert.deepEqual([stat(env, 'renderer'), stat(env, 'source'), stat(env, 'status')], ['Leaflet', 'AWS Terrain Tiles', 'Off']);
+        page.mapsPlaceholder.getZoom = () => 10.5; for (const handler of env.events.get('zoom')!) handler({ target: map });
+        await frames(env); assert.equal(zoom(), '10.50');
+        assert.equal(env.request(), undefined, 'zoom readings look up no stations');
+        doc.querySelector<HTMLInputElement>('[data-layer="slope"] input')!.click(); await frames(env);
+        assert.equal(stat(env, 'status'), 'Active · 60%');
+        env.send({ type: 'preferences', snotel: true, slopeSource: 'usgs' }); await frames(env); assert.equal(stat(env, 'source'), 'USGS 3DEP');
+        nativeSwitch(env, 'GG', 'picker'); await nativeSettled(env); await frames(env);
+        assert.equal(zoom(), '—'); assert.equal(stat(env, 'renderer'), 'Google Maps'); assert.equal(note(), 'Slope unavailable on this map');
+        nativeSwitch(env, 'LL', 'picker'); await nativeSettled(env); await frames(env); assert.equal(zoom(), '10.50');
+        assert.equal(escape(doc.body), false, 'Escape elsewhere on the page is not this map’s'); assert.ok(doc.querySelector('.bpb-map-stats'));
+        assert.equal(escape(map), true); assert.equal(doc.querySelector('.bpb-map-stats'), null); assert.equal(listeners(), 0);
+        assert.equal(escape(map), false, 'the next press is free for the page');
+    } finally { env.close(); }
 });
 
 for (const how of ['picker', 'restack'] as const) test(`Google or Bing basemaps hold overlays instead of drawing them unseen (${how})`, async () => {

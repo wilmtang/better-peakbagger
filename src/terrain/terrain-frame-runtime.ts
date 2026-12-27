@@ -359,11 +359,27 @@ export const startTerrainFrame = (maplibre: typeof MapLibre, { authorize = autho
         const footer = (surface?.height ?? 0) > 0 && logo ? Math.max(0, Math.min(1, (surface!.bottom - logo.top + 8) / surface!.height)) : 0;
         post('layerView', { bounds: [bounds.getWest(), bounds.getSouth(), bounds.getEast(), bounds.getNorth()], zoom: map.getZoom() + 1, ...(footer ? { footer } : {}) });
     };
+    // Stats for nerds on the host page asks for these while it is open. Settled
+    // views also say where this frame's own controls are, which the host cannot measure.
+    let statsWatched = false;
+    const postStats = (settled: boolean) => {
+        if (!statsWatched || suspended || !loaded || !map || !mapElement) return;
+        const surface = mapElement.getBoundingClientRect();
+        const share = (value: number, size: number) => Math.max(0, Math.min(1, value / size));
+        const boxes = settled && surface.width > 0 && surface.height > 0
+            ? [...mapElement.querySelectorAll('.bpb-terrain-picker-box, .bpb-terrain-notice, .maplibregl-ctrl'), ...maptoolkitLogo ? [maptoolkitLogo] : []]
+                .map(element => element.getBoundingClientRect())
+                .map(box => [share(box.left - surface.left, surface.width), share(box.top - surface.top, surface.height),
+                    share(box.right - surface.left, surface.width), share(box.bottom - surface.top, surface.height)])
+                .filter(box => box[0] < box[2] && box[1] < box[3]).slice(0, 8) : undefined;
+        post('stats', { camera: map.getZoom(), pitch: map.getPitch(), bearing: map.getBearing(),
+            width: mapElement.clientWidth, height: mapElement.clientHeight, ...(boxes ? { boxes } : {}) });
+    };
     const scheduleView = () => {
         if (viewFrame !== null) return;
         viewFrame = requestAnimationFrame(() => {
             viewFrame = null;
-            postView();
+            postView(); postStats(false);
         });
     };
 
@@ -418,6 +434,7 @@ export const startTerrainFrame = (maplibre: typeof MapLibre, { authorize = autho
     };
 
     const removeTerrain = () => {
+        statsWatched = false;
         searchPin.dispose();
         removeDrape();
         highlightBusy = false; highlightNext = null;
@@ -528,7 +545,7 @@ export const startTerrainFrame = (maplibre: typeof MapLibre, { authorize = autho
     // and DOM alive so a resume is instant. An idle MapLibre at opacity 0 renders
     // nothing.
     const suspendTerrain = () => {
-        suspended = true;
+        suspended = true; statsWatched = false;
         searchPin.cancel();
         highlightBusy = false; highlightNext = null;
         removeDrape(); dropLentDrape();
@@ -2099,7 +2116,7 @@ export const startTerrainFrame = (maplibre: typeof MapLibre, { authorize = autho
                 terrainMap.on('moveend', () => {
                     if (map !== terrainMap || suspended) return;
                     overlays?.refresh();
-                    postOverlayView();
+                    postOverlayView(); postStats(true);
                     const camera = terrainCamera.fromMapLibre(terrainMap);
                     if (camera) post('camera', { camera });
                     schedulePeaksRequest();
@@ -2357,6 +2374,7 @@ export const startTerrainFrame = (maplibre: typeof MapLibre, { authorize = autho
             const message = readSearchPin(data);
             if (message) searchPin.set(loaded && !suspended ? message : { ...message, focus: false });
         }
+        else if (data.type === 'stats') { statsWatched = data.enabled === true; postStats(true); }
         else if (data.type === 'resetNorth') {
             if (map && typeof map.easeTo === 'function') {
                 map.easeTo({ bearing: 0, pitch: 0, duration: prefersReducedMotion() ? 0 : 600 });
@@ -2407,6 +2425,9 @@ export const startTerrainFrame = (maplibre: typeof MapLibre, { authorize = autho
             return;
         }
         event.preventDefault();
+        // Stats is nearer than the 3D view. Dropping the watch here means the next
+        // press exits even if the page has not answered yet.
+        if (statsWatched) { statsWatched = false; post('statsClose'); return; }
         post('exit');
     });
 

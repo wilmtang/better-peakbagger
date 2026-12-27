@@ -574,6 +574,25 @@ test('3D location points require the active frame generation and valid coordinat
     } finally { window.dispatchEvent(new window.PageTransitionEvent('pagehide')); window.close(); }
 });
 
+test('Stats readings need an active frame, its generation and bounded numbers', async () => {
+    const { window, dispatchPage, dispatchFrame, pageMessages, frameMessages } = await bootLoadedFrame();
+    try {
+        dispatchPage({ type: 'stats', enabled: true, url: 'https://example.com' });
+        assert.deepEqual(JSON.parse(JSON.stringify(frameMessages.at(-1)!.enabled)), true); assert.equal((frameMessages.at(-1) as Record<string, unknown>).url, undefined);
+        const good = { type: 'stats', camera: 15.25, pitch: 45, bearing: 315, width: 600, height: 400, latitude: 46 } as unknown as TestMessage;
+        dispatchFrame(good);
+        assert.deepEqual(JSON.parse(JSON.stringify(pageMessages.at(-1))), { __bpbTerrain: true, dir: 'toPage', type: 'stats', camera: 15.25, pitch: 45, bearing: 315, width: 600, height: 400 });
+        const count = pageMessages.length;
+        for (const bad of [{ camera: 99 }, { pitch: '45' }, { width: -1 }, { generation: -1 }]) dispatchFrame({ ...good, ...bad } as unknown as TestMessage);
+        assert.equal(pageMessages.length, count);
+        dispatchFrame({ type: 'statsClose' }); assert.equal(pageMessages.at(-1)!.type, 'statsClose');
+        dispatchPage({ type: 'destroy' });
+        const parked = pageMessages.length, posted = frameMessages.length;
+        dispatchFrame(good); dispatchFrame({ type: 'statsClose' }); dispatchPage({ type: 'stats', enabled: true });
+        assert.equal(pageMessages.length, parked); assert.equal(frameMessages.length, posted, 'a parked frame is not asked for readings');
+    } finally { window.dispatchEvent(new window.PageTransitionEvent('pagehide')); window.close(); }
+});
+
 test('a loaded 3D frame suspends on destroy and resumes on re-entry without a new iframe', async () => {
     const ctx = await bootLoadedFrame();
     const { window, frame, initData, dispatchPage, dispatchFrame, pageMessages, frameMessages } = ctx;
@@ -2806,6 +2825,8 @@ test('3D group tracks highlight the hovered climber and Escape leaves the view',
         project() { return { x: -10000, y: -10000 }; }
         getCanvas() { return this.canvas; }
         getZoom() { return 13; }
+        getPitch() { return 45; }
+        getBearing() { return 315; }
         getCenter() { return { lng: -121.805, lat: 48.73 }; }
         fitBounds() {}
         resize() {}
@@ -2919,6 +2940,18 @@ test('3D group tracks highlight the hovered climber and Escape leaves the view',
     assert.equal(messages.length, messagesBeforeEscape, 'and the view stays open');
     escape();
     assert.equal(messages.at(-1)!.type, 'exit', 'a second Escape leaves 3D');
+
+    // Stats is open on the host page: one press closes it, the next leaves.
+    const readings = () => messages.filter(message => message.type === 'stats') as unknown as { camera: number; pitch: number; bearing: number; boxes?: unknown[] }[];
+    assert.equal(readings().length, 0, 'no camera readings before Stats opens');
+    dispatch({ type: 'stats', enabled: true });
+    assert.deepEqual([readings().at(-1)!.camera, readings().at(-1)!.pitch, readings().at(-1)!.bearing], [13, 45, 315]);
+    assert.ok(Array.isArray(readings().at(-1)!.boxes), 'the opening reading includes the frame’s own controls');
+    for (let step = 0; step < 5; step++) map!.handlers.get('move')!();
+    await nextFrame(); assert.equal(readings().length, 2, 'movement is one reading per frame'); assert.equal(readings().at(-1)!.boxes, undefined);
+    escape(); assert.equal(messages.at(-1)!.type, 'statsClose');
+    escape(); assert.equal(messages.at(-1)!.type, 'exit');
+    map!.handlers.get('move')!(); await nextFrame(); assert.equal(readings().length, 2, 'a closed panel gets no more readings');
 
     // Partly attributed segments would highlight half a track, so hover is off.
     dispatch({ type: 'destroy' });

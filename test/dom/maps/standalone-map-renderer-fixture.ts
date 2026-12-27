@@ -79,6 +79,7 @@ class FixtureMap {
     getCenter() { return { lng: this.center[0], lat: this.center[1] }; }
     getZoom() { return this.zoom; }
     getBearing() { return 0; }
+    getPitch() { return 0; }
     getCanvas() { return this.canvas; }
     getContainer() { return this.container; }
     resize() {}

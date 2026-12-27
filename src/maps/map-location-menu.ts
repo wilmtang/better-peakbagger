@@ -28,9 +28,20 @@ interface MenuOptions {
     window?: Window;
     client?: ElevationReader;
     layers?: InspectableMapLayer[];
+    /** The map's own Stats for nerds. Its zoom is on the button before anything loads. */
+    stats?: MenuStats;
 }
+export interface MenuStats {
+    label(): string;
+    isOpen(): boolean;
+    open(how: { focus: boolean; returnTo: HTMLElement | null }): void;
+    close(): void;
+    /** The menu opened or closed, so a panel it overlaps can step aside. */
+    menuChanged(): void;
+}
+let serial = 0;
 export function createMapLocationMenu({ window: win = window, client = createElevationClient({ document: win.document }),
-    layers = createInspectionLayers(globalThis.fetch?.bind(globalThis)) }: MenuOptions = {}) {
+    layers = createInspectionLayers(globalThis.fetch?.bind(globalThis)), stats }: MenuOptions = {}) {
     const doc = win.document;
     const element = <K extends keyof HTMLElementTagNameMap>(tag: K, className: string, text?: string): HTMLElementTagNameMap[K] => {
         const node = doc.createElement(tag); node.className = className;
@@ -54,9 +65,21 @@ export function createMapLocationMenu({ window: win = window, client = createEle
     const action = element('button', 'bpb-map-location-weather', 'Forecast and archive for this location');
     action.type = 'button'; action.hidden = true;
     const layerReadings = element('dl', 'bpb-map-location-layers'); layerReadings.hidden = true;
-    menu.append(reading, coordinates, note, layerReadings, action); doc.body.append(menu);
+    const statsButton = element('button', 'bpb-map-location-stats'), statsZoom = element('span', 'bpb-map-location-zoom');
+    statsButton.type = 'button'; statsButton.setAttribute('aria-label', 'Stats for nerds');
+    statsZoom.id = `bpb-map-location-zoom-${++serial}-${Math.random().toString(36).slice(2)}`;
+    statsButton.setAttribute('aria-describedby', statsZoom.id);
+    statsButton.append(element('span', '', 'Stats for nerds'), statsZoom);
+    menu.append(reading, coordinates, note, layerReadings, action); if (stats) menu.append(statsButton);
+    doc.body.append(menu);
     let selected: InspectionPoint | null = null, returnFocus: HTMLElement | null = null, controller: AbortController | null = null, meters: number | null = null;
     let preference = Schema.clean({}), state = 'loading', disposed = false;
+    const paintStats = () => {
+        if (!stats || menu.hidden) return;
+        const zoomLabel = stats.label();
+        if (statsZoom.textContent !== zoomLabel) statsZoom.textContent = zoomLabel;
+        statsButton.setAttribute('aria-pressed', String(stats.isOpen()));
+    };
     const weatherCard = () => doc.getElementById('bpb-peak-weather');
     const updateWeather = () => {
         const card = weatherCard();
@@ -83,7 +106,7 @@ export function createMapLocationMenu({ window: win = window, client = createEle
     const close = (restore = false) => {
         controller?.abort(); controller = null; selected = null;
         if (menu.hidden) return;
-        menu.hidden = true;
+        menu.hidden = true; stats?.menuChanged();
         if (restore && returnFocus?.isConnected) returnFocus.focus({ preventScroll: true });
     };
     // `returnTo` is where Escape sends focus; it defaults to the map target.
@@ -108,11 +131,12 @@ export function createMapLocationMenu({ window: win = window, client = createEle
             row.setAttribute('role', 'status'); row.setAttribute('aria-live', 'polite'); row.setAttribute('aria-atomic', 'true');
             row.append(name, result); layerReadings.append(row); rows.set(layer, { row, result, text });
         }
-        updateWeather(); paint(); menu.hidden = false;
+        updateWeather(); paint(); menu.hidden = false; paintStats();
         const size = menu.getBoundingClientRect();
         menu.style.left = `${Math.max(8, Math.min(point.x, win.innerWidth - size.width - 8))}px`;
         menu.style.top = `${Math.max(8, Math.min(point.y, win.innerHeight - size.height - 8))}px`;
         (action.hidden || action.disabled ? menu : action).focus({ preventScroll: true });
+        stats?.menuChanged();
         readings.start(client, controller.signal, {
             elevation(result) {
                 meters = result.kind === 'ready' ? result.meters : null; state = result.kind; paint();
@@ -129,10 +153,20 @@ export function createMapLocationMenu({ window: win = window, client = createEle
     const keyboard = (event: KeyboardEvent) => {
         if (menu.hidden) return;
         menu.dataset.keyboard = 'true';
-        if (event.key === 'Escape' || event.key === 'Tab') {
+        const buttons = [...action.hidden || action.disabled ? [] : [action], ...stats ? [statsButton] : []];
+        const last = buttons.length - 1, at = buttons.findIndex(button => button === doc.activeElement);
+        if (event.key === 'Escape') {
             event.preventDefault(); event.stopPropagation(); close(true);
-        } else if (['ArrowDown', 'ArrowUp', 'Home', 'End'].includes(event.key) && !action.hidden && !action.disabled) {
-            event.preventDefault(); action.focus({ preventScroll: true });
+        } else if (event.key === 'Tab') {
+            event.preventDefault(); event.stopPropagation();
+            // Past either end, Tab leaves the dialog for the map or search that opened it.
+            const next = buttons[at + (event.shiftKey ? -1 : 1)];
+            if (next) next.focus({ preventScroll: true }); else close(true);
+        } else if (['ArrowDown', 'ArrowUp', 'Home', 'End'].includes(event.key) && buttons.length) {
+            event.preventDefault();
+            const next = event.key === 'Home' ? 0 : event.key === 'End' ? last
+                : event.key === 'ArrowDown' ? at >= last ? 0 : at + 1 : at <= 0 ? last : at - 1;
+            buttons[next].focus({ preventScroll: true });
         }
     };
     const dismiss = () => close();
@@ -142,12 +176,19 @@ export function createMapLocationMenu({ window: win = window, client = createEle
         const point = selected; close(true);
         win.postMessage({ __bpbPeakWeather: true, type: 'select', ...point }, win.location.origin);
     });
+    statsButton.addEventListener('click', event => {
+        if (!stats) return;
+        // A click without a pointer press came from the keyboard or a screen reader.
+        const returnTo = returnFocus, focus = event.detail === 0;
+        if (stats.isOpen()) { stats.close(); close(true); return; }
+        close(true); stats.open({ focus, returnTo });
+    });
     doc.addEventListener('bpb-map-weather-change', updateWeather);
     doc.addEventListener('bpb-map-menu-close', dismiss);
     doc.addEventListener('pointerdown', outside, true); doc.addEventListener('focusin', outside);
     doc.addEventListener('keydown', keyboard, true);
     win.addEventListener('blur', dismiss); win.addEventListener('scroll', outside, true); win.addEventListener('resize', dismiss);
-    return { show, close,
+    return { show, close, element: menu, refreshStats: paintStats,
         setUnits(settings: unknown) { preference = Schema.clean(settings); if (!menu.hidden) paint(); },
         dispose() {
             disposed = true; unsubscribe(); close(); client.clear(); menu.remove();

@@ -47,6 +47,9 @@
         readonly onClear: () => void;
         readonly onInspectMode: () => void;
         readonly onClosePoint: () => void;
+        readonly onStats: (keyboard: boolean) => void;
+        readonly onStatsEscape: (event: KeyboardEvent) => boolean;
+        readonly onPanelsMoved: () => void;
         readonly onSelectPeak: (id: number) => void;
         readonly onBack: () => void;
         readonly onToggleRail: () => void;
@@ -55,7 +58,7 @@
     }
     const { model, cards, search, focus: targets, onForecastHere, onPlaceForecast, onCloseForecast, onHost, controls, onLoad, onUseLocation, onRetryMap, onRetryGraphics,
         onRetryPeaks, onRetryLive, onZoomToPeaks, onSearchHit, onSearchScope, onInspectPlace, onNearbySummit, onClear, onInspectMode,
-        onClosePoint, onSelectPeak, onBack, onToggleRail, onPanelWidth, onRevealSnow }: Props = $props();
+        onClosePoint, onStats, onStatsEscape, onPanelsMoved, onSelectPeak, onBack, onToggleRail, onPanelWidth, onRevealSnow }: Props = $props();
 
     // The controller creates the registry once; components read it from context.
     provideFocusTargets(untrack(() => targets));
@@ -285,12 +288,18 @@
             panel.style.maxHeight = `${Math.max(0, bottom - top)}px`;
             panel.style.left = `${Math.max(8, Math.min(x - rect.left + 10, right - panel.offsetWidth))}px`;
             panel.style.top = `${Math.max(top, Math.min(y - rect.top + 10, bottom - panel.offsetHeight))}px`;
+            onPanelsMoved();
         };
         place();
         const observer = new ResizeObserver(place);
         observer.observe(viewport); observer.observe(panel);
         for (const control of viewport.parentElement!.querySelectorAll('.map-top-controls, .map-navigation, .map-attribution')) observer.observe(control);
         return () => observer.disconnect();
+    });
+    // Stats keeps clear of whatever just opened, and returns when it closes.
+    $effect(() => {
+        void [searchOpen, narrow, model.inspection, model.choices, model.basemap, model.terrain, model.locateNotice];
+        onPanelsMoved();
     });
 </script>
 
@@ -300,6 +309,8 @@
     if (model.inspection || model.inspecting || model.choices.length) {
         event.preventDefault();
         onClosePoint();
+    } else if ((event.target === document.body || targets.contains('viewport', event.target)) && onStatsEscape(event)) {
+        // Stats is nearer than 3D, so this press stops there.
     } else if (model.terrain === 'loading' || model.terrain === 'terrain') {
         event.preventDefault();
         controls.exitTerrain();
@@ -427,7 +438,7 @@
         <div class="point-panel" {@attach targets.register('pointPanel')} role="dialog" aria-label={model.inspection ? 'Map location' : 'Peaks at this point'}
             bind:this={pointPanel} hidden={searchOpen && narrow} inert={searchOpen}>
             {#if model.inspection}
-                <PointReadout inspection={model.inspection} {system} onClose={onClosePoint}
+                <PointReadout inspection={model.inspection} {system} onClose={onClosePoint} zoomLabel={model.zoomLabel} statsOpen={model.statsOpen} {onStats}
                     forecast={model.settings?.showWeather ? onForecastHere : undefined} forecastBlocked={model.weatherLimited} />
             {:else}
                 <header class="point-heading"><h2 tabindex="-1">Peaks at this point</h2>

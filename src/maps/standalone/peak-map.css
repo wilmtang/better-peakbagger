@@ -243,7 +243,25 @@ html[data-bpb-theme='dark'] .map-viewport { --map-ground: #354b3e; }
 #peak-map .point-heading h2 { font-size: 1.14rem; }
 .point-body { min-height: 0; overflow: auto; padding: 0 12px 9px; overscroll-behavior: contain; }
 .point-action { border-top: 1px solid var(--border); }
+#peak-map .point-action { flex-wrap: wrap; gap: 0; padding-block: 0; }
 .point-action button { width: 100%; min-block-size: 44px; }
+.point-action .panel-button { margin-block: 6px; }
+.point-stats {
+    display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 0 12px; padding: 6px 0;
+    border: 0; background: none; color: inherit; font: inherit; font-size: .9rem; text-align: start; cursor: pointer;
+}
+.point-stats > :last-child { color: var(--sub); font-variant-numeric: tabular-nums; }
+.point-stats:hover > :first-child { color: var(--link); }
+.point-stats[aria-pressed='true'] > :first-child { color: var(--link); font-weight: 600; }
+.point-stats[aria-pressed='true'] > :first-child::before { content: '✓ '; }
+/* The shared panel in this page's palette. The page's own rule sets its text size. */
+#peak-map .bpb-map-stats {
+    --bpb-stats-bg: var(--card); --bpb-stats-text: var(--text); --bpb-stats-muted: var(--sub); --bpb-stats-border: var(--border);
+    --bpb-stats-focus: var(--link); --bpb-stats-hover: color-mix(in srgb, var(--link) 9%, var(--card)); font-size: .88rem;
+}
+#peak-map .bpb-map-stats .bpb-map-stats-button { width: 44px; height: 44px; }
+#peak-map .bpb-map-stats .bpb-map-stats-button:focus-visible { outline-offset: -3px; }
+#peak-map .bpb-map-stats p { margin-top: 8px; }
 .point-coordinates, .point-source { font-size: .84rem; color: var(--sub); overflow-wrap: anywhere; }
 .point-elevation, .point-rows > div {
     display: grid; grid-template-columns: minmax(0, .9fr) minmax(0, 1.1fr); align-items: baseline; gap: 2px 8px;

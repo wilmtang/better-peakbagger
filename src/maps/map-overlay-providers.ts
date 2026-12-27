@@ -7,6 +7,7 @@ import { settingsSchema as Schema, type SlopeProvider } from '../settings/settin
 
 export const OVERLAY_MIN_ZOOM = 8;
 export const SLOPE_MIN_ZOOM = 11;
+export const OVERLAY_MAX_TILE_ZOOM = 15; // Slope and public lands. Closer views enlarge these tiles.
 export const SLOPE_LEGEND = 'Clear areas may be below 20°, missing data or still loading. Neither source predicts avalanches.';
 // The two providers a person can choose for slope shading. Endpoints stay fixed
 // constants; a setting or message only ever selects a key here.

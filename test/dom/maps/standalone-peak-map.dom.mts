@@ -1621,6 +1621,96 @@ const visibleSearchOptions: DomCase = {
     },
 };
 
+// The point panel's Stats for nerds on the real renderer: MapLibre's zoom plus
+// one, live through 2D and 3D, with one Escape for each surface.
+const statsForNerds = (narrow: boolean): DomCase => ({
+    name: 'Stats for nerds follows the map zoom in 2D and 3D' + (narrow ? ' at 320 px' : ''),
+    viewport: narrow ? { width: 320, height: 700 } : { width: 1280, height: 800 },
+    stub: { settings: { theme: narrow ? 'dark' : 'light' } },
+    async run(context) {
+        const { page } = context;
+        await prepare(context);
+        await page.route('https://tiles.mapterhorn.com/**', route => {
+            const tile = /\/(\d+)\/(\d+)\/(\d+)\.webp$/.exec(new URL(route.request().url()).pathname);
+            return tile ? route.fulfill({ headers: { 'access-control-allow-origin': '*' }, contentType: 'image/webp',
+                body: syntheticDemWebp(+tile[1], +tile[2], +tile[3]) }).catch(() => {}) : route.fulfill({ status: 404, body: '' });
+        });
+        await context.open('/dist/map/peak-map.html');
+        await page.getByRole('button', { name: 'Load map' }).click();
+        await page.locator('.map-peak-dot[data-peak-id="2296"]').waitFor();
+        const canvas = page.locator('canvas.maplibregl-canvas'), panel = page.getByRole('region', { name: 'Stats for nerds' });
+        const button = page.getByRole('button', { name: 'Stats for nerds' }), zoom = panel.locator('strong');
+        const row = (id: string) => panel.locator(`[data-stat="${id}"] dd`).textContent();
+        const value = async () => Number(await zoom.textContent());
+        const extent = () => canvas.evaluate(node => [node.clientWidth, node.clientHeight]);
+        const shot = async (state: string) => {
+            const directory = process.env.BPB_VERIFY_ARTIFACTS;
+            if (directory) await page.screenshot({ path: join(directory, `${context.engine}-stats-${narrow ? 'narrow' : 'desktop'}-${state}.png`) });
+        };
+        // Clear of every control, inside the map.
+        const placed = async (state: string) => {
+            await afterRender(page);
+            const covered = await panel.evaluate(node => {
+                const box = node.getBoundingClientRect(), map = document.querySelector('.map-canvas')!.getBoundingClientRect();
+                const outside = box.left < map.left || box.right > map.right || box.top < map.top || box.bottom > map.bottom;
+                return [...outside ? ['map edge'] : [], ...[...document.querySelectorAll('.map-top-controls > *, .map-navigation, .map-attribution, .point-panel')].filter(item => {
+                    const other = item.getBoundingClientRect();
+                    return other.width > 0 && box.left < other.right && box.right > other.left && box.top < other.bottom && box.bottom > other.top;
+                }).map(item => item.className)];
+            });
+            assert.deepEqual(covered, [], state);
+        };
+        await afterRender(page);
+        const size = await extent();
+        await canvas.focus();
+        await page.keyboard.press('Shift+F10');
+        await button.waitFor();
+        assert.equal(await button.getAttribute('aria-pressed'), 'false');
+        await shot('menu');
+        const label = /^Zoom (\d+\.\d\d)$/.exec((await page.locator('.point-stats > :last-child').textContent())!);
+        assert.ok(label, 'the button shows the zoom');
+        await page.keyboard.press('Tab');
+        await button.focus();
+        const requests: string[] = [];
+        page.on('request', request => requests.push(request.url()));
+        await page.keyboard.press('Enter');
+        await panel.waitFor();
+        assert.equal(await page.locator('.point-panel').count(), 0, 'Stats replaces the point panel');
+        assert.equal(await panel.getByRole('button', { name: narrow ? /stats$/ : 'Collapse stats' }).first().evaluate(node => node === document.activeElement), true);
+        assert.equal(await zoom.textContent(), label[1]);
+        assert.deepEqual(await extent(), size); await afterRender(page); assert.deepEqual(requests, [], 'opening Stats requests nothing');
+        await placed('opening in 2D'); await shot('2d');
+        if (await panel.getByRole('button', { name: 'Expand stats' }).count()) { await panel.getByRole('button', { name: 'Expand stats' }).click(); await placed('expanded on a narrow map'); await shot('2d-expanded'); }
+        assert.equal(await row('renderer'), 'MapLibre'); assert.equal(await row('status'), 'Off'); assert.equal(await row('source'), 'AWS Terrain Tiles');
+        assert.equal(await row('size'), size.map(length => length.toLocaleString('en-US')).join(' × ') + ' px');
+        assert.equal(Number(await row('camera')) + 1, await value(), 'raw camera zoom is one lower');
+        const start = await value();
+        await page.getByRole('button', { name: 'Zoom in' }).click();
+        await waitForCondition(async () => await value() === start + 1, { description: 'Stats follows Zoom in' });
+
+        await page.getByRole('button', { name: 'Show 3D terrain' }).click();
+        await page.getByRole('dialog', { name: 'Turn on 3D maps?' }).getByRole('button', { name: 'Enable and open 3D' }).click();
+        await page.getByRole('button', { name: 'Switch to 2D' }).waitFor();
+        await waitForCondition(async () => await row('renderer') === 'MapLibre · 3D' && !/^0° /.test(await row('angle') ?? ''), { description: 'tilted 3D view' });
+        await canvas.press('Shift+ArrowRight');
+        await waitForCondition(async () => !/ 0°$/.test(await row('angle') ?? ''), { description: 'Stats follows rotation' });
+        await placed('3D'); await shot('3d');
+        await canvas.focus(); await page.keyboard.press('Escape');
+        await panel.waitFor({ state: 'detached' });
+        assert.equal(await page.getByRole('button', { name: 'Switch to 2D' }).count(), 1, 'the first Escape closes only Stats');
+        await page.keyboard.press('Escape');
+        await page.getByRole('button', { name: 'Show 3D terrain' }).waitFor();
+
+        // Touch and pointer: Inspect point, then the same button turns Stats off.
+        const inspect = page.getByRole('button', { name: 'Inspect point' });
+        await inspect.click(); await canvas.click({ position: { x: Math.round(size[0] / 2), y: Math.round(size[1] / 2) } });
+        await button.click(); await panel.waitFor(); await placed('after Inspect point');
+        await inspect.click(); await canvas.click({ position: { x: Math.round(size[0] / 2), y: Math.round(size[1] / 2) } });
+        assert.equal(await button.getAttribute('aria-pressed'), 'true'); await shot('pressed');
+        await button.click(); await panel.waitFor({ state: 'detached' });
+    },
+});
+
 const outdoorSearchCases = [offlineSearch(false), offlineSearch(true), coldPlaceSearch, visibleSearchOptions, compactSearch, onlinePlaceSearch('desktop'), onlinePlaceSearch('narrow'),
     onlinePlaceSearch('enlarged'), ...placeServiceCases];
 
@@ -1712,7 +1802,7 @@ const reselectUnavailableMap = (limited: boolean): DomCase => ({
 
 export const standaloneGpuSuite = defineDomSuite({
     name: 'standalone peak map GPU',
-    cases: mapOn(atDefaultStart([delayedMapSettings(false), delayedMapSettings(true), pointForecast(false), graphicsActions(false), graphicsActions(true), locateOnHardware, webGlDenial, liveSupplement(false), liveSupplement(true), liveSupplement(true, true), ...outdoorSearchCases, {
+    cases: mapOn(atDefaultStart([delayedMapSettings(false), delayedMapSettings(true), pointForecast(false), graphicsActions(false), graphicsActions(true), locateOnHardware, webGlDenial, statsForNerds(false), statsForNerds(true), liveSupplement(false), liveSupplement(true), liveSupplement(true, true), ...outdoorSearchCases, {
         name: 'native overlay choices, exact search inspections and coverage reset',
         viewport: { width: 1280, height: 800 },
         stub: { settings: { rememberMapLayer: true, mapLastLayer: 'L_XX' } },

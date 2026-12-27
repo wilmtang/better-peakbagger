@@ -10,8 +10,12 @@
         readonly onClose: () => void;
         readonly forecast?: (() => void) | undefined;
         readonly forecastBlocked?: boolean;
+        readonly zoomLabel: string;
+        readonly statsOpen: boolean;
+        readonly onStats: (keyboard: boolean) => void;
     }
-    const { inspection, system, onClose, forecast, forecastBlocked = false }: Props = $props();
+    const { inspection, system, onClose, forecast, forecastBlocked = false, zoomLabel, statsOpen, onStats }: Props = $props();
+    const uid = $props.id();
     const elevation = $derived(inspection.elevation);
     const alternative = $derived(system === 'imperial' ? 'metric' : 'imperial');
 
@@ -43,9 +47,12 @@
         </dl>
     {/if}
 </div>
-{#if forecast}
-    <footer class="point-action">
+<footer class="point-action">
+    {#if forecast}
         <button type="button" class="panel-button primary" aria-disabled={forecastBlocked}
             onclick={() => { if (!forecastBlocked) forecast?.(); }}>Forecast and archive for this location</button>
-    </footer>
-{/if}
+    {/if}
+    <!-- A click with no pointer press came from the keyboard or a screen reader. -->
+    <button type="button" class="point-stats" aria-label="Stats for nerds" aria-describedby={uid + '-zoom'} aria-pressed={statsOpen}
+        onclick={event => onStats(event.detail === 0)}><span>Stats for nerds</span><span id={uid + '-zoom'}>{zoomLabel}</span></button>
+</footer>

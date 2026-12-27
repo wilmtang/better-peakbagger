@@ -6,7 +6,7 @@ import { createOverlayTiles, type OverlayScene } from '../maps/map-overlay-tiles
 import { createSentinelSession } from '../maps/sentinel-session.ts';
 import { SNOW_DEPTH_MAX_ZOOM } from '../maps/snow-depth.ts';
 import { SENTINEL_ATTRIBUTION } from '../maps/sentinel-core.ts';
-import { overlayAttribution, OVERLAY_MIN_ZOOM, SLOPE_MIN_ZOOM, rasterTileStatus, SLOPE_SOURCE_FAILED, slopeStatusText } from '../maps/map-overlay-providers.ts';
+import { overlayAttribution, OVERLAY_MAX_TILE_ZOOM, OVERLAY_MIN_ZOOM, SLOPE_MIN_ZOOM, rasterTileStatus, SLOPE_SOURCE_FAILED, slopeStatusText } from '../maps/map-overlay-providers.ts';
 import { readLayerSnapshot, mergeLandCooldowns, mergeSlopeCooldowns } from '../maps/map-layer-protocol.ts';
 import { settingsSchema as Schema, type SlopeProvider } from '../settings/settings-schema.ts';
 import { createBCTileFetch } from '../maps/bc-land-client.ts';
@@ -140,7 +140,7 @@ export function createTerrainOverlays({ map, maplibre, document: doc, post, slop
                 if (!registered) { maplibre.addProtocol(protocol, tileProtocol); registered = true; }
                 source = `bpb-overlay-${id}-${++sourceRevision}`;
                 map.addSource(source, { type: 'raster', tiles: [`${protocol}://${id}/${tileRevision(id)}/{z}/{x}/{y}`],
-                    tileSize: 256, minzoom: id === 'slope' ? SLOPE_MIN_ZOOM : OVERLAY_MIN_ZOOM, maxzoom: id === 'sentinel' ? 14 : id === 'snow' ? SNOW_DEPTH_MAX_ZOOM : 15,
+                    tileSize: 256, minzoom: id === 'slope' ? SLOPE_MIN_ZOOM : OVERLAY_MIN_ZOOM, maxzoom: id === 'sentinel' ? 14 : id === 'snow' ? SNOW_DEPTH_MAX_ZOOM : OVERLAY_MAX_TILE_ZOOM,
                     attribution: id === 'sentinel' ? SENTINEL_ATTRIBUTION : overlayAttribution(id, slopeSource).split(' · ').filter(part => includeBC || !part.includes('ParcelMap BC')).join(' · ') });
                 // Rank, not toggle order, decides where a new overlay goes.
                 const before = overlayBefore(map.getLayersOrder(), id as OverlayKind, beforeVectors());
@@ -167,7 +167,7 @@ export function createTerrainOverlays({ map, maplibre, document: doc, post, slop
     });
     const retainOverlays = () => {
         for (const id of ['slope', 'land', 'snow', 'sentinel']) if (snapshot?.state[id].enabled && map.coveringTiles) tiles.retain(id,
-            map.coveringTiles({ tileSize: 256, roundZoom: id === 'slope', minzoom: id === 'slope' ? SLOPE_MIN_ZOOM : OVERLAY_MIN_ZOOM, maxzoom: id === 'sentinel' ? 14 : id === 'snow' ? SNOW_DEPTH_MAX_ZOOM : 15 }).map(tile => tile.canonical));
+            map.coveringTiles({ tileSize: 256, roundZoom: id === 'slope', minzoom: id === 'slope' ? SLOPE_MIN_ZOOM : OVERLAY_MIN_ZOOM, maxzoom: id === 'sentinel' ? 14 : id === 'snow' ? SNOW_DEPTH_MAX_ZOOM : OVERLAY_MAX_TILE_ZOOM }).map(tile => tile.canonical));
     };
     return {
         async customTask(data: { requestId: string; mapId: string; action: string; id: string; sourceRevision: number }) {

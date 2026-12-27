@@ -9,6 +9,7 @@ import { createTerrainSearchPin, TERRAIN_SEARCH_PIN_LAYER } from '../../terrain/
 import { MAP_MAX_LATITUDE } from '../coordinate-parse.ts';
 import type { InspectionPoint } from '../map-layer-inspection.ts';
 import { readMapPoint } from '../map-location-menu.ts';
+import { visibleInsets } from '../map-search-target.ts';
 import { normalizeLongitude, PEAK_MAP_ZOOM, type MapPeak, type PeakBounds } from './peak-catalog.ts';
 import { createPeakBasemaps, peakMapRequest, type BasemapStatus, type PeakBasemap } from './peak-map-basemaps.ts';
 import { createPeakTerrain, type TerrainMode } from './peak-map-terrain.ts';
@@ -230,10 +231,13 @@ export function createPeakMapRenderer(options: RendererOptions) {
         const top = viewport.querySelector('.map-top-controls')?.getBoundingClientRect();
         const navigation = viewport.querySelector('.map-navigation')?.getBoundingClientRect();
         const footer = viewport.querySelector('.map-attribution')?.getBoundingClientRect();
+        // Stats takes room from whichever side costs the least.
+        const stats = viewport.querySelector('.bpb-map-stats')?.getBoundingClientRect();
+        const clear = visibleInsets(canvasRect, stats ? [stats] : []);
         const controlsToSide = navigation && navigation.height > navigation.width;
-        return { left: 24, top: Math.max(24, (top?.bottom ?? canvasRect.top) - canvasRect.top + 8),
-            right: controlsToSide ? Math.max(24, canvasRect.right - navigation.left + 8) : 24,
-            bottom: Math.max(24, canvasRect.bottom - (controlsToSide ? footer?.top ?? canvasRect.bottom : navigation?.top ?? canvasRect.bottom) + 8) };
+        return { left: Math.max(24, clear.left), top: Math.max(24, clear.top, (top?.bottom ?? canvasRect.top) - canvasRect.top + 8),
+            right: Math.max(24, clear.right, controlsToSide ? canvasRect.right - navigation.left + 8 : 0),
+            bottom: Math.max(24, clear.bottom, canvasRect.bottom - (controlsToSide ? footer?.top ?? canvasRect.bottom : navigation?.top ?? canvasRect.bottom) + 8) };
     }
     // Take the document-global protocol holds last, so nothing above can throw
     // while they are held; a failed terrain setup releases the basemap hold.

@@ -79,6 +79,9 @@ try {
         await page.locator('#bpb-peak-weather-menu').waitFor({ state: 'visible' });
         if (output) await page.screenshot({ path: path.join(output, `chrome-peak-3d-location-menu-${width}.png`) });
         const scroll = await page.evaluate(() => window.scrollY);
+        // Weather has focus, Stats is next, and the press after that leaves for the map.
+        await page.keyboard.press('Tab');
+        assert.equal(await page.evaluate(() => document.activeElement?.className), 'bpb-map-location-stats');
         await page.keyboard.press('Tab');
         await page.locator('#bpb-peak-weather-menu').waitFor({ state: 'hidden' });
         assert.equal(await page.evaluate(() => window.scrollY), scroll);
@@ -92,6 +95,14 @@ try {
         await page.mouse.wheel(0, 120);
         await page.locator('#bpb-peak-weather-menu').waitFor({ state: 'hidden' });
         await page.waitForFunction(count => (window as unknown as WeatherProbe).__bpbWeatherCameraSettled > count, cameraBeforeWheel);
+        // One wheel turn can settle more than once, and a camera that settles under an open menu closes it.
+        let settled = -1, quiet = 0;
+        await waitForCondition(async () => {
+            const count = await page.evaluate(() => (window as unknown as WeatherProbe).__bpbWeatherCameraSettled);
+            quiet = count === settled ? quiet + 1 : 0; settled = count;
+            await page.waitForTimeout(100);
+            return quiet;
+        }, { description: 'the wheel zoom comes to rest', isReady: value => value >= 5 });
         await page.mouse.click(bounds.x + bounds.width * .35, bounds.y + bounds.height * .45, { button: 'right' });
         await page.locator('#bpb-peak-weather-menu').waitFor({ state: 'visible' });
         const picker = page.frameLocator('#bpb-terrain-frame').locator('.bpb-terrain-picker');
@@ -106,7 +117,7 @@ try {
         assert.equal(await page.locator('#bpb-terrain-toggle').textContent(), '2D');
         await page.mouse.click(bounds.x + bounds.width * .35, bounds.y + bounds.height * .45, { button: 'right' });
         await page.locator('#bpb-peak-weather-menu').waitFor({ state: 'visible' });
-        await page.locator('#bpb-peak-weather-menu button').click();
+        await page.locator('#bpb-peak-weather-menu .bpb-map-location-weather').click();
         await page.waitForFunction(() => document.querySelector('.bpb-week-location-name')!.textContent !== 'At the summit'
             && document.getElementById('bpb-peak-weather')!.getAttribute('aria-busy') === 'false');
         assert.ok(!Object.hasOwn(requests.at(-1)!, 'elevation'));

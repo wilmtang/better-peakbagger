@@ -10,7 +10,7 @@ import { createSnowDepthMetadata, SNOW_DEPTH_LEGEND } from './snow-depth.ts';
 import { WILDFIRE_LEGEND } from './wildfire-core.ts';
 import { sentinelTarget } from './sentinel-core.ts';
 import { OVERLAY_MIN_ZOOM, SLOPE_BANDS, SLOPE_LEGEND, publicLandInfo, overlayBounds, rasterTileStatus, SLOPE_SETTINGS_FAILED, SLOPE_SOURCE_FAILED, slopeStatusText, viewportStations, mapOverlayCoverage } from './map-overlay-providers.ts';
-import { readLayerSnapshot, readLayerStatus, acceptSlopeStatus, mergeLandCooldowns, mergeSlopeCooldowns, readAttributionInset } from './map-layer-protocol.ts';
+import { readLayerSnapshot, readLayerStatus, acceptSlopeStatus, mergeLandCooldowns, mergeSlopeCooldowns, readAttributionInset, readTerrainStats, type TerrainStats } from './map-layer-protocol.ts';
 import { readSnotelMapStations, type SnotelMapStation } from '../snow/snotel-map-data.ts';
 import { createSnotelMapReveal } from '../snow/snotel-map-view.ts';
 import { createMapFrameLifecycle } from '../gpx/map-frame-lifecycle.ts';
@@ -18,6 +18,7 @@ import { createPageLifecycle } from '../ui/page-lifecycle.ts';
 import { createMapLocationMenu } from './map-location-menu.ts';
 import { bindMapLocationMenu } from './peak-weather-map.ts';
 import { createMapSearchTarget, type SearchBinding } from './map-search-target.ts';
+import { createMapStats, statsZoomLabel, type MapStatsReading, type StatsBox } from './map-stats.ts';
 import { readPeakMapContext } from '../peakbagger/peak-map-context.ts';
 
 interface OverlayState { enabled: boolean; opacity: number; }
@@ -30,7 +31,7 @@ interface OverlayStatus {
 interface LayerMap {
     options?: { crs?: unknown };
     getContainer(): HTMLElement & { __bpbOverlayContainer?: unknown }; getBounds(): { getWest(): number; getSouth(): number; getEast(): number; getNorth(): number };
-    getCenter(): { lat: number; lng: number }; getZoom(): number;
+    getCenter(): { lat: number; lng: number }; getZoom(): number; _popup?: { options?: { closeOnEscapeKey?: boolean } } | null;
     on(type: string, listener: (event?: unknown) => void): unknown; off(type: string, listener: (event?: unknown) => void): unknown;
     __bpbOverlayOwner?: unknown; __bpbOverlayRemoved?: boolean;
 }
@@ -66,11 +67,15 @@ export function installMapLayers(win = window as MapOwnerWindow, { fixedMap = nu
     // An embedded MasterMap's outer page owns controls even before its map has
     // loaded. Standalone MasterMap and other native map shells own themselves.
     try { if (!fixedMap && win.parent !== win && MAP_PAGES.test(win.parent.location.pathname) && win.parent.document.querySelector(FRAME_SELECTOR) === win.frameElement) return null; } catch { /* Standalone owner. */ }
-    const locationMenu = createMapLocationMenu({ window: win });
+    const locationMenu = createMapLocationMenu({ window: win, stats: {
+        label: () => statsZoomLabel(readStats()), isOpen: () => stats.isOpen(), close: () => stats.close(),
+        open: how => stats.open(how), menuChanged: () => stats.place(),
+    } });
     const state = Schema.mapOverlayState() as Record<string, OverlayState>;
     let custom: ReturnType<typeof createCustomOverlayControl> | null = null, handoffActive = !secondary;
     let touched = false, preferencesReady = false, revision = 1, capture: unknown = null, landTypes = Schema.mapLandTypes();
     let binding: MapBinding | null = null, polling: number | null = null, frameMode = false, active = true, disposed = false;
+    let terrainStats: TerrainStats | null = null;
     let terrainView: TerrainView | null = null, snotelAllowed = false, requestId = 0, stations: SnotelMapStation[] = [], coverage: Record<string, boolean> | null = null;
     let stationTimer: number | null = null, relayFrame: number | null = null, relayed = '', terrainLaunching = false;
     let cardAvailable = false, nearbyRequest = 900000000, nearbyPending = false, nearbyReady = false;
@@ -89,7 +94,7 @@ export function installMapLayers(win = window as MapOwnerWindow, { fixedMap = nu
         const menu = control.element.querySelector('.bpb-layers-panel');
         const trigger = control.trigger.getBoundingClientRect(), rect = control.isOpen() ? menu!.getBoundingClientRect() : trigger;
         const overlay = {left:Math.min(rect.left,trigger.left),top:Math.min(rect.top,trigger.top),right:Math.max(rect.right,trigger.right),bottom:Math.max(rect.bottom,trigger.bottom)};
-        const chrome = [...doc.querySelectorAll('#bpb-terrain-toggle, .bpb-map-compass'), ...toolBoxes()].map(node => node.getBoundingClientRect())
+        const chrome = [...doc.querySelectorAll('#bpb-terrain-toggle, .bpb-map-compass'), ...toolBoxes(), ...stats.isOpen() ? [stats.element] : []].map(node => node.getBoundingClientRect())
             .filter(box => box.width > 0 && box.height > 0);
         return [overlay, ...chrome].slice(0, 8).map(box => [(box.left - bounds.left) / bounds.width, (box.top - bounds.top) / bounds.height,
             (box.right - bounds.left) / bounds.width, (box.bottom - bounds.top) / bounds.height].map(value => Math.max(0, Math.min(1, value))))
@@ -97,13 +102,80 @@ export function installMapLayers(win = window as MapOwnerWindow, { fixedMap = nu
     };
     // Tool slots in the Overlays row and any panel a tool has open there.
     const toolBoxes = () => control.slots().flatMap(slot => [slot, ...slot.querySelectorAll('[data-bpb-map-panel]:not([hidden])')]);
+    const chromeBoxes = () => {
+        const panel = control.element.querySelector('.bpb-layers-panel');
+        return [...control.element.hidden ? [] : [control.trigger, ...(control.isOpen() && panel ? [panel] : []), ...toolBoxes()], ...doc.querySelectorAll('#bpb-terrain-toggle, .bpb-map-compass')]
+            .map(node => node.getBoundingClientRect()).filter(box => box.width > 0 && box.height > 0);
+    };
     // Every piece of extension chrome over the map, for the coordinate search.
     const searchOccluders = () => {
         if (control.element.hidden) return [];
-        const panel = control.element.querySelector('.bpb-layers-panel');
-        return [control.trigger, ...(control.isOpen() && panel ? [panel] : []), ...toolBoxes(), ...doc.querySelectorAll('#bpb-terrain-toggle, .bpb-map-compass')]
-            .map(node => node.getBoundingClientRect()).filter(box => box.width > 0 && box.height > 0);
+        const box = stats.box();
+        return [...chromeBoxes(), ...box?.width ? [box] : []];
     };
+    const mapElement = () => (frameMode ? doc.getElementById('bpb-terrain-frame') : null) || binding?.frame || binding?.map.getContainer?.() || null;
+    const readStats = (): MapStatsReading => {
+        const slope = { source: slopeSource, enabled: state.slope.enabled, opacity: state.slope.opacity, covered: coverage?.slope !== false, status: statuses.slope };
+        // The settled view already carries the zoom while the first camera reading is on its way.
+        if (frameMode) return { renderer: 'MapLibre · 3D', zoom: terrainStats ? terrainStats.camera + 1 : terrainView?.zoom ?? null,
+            camera: terrainStats?.camera ?? null, pitch: terrainStats?.pitch ?? null, bearing: terrainStats?.bearing ?? null,
+            width: terrainStats?.width ?? null, height: terrainStats?.height ?? null, slope };
+        if (!binding) return { renderer: null, zoom: null, width: null, height: null, slope };
+        const container = binding.map.getContainer(), size = { width: container.clientWidth, height: container.clientHeight };
+        // Google and Bing cover the Leaflet map, so its zoom says nothing about them.
+        if (basemapBlock && ['GG', 'BB'].includes(binding.win.maptype as string)) return { renderer: binding.win.maptype === 'GG' ? 'Google Maps' : 'Bing Maps', zoom: null, ...size, slope: null };
+        const zoom = binding.map.getZoom();
+        return { renderer: 'Leaflet', zoom: Number.isFinite(zoom) ? zoom : null, native: !!basemapBlock, ...size, slope: basemapBlock ? null : slope };
+    };
+    // The renderer's own controls, which only the document that draws them can measure.
+    const rendererBoxes = (): StatsBox[] => {
+        const target = mapElement();
+        if (!target) return [];
+        const outer = target.getBoundingClientRect();
+        if (frameMode) return (terrainStats?.boxes ?? []).map(([left, top, right, bottom]) => ({ left: outer.left + left * outer.width, top: outer.top + top * outer.height,
+            right: outer.left + right * outer.width, bottom: outer.top + bottom * outer.height }));
+        if (!binding) return [];
+        const { frame, map, win: owner } = binding, offset = frame ? { left: outer.left + frame.clientLeft, top: outer.top + frame.clientTop } : { left: 0, top: 0 };
+        return [...map.getContainer().querySelectorAll('.leaflet-control, .bpb-vector-maptoolkit-logo:not([hidden])'), ...owner.document.querySelectorAll('#selboxdiv, #selmap')]
+            .map(node => node.getBoundingClientRect()).filter(box => box.width > 0 && box.height > 0)
+            .map(box => ({ left: box.left + offset.left, top: box.top + offset.top, right: box.right + offset.left, bottom: box.bottom + offset.top }));
+    };
+    const stats = createMapStats({ window: win, host: () => doc.body, read: readStats,
+        area() {
+            const target = mapElement(), box = target?.getBoundingClientRect();
+            // Inside a frame's own border, where the map starts.
+            return target && box && box.width > 0 && box.height > 0 ? { left: box.left + target.clientLeft, top: box.top + target.clientTop,
+                right: box.right - (target.offsetWidth - target.clientWidth - target.clientLeft), bottom: box.bottom - (target.offsetHeight - target.clientHeight - target.clientTop) } : null;
+        },
+        obstacles: () => [...chromeBoxes(), ...rendererBoxes()],
+        cover: () => locationMenu.element.hidden ? null : locationMenu.element.getBoundingClientRect(),
+        watch(update) {
+            if (frameMode) {
+                terrain('stats', { enabled: true });
+                return () => { terrainStats = null; terrain('stats', { enabled: false }); };
+            }
+            const map = binding?.map, events = ['zoom', 'zoomend', 'moveend', 'resize'];
+            for (const type of map ? events : []) map!.on(type, update);
+            return () => { for (const type of map ? events : []) map!.off(type, update); };
+        },
+        focusMap: () => mapElement()?.focus({ preventScroll: true }),
+        isMap: target => target === mapElement() || target.ownerDocument !== doc || !!binding?.map.getContainer().contains(target) });
+    // Keys pressed on the map itself. A frame's empty page counts as its map.
+    const escapeStats = (event: Event) => {
+        const owner = binding?.win.document, target = event.target as Element | null;
+        if (!binding || target !== owner?.body && target !== owner?.documentElement && !binding.map.getContainer().contains(target)) return;
+        // Leaflet closes its own popup on this press.
+        if (binding.map._popup?.options?.closeOnEscapeKey && binding.map.getContainer().querySelector('.leaflet-popup')) return;
+        stats.escape(event as KeyboardEvent);
+    };
+    // 3D exits on Escape from anywhere on the page. With nothing focused, or
+    // focus still on the 3D button, the first press belongs to Stats.
+    const escapeTerrainStats = (event: KeyboardEvent) => {
+        const target = event.target as Element | null;
+        if (!frameMode || !locationMenu.element.hidden || target !== doc.body && target !== doc.documentElement && target?.id !== 'bpb-terrain-toggle') return;
+        stats.escape(event);
+    };
+    doc.addEventListener('keydown', escapeTerrainStats, true);
     const nativeReveal = createSnotelMapReveal({ window: win, getMap: () => binding?.map, getOcclusions: revealOcclusions } as Parameters<typeof createSnotelMapReveal>[0]);
     const cancelReveal = () => { revealPending = false; nativeReveal.cancel(); };
     const navigationStarted = () => {
@@ -149,7 +221,7 @@ export function installMapLayers(win = window as MapOwnerWindow, { fixedMap = nu
         }
         control.render({ state, landTypes, statuses: { ...statuses, snow: { ...statuses.snow, ...snowInfo, pending: statuses.snow.pending === true || snowInfo.metadataPending === true, retry: true } } as unknown as Parameters<typeof control.render>[0]['statuses'], coverage: coverage!, theme: theme(), zoom: frameMode ? terrainView?.zoom : binding?.map.getZoom(),
             blocked: drawable() ? undefined : basemapBlock!, slopeSource, slopeSettingsUrl: mapSettingsUrl, slopeSettingsFailed });
-        custom?.refresh(); position();
+        custom?.refresh(); position(); stats.update(); locationMenu.refreshStats();
     };
     const snapshot = () => ({ revision, state, landTypes, capture, menuOpen: control.isOpen(), landCooldowns: statuses.land.providerCooldowns, slopeCooldowns: statuses.slope.providerCooldowns,
         cooldowns: Object.fromEntries(Schema.MAP_OVERLAY_IDS.map(id => [id, statuses[id]?.retryAt || 0])), ...custom?.snapshot() });
@@ -319,13 +391,13 @@ export function installMapLayers(win = window as MapOwnerWindow, { fixedMap = nu
     })() : null;
     // A press on the map itself closes open map tool panels.
     const mapTouched = () => doc.dispatchEvent(new win.CustomEvent('bpb-map-panel-open', { detail: 'map' }));
-    const position = () => {
+    const position = () => { positionControl(); stats.place(); };
+    const positionControl = () => {
         // A visible control could mark defaults as user-owned before the
         // isolated bridge delivers saved opacity. Its absolute overlay occupies
         // no native layout space while the initial read is pending.
         if (!preferencesReady) { control.element.hidden = true; return; }
-        const target = (frameMode && doc.getElementById('bpb-terrain-frame'))
-            || binding?.frame || binding?.map.getContainer?.();
+        const target = mapElement();
         if (!target) { control.element.hidden = true; return; }
         const rect = target.getBoundingClientRect();
         control.position(rect);
@@ -336,7 +408,7 @@ export function installMapLayers(win = window as MapOwnerWindow, { fixedMap = nu
         // follows must not measure a map Peakbagger has already removed.
         const current = binding;
         if (!current) return;
-        binding = null; basemapBlock = null; custom?.hold(false);
+        binding = null; basemapBlock = null; custom?.hold(false); stats.rebind();
         current.map.off('moveend', refresh);
         current.map.off('movestart', current.moveStarted);
         current.map.off('unload', current.unloaded);
@@ -345,6 +417,8 @@ export function installMapLayers(win = window as MapOwnerWindow, { fixedMap = nu
         current.nativeObserver?.disconnect(); current.win.clearTimeout(current.basemapTimer);
         current.map.getContainer().removeEventListener('pointerdown', activateMap);
         current.map.getContainer().removeEventListener('pointerdown', mapTouched);
+        current.map.getContainer().removeEventListener('keydown', escapeStats);
+        if (current.frame) current.win.document.removeEventListener('keydown', escapeStats);
         search?.detach();
         current.unbindLocation();
         current.observer?.disconnect(); current.sentinel.dispose(); current.engine.dispose();
@@ -455,6 +529,8 @@ export function installMapLayers(win = window as MapOwnerWindow, { fixedMap = nu
                 map.on('moveend', refresh);
                 map.on('unload', unloaded); map.getContainer().addEventListener('pointerdown', activateMap);
                 map.getContainer().addEventListener('pointerdown', mapTouched);
+                map.getContainer().addEventListener('keydown', escapeStats);
+                if (candidate.frame) owner.document.addEventListener('keydown', escapeStats);
                 if (!basemapBlock) search?.attach(searchBinding);
                 if (win.ResizeObserver) {
                     const observer = new win.ResizeObserver(position); binding.observer = observer;
@@ -462,7 +538,7 @@ export function installMapLayers(win = window as MapOwnerWindow, { fixedMap = nu
                     // Keep body-mounted controls anchored through those reflows.
                     for (let target: Element | null = candidate.frame || map.getContainer(); target; target = target.parentElement) observer.observe(target);
                 }
-                custom?.mode(false); custom?.hold(!!basemapBlock); custom?.bind(owner, map); apply(); refresh(); return true;
+                custom?.mode(false); custom?.hold(!!basemapBlock); custom?.bind(owner, map); apply(); refresh(); stats.rebind(); return true;
             } catch (error) { console.warn('Better Peakbagger: map layers could not bind', error); unbind(); }
         }
         if (binding && (!binding.frame?.isConnected || binding.win.document !== binding.map.getContainer()?.ownerDocument)) unbind();
@@ -587,9 +663,18 @@ export function installMapLayers(win = window as MapOwnerWindow, { fixedMap = nu
             // Recreate the native adapter only when returning to 2D.
             unbind();
             requestId++; post({ type: 'cancel' });
-            frameMode = true; terrainMoving = false; revision++; apply(); loadStations(); search?.setTerrainReady(true);
+            frameMode = true; terrainMoving = false; terrainStats = null; revision++; apply(); loadStations(); search?.setTerrainReady(true); stats.rebind();
         } else if (data.dir === 'toPage' && ['destroyed', 'error'].includes(data.type)) {
-            custom?.mode(false); frameMode = terrainMoving = false; terrainView = null; search?.setTerrainReady(false); revision++; start(); apply(); refresh();
+            custom?.mode(false); frameMode = terrainMoving = false; terrainView = null; search?.setTerrainReady(false); stats.rebind(); revision++; start(); apply(); refresh();
+        } else if (data.dir === 'toPage' && data.type === 'stats' && frameMode) {
+            // Numbers for the open panel only. Nothing here may reach layerView's
+            // work, which visits every overlay and looks up stations.
+            const next = readTerrainStats(data);
+            if (!next || !stats.isOpen()) return;
+            terrainStats = next.boxes ? next : { ...next, boxes: terrainStats?.boxes };
+            stats.update(); if (next.boxes) stats.place();
+        } else if (data.dir === 'toPage' && data.type === 'statsClose' && frameMode) {
+            stats.close();
         } else if (data.dir === 'toPage' && data.type === 'layerMoveStart' && frameMode) {
             terrainMoving = true; navigationStarted();
         } else if (data.dir === 'toPage' && data.type === 'layerStatus' && frameMode) {
@@ -619,7 +704,12 @@ export function installMapLayers(win = window as MapOwnerWindow, { fixedMap = nu
         }
     };
     win.addEventListener('message', handle);
-    win.addEventListener('scroll', position, { passive: true, capture: true }); win.addEventListener('resize', position);
+    // Scrolling inside Stats moves nothing it is placed against.
+    const scrolled = (event: Event) => { if (!event.target || !stats.element.contains(event.target as Node)) position(); };
+    win.addEventListener('scroll', scrolled, { passive: true, capture: true }); win.addEventListener('resize', position);
+    // Overlays opens, closes and grows over the map without repainting its layers.
+    const layersPanel = control.element.querySelector('.bpb-layers-panel');
+    const panelObserver = win.ResizeObserver && layersPanel ? new win.ResizeObserver(() => stats.place()) : null; panelObserver?.observe(layersPanel!);
     const themeObserver = new win.MutationObserver(paint); themeObserver.observe(doc.documentElement, { attributes: true, attributeFilter: ['data-bpb-theme', 'data-theme'] });
     frameLifecycle.subscribe(start); frameLifecycle.start(); start(); post({ type: 'preferences' }); snowCard({ type: 'availability' });
     const lifecycle = createPageLifecycle({ ownerWindow: win,
@@ -628,8 +718,8 @@ export function installMapLayers(win = window as MapOwnerWindow, { fixedMap = nu
         onSuspend() { active = false; setSlopeSource(null); snowMetadata.update(false); locationMenu.close(); cancelReveal(); stopPolling(); clearTimeout(stationTimer!); post({ type: 'cancel' }); unbind(); },
         onResume() { active = true; start(); post({ type: 'preferences' }); },
         onDispose() { disposed = true; active = false; snowMetadata.dispose(); releaseContainer(); stopPolling(); clearTimeout(stationTimer!); if (relayFrame !== null) win.cancelAnimationFrame(relayFrame);
-            post({ type: 'cancel' }); unbind(); frameLifecycle.dispose(); themeObserver.disconnect(); custom?.dispose(); search?.dispose(); control.dispose(); locationMenu.dispose();
-            win.removeEventListener('message', handle); win.removeEventListener('scroll', position, true); win.removeEventListener('resize', position); win.removeEventListener('bpb-overlay-yield', yieldMap); win.removeEventListener('bpb-map-owner', activeMap); },
+            post({ type: 'cancel' }); unbind(); frameLifecycle.dispose(); themeObserver.disconnect(); custom?.dispose(); search?.dispose(); control.dispose(); locationMenu.dispose(); stats.dispose();
+            win.removeEventListener('message', handle); win.removeEventListener('scroll', scrolled, true); doc.removeEventListener('keydown', escapeTerrainStats, true); panelObserver?.disconnect(); win.removeEventListener('resize', position); win.removeEventListener('bpb-overlay-yield', yieldMap); win.removeEventListener('bpb-map-owner', activeMap); },
     });
     function releaseContainer() {
         const container = binding?.map.getContainer?.();

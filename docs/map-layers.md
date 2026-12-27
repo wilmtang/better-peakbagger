@@ -651,6 +651,31 @@ remain available from the provider. Sharp summits and cliffs can differ substant
 from a survey or Peakbagger's listed summit elevation. The menu rounds to whole
 units and labels the estimate instead of implying decimal precision.
 
+### Stats for nerds
+
+**The last row of Map location shows the current zoom, such as Zoom 16.25.**
+Select it to leave a small live panel on that map. The chevron collapses the
+panel to its zoom, and **×**, Escape or the same row closes it. On the
+standalone map, **Inspect point** offers the row by touch.
+
+**Map zoom** uses the 256 px scale of the [accuracy comparison](#which-source-is-more-accurate).
+MapLibre counts from 512 px, so its **Camera zoom** is one lower. **Slope status**
+describes the shading layer, not the USGS reading at the selected point.
+**Finest tiles** is the closest zoom BPB requests, not the detail of the
+elevation data. Unknown values show an em dash. On a Google or Bing basemap,
+which hides the Leaflet map, there is no zoom to report.
+
+[map-stats.ts](../src/maps/map-stats.ts) formats the readings and owns the panel.
+It reads the map each surface already has, at most once per frame while open. In
+3D the page asks the terrain frame for numbers when Stats opens and stops when it
+closes. Those messages carry zoom, pitch, bearing and size, plus the positions of
+the frame's own controls. They never carry coordinates or start overlay
+work. Stats makes no requests and saves nothing.
+
+The panel takes a free corner, prefers the upper right, and never moves the map.
+A small map starts collapsed. An open point panel or dialog hides Stats where
+they overlap. Escape closes Stats before a second press leaves 3D.
+
 ## Verification
 
 `npm run verify -- map-location` exercises the real extensions in hidden Chrome
