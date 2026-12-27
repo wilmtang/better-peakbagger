@@ -1,8 +1,10 @@
 # Choose a slope angle source
 
 **Reviewed proposal.** BPB currently shades [AWS Terrain Tiles locally](../map-layers.md#slope-accuracy).
-Explain how the shading differs and what the tests can establish.
-Neither source has been checked against field measurements in these tests.
+Let people choose USGS 3DEP shading instead. Where the U.S. has 1 m lidar,
+USGS is more accurate at zoom 14 and closer. AWS serves elevation tiles
+built in 2017 and loads new areas faster.
+See [what the lidar comparison shows](#why-usgs-is-more-accurate-up-close).
 Keep one Slope angle overlay and one source preference for this browser profile.
 To relate the comparison to the open map, [right-click to see its zoom](#stats-for-nerds)
 or keep the zoom visible while moving around.
@@ -14,26 +16,34 @@ directly below **Remember map layer**. Show the group even when 3D, remembering
 the basemap and the overlay itself are off. Use the existing Settings card,
 typography, dividers and accent color. No new sidebar item.
 
-<img src="evidence/slope-angle-source/settings.png" width="650" alt="Settings explains why the tests cannot rank accuracy, then offers AWS Terrain Tiles as the default and USGS 3DEP. Compare shading is collapsed.">
+<img src="evidence/slope-angle-source/settings.png" width="650" alt="Settings says USGS is more accurate up close where the U.S. has 1 m lidar and AWS loads faster, then offers AWS Terrain Tiles as the default and USGS 3DEP. Compare accuracy is collapsed.">
 
-Answer the accuracy question above the choices. Keep the explanation
+Answer the accuracy question above the choices. Keep the answer
 visible with the comparison closed and follow it with the privacy notice.
 
-> At two sites in the Cascades, USGS marked more terrain as steep (30° or more) than AWS did. We didn’t measure those slopes on the ground, so we can’t say which source was more accurate.
+> Where the U.S. has 1 m lidar, USGS is more accurate up close. AWS loads new areas faster.
 
 > Changing this updates open maps on this device. When shading is on, the provider receives the area you’re viewing.
 
 | Radio choice | Description always visible below the name |
 | --- | --- |
-| **AWS Terrain Tiles** · Default | BPB calculates slopes on your device. New areas loaded faster in our tests. |
-| **USGS 3DEP** | USGS sends shaded map tiles. They used less data in our tests. |
+| **AWS Terrain Tiles** · Default | Older elevation data, usually with 10 m detail in the U.S. |
+| **USGS 3DEP** | Newer U.S. elevation data, with 1 m lidar where available. New areas can take several seconds. |
 
 > Both sources can miss steep slopes. Right-click slope readings come from USGS.
 
-**[Compare shading](#shading-comparison-mockup)** opens inline below the
+**[Compare accuracy](#accuracy-comparison-mockup)** opens inline below the
 choices without making a network request. It works before enabling the layer.
-Default identifies the existing provider. Give neither source an accuracy
-badge, a recommendation or a safety rating.
+Default identifies the existing provider and does not mean more accurate.
+State the tradeoff in words. Do not add badges, scores or safety ratings.
+
+**Why AWS stays the default.** The overlay already ships with AWS, which
+filled new views in under a second while USGS took 4–6 seconds in the
+[recorded runs](../map-layers.md#slope-accuracy). Some USGS requests in the
+lidar comparison needed retries after 502 and 504 responses. The owner may
+prefer accuracy over speed. Changing the default is a one-value change here
+and would send viewed areas to USGS instead of AWS for everyone who enables
+the layer, so update the privacy text and release notes with it.
 
 Use a native fieldset and legend with two stacked, fully clickable labels.
 Give each radio its provider name and associate its description and the
@@ -84,25 +94,24 @@ while Stats is open. Selecting it again turns Stats off.
 
 | Label | Example | Meaning |
 | --- | --- | --- |
-| **Map zoom** | **16.25** | Current zoom on BPB’s 256 px scale. Use this number when reading the zoom 12 and 15 comparisons. |
+| **Map zoom** | **16.25** | Current zoom on BPB’s 256 px scale. Use this number when reading the accuracy comparison. |
 | Renderer | MapLibre · 3D | Engine and mode. A flat standalone map can also use MapLibre. |
 | Camera zoom | 15.25 | Raw MapLibre zoom. Hide this row on Leaflet, where it would duplicate map zoom. |
 | Pitch / bearing | 45° / 315° | Tilt from overhead and heading clockwise from north. Omit on maps without these controls. |
 | Map size | 1,024 × 768 px | Map viewport in CSS pixels, independent of the display’s pixel density. |
 | Slope source | AWS Terrain Tiles | Confirmed shading provider. The independent USGS point reading belongs to Map location. |
 | Slope status | Active · 60% | Current layer state and opacity. Active means enabled and eligible, without a reported loading or error state. It does not certify tile coverage. |
-| Max detail | Zoom 15 | Highest native slope tile zoom. The map itself can zoom farther. |
+| Finest tiles | Zoom 15 | Highest slope tile zoom BPB requests. This is not the detail of the elevation data. AWS tiles at zooms 14 and 15 usually enlarge 10 m data in the U.S. |
 
 At zoom 16.25, explain **“Zooming past 15 enlarges the shading without
 adding terrain detail.”** Show this only for eligible, visible slope shading
 above the cap. A tilted view may use several tile levels. Never claim that
 the camera zoom is the level of a loaded tile or a measurement of resolution.
-Do not interpolate an accuracy estimate between the tested zooms.
+Do not show an accuracy estimate for the current view.
 
 Use the same zoom in the map’s **Accuracy** dialog, immediately above the
-sample results. Include “Right-click the map for live zoom in Stats for nerds.”
-Settings can be open with multiple maps or none, so it shows only the test
-zooms. No permanent zoom badge or preference is needed.
+sample results. Settings can be open with multiple maps or none, so it shows
+only the test zooms. No permanent zoom badge or preference is needed.
 
 ### Placement and keyboard behavior
 
@@ -170,76 +179,103 @@ zooms. No permanent zoom badge or preference is needed.
   Use finite numeric fields and fixed labels only. Exclude coordinates,
   routes, custom layer names, URLs, credentials and raw error strings.
 
-## Shading comparison mockup
+## Accuracy comparison mockup
 
-With **Compare shading** open, give both columns equal visual weight.
+With **Compare accuracy** open, give both columns equal visual weight.
 Label the table with a visible caption and use row and column headers.
+Group the rows under the two questions so neither error is hidden.
 
-<img src="evidence/slope-angle-source/comparison.png" width="430" alt="Dark Settings with USGS selected. Compare shading shows the percentage of pixels marked 30° or steeper at each zoom and explains why these percentages cannot rank accuracy.">
+<img src="evidence/slope-angle-source/comparison.png" width="430" alt="Dark Settings with USGS selected. Compare accuracy shows the share of steep terrain each source missed and the share of gentler terrain it shaded as steep, by map zoom, compared with lidar.">
 
-**Share of sample pixels shaded as 30° or steeper**
+**Shading compared with lidar in U.S. mountains. Lower is better.**
 
-| Tile zoom | AWS | USGS |
+| Map zoom | AWS | USGS |
 | --- | ---: | ---: |
-| 12 | 55.6% | 63.2% |
-| 15 | 71.8% | 87.2% |
+| *Steep terrain missed* | | |
+| 14 and closer | 7–30% | 0–3% |
+| 13 | 12–21% | 1–17% |
+| 12 | 11–17% | 6–10% |
+| *Gentler terrain shaded as steep* | | |
+| 14 and closer | 3–55% | 0–6% |
+| 13 | 11–18% | 5–21% |
+| 12 | 13–15% | 18–21% |
 
-> More shading doesn’t mean greater accuracy.
+> Steep means 30° or more. Up close means zoom 14 or closer. Ranges span the places we sampled in December 2026: six up close and two each at zooms 13 and 12.
 
-> We sampled the same two sites on different days in December 2026. Compare sources within each row. The zoom levels cover different areas. Clear pixels count as unmarked and may include missing data.
+> Up close, the lidar is usually the same survey USGS shows, which favors USGS. Against a separate survey at Mount Washington, USGS missed 3% of steep terrain and AWS missed 23%.
+
+> Results were mixed at zooms 12 and 13. We haven’t tested places without 1 m lidar or outside the U.S.
+
+Rows use the map zoom rounded to the nearest whole number, as the slope
+layer does. Zoom 13.60 belongs to **14 and closer**. In the map dialog,
+mark the current row with text as well as color. Mark none below zoom 11.5.
 
 ### Map accuracy dialog
 
 Keep **Accuracy** in the map panel, with Done, Escape and focus return.
-Repeat the visible accuracy explanation from Settings and the current map
-zoom. Keep the [angle measurements](../map-layers.md#slope-accuracy)
-in a separate disclosure titled **AWS vs. slopes calculated from USGS elevations**.
-Use the same title and explanation whichever source is selected.
+Show the sentence from Settings, the current map zoom, the same table and
+its notes. Use the same content whichever source is selected. End with
+“Zooming past 15 adds no detail. Neither source predicts avalanches.”
 
-> We compared AWS slope estimates with a separate calculation using USGS
-> elevation data at two Cascades sites in December 2026. Some differences
-> exceeded 20°. These numbers can’t tell you how far either map is from
-> the actual slope. The USGS shading shows angle ranges only.
+This replaces the current dialog’s [AWS and USGS angle differences](../map-layers.md#slope-accuracy).
+Those compare two estimates. The lidar table answers which one to choose.
 
-| Tile zoom | Median difference | 95th percentile |
-| --- | ---: | ---: |
-| 12 | 0.45–0.61° | 1.87–6.12° |
-| 15 | 4.40–6.28° | 14.85–24.40° |
-
-> Each range spans the two sites. About 5% of pixels at each site differed
-> by more than its 95th percentile. Differences elsewhere can be larger.
-> Zooming past 15 adds no detail. Neither source predicts avalanches.
-
-Use one legend note for both sources. Keep the 20° comparison with its
-method and date in the dialog so it cannot be read as a field error bound.
+Use one legend note for both sources. Remove the claim about 20° differences
+from the current legend.
 
 > Clear areas may be below 20°, missing data or still loading. Neither source predicts avalanches.
 
 Credit the selected provider in attribution. Keep **USGS slope** for point
 inspection and use “USGS point estimate. May differ from map shading.”
 
-### How to verify the copy
+### Why USGS is more accurate up close
 
-Use the [December 25 single-tile AWS counts](../map-layers.md#slope-accuracy)
-and the [December 21 USGS colored exports](local-slope-shading.md#terrain-accuracy)
-for the same two tiles at each zoom. For each source, count all pixels
-marked at least 30° across both sites. The [scorer](../../test/helpers/slope-score.ts)
-splits these by whether the separate elevation calculation also reached
-30°. Add both groups back together so the comparison does not assume that
-calculation is correct. Divide by all 131,072 pixels at that zoom and round
-to one decimal place. Transparent pixels remain in the denominator.
+The two sources start from different elevation data.
 
-| Tile zoom | AWS pixels marked ≥30° | USGS pixels marked ≥30° |
-| --- | ---: | ---: |
-| 12 | 72,931 | 82,801 |
-| 15 | 94,164 | 114,349 |
+| | AWS Terrain Tiles | USGS 3DEP |
+| --- | --- | --- |
+| Updates | [Version 1.1 was built in 2017. No regular updates are planned.](https://github.com/tilezen/joerd/blob/master/docs/data-sources.md) | [Service metadata](https://elevation.nationalmap.gov/arcgis/rest/services/3DEPElevation/ImageServer) listed data published through December 21, 2026. |
+| U.S. detail | Usually 1/3 arc-second, about 10 m. Some areas have 3 m. Every sampled tile names a 1/3 arc-second source in its `x-amz-meta-x-imagery-sources` header. | At zooms 14 and 15, 1 m lidar where available. At 13, usually 1/3 arc-second. At 12 and below, 1 arc-second, about 30 m. |
+| Canada and Mexico | Canada’s own elevation model in the Rockies, SRTM at Pico de Orizaba. | 1 arc-second data at the points checked in the Canadian Rockies and at Pico de Orizaba. |
 
-The totals do not identify which individual pixels differ. The USGS
-elevation calculation shares a data source with the USGS rendering, and
-neither is a field measurement. Do not interpret agreement as correctness
-or use the difference between the percentages as an error rate.
+USGS chooses a raster by the requested pixel size. Its advantage is therefore
+greatest up close. At zoom 12 its data is coarser than AWS and its shading
+runs steeper, so missing less steep terrain there does not show better accuracy.
+Even in the U.S., places without 1 m lidar fall back to older or coarser
+data. Never tell people that USGS always has 1 m detail or is always more accurate.
+
+[Run the lidar probe](../../scripts/measure-slope-lidar.mts) with
+`node scripts/measure-slope-lidar.mts --live`. It compares the shipped AWS
+calculation and the [corrected USGS colors](#correct-the-usgs-color-breaks)
+with 1 m lidar averaged to each map pixel. See the [results by site](../map-layers.md#which-source-is-more-accurate).
+
+- At zooms 14 and 15, USGS shading and the reference usually come from the
+  same lidar survey. Those rows test how faithfully each source shows the
+  best available survey. The Mount Washington sample instead uses a flight
+  from a different survey. USGS missed 3.2% of its steep terrain and AWS
+  missed 22.9%.
+- Lidar can also be wrong, especially under dense forest, on cliffs and on
+  changing snow or ice. No slope was measured on the ground.
+- A site with little gentle terrain can have a high percentage in the second
+  group from few pixels. Show both groups and keep the ranges.
+- The earlier comparison used USGS elevations as its reference at two
+  Cascades sites. It could not show which source was more accurate, and
+  the share of terrain each source shades cannot either.
+
 Keep [loading and data usage](../map-layers.md#slope-accuracy) qualified
 as test observations because the runs had different cache and network states.
+
+#### Correct the USGS color breaks
+
+The current `SLOPE_RULE` leaves the output type unset. The service then
+rounds slopes to whole degrees before choosing a color, so every band starts
+0.5° early and 29.5° appears as 30–35°. Checks at zooms 12 and 15 found
+this on every break. Add `outputPixelType: 'F32'` to the inner
+`Slope Degrees` function. The same checks then changed color at exactly
+20, 30, 35, 40 and 45°. Test the request rule and a live sample of the breaks.
+The change also affects the `referenceSlope` benchmark and gives USGS tiles
+new URLs, so earlier cached timings and pixel counts no longer describe them.
+Time the corrected request before shipping the loading-speed copy.
 
 ## How a change behaves
 
@@ -262,10 +298,19 @@ during saves. Only explicit disclosure expansion should move later content.
 
 - Add a separate validated `slopeSource` enum (`aws` or `usgs`) in
   [the shared schema](../../src/settings/settings-schema.ts). Default to
-  `aws`. Treat it like a device choice about where requests go. Exclude it
-  from sync, legacy inheritance even with GitHub connected, import, export
-  and backups. Only extension Settings can write it. Use
-  [the existing save flow](../../options/options.ts).
+  `aws`. Add it to `LOCAL_ONLY_KEYS`, since it is a device choice about where
+  requests go. This excludes it from sync, import, export and backups.
+  It does not stop [settings reads](../../src/settings/settings.ts) from
+  inheriting a synced value when this device has no record. Take the value
+  only from the device record, beside the existing `developmentInstall`
+  override. Test a planted synced value with and without GitHub connected.
+- Only extension Settings can write it, through [the existing save flow](../../options/options.ts).
+  `SETTINGS_PATCH` in the [worker](../../src/background/background.ts)
+  accepts most keys from Peakbagger content scripts, so reject `slopeSource`
+  there unless the sender is the Settings page. Keep it out of the page
+  bridge and standalone map allowlists.
+- Name the type differently from the existing `SlopeSource` in
+  [slope-grid.ts](../../src/maps/slope-grid.ts), which means AWS or Mapterhorn.
 - Send the confirmed source through the [map bridge](../../src/maps/map-layer-bridge.ts)
   and terrain configuration. Read it independently of the local opacity
   and land-type edits guarded by `!touched`. Revalidate at every boundary.
@@ -273,15 +318,21 @@ during saves. Only explicit disclosure expansion should move later content.
   pages, URLs and handoffs. A page can forge a valid enum in a MAIN-world
   message. Extension-owned surfaces must read the authoritative setting
   independently. Resolve the current choice on restore, including back/forward.
-- Treat Settings navigation as a trusted action with a fixed destination
-  using [the extension routes](../../src/background/options-tab-routes.ts).
+- Treat Settings navigation as a trusted action with a fixed destination.
+  The [extension routes](../../src/background/options-tab-routes.ts) currently
+  open only the beta and custom-layer sections. Add one action for
+  `map-chart-map` that accepts Peakbagger and standalone map senders.
+  Standalone maps also need it in `CUSTOM_MAP_ACTIONS` in
+  [trusted-actions.ts](../../src/background/trusted-actions.ts) and in the
+  sender check in `openBetaSettings`, which names only the custom-layer action.
   Keep privileged navigation out of the page world. Do not accept an arbitrary
   fragment or URL from a page message.
 - The existing `referenceSlope` flag is a benchmark constructor option.
   Define a production source contract for [tile loading](../../src/maps/map-overlay-tiles.ts),
   [Leaflet](../../src/maps/map-overlay-leaflet.ts) and
   [MapLibre](../../src/terrain/terrain-overlays.ts). Reuse the fixed
-  [USGS export rule](../../src/maps/map-overlay-providers.ts) and local AWS
+  [USGS export rule](../../src/maps/map-overlay-providers.ts), with its
+  [breaks corrected](#correct-the-usgs-color-breaks), and the local AWS
   calculation. Keep the same coverage, bands, native tile zooms 11–15 and
   higher-zoom enlargement. No private tile server or prefetching both sources.
 - Replace only the slope layer on change. Cancel old work and isolate source
@@ -289,13 +340,22 @@ during saves. Only explicit disclosure expansion should move later content.
   Retain provider cooldowns through AWS → USGS → AWS. Keep USGS point
   inspection independent of AWS outages and respect applicable USGS backoff.
   Update provider credits, privacy disclosures and readiness probes for both.
+  The [release probe](../../scripts/release-readiness.mts) now checks only
+  AWS for slope, allows only that URL and `edits.nationalmap.gov`, and
+  expects exactly five results. Update all three. Retry USGS gateway errors a bounded number of times and
+  report a lasting outage. Never count a failed USGS probe as a pass.
+- Ship the source choice first. Stats for nerds does not depend on it and
+  should be a separate change with its own checks. Until Stats ships, omit
+  its button and keep the current zoom in the Accuracy dialog.
 
 ## Review and acceptance
 
-The design review identified a hidden comparison, provider changes on other
-devices, stale shading after switching and misleading accuracy claims as the
-main risks. The design puts the comparison in Settings, keeps the choice local,
-clears old tiles on change and describes what was measured.
+The first review found a hidden comparison, provider changes on other
+devices and stale shading after switching. The second found that the design
+declined to say which source was more accurate although lidar could answer
+that. A third found USGS colors starting 0.5° early, an accuracy claim that
+reached past the lidar sites and settings paths that could bypass the
+device-only choice. The design now covers each of these.
 
 Before shipping, verify the following in Chrome and Firefox.
 
@@ -327,8 +387,8 @@ Before shipping, verify the following in Chrome and Firefox.
 - Exercise rapid switching, late tiles, an outage, a rate limit, restoring
   a tab, a map handoff, another settings tab and a restart. Check that old
   imagery never reappears and no unconfirmed choice drives a map.
-- Recheck both sources on matched tiles in one run before shipping the
-  copy. Verify availability, legend thresholds, transparent pixels and
-  the displayed shares. If the renderer changes, remeasure before reusing
-  these results. Check that the accuracy caveat is visible before selection
-  and that no text, highlight or accessible label ranks either provider.
+- Rerun the lidar probe before shipping the copy. Every sample must finish.
+  Update the table if a rounded range changes and remeasure if either
+  renderer changes. Check that the speed and accuracy tradeoff is visible
+  before selection. Check that the copy limits the accuracy claim to close
+  zoom where the U.S. has 1 m lidar, and that no text calls either source safe.

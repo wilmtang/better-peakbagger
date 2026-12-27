@@ -773,6 +773,52 @@ transferred 0.36 MB, with 4,266 ms, 6,130 ms and 49 ms to 90% respectively.
 Network and cache states differed. Expect higher bandwidth use, and no
 guarantee of a speedup over a warm USGS response.
 
+### Which source is more accurate
+
+**Where the U.S. has 1 m lidar, USGS 3DEP is more accurate at zooms 14
+and 15.** AWS Terrain Tiles were [built in 2017](https://github.com/tilezen/joerd/blob/master/docs/data-sources.md),
+usually from 1/3 arc-second (about 10 m) USGS elevations. The
+[3DEP service](https://elevation.nationalmap.gov/arcgis/rest/services/3DEPElevation/ImageServer)
+adds new surveys and uses 1 m lidar at zooms 14 and 15 where it exists.
+Results are mixed at zooms 12 and 13. At zoom 12 it uses 1 arc-second
+(about 30 m) data and its shading runs steeper.
+
+This run on December 27, 2026 UTC compared both renderers with 1 m lidar.
+**Missed** is the share of terrain at least 30° in the lidar that the source
+shaded below 30° or left clear. **Over** is the share of gentler terrain
+that it shaded as at least 30°. USGS was scored with a corrected color rule.
+The repository’s historical rule rounds slopes to whole degrees first, so its
+colors start 0.5° early. That also affects the older USGS pixel counts.
+
+| Tile and site | Lidar cells | AWS missed | USGS missed | AWS over | USGS over |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| 15/5403/11370 Linked Cascades view | 65,536 | 17.2% | 0.3% | 54.5% | 2.9% |
+| 15/5395/11361 Martin Peak | 65,536 | 30.5% | 0.7% | 39.7% | 2.1% |
+| 15/6637/12505 Capitol Peak | 65,536 | 14.0% | 0.3% | 21.2% | 0.9% |
+| 15/5616/12802 Mount Whitney | 65,536 | 17.9% | 0.6% | 8.7% | 1.1% |
+| 15/6027/11897 Borah Peak | 65,536 | 6.9% | 0.2% | 55.3% | 2.9% |
+| 15/9893/11880 Mount Washington, separate survey | 34,842 | 22.9% | 3.2% | 2.5% | 0.4% |
+| 14/2697/5680 Martin Peak | 65,536 | 21.8% | 0.2% | 30.1% | 5.6% |
+| 14/2808/6401 Mount Whitney | 65,536 | 14.5% | 0.6% | 9.2% | 2.3% |
+| 13/1348/2840 Martin Peak | 65,536 | 20.7% | 16.8% | 18.2% | 20.7% |
+| 13/1404/3200 Mount Whitney | 48,076 | 11.8% | 1.3% | 10.9% | 5.1% |
+| 12/675/1421 Linked Cascades view | 60,607 | 10.6% | 5.6% | 13.0% | 18.3% |
+| 12/674/1420 Martin Peak | 65,536 | 17.1% | 9.9% | 15.4% | 21.4% |
+
+AWS angles differed from lidar by a median of 4.2–6.3° at zooms 14 and 15,
+with 95th percentiles of 14.7–24.4°. This run did not measure
+angle error for the USGS colors. Run `node scripts/measure-slope-lidar.mts --live`
+to repeat this. The [probe](../scripts/measure-slope-lidar.mts) locks named
+lidar rasters, averages 4 × 4 samples per pixel and uses the
+[same scorer](../test/helpers/slope-score.ts) as the comparison above.
+
+At close zoom the USGS shading usually comes from the same lidar as the
+reference. That favors USGS and shows how well each source reproduces the
+best survey. At Mount Washington the reference is a separate 2015 survey, scored
+only where the displayed 2016–2018 survey has data. Lidar has its own errors
+and no slope was measured on the ground. In the Canadian Rockies and Mexico,
+USGS served 1 arc-second data at every point checked. Accuracy there is untested.
+
 ### USGS slope timing
 
 These historical comparison modes explicitly use the old USGS image
