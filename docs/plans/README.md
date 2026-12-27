@@ -1,7 +1,7 @@
 # Active plans
 
 - [Choose a slope angle source](slope-angle-source.md)
-  — reviewed Settings design for local AWS shading and USGS-rendered tiles.
+  — Settings for AWS and USGS shading, plus [live map zoom and Stats for nerds](slope-angle-source.md#stats-for-nerds).
 
 - [Serving exact USGS slope tiles from our map server](usgs-slope-server.md)
   — deferred for storage and refresh costs. No server deployment.

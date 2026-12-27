@@ -5,6 +5,8 @@ Help people decide which source to use for identifying steep terrain.
 In our two Cascades samples, USGS detected more terrain at or above 30°
 at both zoom levels. AWS made fewer classification errors overall at zoom 12.
 Keep one Slope angle overlay and one source preference for this browser profile.
+To relate the comparison to the open map, [right-click to see its zoom](#stats-for-nerds)
+or keep the zoom visible while moving around.
 
 ## Settings mockup
 
@@ -58,6 +60,117 @@ screens. Support keyboard and modified link activation. If navigation fails,
 show the manual Settings path in the existing feedback area. Keep the actual
 choice in Settings alone. On narrow layouts wrap actions below their labels.
 Do not duplicate the provider in the legend caption.
+
+## Stats for nerds
+
+**Right-click the map to see the current zoom immediately.** Add a final
+button to **Map location** with **Stats for nerds** on the left and
+**Zoom 16.25** on the right. The number is visible before opening Stats,
+even while elevation loads. Keep the button available with weather disabled,
+all overlays off or a point lookup unavailable.
+
+<img src="evidence/slope-angle-source/stats.png" width="628" alt="Mockup showing a right-click row labelled Stats for nerds with Zoom 16.25. Selecting it opens a live panel with map zoom, renderer, camera zoom, pitch, bearing, map size and slope details.">
+
+*Illustrative values. The left panel describes the selected point. The
+right panel follows the map and replaces the point panel on activation.*
+
+Select **Stats for nerds** to leave a small nonmodal panel on this map.
+Pan, tilt or zoom normally. Collapse it with the chevron to keep just the
+zoom and controls. Expand it again to inspect the renderer or slope layer.
+**×** closes it. Reopening **Map location** shows the same button pressed
+while Stats is open. Selecting it again turns Stats off.
+
+<img src="evidence/slope-angle-source/compact.png" width="320" alt="Compact dark panel showing Map zoom 12.00 with Expand stats and Close stats buttons.">
+
+### What the numbers mean
+
+| Label | Example | Meaning |
+| --- | --- | --- |
+| **Map zoom** | **16.25** | Current zoom on BPB’s 256 px scale. Use this number when reading the zoom 12 and 15 comparisons. |
+| Renderer | MapLibre · 3D | Engine and mode. A flat standalone map can also use MapLibre. |
+| Camera zoom | 15.25 | Raw MapLibre zoom. Hide this row on Leaflet, where it would duplicate map zoom. |
+| Pitch / bearing | 45° / 315° | Tilt from overhead and heading clockwise from north. Omit on maps without these controls. |
+| Map size | 1,024 × 768 px | Map viewport in CSS pixels, independent of the display’s pixel density. |
+| Slope source | AWS Terrain Tiles | Confirmed shading provider. The independent USGS point reading belongs to Map location. |
+| Slope status | Active · 60% | Current layer state and opacity. Active means enabled and eligible, without a reported loading or error state. It does not certify tile coverage. |
+| Max detail | Zoom 15 | Highest native slope tile zoom. The map itself can zoom farther. |
+
+At zoom 16.25, explain **“Zooming past 15 enlarges the shading without
+adding terrain detail.”** Show this only for eligible, visible slope shading
+above the cap. A tilted view may use several tile levels. Never claim that
+the camera zoom is the level of a loaded tile or a measurement of resolution.
+Do not interpolate an accuracy estimate between the tested zooms.
+
+Use the same zoom in the map’s **Accuracy** dialog, immediately above the
+sample results. Include “Right-click the map for live zoom in Stats for nerds.”
+Settings can be open with multiple maps or none, so it shows only the test
+zooms. No permanent zoom badge or preference is needed.
+
+### Placement and keyboard behavior
+
+- Anchor to the first free map corner, preferring the upper right. Avoid
+  navigation, search, Overlays, attribution, scale and other open panels.
+  Keep the anchor stable as values change. Never pan or resize the map to fit.
+  Include Stats in the existing search and station placement checks.
+- On small maps, start compact if the expanded panel would cover controls
+  or leave no usable map area. Allow deliberate expansion with a bounded,
+  scrollable body and a visible header. A newly opened point panel takes
+  priority over Stats on overlap. Restore Stats when the point panel closes.
+- Use tabular digits, reserve the zoom width, and let long values wrap.
+  Keep the header controls anchored through loading, error and recovery.
+  Preserve 44 px touch targets and visible keyboard focus in both themes.
+- Support right-click, the context-menu key and Shift+F10 on the focused
+  map. Standalone **Inspect point** also exposes the action by touch.
+  Preserve existing exclusions for controls, markers with their own actions,
+  and browser context menus outside the map.
+- Keep Map location a dialog with real buttons. Tab and Shift+Tab must reach
+  Stats and any available forecast action. Leave the dialog at its boundaries.
+  Existing arrow, Home and End navigation must also account for Stats.
+  Weather availability changes must never pull focus off Stats.
+- Give the button a stable name, a separate accessible zoom description and
+  `aria-pressed`. Label the nonmodal region **Stats for nerds**. Use
+  **Collapse stats**, **Expand stats** and **Close stats** for icon names.
+  Focus the disclosure on keyboard activation. Keep the map keyboard-reachable
+  and return focus to the original map or search invoker on dismissal.
+  Do not announce every zoom tick.
+- Respect the nearest dialog, picker or editor first. With focus on this map
+  or Stats, Escape closes Stats before a separate press can exit 3D. Coordinate
+  the host and frame so a single keypress never does both.
+
+### Data and lifetime
+
+- Use the same map binding for the point action and Stats. Read native
+  Web Mercator Leaflet zoom directly. Convert raw MapLibre camera zoom once
+  by adding one. [Standalone layer zoom](../../src/maps/standalone/peak-map-overlays.ts)
+  and [terrain layerView](../../src/terrain/terrain-frame-runtime.ts) already
+  include this offset. Format to two decimals only for display. Use the
+  [existing eligibility check](../../src/maps/map-layer-control.ts) on the
+  unformatted value and the renderer’s slope limits.
+- Reflect existing states such as Off, Hidden at 0%, Zoom in, Outside coverage,
+  Loading, Partial, Service busy and Unavailable. Use the active overlay’s
+  status, never the point query’s result. On incompatible basemaps report
+  **Native zoom** only if reliable and **Slope unavailable on this map**.
+  Omit a 256 px comparison or detail inference there. Show an em dash for
+  unknown readings. Never substitute zero or another map’s last value.
+- Extend the [native point menu](../../src/maps/map-location-menu.ts) and
+  [standalone point readout](../../src/maps/standalone/PointReadout.svelte)
+  with the same interaction. Keep Stats separate from point requests and the
+  standalone peak chooser. Closing the point inspection cancels its pending
+  work without closing Stats. Scope IDs, subscriptions and state per map.
+- Read once on opening, coalesce movement updates at most once per animation
+  frame, skip unchanged text and refresh on settle. Use direct map events
+  where available. For embedded 3D, use a validated numeric snapshot on
+  opening and an opt-in update through the [terrain host](../../src/terrain/terrain-map.ts).
+  Preserve frame identity, generation and bounds checks. Never drive
+  [layerView](../../src/maps/map-layers.ts) on every frame. It triggers
+  overlay work and station lookups. Stats rendering must never do so.
+- Pause updates while hidden. Rebind on a same-map 2D/3D switch and clear
+  old values until the new renderer responds. Ignore late updates and dispose
+  listeners on close, replacement or navigation. No persistence or handoff.
+- Opening Map location still runs its normal eligible point queries. Stats
+  adds zero requests, permissions, storage, telemetry or clipboard writes.
+  Use finite numeric fields and fixed labels only. Exclude coordinates,
+  routes, custom layer names, URLs, credentials and raw error strings.
 
 ## Accuracy comparison mockup
 
@@ -183,6 +296,22 @@ clears old tiles on change and describes what was measured.
 
 Before shipping, verify the following in Chrome and Firefox.
 
+- Check the right-click zoom with and without weather, blocked basemaps,
+  disabled overlays, delayed point readings and a failed lookup. Verify
+  keyboard and standalone touch access, focus return, and one Escape per
+  surface, including from inside the terrain frame.
+- Match Leaflet 12.00 with MapLibre camera 11.00, then camera 15.25 with
+  map 16.25 and max slope detail 15. Exercise fractional zoom near the
+  visibility threshold, mixed levels under tilt and rapid source changes.
+  Confirm displayed values follow the owning map without stale frames.
+- Put two maps at different zooms on one page. Open Stats on both, then
+  zoom, collapse, close or replace one map. The other map must keep its
+  own values, panel state and keyboard behavior.
+- Run identical movements with Stats closed, expanded and compact. Compare
+  requests against the same inspection baseline. Verify no additional tile,
+  station or point requests, no camera movement on open, and no listeners
+  after teardown. Check a 450 × 450 embed, a 320 px standalone view and
+  full-screen maps in both themes at normal and enlarged text sizes.
 - Open Settings via the sidebar and from the map. Exercise light and dark,
   keyboard, touch targets, 320 px and desktop widths, enlarged text, slow writes,
   failure and retry. Check selection, announcements, focus and control positions.
