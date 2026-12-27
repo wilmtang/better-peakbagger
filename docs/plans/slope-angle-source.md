@@ -1,7 +1,9 @@
 # Choose a slope angle source
 
 **Reviewed proposal.** BPB currently shades [AWS Terrain Tiles locally](../map-layers.md#slope-accuracy).
-Let people choose USGS-rendered slope images when they prefer that rendering.
+Help people decide which source to use for identifying steep terrain.
+In our two Cascades samples, USGS detected more terrain at or above 30°
+at both zoom levels. AWS made fewer classification errors overall at zoom 12.
 Keep one Slope angle overlay and one source preference for this browser profile.
 
 ## Settings mockup
@@ -18,16 +20,20 @@ this device and shares the viewed area with the selected provider when
 shading is on. Below them, keep the reminder that USGS supplies right-click
 readings and both sources can miss steep slopes.
 
+Give the comparison context above the choices, even when the details are closed.
+
+> At two Cascades sites, we checked which areas each source marked as 30° or steeper. Our reference used USGS elevations.
+
 | Radio choice | Description always visible below the name |
 | --- | --- |
-| **AWS Terrain Tiles** · Default | BPB calculates slopes on your device. In our test, new areas loaded faster but used more data. |
-| **USGS 3DEP** | USGS calculates the slopes and sends shaded images. New areas can take longer to load. |
+| **AWS Terrain Tiles** · Default | Matched the reference more often at zoom 12 and loaded faster. At zoom 15, AWS missed 17–30% of steep terrain. |
+| **USGS 3DEP** | Better at spotting steep terrain at both zooms. USGS was more accurate overall at zoom 15, but flagged too much terrain as steep at zoom 12. |
 
 **[Compare accuracy](#accuracy-comparison-mockup)** opens a short inline disclosure below the choices.
 Make it available before selection or activation, with no network requests.
-Keep the essential caveat visible when collapsed. The two options stay visible
-because speed, bandwidth and terrain detail all affect the decision. Avoid a
-dropdown, a speed-versus-accuracy switch or an automatic third choice.
+Keep the detection tradeoff visible when collapsed. The default indicates
+the existing provider. Avoid a blanket “most accurate” label because results
+depend on zoom and whether missed steep terrain or false alarms matter more.
 
 Use a native fieldset and legend with two stacked, fully clickable labels.
 Give each radio its provider name and associate its description and the
@@ -55,20 +61,28 @@ Do not duplicate the provider in the legend caption.
 
 ## Accuracy comparison mockup
 
-With **USGS 3DEP** selected and **Compare accuracy** open, both choices
-remain in view. On narrow screens, stack the median and 95th percentile
-beside each zoom level so the two samples line up.
+With **Compare accuracy** open, show both sources side by side first.
+Keep the angle differences for AWS in a separate section underneath.
 
 <img src="evidence/slope-angle-source/comparison.png" width="430" alt="Narrow dark Settings mockup with USGS 3DEP selected and the inline comparison expanded to show the zoom 12 and 15 measurements and their limits.">
 
 **Accuracy** still opens the map dialog, with Done, Escape and focus return.
 Use the same comparison content as Settings, regardless of selected source.
-Show the following [absolute differences](../map-layers.md#slope-accuracy)
-as two short rows, with the scope of the measurement first.
+Lead with the percentage of all pixels classified on the same side of 30°
+as the reference. Include both steep and gentler ground.
 
-> In December 2026 we compared AWS shading with slopes calculated from USGS
-> elevations at two Cascades sites. We did not compare the two providers’
-> rendered images or measure slopes on the ground.
+> How often did each source agree with the reference on whether a slope reached 30°?
+
+| Tile zoom | AWS | USGS |
+| --- | ---: | ---: |
+| 12 | **96.1%** | 92.6% |
+| 15 | 73.5% | **97.9%** |
+
+> We tested the same sites on different days in December 2026. USGS also supplied the reference elevations. Neither source was checked against field measurements.
+
+**AWS angle differences** shows [absolute differences](../map-layers.md#slope-accuracy)
+from the reference for AWS alone. The USGS image provides color bands,
+so it cannot establish a comparable error in degrees.
 
 | Tile zoom | Median difference | 95th percentile |
 | --- | ---: | ---: |
@@ -84,6 +98,32 @@ For both sources explain that clear areas may mean below 20°, missing data
 or unloaded tiles. Show the actual provider in attribution and the comparison
 date only with the measurements. Keep **USGS slope** for point inspection
 and use “USGS point estimate. May differ from map shading.”
+
+### How to verify the copy
+
+Use the [December 25 single-tile AWS counts](../map-layers.md#slope-accuracy)
+and the [December 21 USGS colored exports](local-slope-shading.md#terrain-accuracy)
+for the same two tiles at each zoom. Both used the same reference calculation.
+The reference and USGS export share a data source, which may favor USGS.
+The figures describe a 30° threshold test. They cannot establish which source
+is closer to the true slope angle at an arbitrary location.
+
+For each zoom, subtract misses and false alarms from 131,072 pixels, then
+divide by 131,072. A miss means the shading failed to mark a reference
+pixel of 30° or more as steep. A false alarm means it marked a lower-angle
+pixel as steep. The [scorer](../../test/helpers/slope-score.ts) counts
+transparent pixels as unmarked, which can include missing data.
+
+| Tile zoom | AWS misses | AWS false alarms | USGS misses | USGS false alarms |
+| --- | ---: | ---: | ---: | ---: |
+| 12 | 2,596 | 2,476 | 0 | 9,750 |
+| 15 | 26,108 | 8,614 | 0 | 2,691 |
+
+The 17–30% range uses only reference steep pixels at each site at zoom 15.
+AWS missed 10,320 of 59,844 in the linked view and 15,788 of 51,814 at
+Martin Peak. The USGS samples had zero misses, which does not guarantee
+complete detection elsewhere. Keep the [timing comparison](../map-layers.md#slope-accuracy)
+secondary because network conditions differed.
 
 ## How a change behaves
 
@@ -153,6 +193,7 @@ Before shipping, verify the following in Chrome and Firefox.
 - Exercise rapid switching, late tiles, an outage, a rate limit, restoring
   a tab, a map handoff, another settings tab and a restart. Check that old
   imagery never reappears and no unconfirmed choice drives a map.
-- Verify the USGS export’s availability, legend thresholds and transparent
-  areas against live public fixtures before enabling it. Existing timing
-  and elevation samples cannot establish the accuracy of that export.
+- Recheck both sources against the same reference grid in one run for all
+  four tiles before shipping the copy. Verify availability, legend thresholds,
+  transparent pixels, and the displayed rates. If a result changes, update
+  the option text, comparison and dialog together.
