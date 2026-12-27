@@ -11,7 +11,7 @@ type VerifierExecute = (command: string, args: string[], options: { cwd: string 
 
 const targets: Record<string, VerifierCommand[]> = {
     garmin: [['verify-garmin-ui.mts']],
-    connections: [['verify-connections.mts']],
+    connections: [['verify-dom.mts', '--suite', 'connections.dom']],
     chrome: [['verify-extension.mts']],
     firefox: [['verify-firefox-extension.mts']],
     browsers: [['verify-extension.mts'], ['verify-firefox-extension.mts']],

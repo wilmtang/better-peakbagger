@@ -111,7 +111,6 @@ independent of the existing targets.
 - [verify-capture-flow.mts](verify-capture-flow.mts)
 - [verify-capture-popup.mts](verify-capture-popup.mts)
 - [verify-garmin-ui.mts](verify-garmin-ui.mts) — Garmin connection, inbox and popup geometry, recovery and keyboard checks in hidden Chrome and Firefox.
-- [verify-connections.mts](verify-connections.mts) — Packaged Garmin, ImgBB and GitHub disconnect states, focus, duplicate activation and geometry in hidden Chrome and Firefox.
 - [jszip-csp-patch.mts](jszip-csp-patch.mts) — Version-checked removal of JSZip's legacy string-evaluation scheduler fallback.
 - [verify-capture-readiness.mts](verify-capture-readiness.mts)
 - [verify-draft-recovery.mts](verify-draft-recovery.mts)
