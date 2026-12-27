@@ -33,7 +33,7 @@ test('verification targets preserve the existing checks and browser order with o
         [['provider-performance'], [['verify-provider-performance.mts']]],
         [['map-handoffs'], [['verify-map-handoffs.mts']]],
         [['onx'], [['verify-onx.mts', 'chrome'], ['verify-onx.mts', 'firefox']]],
-        [['map-layers'], [['verify-map-layer-control.mts'], ['verify-map-layers.mts']]],
+        [['map-layers'], [['verify-dom.mts', '--suite', 'layer-control'], ['verify-dom.mts', '--suite', 'native-map-theme'], ['verify-dom.mts', '--suite', 'provider-access'], ['verify-map-layers.mts']]],
         [['settings-navigation'], [['verify-settings-fragments.mts', 'chrome'], ['verify-settings-fragments.mts', 'firefox']]],
         [['map-location'], [['verify-ascent-weather.mts', '--map-location'], ['verify-ascent-weather.mts', '--map-location', '--firefox']]],
         [['api-rate-limits'], [['verify-api-rate-limits.mts']]],

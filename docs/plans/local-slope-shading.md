@@ -390,8 +390,8 @@ pitch. Never infer degrees from blended screen colors.
   `npm run verify --` targets individually (`dom`, `map-layers`, `map-location`,
   `layout-stability --surface=maps`, `standalone-map`, `terrain chrome`,
   `terrain firefox`, `browsers` and `terrain cache-owners` if ownership changes).
-  Run `node scripts/verify-map-layer-control.mts --firefox`; `dom` includes
-  layer inspection in both browsers. Check staged paths with
+  `dom` includes the Overlays menu and layer inspection in both browsers.
+  Check staged paths with
   `npm run check:typescript-policy` before each focused commit.
   Reject unknown selections and empty runs. Record browser, renderer,
   viewport, fixture limits and teardown.

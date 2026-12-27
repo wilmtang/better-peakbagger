@@ -690,7 +690,7 @@ shift is a negative control. Use `BPB_VERIFY_WEATHER_SCREENSHOT_DIR` to retain
 screenshots. Live provider elevations, browser context-menu chrome, OS focus and
 screen-reader speech remain outside these hidden fixtures.
 
-`npm run verify -- map-layers` runs the compact component checks and real
+`npm run verify -- map-layers` runs the component checks and the real
 unpacked Chrome integration with pinned Leaflet, synthetic provider responses
 and hardware MapLibre. It checks all native map surfaces, independent rasters,
 overlap pixels at 0/50/100%, a failing per-scene-alpha negative control, native
@@ -708,8 +708,8 @@ stubbed; this does not establish the browser's native optional-permission prompt
 or current live parcel completeness. The historical Sentinel verifier entry
 delegates to this integration check. Use `BPB_VERIFY_LAYERS_SCREENSHOT_DIR` to
 retain integration screenshots.
-Run `node scripts/verify-map-layer-control.mts --firefox` for the matching compact
-component matrix in Firefox.
+The component checks are DOM-tier suites, so they run in both browsers here and in
+CI: `npm run verify -- dom --suite layer-control` runs the menu's alone.
 Both browsers also sample real wheel scrolling at 736/320 × 800, light/dark,
 normal/doubled control text, and open/closed menus. Delayed position callbacks
 and loading/error/success paints must preserve the map inset, button dimensions

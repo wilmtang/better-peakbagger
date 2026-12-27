@@ -129,7 +129,6 @@ independent of the existing targets.
 - [verify-map-controls.mts](verify-map-controls.mts)
 - [verify-map-handoffs.mts](verify-map-handoffs.mts)
 - [verify-onx.mts](verify-onx.mts)
-- [verify-map-layer-control.mts](verify-map-layer-control.mts)
 - [verify-map-layers.mts](verify-map-layers.mts)
 - [verify-vector-map.mts](verify-vector-map.mts)
 - [verify-map-location-cases.mts](verify-map-location-cases.mts)

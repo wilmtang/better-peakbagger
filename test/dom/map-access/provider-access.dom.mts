@@ -131,6 +131,43 @@ const bcLandAccess: DomCase = {
     },
 };
 
+const bcLandLayout = (width: number, theme: 'light' | 'dark'): DomCase => ({
+    name: `BC parcel maps setup keeps its place through permission decisions at ${width}px ${theme}`,
+    viewport: { width, height: 800 },
+    stub: { settings: { theme: 'system' } },
+    async run(context) {
+        const { page } = context;
+        await page.emulateMedia({ colorScheme: theme });
+        for (const scale of [1, 2]) {
+            const { button, status, finish } = await openPackagedAccess(context, 'bc-land', '?tab=7');
+            await page.locator('h1,p,button').evaluateAll((elements, factor) => {
+                const sizes = elements.map(element => parseFloat(getComputedStyle(element).fontSize));
+                elements.forEach((element, index) => { (element as HTMLElement).style.fontSize = `${sizes[index]! * factor}px`; });
+            }, scale);
+            // Focusing can reveal a partly offscreen action, so measure after it.
+            await button.scrollIntoViewIfNeeded();
+            await button.focus();
+            const read = () => page.evaluate(() => [[scrollX, scrollY], ...['h1', '.access-card', 'button'].map(selector => {
+                const box = document.querySelector(selector)!.getBoundingClientRect();
+                return [box.x, box.y, box.width, box.height];
+            })]);
+            const before = await read();
+            await button.press('Enter');
+            await status.filter({ hasText: 'Waiting for the browser' }).waitFor();
+            assert.deepEqual(await read(), before, `a pending decision moves nothing at ${scale}x`);
+            await finish('denied');
+            await status.filter({ hasText: 'Access not granted. Try again.' }).waitFor();
+            assert.deepEqual(await read(), before, `a refusal moves nothing at ${scale}x`);
+            await button.press('Space');
+            await status.filter({ hasText: 'Waiting for the browser' }).waitFor();
+            await finish('granted');
+            await page.getByRole('button', { name: 'Return to map', exact: true }).waitFor();
+            assert.deepEqual(await read(), before, `granted access moves nothing at ${scale}x`);
+            assert.ok(await button.evaluate(element => document.activeElement === element));
+        }
+    },
+});
+
 const providers = [
     ['gaia', 'Gaia', 'https://www.gaiagps.com/*'],
     ['onx', 'onX', 'https://backcountry.onxmaps.com/*'],
@@ -187,5 +224,6 @@ export default defineDomSuite({
             await close.click();
             assert.equal((await state()).closes, 1);
         },
-    })), bcLandAccess],
+    })), bcLandAccess,
+    ...[736, 320].flatMap(width => (['light', 'dark'] as const).map(theme => bcLandLayout(width, theme)))],
 });

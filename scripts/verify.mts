@@ -37,7 +37,7 @@ const targets: Record<string, VerifierCommand[]> = {
     'map-handoffs': [['verify-map-handoffs.mts']],
     onx: [['verify-onx.mts', 'chrome'], ['verify-onx.mts', 'firefox']],
     'map-controls': [['verify-map-controls.mts'], ['verify-map-controls.mts', '--firefox']],
-    'map-layers': [['verify-map-layer-control.mts'], ['verify-map-layers.mts']],
+    'map-layers': [['verify-dom.mts', '--suite', 'layer-control'], ['verify-dom.mts', '--suite', 'native-map-theme'], ['verify-dom.mts', '--suite', 'provider-access'], ['verify-map-layers.mts']],
     'vector-map': [['verify-vector-map.mts'], ['verify-vector-map.mts', '--firefox']],
     'custom-overlays': [['verify-custom-overlays.mts'], ['verify-custom-overlays.mts', '--firefox']],
     'private-layers': [['verify-private-layers.mts', 'chrome'], ['verify-private-layers.mts', 'firefox']],
