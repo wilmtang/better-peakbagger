@@ -6,6 +6,16 @@ import { fileURLToPath } from 'node:url';
 import { build } from 'esbuild';
 import type { DomContext } from '../../scripts/dom-tier.mts';
 
+/** A page script that mounts private TypeScript modules. Import them from `./src/`. */
+export async function bundleFixtureScript(contents: string): Promise<string> {
+    const { outputFiles } = await build({
+        stdin: { contents, resolveDir: fileURLToPath(new URL('../../', import.meta.url)), loader: 'ts' },
+        bundle: true, write: false, format: 'iife', platform: 'browser',
+    });
+    assert.equal(outputFiles.length, 1, 'a source fixture must emit one script');
+    return outputFiles[0]!.text;
+}
+
 // Serve a private TypeScript module without adding a test export
 // to a shipped extension bundle.
 export async function openSourceModule({ route, open }: DomContext, {
