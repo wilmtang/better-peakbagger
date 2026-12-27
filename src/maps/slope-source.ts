@@ -19,7 +19,10 @@ export function watchSlopeSource(store: Pick<SettingsStore, 'requireCurrent' | '
             () => { if (request === owner && !disposed) onChange(null, true); },
         );
     };
-    const unsubscribe = store.subscribe(next => { owner++; if (!disposed) onChange(next.slopeSource, false); });
+    const unsubscribe = store.subscribe(
+        next => { owner++; if (!disposed) onChange(next.slopeSource, false); },
+        () => { owner++; if (!disposed) onChange(null, true); },
+    );
     read();
     return {
         // Nothing may load from an old answer while a restored page or a Retry

@@ -374,8 +374,11 @@ export const createSettingsStore = ({
     };
 
     // Fires cb(settings) whenever the stored settings change (e.g. from the
-    // options page or another tab). Returns an unsubscribe function.
-    const subscribe = (cb: (settings: SettingsData) => void): (() => void) => {
+    // options page or another tab). Returns an unsubscribe function. `onUnreadable`
+    // is for an owner that also reads on its own and must never keep an old answer:
+    // it hears failed reads, and every change, since a value equal to the last one
+    // published here can still be news after a read this subscription did not see.
+    const subscribe = (cb: (settings: SettingsData) => void, onUnreadable?: () => void): (() => void) => {
         if (!onChanged) return () => {};
         let generation = 0;
         let published: SettingsData | undefined;
@@ -391,8 +394,8 @@ export const createSettingsStore = ({
                     // the error/rollback of a simultaneous portable write.
                     const previous = published ?? firstRead;
                     published = current;
-                    if (areaName !== 'local' || !StorageValue.same(current, previous)) cb(current);
-                }, () => {});
+                    if (onUnreadable || areaName !== 'local' || !StorageValue.same(current, previous)) cb(current);
+                }, () => { if (revision === generation) onUnreadable?.(); });
             }
         };
         onChanged.addListener(handler);
