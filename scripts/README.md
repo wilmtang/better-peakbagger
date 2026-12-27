@@ -224,7 +224,6 @@ independent of the existing targets.
 - [experimental-settings-verification.mts](experimental-settings-verification.mts) — shared Settings → General → Experimental checks, run by the packaged Settings anchor verifier.
 - [verify-settings-navigation.mts](verify-settings-navigation.mts)
 - [verify-settings-fragments.mts](verify-settings-fragments.mts) — real packaged Chrome/Firefox Settings anchors, refresh, keyboard navigation, Back/Forward and manual reading positions; run `npm run verify -- settings-navigation`.
-- [verify-signed-out.mts](verify-signed-out.mts) — signed-out recovery and held filter retries in Chrome/Firefox; run with `npm run verify -- signed-out`.
 
 
 - [measure-slope-accuracy.mts](measure-slope-accuracy.mts) — compare local and USGS-derived

@@ -29,7 +29,7 @@ const targets: Record<string, VerifierCommand[]> = {
     instagram: [['verify-instagram.mts', 'chrome'], ['verify-instagram.mts', 'firefox']],
     'report-security': [['verify-report-security.mts', 'chrome'], ['verify-report-security.mts', 'firefox'], ['verify-report-routes.mts', 'chrome'], ['verify-report-routes.mts', 'firefox']],
     'inline-buddies': [['verify-inline-buddies.mts'], ['verify-inline-buddies.mts', '--firefox']],
-    'signed-out': [['verify-signed-out.mts']],
+    'signed-out': [['verify-dom.mts', '--suite', 'signed-out.dom']],
     'capture-flow': [['verify-capture-flow.mts']],
     'capture-readiness': [['verify-capture-readiness.mts']],
     'provider-contracts': [['verify-provider-contracts.mts']],
