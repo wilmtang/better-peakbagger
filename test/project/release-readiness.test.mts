@@ -84,25 +84,47 @@ test('readiness bodies are bounded and cancelled when the byte budget is exceede
     assert.equal(cancelled,true);
 });
 
-test('optional live smoke executes exactly three links and two public synthetic overlay probes', async () => {
+test('optional live smoke executes exactly three links and three public synthetic overlay probes', async () => {
     const urls: string[]=[];
-    const tileHosts = new Set(['edits.nationalmap.gov','s3.amazonaws.com']);
+    const tileHosts = new Set(['edits.nationalmap.gov','s3.amazonaws.com','elevation.nationalmap.gov']);
     const fetcher: typeof fetch = async input => {const url=String(input);urls.push(url);return tileHosts.has(new URL(url).hostname)?response():new Response('public project document');};
     const report=await onlineReadiness(validateReadiness(manifest,metadata).metadata,fetcher);
-    assert.equal(report.probes.length,5);assert.equal(urls.length,5);assert.equal(urls.filter(url=>tileHosts.has(new URL(url).hostname)).length,2);
+    assert.equal(report.probes.length,6);assert.equal(urls.length,6);assert.equal(urls.filter(url=>tileHosts.has(new URL(url).hostname)).length,3);
     assert.match(urls.find(url=>url.includes('PAD_US'))!,/dynamicLayers=/,'probe uses the actual all-types renderer request');
     assert.equal(report.googleValidation,'not established');assert.equal(report.browserCorsEnforcement,'not checked');assert.match(report.rendering,/not checked/);
     assert.equal(report.passed,true);
     const failure=await onlineReadiness(validateReadiness(manifest,metadata).metadata,async input=>new URL(String(input)).hostname==='s3.amazonaws.com'?new Response('',{status:503}):fetcher(input));
-    assert.equal(failure.passed,false);assert.equal(failure.probes.length,5);
-    assert.equal(failure.probes.find(probe=>!probe.passed)?.id,'slope');
+    assert.equal(failure.passed,false);assert.equal(failure.probes.length,6);
+    assert.equal(failure.probes.find(probe=>!probe.passed)?.id,'slope-aws');
     assert.equal(failure.probes.find(probe=>!probe.passed)?.host,'s3.amazonaws.com');
     assert.ok(failure.probes.every(probe=>!probe.path.includes('?')));
+});
+
+test('the USGS slope probe retries gateway errors a bounded number of times and never passes an outage', async () => {
+    const run = async (answers: (() => Response)[]) => {
+        let calls = 0; const waits: number[] = [];
+        const report = await onlineReadiness(validateReadiness(manifest,metadata).metadata, async input => {
+            const host = new URL(String(input)).hostname;
+            if (host === 'elevation.nationalmap.gov') return answers[Math.min(calls++, answers.length - 1)]();
+            return host === 'edits.nationalmap.gov' || host === 's3.amazonaws.com' ? response() : new Response('public project document');
+        }, async ms => { waits.push(ms); });
+        return { report, calls, waits, slope: report.probes.find(probe => probe.id === 'slope-usgs') as { passed: boolean; host: string; error?: string; attempts?: number } };
+    };
+    const failed = (status: number) => () => new Response('', { status });
+    const recovered = await run([failed(504), failed(502), response]);
+    assert.equal(recovered.slope.passed, true); assert.equal(recovered.slope.attempts, 3); assert.deepEqual(recovered.waits, [3000, 6000]);
+    const outage = await run([failed(503)]);
+    assert.equal(outage.calls, 3); assert.equal(outage.report.passed, false); assert.equal(outage.slope.passed, false);
+    assert.equal(outage.slope.host, 'elevation.nationalmap.gov'); assert.match(outage.slope.error!, /HTTP 503/);
+    for (const answer of [failed(429), () => new Response('html', { headers: { 'content-type': 'text/html', 'access-control-allow-origin': '*' } })]) {
+        const refused = await run([answer]); assert.equal(refused.calls, 1, 'only gateway errors are retried'); assert.equal(refused.report.passed, false);
+    }
 });
 
 test('slope readiness accepts only the fixed AWS object and the runtime terrain format', async () => {
     const url = 'https://s3.amazonaws.com/elevation-tiles-prod/terrarium/12/666/1432.png';
     await assert.rejects(probeReadiness(url + '?other', 'tile', async () => response()), /Unreviewed/);
+    await assert.rejects(probeReadiness('https://elevation.nationalmap.gov/arcgis/rest/services/3DEPElevation/ImageServer/exportImage?f=image', 'tile', async () => response()), /Unreviewed/);
     await assert.rejects(probeReadiness(url, 'tile', async () => new Response(new Uint8Array(png()), {
         headers:{'content-type':'image/jpeg','access-control-allow-origin':'*'},
     })), /terrain content type/);

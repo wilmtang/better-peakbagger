@@ -44,14 +44,14 @@ const create = ({ storage = createStorage(), start = 1000 } = {}) => {
     return { actions, storage, advance: (ms: number) => { current += ms; } };
 };
 
-test('the standalone map receives only custom-layer capabilities, from its exact top-level page', () => {
+test('the standalone map receives only map-settings and custom-layer capabilities, from its exact top-level page', () => {
     const extension = { runtime: { id: 'extension', getURL: (path: string) => 'chrome-extension://extension/' + path } };
     const isStandalone = createPackagedPageMatcher(extension, [PEAK_MAP_PAGE]);
     const { ACTIONS } = TrustedActions;
     const storage = createStorage();
     const actions = TrustedActions.create({ storage: () => storage.area, isPeakbaggerSender: () => false, isCustomMapSender: isStandalone });
     const page = { id: 'extension', tab: { id: 5 }, frameId: 0, documentId: 'map', url: extension.runtime.getURL(PEAK_MAP_PAGE) };
-    for (const action of [ACTIONS.CUSTOM_LAYER_ACCESS, ACTIONS.CUSTOM_LAYER_REFRESH, ACTIONS.CUSTOM_LAYER_SETTINGS]) {
+    for (const action of [ACTIONS.CUSTOM_LAYER_ACCESS, ACTIONS.CUSTOM_LAYER_REFRESH, ACTIONS.CUSTOM_LAYER_SETTINGS, ACTIONS.MAP_SETTINGS]) {
         const request = { action, generation: 'map-action' };
         const issued = actions.issue(request, page);
         assert.equal(issued.ok, true);

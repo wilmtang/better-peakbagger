@@ -33,7 +33,9 @@ uploaded, explicitly check its version and Google's missing-requirements panel
 before publication; new permission fields can appear only after upload.
 
 The optional online check makes three bounded public-link requests and one
-synthetic tile request each for public lands and slope. It checks PNG structure
+synthetic tile request each for public lands, AWS slope elevations and USGS
+slope shading. A USGS gateway error is retried up to twice. A lasting outage
+fails the check, since people can choose USGS. It checks PNG structure
 and response CORS headers, never a user's coordinates or activity. It does not
 establish browser CORS enforcement, map rendering, dashboard login or Google's
 URL acceptance. A local HTTP 200 did not establish Google's acceptance during

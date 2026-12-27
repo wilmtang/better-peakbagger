@@ -93,12 +93,17 @@ async function boundedBody(response: Response, limit: number) {
 }
 const readinessTile = {z:12, x:666, y:1432};
 const terrainProbe = terrainTileUrl(readinessTile);
+const usgsSlopeProbe = overlayTileUrl('slope', readinessTile);
+class ReadinessHttpError extends Error {
+    readonly status: number;
+    constructor(status: number) { super(`Readiness request returned HTTP ${status}`); this.status = status; }
+}
 export async function probeReadiness(urlValue: string, kind: 'link' | 'tile', fetchImpl: typeof fetch = fetch) {
     const controller = new AbortController(), timer = setTimeout(() => controller.abort(), 15_000);
     try {
         let url = kind === 'link' ? metadataUrl(urlValue) : new URL(urlValue);
         if (kind === 'tile' && (url.protocol !== 'https:' || url.username || url.password || url.port
-            || url.hostname !== 'edits.nationalmap.gov' && url.href !== terrainProbe)) throw new Error('Unreviewed overlay probe host');
+            || url.hostname !== 'edits.nationalmap.gov' && ![terrainProbe, usgsSlopeProbe].includes(url.href))) throw new Error('Unreviewed overlay probe host');
         for (let redirect = 0; redirect <= 3; redirect++) {
             const response = await fetchImpl(url, {redirect:'manual', signal:controller.signal,
                 headers:kind === 'tile' ? {Origin:origin} : {}});
@@ -108,7 +113,7 @@ export async function probeReadiness(urlValue: string, kind: 'link' | 'tile', fe
                 if (!next || kind !== 'link' || redirect === 3) throw new Error('Unexpected readiness redirect');
                 url = metadataUrl(new URL(next, url).href); continue;
             }
-            if (!response.ok) { await response.body?.cancel(); throw new Error(`Readiness request returned HTTP ${response.status}`); }
+            if (!response.ok) { await response.body?.cancel(); throw new ReadinessHttpError(response.status); }
             const bytes = await boundedBody(response, url.href === terrainProbe ? 1024 * 1024 : kind === 'tile' ? 2_000_000 : 4_000_000);
             if (!bytes.length) throw new Error('Readiness response is empty');
             if (kind === 'tile') {
@@ -118,6 +123,7 @@ export async function probeReadiness(urlValue: string, kind: 'link' | 'tile', fe
                     if (response.headers.get('content-type')?.split(';')[0] !== 'image/png') throw new Error('Unexpected terrain content type');
                     validateSlopeImage(bytes, 256);
                 }
+                if (url.href === usgsSlopeProbe && response.headers.get('content-type')?.split(';')[0] !== 'image/png') throw new Error('Unexpected USGS slope content type');
                 validateTilePng(bytes);
             }
             return {status:response.status, bytes:bytes.length, kind};
@@ -148,16 +154,30 @@ export function validateTilePng(bytes: Buffer) {
     const pixels = inflateSync(Buffer.concat(compressed), {maxOutputLength:expected});
     if (pixels.length !== expected || Array.from({length:256}, (_, row) => pixels[row*stride]).some(filter => filter > 4)) throw invalid();
 }
-export async function onlineReadiness(metadata: ReadinessMetadata, fetchImpl: typeof fetch = fetch) {
+// The USGS image service often answers one request with a gateway error and the
+// next with a tile. Two later attempts tell that apart from an outage. A rate
+// limit, bad image or lasting outage still fails the probe.
+async function probeUsgsSlope(fetchImpl: typeof fetch, wait: (ms: number) => Promise<unknown>) {
+    for (let attempt = 1; ; attempt++) {
+        try { return {...await probeReadiness(usgsSlopeProbe, 'tile', fetchImpl), attempts:attempt}; }
+        catch (error) {
+            if (attempt === 3 || !(error instanceof ReadinessHttpError) || ![502,503,504].includes(error.status)) throw error;
+            await wait(attempt * 3000);
+        }
+    }
+}
+export async function onlineReadiness(metadata: ReadinessMetadata, fetchImpl: typeof fetch = fetch,
+    wait: (ms: number) => Promise<unknown> = ms => new Promise(resolve => setTimeout(resolve, ms))) {
     // Fixed public terrain tile; never use the user's route or location.
     const probes = [...Object.entries(metadata.urls).map(([id,url]) => ({id, url, kind:'link' as const})),
-        ...['land','slope'].map(id => ({id, url:id === 'slope' ? terrainProbe : overlayTileUrl(id, readinessTile), kind:'tile' as const}))];
+        ...[['land', overlayTileUrl('land', readinessTile)], ['slope-aws', terrainProbe], ['slope-usgs', usgsSlopeProbe]]
+            .map(([id,url]) => ({id, url, kind:'tile' as const}))];
     const results = await Promise.all(probes.map(async probe => {
         const address = new URL(probe.url), target = {id:probe.id, host:address.hostname, path:address.pathname};
-        try { return {...target, passed:true, ...await probeReadiness(probe.url, probe.kind, fetchImpl)}; }
+        try { return {...target, passed:true, ...await (probe.id === 'slope-usgs' ? probeUsgsSlope(fetchImpl, wait) : probeReadiness(probe.url, probe.kind, fetchImpl))}; }
         catch (error) { return {...target, passed:false, kind:probe.kind, error:(error as Error).message.slice(0,160)}; }
     }));
-    if (results.length !== 5) throw new Error('Expected five readiness probes');
+    if (results.length !== 6) throw new Error('Expected six readiness probes');
     return {passed:results.every(result => result.passed), probes:results, googleValidation:'not established', browserCorsEnforcement:'not checked', rendering:'not checked; PNG/header service smoke only'};
 }
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {

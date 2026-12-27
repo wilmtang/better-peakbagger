@@ -445,6 +445,33 @@
                         </div>
                     </div>
 
+                    <div class="slope-source">
+                        <fieldset id="slope-source" aria-describedby="slope-source-tradeoff">
+                            <legend class="title">Slope angle source</legend>
+                            <p class="desc" id="slope-source-tradeoff">Where the U.S. has 1 m lidar, USGS is more accurate up close. AWS loads new areas faster.</p>
+                            <p class="desc" id="slope-source-privacy">Changing this updates open maps on this device. When shading is on, the provider receives the area you’re viewing.</p>
+                            <label class="slope-source-choice">
+                                <input type="radio" name="slope-source" value="aws" aria-labelledby="slope-source-aws" aria-describedby="slope-source-aws-desc slope-source-privacy" disabled>
+                                <span id="slope-source-aws"><span class="title">AWS Terrain Tiles</span> <span class="slope-source-default">· Default</span></span>
+                                <span class="desc" id="slope-source-aws-desc">Older elevation data, usually with 10 m detail in the U.S.</span>
+                            </label>
+                            <label class="slope-source-choice">
+                                <input type="radio" name="slope-source" value="usgs" aria-labelledby="slope-source-usgs" aria-describedby="slope-source-usgs-desc slope-source-privacy" disabled>
+                                <span class="title" id="slope-source-usgs">USGS 3DEP</span>
+                                <span class="desc" id="slope-source-usgs-desc">Newer U.S. elevation data, with 1 m lidar where available. New areas can take several seconds.</span>
+                            </label>
+                        </fieldset>
+                        <div class="slope-source-failure" id="slope-source-failure" role="alert" hidden>
+                            <span>Couldn’t read your slope source. Slope shading stays off until it loads.</span>
+                            <button id="slope-source-retry" class="panel-button secondary" type="button">Retry</button>
+                        </div>
+                        <p class="desc">Both sources can miss steep slopes. Right-click slope readings come from USGS.</p>
+                        <details>
+                            <summary>Compare accuracy</summary>
+                            <div id="slope-source-comparison"></div>
+                        </details>
+                    </div>
+
                     <div class="row" id="terrain-cache-row" hidden>
                         <div class="label">
                             <span class="title">3D terrain cache</span>

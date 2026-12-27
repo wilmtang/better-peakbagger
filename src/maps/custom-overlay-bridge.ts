@@ -8,6 +8,7 @@ import {
 } from './custom-overlay-schema.ts';
 import { createPageLifecycle } from '../ui/page-lifecycle.ts';
 import { trustedAction } from '../ui/trusted-action.ts';
+import { installSettingsLink } from '../ui/settings-link.ts';
 import { trustedActions as TrustedActions } from '../background/trusted-actions.ts';
 import { createCustomParser } from './custom-overlay-parser.ts';
 import type { CustomParseRequest } from './custom-overlay-data.ts';
@@ -98,26 +99,6 @@ export function installCustomOverlayBridge(win: Window = window, { packagedPage 
         } catch {
             if (active && owner === revisions.get(mapId)) post({ type: 'registry', mapId, registry: null });
         }
-    };
-    const openSettings = async (event: MouseEvent): Promise<void> => {
-        if (!event.isTrusted || !active) return;
-        const link = closestElement(event.target, 'a[data-bpb-custom-settings]');
-        if (!link || event.type === 'auxclick' && event.button !== 1) return;
-        event.preventDefault();
-        const generation = crypto.randomUUID();
-        const action = TrustedActions.ACTIONS.CUSTOM_LAYER_SETTINGS;
-        const activation = await trustedAction.issue(ext, event, action, generation);
-        if (!activation) return;
-        const disposition = event.shiftKey
-            ? 'new-window'
-            : event.ctrlKey || event.metaKey || event.button === 1 ? 'background-tab' : 'foreground-tab';
-        const reply = await ext.runtime.sendMessage<Record<string, unknown>, BridgeReply | undefined>({
-            type: 'OPEN_CUSTOM_LAYER_SETTINGS',
-            generation,
-            activationToken: activation.token,
-            disposition,
-        }).catch(() => null);
-        if (!reply?.ok) post({ type: 'settingsError', message: 'Settings could not be opened. Try again.' });
     };
     const receive = (event: MessageEvent): void => {
         const data = event.data as (BridgeMessageData & Record<string, unknown>) | null | undefined;
@@ -242,8 +223,9 @@ export function installCustomOverlayBridge(win: Window = window, { packagedPage 
         if (area === 'local' && (changes[CUSTOM_REGISTRY_KEY] || changes[CUSTOM_PREFERENCES_KEY])) announceAll();
     };
     win.addEventListener('message', receive);
-    win.document.addEventListener('click', openSettings, true);
-    win.document.addEventListener('auxclick', openSettings, true);
+    const removeSettingsLink = installSettingsLink({ win, selector: 'a[data-bpb-custom-settings]', active: () => active,
+        action: TrustedActions.ACTIONS.CUSTOM_LAYER_SETTINGS, type: 'OPEN_CUSTOM_LAYER_SETTINGS',
+        onResult: ok => { if (!ok) post({ type: 'settingsError', message: 'Settings could not be opened. Try again.' }); } });
     ext.storage.onChanged.addListener(change);
     const opacity = (event: Event): void => {
         if (!event.isTrusted || !active) return;
@@ -278,8 +260,7 @@ export function installCustomOverlayBridge(win: Window = window, { packagedPage 
             win.removeEventListener('message', receive);
             win.document.removeEventListener('click', approve, true);
             win.document.removeEventListener('click', refresh, true);
-            win.document.removeEventListener('click', openSettings, true);
-            win.document.removeEventListener('auxclick', openSettings, true);
+            removeSettingsLink();
             win.document.removeEventListener('change', opacity, true);
             ext.storage.onChanged.removeListener(change);
         },

@@ -1,7 +1,8 @@
 <!-- Copyright (C) 2026 wilmtang <wilm.tang@outlook.com> -->
 <!-- SPDX-License-Identifier: AGPL-3.0-or-later -->
 <script lang="ts">
-    import { mountSlopeAccuracy } from '../slope-accuracy.ts';
+    import { createSlopeSourceRow, mountSlopeAccuracy } from '../slope-accuracy.ts';
+    import { SLOPE_SETTINGS_FAILED } from '../map-overlay-providers.ts';
     import { LAND_GUIDANCE, MAP_LAYER_LABELS } from '../map-layer-control.ts';
     import { createWildfireList, type WildfireList } from '../wildfire-details.ts';
     import type { PeakOverlayView } from './peak-map-overlays.ts';
@@ -41,6 +42,14 @@
         const list = createWildfireList(node.ownerDocument); node.append(list.element); fireList = list;
         return () => { list.element.remove(); fireList = null; };
     }
+    const accuracy = (node: HTMLElement) => mountSlopeAccuracy(node, () => layers.zoom);
+    const settingsUrl = (globalThis.browser || chrome).runtime.getURL('options/options.html#map-chart-map');
+    let provider = $state.raw<ReturnType<typeof createSlopeSourceRow> | null>(null);
+    $effect(() => { provider?.update(layers.slopeSource, settingsUrl); });
+    function mountProvider(node: HTMLElement) {
+        const row = createSlopeSourceRow(node.ownerDocument); node.append(row.element); provider = row;
+        return () => { row.element.remove(); provider = null; };
+    }
     const toggleType = (values: string[], on: boolean) => actions.landTypes(on
         ? [...new Set([...layers.landTypes, ...values])] : layers.landTypes.filter(value => !values.includes(value)));
 
@@ -49,7 +58,7 @@
 
 {#snippet feedback()}
     <div class="bpb-layers-feedback" data-kind={status.error ? 'error' : undefined}>
-        <span role="status">{unavailable ? id === 'snotel' && !layers.snotelAllowed ? 'Enable Show SNOTEL in settings.' : 'Outside coverage'
+        <span role="status">{id === 'slope' && layers.slopeSettingsFailed ? SLOPE_SETTINGS_FAILED : unavailable ? id === 'snotel' && !layers.snotelAllowed ? 'Enable Show SNOTEL in settings.' : 'Outside coverage'
             : zoomedOut && current.enabled ? 'Zoom in to see this layer.' : status.message ?? ''}</span>
         <span class="bpb-layers-recovery">
             <button type="button" class="bpb-layers-retry" hidden={!showRetry} aria-disabled={busy}
@@ -73,7 +82,8 @@
 
 <section class="bpb-layers-detail" data-overlay={id} aria-label={MAP_LAYER_LABELS[id] + ' settings'}>
     {#if id === 'slope'}
-        <div class="bpb-layers-detail-title" {@attach mountSlopeAccuracy}>{MAP_LAYER_LABELS[id]}</div>
+        <div class="bpb-layers-detail-title" {@attach accuracy}>{MAP_LAYER_LABELS[id]}</div>
+        <div {@attach mountProvider}></div>
     {:else if id !== 'land'}
         <div class="bpb-layers-detail-title">{MAP_LAYER_LABELS[id]}</div>
     {/if}

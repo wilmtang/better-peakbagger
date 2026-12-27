@@ -19,6 +19,7 @@ const ACTIONS = Object.freeze({
     PROFILE_BACKUP: 'profile-backup',
     BETA_SETTINGS: 'beta-settings',
     CUSTOM_LAYER_SETTINGS: 'custom-layer-settings',
+    MAP_SETTINGS: 'map-settings',
     CUSTOM_LAYER_ACCESS: 'custom-layer-access',
     CUSTOM_LAYER_REFRESH: 'custom-layer-refresh',
     DRAFT_MANAGER: 'draft-manager',
@@ -87,7 +88,7 @@ interface TrustedActionCapability extends TrustedActionIdentity {
 }
 
 const ACTION_SET: ReadonlySet<string> = new Set(Object.values(ACTIONS));
-const CUSTOM_MAP_ACTIONS: ReadonlySet<string> = new Set([ACTIONS.CUSTOM_LAYER_SETTINGS, ACTIONS.CUSTOM_LAYER_ACCESS, ACTIONS.CUSTOM_LAYER_REFRESH]);
+const CUSTOM_MAP_ACTIONS: ReadonlySet<string> = new Set([ACTIONS.CUSTOM_LAYER_SETTINGS, ACTIONS.MAP_SETTINGS, ACTIONS.CUSTOM_LAYER_ACCESS, ACTIONS.CUSTOM_LAYER_REFRESH]);
 const WORKFLOW_ACTIONS: ReadonlySet<string> = new Set([
     ACTIONS.ASCENT_BACKUP,
     ACTIONS.PROFILE_BACKUP,

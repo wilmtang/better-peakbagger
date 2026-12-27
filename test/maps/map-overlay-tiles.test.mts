@@ -359,3 +359,36 @@ test('local slope fetches one anonymous elevation tile and publishes classified 
         assert.deepEqual(colors,[[70,45,112,255]]);
     } finally { tiles.dispose(); }
 });
+
+test('switching the slope source cancels old work and keeps each provider’s limit apart', async t => {
+    mockBitmap(t);
+    const held: HeldRequest[] = [], errors: OverlayTileError[] = [], outcomes: OverlayActivityState[] = [];
+    const tiles = createOverlayTiles({ document, slopeSource: null, onError: (_id, error) => errors.push(error), onActivity: (_id, state) => outcomes.push(state),
+        fetchImpl: (url, options) => new Promise((resolve, reject) => {
+            const signal = options!.signal!; held.push({ url, signal, resolve });
+            signal.addEventListener('abort', () => reject(new DOMException('Cancelled', 'AbortError')));
+        }) });
+    const draw = (x = 675) => tiles.draw('slope', { z: 12, x, y: 1421 }, tiles.canvas());
+    const image = () => new Response(png, { headers: { 'content-type': 'image/png' } });
+    try {
+        await assert.rejects(draw(), { name: 'AbortError' }); assert.equal(held.length, 0, 'no source means no request');
+        assert.equal(tiles.setSlopeSource('aws'), true); assert.equal(tiles.setSlopeSource('aws'), false);
+        const first = draw(); await tick();
+        assert.match(String(held[0].url), /^https:\/\/s3\.amazonaws\.com\/elevation-tiles-prod\/terrarium\/12\/675\/1421\.png$/);
+        tiles.setSlopeSource('usgs'); assert.equal(held[0].signal.aborted, true);
+        await assert.rejects(first, { name: 'AbortError' });
+        const second = draw(); await tick();
+        const url = new URL(String(held[1].url)); assert.equal(url.hostname, 'elevation.nationalmap.gov');
+        assert.match(url.searchParams.get('renderingRule')!, /"outputPixelType":"F32"/);
+        assert.equal(held.length, 2, 'only the selected provider is contacted');
+        held[1].resolve(new Response('', { status: 429, headers: { 'retry-after': '120' } }));
+        await assert.rejects(second, rateLimited); assert.equal(errors.at(-1)!.slopeSource, 'usgs');
+        await assert.rejects(draw(), rateLimited); assert.equal(held.length, 2, 'the limited provider is not asked again');
+        tiles.setSlopeSource('aws'); const third = draw(); await tick(); assert.equal(held.length, 3, 'the other provider is free');
+        // A transferred limit for the source not in use must not stop this one.
+        tiles.cooldown('slope', Date.now() + 300000, 'usgs'); assert.equal(held[2].signal.aborted, false);
+        held[2].resolve(image()); await third; assert.equal(outcomes.at(-1)!.complete, true);
+        tiles.setSlopeSource('usgs'); await assert.rejects(draw(676), rateLimited); assert.equal(held.length, 3, 'its limit outlives AWS → USGS → AWS → USGS');
+        tiles.setSlopeSource(null); await assert.rejects(draw(677), { name: 'AbortError' }); assert.equal(held.length, 3);
+    } finally { tiles.dispose(); }
+});

@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 //
 // Better Peakbagger — worker routes that open or reuse extension pages from a
-// Peakbagger page: the Settings tab (beta and custom-layer sections, one
+// Peakbagger page: the Settings tab (beta, map and custom-layer sections, one
 // registered tab reused across requests) and the report drafts manager. Both
 // require a Peakbagger sender and a trusted user-activation capability.
 
@@ -25,6 +25,8 @@ interface OptionsTabRouteOptions {
     mutateMap: <Result, Value>(key: string, mutate: (map: Record<string, Value>) => Result | Promise<Result>) => Promise<Result>;
 }
 
+// The packaged peak map may open only the sections its own controls link to.
+const MAP_SETTINGS_ACTIONS: ReadonlySet<string> = new Set([TrustedActions.ACTIONS.CUSTOM_LAYER_SETTINGS, TrustedActions.ACTIONS.MAP_SETTINGS]);
 const BETA_SETTINGS_TABS_KEY = 'bpbBetaSettingsTabs';
 const DRAFT_MANAGER_OPEN_ERROR = Object.freeze({
     code: 'draft-manager-open-failed',
@@ -118,7 +120,7 @@ export function createOptionsTabRoutes({
 
     let betaSettingsQueue: Promise<unknown> = Promise.resolve();
     const openBetaSettings = async (message: TabMessage, sender: Sender, { action = TrustedActions.ACTIONS.BETA_SETTINGS as string, section = 'beta' }: { action?: string; section?: string } = {}) => {
-        if (!(isPeakbaggerSender(sender) || action === TrustedActions.ACTIONS.CUSTOM_LAYER_SETTINGS && isCustomMapSender(sender))
+        if (!(isPeakbaggerSender(sender) || MAP_SETTINGS_ACTIONS.has(action) && isCustomMapSender(sender))
             || !Number.isInteger(sender.tab?.id)) {
             return {
                 ok: false,

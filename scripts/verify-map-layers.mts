@@ -562,6 +562,40 @@ try {
     await wait(() => Object.values(mapsPlaceholder._layers).filter(layer => layer.options?.bpbOverlay && layer._tiles).length === 2, 'toggling still works after the switches');
     await page.getByRole('checkbox', { name: 'Slope angle', exact: true }).check();
     await overlaysPainted('re-enabled slope paints after the switches');
+    // The real link, Settings page, background route and storage event, with the
+    // map left open in the other tab.
+    const usgsRequests: string[] = [];
+    await context.route('https://elevation.nationalmap.gov/**', route => {
+        const url = new URL(route.request().url()); usgsRequests.push(url.href);
+        if (!url.pathname.endsWith('/exportImage') || !url.searchParams.get('renderingRule')?.includes('"outputPixelType":"F32"')) errors.push('Unexpected USGS slope request');
+        return route.fulfill({ contentType: 'image/png', headers: { 'access-control-allow-origin': '*' }, body: terrainPng });
+    });
+    const sourceSwitch = async (name: string, credit: RegExp, former: RegExp) => {
+        await page.waitForFunction(name => document.querySelector('.bpb-slope-provider [data-shown="true"]')?.textContent === name
+            && document.querySelector<HTMLElement>('[data-layer="slope"] .bpb-layers-value')?.hidden === false, name);
+        const state = await switchState();
+        assert.match(state.credit, credit); assert.doesNotMatch(state.credit, former, 'the previous source is no longer credited');
+        assert.deepEqual(state.rows, overlayIds.map(() => [true, false]), 'changing the source changes no overlay choice');
+        assert.equal(state.overlays, 3);
+    };
+    if (await page.locator('[data-layer="slope"] button').getAttribute('aria-expanded') !== 'true') await page.locator('[data-layer="slope"] button').click();
+    const slider = page.getByRole('slider', { name: 'Slope angle opacity' }); await slider.fill('45'); await slider.dispatchEvent('input');
+    assert.equal(usgsRequests.length, 0, 'the default never contacts USGS for shading');
+    const [settingsPage] = await Promise.all([context.waitForEvent('page'), page.getByRole('link', { name: 'Change source' }).click()]);
+    await settingsPage.waitForURL(/^chrome-extension:.*options\.html#map-chart-map$/);
+    await settingsPage.getByRole('radio', { name: 'USGS 3DEP' }).check();
+    await sourceSwitch('USGS 3DEP', /USGS 3DEP/, /AWS Terrain Tiles/);
+    assert.ok(usgsRequests.length, 'the open map asked the chosen provider');
+    if (output) await page.screenshot({ path: path.join(output, 'slope-source-usgs.png') });
+    const awsRequests = [...slopeRequests.values()].reduce((sum, count) => sum + count, 0);
+    await page.evaluate(() => mapsPlaceholder.panBy([300, 0], { animate: false }));
+    await overlaysPainted('USGS paints new tiles after a pan');
+    assert.equal([...slopeRequests.values()].reduce((sum, count) => sum + count, 0), awsRequests, 'AWS receives nothing while USGS is selected');
+    await settingsPage.getByRole('radio', { name: /^AWS Terrain Tiles/ }).check();
+    await sourceSwitch('AWS Terrain Tiles', /AWS Terrain Tiles/, /USGS 3DEP/);
+    assert.equal(await slider.inputValue(), '45', 'opacity survives both switches');
+    await settingsPage.close();
+    cases.push('Change source opens Settings; an open map switches AWS → USGS → AWS with one provider, credit and set of requests');
     await page.getByRole('checkbox', { name: 'Slope angle', exact: true }).uncheck();
     await page.getByRole('checkbox', { name: 'Public lands', exact: true }).uncheck();
     await page.getByRole('checkbox', { name: 'Sentinel-2', exact: true }).uncheck();

@@ -1,7 +1,8 @@
 # Choose a slope angle source
 
-**Reviewed proposal.** BPB currently shades [AWS Terrain Tiles locally](../map-layers.md#slope-accuracy).
-Let people choose USGS 3DEP shading instead. Where the U.S. has 1 m lidar,
+**Source choice implemented. [Stats for nerds](#stats-for-nerds) is next.**
+BPB shades [AWS Terrain Tiles locally](../map-layers.md#slope-accuracy) by default.
+People can choose USGS 3DEP shading instead. Where the U.S. has 1 m lidar,
 USGS is more accurate at zoom 14 and closer. AWS serves elevation tiles
 built in 2017 and loads new areas faster.
 See [what the lidar comparison shows](#why-usgs-is-more-accurate-up-close).
@@ -267,13 +268,13 @@ as test observations because the runs had different cache and network states.
 
 #### Correct the USGS color breaks
 
-The current `SLOPE_RULE` leaves the output type unset. The service then
-rounds slopes to whole degrees before choosing a color, so every band starts
-0.5° early and 29.5° appears as 30–35°. Checks at zooms 12 and 15 found
+The earlier `SLOPE_RULE` left the output type unset. The service then
+rounds slopes to whole degrees before choosing a color, so every band started
+0.5° early and 29.5° appeared as 30–35°. Checks at zooms 12 and 15 found
 this on every break. Add `outputPixelType: 'F32'` to the inner
 `Slope Degrees` function. The same checks then changed color at exactly
 20, 30, 35, 40 and 45°. Test the request rule and a live sample of the breaks.
-The change also affects the `referenceSlope` benchmark and gives USGS tiles
+The change also affects the USGS benchmark modes and gives USGS tiles
 new URLs, so earlier cached timings and pixel counts no longer describe them.
 Time the corrected request before shipping the loading-speed copy.
 
@@ -327,8 +328,8 @@ during saves. Only explicit disclosure expansion should move later content.
   sender check in `openBetaSettings`, which names only the custom-layer action.
   Keep privileged navigation out of the page world. Do not accept an arbitrary
   fragment or URL from a page message.
-- The existing `referenceSlope` flag is a benchmark constructor option.
-  Define a production source contract for [tile loading](../../src/maps/map-overlay-tiles.ts),
+- The former `referenceSlope` flag was a benchmark constructor option.
+  `slopeSource` replaces it as the production contract for [tile loading](../../src/maps/map-overlay-tiles.ts),
   [Leaflet](../../src/maps/map-overlay-leaflet.ts) and
   [MapLibre](../../src/terrain/terrain-overlays.ts). Reuse the fixed
   [USGS export rule](../../src/maps/map-overlay-providers.ts), with its

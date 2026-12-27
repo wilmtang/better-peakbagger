@@ -73,7 +73,7 @@ test('scene refresh retains native canvases and stale or failed replacements can
         return new Promise<Response>(resolve => held.push({ signal, image, resolve }));
     }, L: { GridLayer: gridLayer(Grid) } };
     const activity = new Map<string, OverlayActivityState>();
-    const owner = createLeafletOverlays({ win: overlayWindow(win), map: overlayMap(map),
+    const owner = createLeafletOverlays({ slopeSource: 'aws', win: overlayWindow(win), map: overlayMap(map),
         onActivity: (id, state) => { activity.set(id, state); } });
     const scene = (id: string) => [{ id, bounds: [-122, 46, -121, 47] }];
     try {
@@ -120,7 +120,7 @@ for (const id of ['slope', 'land', 'snow']) for (const toggled of [false, true])
         on() {} setOpacity(value: number) { opacities.push(value); }
         addTo() { this.createTile({ z: 14, x: 2666, y: 5796 }, () => {}); }
     }) } };
-    const owner = createLeafletOverlays({ win: overlayWindow(win), map: overlayMap(map), onActivity: (_id, value) => { activity.push(value); } });
+    const owner = createLeafletOverlays({ slopeSource: 'aws', win: overlayWindow(win), map: overlayMap(map), onActivity: (_id, value) => { activity.push(value); } });
     const state = { enabled: true, opacity: 37, retryAt: now + 120000 };
     try {
         owner.set(id, state);
@@ -150,7 +150,7 @@ test('native station membership updates preserve the open popup, marker and focu
             return marker;
         },
         divIcon: () => ({}) };
-    const owner = createLeafletOverlays({ win: overlayWindow(win), map: overlayMap({ removeLayer: (layer: unknown) => removed.push(layer) }) });
+    const owner = createLeafletOverlays({ slopeSource: 'aws', win: overlayWindow(win), map: overlayMap({ removeLayer: (layer: unknown) => removed.push(layer) }) });
     try {
         owner.stations([station]); win.document.body.append(markers[0]!.content!);
         const link = markers[0]!.content!.querySelector('a')!; link.focus();
@@ -194,7 +194,7 @@ for (const id of ['slope', 'land', 'snow', 'sentinel']) test(`${id} retry fills 
             held.push(resolve); signal.addEventListener('abort', () => reject(new DOMException('Cancelled.', 'AbortError')), { once: true });
         });
     }, L: { GridLayer: gridLayer(Grid) } };
-    const owner = createLeafletOverlays({ win: overlayWindow(win), map: overlayMap(map),
+    const owner = createLeafletOverlays({ slopeSource: 'aws', win: overlayWindow(win), map: overlayMap(map),
         onError: (_id, error: OverlayTileError) => { limited = error.retryAt ?? 0; } });
     try {
         if (id === 'sentinel') owner.scenes([{ id: 'scene_new', bounds: [-122, 46, -121, 47] }], 60);
@@ -260,7 +260,7 @@ test('overlays survive Peakbagger’s native basemap switch and still credit the
     const document = { createElement: () => ({ getContext: () => ({ clearRect() {}, drawImage() {} }) }) };
     const win = { document, addEventListener() {}, removeEventListener() {},
         fetch: async () => new Response(new Uint8Array([1]), { headers: { 'content-type': 'image/png' } }), L: { GridLayer: gridLayer(Layer) } };
-    const owner = createLeafletOverlays({ win: overlayWindow(win), map: overlayMap(map) });
+    const owner = createLeafletOverlays({ slopeSource: 'aws', win: overlayWindow(win), map: overlayMap(map) });
     const native = new Layer({ attribution: 'OT:Basemap © OpenTopoMap' }); native.addTo();
     try {
         for (const id of ['slope', 'land', 'snow']) owner.set(id, { enabled: true, opacity: 60 });
@@ -286,7 +286,7 @@ test('an overlay someone else took off the map is drawn again on the next update
     const document = { createElement: () => ({ getContext: () => ({ clearRect() {}, drawImage() {} }) }) };
     const win = { document, addEventListener() {}, removeEventListener() {},
         fetch: async () => new Response(new Uint8Array([1]), { headers: { 'content-type': 'image/png' } }), L: { GridLayer: gridLayer(Layer) } };
-    const owner = createLeafletOverlays({ win: overlayWindow(win), map: overlayMap(map) });
+    const owner = createLeafletOverlays({ slopeSource: 'aws', win: overlayWindow(win), map: overlayMap(map) });
     try {
         owner.set('slope', { enabled: true, opacity: 60 });
         owner.scenes([{ id: 'scene_new', bounds: [-122, 46, -121, 47] }], 60);

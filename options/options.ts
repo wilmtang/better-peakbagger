@@ -19,6 +19,7 @@ import { initUnitSettings } from './unit-settings.ts';
 import { initCustomLayers } from './custom-layers.ts';
 import { initInstagramDisplay } from './instagram-display.ts';
 import { initExperimentalFeatures } from './experimental-features.ts';
+import { initSlopeSource } from './slope-source.ts';
 import type { Settings, SettingsPatch } from './settings-patch-route.ts';
 
 (() => {
@@ -173,7 +174,8 @@ import type { Settings, SettingsPatch } from './settings-patch-route.ts';
     };
 
     let saveQueue: Promise<unknown> = Promise.resolve();
-    const save = (patch: SettingsPatch): Promise<Settings> => {
+    // `quiet` leaves the outcome for the caller to announce in its own words.
+    const save = (patch: SettingsPatch, { quiet = false }: { quiet?: boolean } = {}): Promise<Settings> => {
         const revision = ++settingsRevision;
         const operation = saveQueue.then(async () => {
             const next = await S.set(patch);
@@ -181,7 +183,7 @@ import type { Settings, SettingsPatch } from './settings-patch-route.ts';
                 confirmedSettings = { ...next };
                 applyTheme(next.theme);
             }
-            flash();
+            if (!quiet) flash();
             return next;
         });
         saveQueue = operation.catch(() => {});
@@ -195,7 +197,7 @@ import type { Settings, SettingsPatch } from './settings-patch-route.ts';
                 if (revision === settingsRevision && !confirmedSettings) confirmedSettings = { ...initial };
             }
             if (revision === settingsRevision && confirmedSettings) populate(confirmedSettings);
-            flash('Settings couldn’t be saved. Try again.', { error: true });
+            if (!quiet) flash('Settings couldn’t be saved. Try again.', { error: true });
         });
         return operation;
     };
@@ -347,4 +349,7 @@ import type { Settings, SettingsPatch } from './settings-patch-route.ts';
     void initialSettings.then(settings => {
         if (initialRevision === settingsRevision) populate(settings);
     });
+    // Its own strict read: the fail-soft one falls back to defaults, which would name
+    // a provider nobody chose.
+    initSlopeSource({ store: S, save, flash });
 })();

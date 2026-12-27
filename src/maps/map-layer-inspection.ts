@@ -1,6 +1,6 @@
 // Copyright (C) 2026 wilmtang <wilm.tang@outlook.com>
 // SPDX-License-Identifier: AGPL-3.0-or-later
-import { settingsSchema as Schema } from '../settings/settings-schema.ts';
+import { settingsSchema as Schema, type SlopeProvider } from '../settings/settings-schema.ts';
 import { requestDeadline } from '../net/request-deadline.ts';
 import { readBoundedResponseText } from '../net/bounded-text.ts';
 import { cancelResponseBody, rateLimitError } from '../net/rate-limit.ts';
@@ -30,6 +30,8 @@ export interface LayerControlModel {
     zoom?: number; coverage?: Record<string, boolean>; theme?: string; available?: string[];
     // Why no overlay can draw on the current basemap; the user's choices are kept.
     blocked?: string;
+    // The confirmed shading provider, null while it is unread.
+    slopeSource?: SlopeProvider | null; slopeSettingsUrl?: string; slopeSettingsFailed?: boolean;
 }
 export interface LayerInspectionContext {
     state: ReturnType<typeof Schema.mapOverlayState>; landTypes: string[];
@@ -88,8 +90,9 @@ abstract class QueryLayer implements InspectableMapLayer {
         const status = context.statuses[this.id], cooldowns = status?.providerCooldowns;
         // A partial land layer can have no aggregate retry time. Conversely,
         // a busy viewport can summarize only one of the two query services.
-        // Terrain Tiles and the independent USGS identify request have separate quotas.
-        const tileRetry = this.id === 'slope' ? 0 : provider && cooldowns && Object.keys(cooldowns).length ? cooldowns[provider] : status?.retryAt;
+        // Slope points always come from USGS. An AWS shading limit says nothing
+        // about them, and a USGS one still applies while AWS is selected.
+        const tileRetry = this.id === 'slope' ? cooldowns?.usgs : provider && cooldowns && Object.keys(cooldowns).length ? cooldowns[provider] : status?.retryAt;
         const key = provider ?? this.id;
         if (Math.max(this.retryAt.get(key) ?? 0, tileRetry ?? 0) > Date.now()) throw new ServiceBusyError();
         if (!this.applicable(context, point)) throw new Error('Layer is not applicable');
@@ -207,7 +210,7 @@ export class SlopeLayer extends QueryLayer {
         for (const [key, value] of Object.entries({ geometry: `${point.longitude},${point.latitude}`, geometryType: 'esriGeometryPoint',
             sr: '4326', renderingRule: JSON.stringify({ rasterFunction: 'Slope Degrees' }), returnGeometry: 'false', returnCatalogItems: 'false', f: 'json' })) url.searchParams.set(key, value);
         const data = await this.json(url, context, signal, point), angle = numeric(data.value);
-        return angle !== null && angle >= 0 && angle <= 90 ? { value: `≈ ${angle.toFixed(1)}°`, detail: 'USGS 3DEP · Independent estimate. May differ from AWS shading.' }
+        return angle !== null && angle >= 0 && angle <= 90 ? { value: `≈ ${angle.toFixed(1)}°`, detail: 'USGS point estimate. May differ from map shading.' }
             : unavailable('USGS 3DEP · no slope estimate at this point');
     }
 }

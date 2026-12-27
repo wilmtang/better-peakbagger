@@ -363,7 +363,7 @@ Map/page clicks, basemap changes and Escape leave it expanded. Switching between
 | Overlay | Default opacity | Coverage and meaning |
 | --- | --- | --- |
 | Sentinel-2 | 100% | Natural-color imagery from a selected satellite pass in the past 30 days. Clouds and gaps can obscure terrain. |
-| Slope angle | 60% | [Estimated slope](#slope-accuracy) from AWS Terrain Tiles. Yellow 20–30°, orange 30–35°, red 35–40°, purple 40–45°, dark purple ≥45°. Below 20° and missing data are clear. Resolution varies; this is not an avalanche forecast. |
+| Slope angle | 60% | [Estimated slope](#slope-accuracy) from the [chosen source](#slope-source), AWS Terrain Tiles or USGS 3DEP. Yellow 20–30°, orange 30–35°, red 35–40°, purple 40–45°, dark purple ≥45°. Below 20° and missing data are clear. Resolution varies; this is not an avalanche forecast. |
 | Public lands | 25% | USGS PAD-US 4.1 fee ownership, ParcelMap BC ownership records and southwestern Alberta regional parcels. BLM and Canadian provincial Crown land are gold; USFS is deep blue; other recorded ownership uses muted colors. Canadian coverage is partial. Uncolored areas remain unknown. Ownership does not grant public access or camping permission; this is not a private-parcel map. |
 | SNOTEL stations | Fully opaque markers | Active NRCS stations in the visible map. If activation finds none, frame the nearest station within 50 km once. Unobscured visible stations keep the camera unchanged; more than 50 visible stations asks the user to zoom in. |
 
@@ -561,10 +561,11 @@ Tiles loaded while two zoom levels overlap keep Leaflet's usual fade.
 This removes about 200 ms of fading after the local calculation.
 MapLibre uses zero raster fade and nearest sampling for slope colors.
 
-The slope loader honors an AWS 429 as soon as it reads the headers, even
+The slope loader honors a provider's 429 as soon as it reads the headers, even
 if a pan has retired that tile. Concurrent responses and incoming Full Screen
 state can extend the wait. A shorter deadline cannot erase a longer one.
 The wait covers active and queued slope tiles and automatic retries.
+Each slope provider keeps its own wait, which survives switching away and back.
 Other overlays keep their independent service limits.
 
 The compositor limits work to four concurrent tiles, a 128-entry waiting queue,
@@ -709,15 +710,43 @@ case selections and zero executed cases fail. The
 [SNOTEL camera audit ledger](https://github.com/wilmtang/better-peakbagger/blob/9bcb42a3e0572218f7fe244eeaacf6197fab54f1/docs/archive/snotel-map-camera-audit-2026-10-22.md)
 records the findings and the broader popup-theme verification limitation.
 
+### Slope source
+
+**Settings → Map & GPX chart → Map controls → Slope angle source** chooses
+[AWS Terrain Tiles](https://registry.opendata.aws/terrain-tiles/) (the default)
+or [USGS 3DEP](https://www.usgs.gov/3d-elevation-program). **Overlays → Slope
+angle** names the current source and links there with **Change source**. There
+is one Slope angle overlay and one choice for this browser profile. It is not
+synced, exported or backed up, because it decides where this device sends the
+viewed area.
+
+[watchSlopeSource](../src/maps/slope-source.ts) reads the choice for each map
+owner: the isolated bridge for native maps, the terrain frame for 3D, and the
+standalone page. A page or a Full Screen handoff can carry neither a source nor
+a change to it. The worker accepts one only from Settings. Until a read
+succeeds, slope stays off and nothing is requested. A failed read offers
+**Retry** and never falls back to a provider.
+
+A confirmed change replaces the slope layer on open maps: old tiles, their
+credit and late responses go together. Enabled state, opacity, position and
+other overlays stay. An outage or rate limit never switches providers. Each
+provider keeps its own wait, and a USGS wait also covers right-click readings.
+
+USGS shading comes from the `Slope Degrees` function with
+`outputPixelType: 'F32'`. Without it, the service rounds to whole degrees before
+choosing a color and every band starts 0.5° early.
+
 ### Slope accuracy
 
-Open **Overlays → Slope angle → Accuracy** in the layer settings. The
-estimates can miss steep ground or shade gentler ground as steep.
+Open **Overlays → Slope angle → Accuracy**, or **Compare accuracy** beside the
+setting. Both show [the lidar comparison](#which-source-is-more-accurate). On a
+map, the row for its current zoom is marked. The estimates can miss steep
+ground or shade gentler ground as steep.
 A clear area can mean a slope below 20°, missing data or unloaded coverage.
 Right-click requests a separate USGS 3DEP estimate. It can disagree with
 the color. Neither reading establishes the actual angle at your feet.
 
-BPB requests one [AWS Terrain Tile](https://registry.opendata.aws/terrain-tiles/)
+With AWS selected, BPB requests one [Terrain Tile](https://registry.opendata.aws/terrain-tiles/)
 per output, like [Cascade Climbers](https://cascadeclimbers.com/forum/uploads/cc_slope.js?v=1795643287).
 Each 256 × 256 Terrarium PNG is limited to 1 MiB. The
 [local calculation](../src/maps/slope-grid.ts) decodes elevations in meters
@@ -741,11 +770,11 @@ Each site contributes one sample at each zoom. No survey dates were verified.
 | Martin Peak 15/5395/11361 | 4.40° | 14.85° | 15,788 of 51,814 | 5,475 |
 
 About 5% of pixels in each tile differed by more than its 95th percentile.
-The popup shows the two site values as ranges. These are sample statistics.
+These are sample statistics.
 They cannot bound the error at a particular location, establish ground
 truth, or predict differences at untested zooms. The earlier 5° criterion
-for equivalence failed. This overlay accepts that tradeoff for faster
-loading and remains off by default.
+for equivalence failed. The AWS default accepts that tradeoff for faster
+loading, and the overlay remains off by default.
 
 To repeat the measurement, run `node scripts/measure-slope-accuracy.mts --live`.
 The [probe](../scripts/measure-slope-accuracy.mts) uses the same calculation as
@@ -786,9 +815,9 @@ Results are mixed at zooms 12 and 13. At zoom 12 it uses 1 arc-second
 This run on December 27, 2026 UTC compared both renderers with 1 m lidar.
 **Missed** is the share of terrain at least 30° in the lidar that the source
 shaded below 30° or left clear. **Over** is the share of gentler terrain
-that it shaded as at least 30°. USGS was scored with a corrected color rule.
-The repository’s historical rule rounds slopes to whole degrees first, so its
-colors start 0.5° early. That also affects the older USGS pixel counts.
+that it shaded as at least 30°. USGS was scored with the
+color rule the map uses. Older USGS pixel counts here used an earlier rule
+that rounded slopes to whole degrees, so its colors started 0.5° early.
 
 | Tile and site | Lidar cells | AWS missed | USGS missed | AWS over | USGS over |
 | --- | ---: | ---: | ---: | ---: | ---: |
@@ -818,11 +847,20 @@ best survey. At Mount Washington the reference is a separate 2015 survey, scored
 only where the displayed 2016–2018 survey has data. Lidar has its own errors
 and no slope was measured on the ground. In the Canadian Rockies and Mexico,
 USGS served 1 arc-second data at every point checked. Accuracy there is untested.
+A rerun of all 12 samples with the shipped request reproduced every value above.
+
+New USGS areas can take several seconds. On December 26, 2026 UTC, eight new
+tiles requested once with the current rule and once with the earlier one took
+8–11 seconds when they arrived. Three of the eight current requests and three
+earlier ones passed the map's 15-second limit, and two earlier ones returned
+504. The corrected rule was not slower in this small sample. The map keeps the
+tiles that arrive and offers **Retry** for the rest.
 
 ### USGS slope timing
 
-These historical comparison modes explicitly use the old USGS image
-renderer. Their timings do not measure the current local layer.
+These comparison modes use USGS shading. Their timings do not measure the
+default AWS layer. Results from before `outputPixelType` was added describe
+other URLs.
 
 After `npm run build`, run the [slope verifier](../scripts/verify-local-slope.mts)
 in the guarded hidden browser environment outside macOS Seatbelt. Run one
@@ -965,8 +1003,8 @@ the row's tooltip and accessible reading; no extra action or disclosure is added
   selected manager categories locally. The eight-record bound and truncated-
   response rejection remain in force; incomplete results cannot become a
   misleading “No mapped parcel” reading.
-- **Slope angle** requests the same USGS `Slope Degrees` function used by the
-  shading, validates 0–90 degrees, and labels it an estimate. The clicked
+- **Slope angle** requests the same USGS `Slope Degrees` function used by
+  USGS shading, validates 0–90 degrees, and labels it an estimate. The clicked
   point must fall inside a service coverage area even if the viewport
   overlaps that area. Both representations of the date line agree.
 - **Sentinel-2** has no scalar point value; its capture details stay in Overlays.

@@ -1,7 +1,7 @@
 // Copyright (C) 2026 wilmtang <wilm.tang@outlook.com>
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-import { settingsSchema as Schema } from '../settings/settings-schema.ts';
+import { settingsSchema as Schema, type SlopeProvider } from '../settings/settings-schema.ts';
 import { settings, type SettingsData } from '../settings/settings.ts';
 import { createSnotelClient, type SnotelClient, type SnotelStorage } from '../snow/snotel-client.ts';
 import { readSnotelMapStations } from '../snow/snotel-map-data.ts';
@@ -11,6 +11,9 @@ import { overlayBounds, viewportStations } from './map-overlay-providers.ts';
 import { createPageLifecycle } from '../ui/page-lifecycle.ts';
 import { readLayerSnapshot } from './map-layer-protocol.ts';
 import { readBCTileCoordinates } from './bc-land-client.ts';
+import { watchSlopeSource } from './slope-source.ts';
+import { installSettingsLink } from '../ui/settings-link.ts';
+import { trustedActions } from '../background/trusted-actions.ts';
 
 export const OVERLAY_PREFERENCES_KEY = 'bpbMapOverlayOpacityV1';
 
@@ -31,6 +34,7 @@ export function installMapLayerBridge({ ownerWindow = window, storage = chrome.s
     let allowed = false, active = true, revision = 0, controller: AbortController | null = null, preferences = Schema.mapOverlayPreferences(), retryAt = 0;
     let handoff: ReturnType<typeof readLayerSnapshot> = null, settingsReady = false, preferencesReady = false, preferencesRevision = 0;
     let unitSettings: SettingsData = Schema.clean({});
+    let slopeSource: SlopeProvider | null = null, slopeSourceFailed = false;
     const bcRequests = new Set<string>();
     const cancelBC = () => {
         for (const requestId of bcRequests) void chrome.runtime.sendMessage({ type: 'BC_LAND_TILE_CANCEL', requestId }).catch(() => {});
@@ -43,6 +47,7 @@ export function installMapLayerBridge({ ownerWindow = window, storage = chrome.s
         if (active && settingsReady && preferencesReady) post({
             type: 'preferences', preferences, snotel: allowed,
             units: unitSettings.units, elevationUnits: unitSettings.elevationUnits,
+            slopeSource, slopeSourceFailed, mapSettingsUrl: chrome.runtime?.getURL?.('options/options.html#map-chart-map'),
         });
     };
     const handler = async (event: MessageEvent) => {
@@ -50,6 +55,8 @@ export function installMapLayerBridge({ ownerWindow = window, storage = chrome.s
         if (event.source !== ownerWindow || event.origin !== ownerWindow.location.origin || !data
             || data.__bpbMapLayers !== true || data.dir !== 'toCS' || !active) return;
         if (data.type === 'preferences') { announce(); return; }
+        // The page can ask for another read, never for a particular source.
+        if (data.type === 'slopeSource') { slopeReader.refresh(); return; }
         if (data.type === 'bcTile') {
             const message = data.message as { type?: unknown; requestId?: unknown; coordinates?: unknown; landTypes?: unknown } | null | undefined;
             if (!message || typeof message.type !== 'string' || !['BC_LAND_TILE_GET', 'BC_LAND_TILE_CANCEL'].includes(message.type)
@@ -105,6 +112,9 @@ export function installMapLayerBridge({ ownerWindow = window, storage = chrome.s
             post({ type: 'stations', requestId, error: true, retryAt });
         } finally { if (owner === revision) controller = null; }
     };
+    const slopeReader = watchSlopeSource(settings, (next, failed) => { slopeSource = next; slopeSourceFailed = failed; announce(); });
+    const removeSettingsLink = installSettingsLink({ win: ownerWindow, selector: 'a[data-bpb-map-settings]', active: () => active,
+        action: trustedActions.ACTIONS.MAP_SETTINGS, type: 'OPEN_MAP_SETTINGS', onResult: ok => post({ type: 'mapSettings', ok }) });
     ownerWindow.addEventListener('message', handler);
     let permissionPending = false;
     const allowBC = (event: MouseEvent) => {
@@ -158,9 +168,10 @@ export function installMapLayerBridge({ ownerWindow = window, storage = chrome.s
     }, () => {}).finally(() => { preferencesReady = true; announce(); });
     const lifecycle = createPageLifecycle({ ownerWindow,
         onSuspend: () => { active = false; cancel(); cancelBC(); },
-        onResume: () => { active = true; announce(); },
+        // A cached page heard no settings changes, so read the source again.
+        onResume: () => { active = true; slopeReader.refresh(); },
         onDispose: () => {
-            active = false; cancel(); cancelBC(); unsubscribe(); client.clear();
+            active = false; cancel(); cancelBC(); unsubscribe(); slopeReader.dispose(); removeSettingsLink(); client.clear();
             ownerWindow.removeEventListener('message', handler);
             ownerWindow.document.removeEventListener('click', navigation, true);
             ownerWindow.document.removeEventListener('click', allowBC, true);

@@ -6,8 +6,9 @@ import { createOverlayTiles, type OverlayScene } from '../maps/map-overlay-tiles
 import { createSentinelSession } from '../maps/sentinel-session.ts';
 import { SNOW_DEPTH_MAX_ZOOM } from '../maps/snow-depth.ts';
 import { SENTINEL_ATTRIBUTION } from '../maps/sentinel-core.ts';
-import { OVERLAY_ATTRIBUTION, OVERLAY_MIN_ZOOM, SLOPE_MIN_ZOOM, rasterTileStatus } from '../maps/map-overlay-providers.ts';
-import { readLayerSnapshot, mergeLandCooldowns } from '../maps/map-layer-protocol.ts';
+import { overlayAttribution, OVERLAY_MIN_ZOOM, SLOPE_MIN_ZOOM, rasterTileStatus, SLOPE_SOURCE_FAILED, slopeStatusText } from '../maps/map-overlay-providers.ts';
+import { readLayerSnapshot, mergeLandCooldowns, mergeSlopeCooldowns } from '../maps/map-layer-protocol.ts';
+import { settingsSchema as Schema, type SlopeProvider } from '../settings/settings-schema.ts';
 import { createBCTileFetch } from '../maps/bc-land-client.ts';
 import { createCustomRenderer } from '../maps/custom-overlay-render.ts';
 import { createCustomParser } from '../maps/custom-overlay-parser.ts';
@@ -19,17 +20,20 @@ import { overlayBefore, restackOverlays, type OverlayKind } from '../maps/maplib
 // The authorized renderer searches its own catalog. No scene geometry, remote
 // tile URLs or executable styles cross the page/frame boundary.
 type Snapshot = NonNullable<ReturnType<typeof readLayerSnapshot>>;
-type RasterId = 'land' | 'snow' | 'slope';
-type Failure = { code?: string; retryAt?: number | null; name?: string; message?: string };
+type Failure = { code?: string; retryAt?: number | null; name?: string; message?: string; slopeSource?: SlopeProvider };
 interface OverlayOptions {
     map: MapLibreMap; maplibre: typeof import('maplibre-gl'); document: Document;
     includeBC?: boolean;
-    referenceSlope?: boolean;
+    // The surface that owns settings supplies this, and snapshots never do: a
+    // page can forge those. Null draws no slope until a choice is confirmed.
+    slopeSource: SlopeProvider | null;
+    onSlopeSourceRetry?: () => void;
     beforeLayer?: () => string | undefined;
     post(type: string, detail?: Record<string, unknown>): void;
 }
-export function createTerrainOverlays({ map, maplibre, document: doc, post, referenceSlope, includeBC = true, beforeLayer }: OverlayOptions) {
-    let snapshot: Snapshot | null = null, scenes: OverlayScene[] = [], sceneRevision = 0, landRevision = 0, sourceRevision = 0, disposed = false, registered = false;
+export function createTerrainOverlays({ map, maplibre, document: doc, post, slopeSource: initialSlopeSource, onSlopeSourceRetry, includeBC = true, beforeLayer }: OverlayOptions) {
+    let snapshot: Snapshot | null = null, scenes: OverlayScene[] = [], sceneRevision = 0, landRevision = 0, slopeRevision = 0, sourceRevision = 0, disposed = false, registered = false;
+    let slopeSource = initialSlopeSource, slopeSourceFailed = false;
     let sentinelStatus: Record<string, unknown> = {}, wildfireStatus: Record<string, unknown> = {}, wildfire: ReturnType<typeof createTerrainWildfires> | null = null;
     const rasterStatus: Record<string, Record<string, unknown>> = {};
     let custom: ReturnType<typeof createCustomRenderer> | null = null, customParser: ReturnType<typeof createCustomParser> | null = null, customGeneration = 0, customSignature = '', customOpacitySignature = '', customApplied: { selected: never[]; preferences: Record<string, unknown> } | null = null;
@@ -65,32 +69,44 @@ export function createTerrainOverlays({ map, maplibre, document: doc, post, refe
             custom.update(selected, { ...reply.preferences, ...snapshot?.customOpacity }, next.customReloads);
         }).catch(() => {});
     };
-    const loadingMessage = (id: string) => id === 'land' ? 'Loading public lands' : id === 'snow' ? 'Loading snow depth' : 'Loading slope shading';
+    const loadingMessage = (id: string) => id === 'land' ? 'Loading public lands' : id === 'snow' ? 'Loading snow depth' : slopeSource ? slopeStatusText(slopeSource, 'loading') : '';
+    const busyMessage = (id: string) => id === 'slope' && slopeSource ? slopeStatusText(slopeSource, 'busy') : 'Map service is busy. Try again later.';
     const reportRaster = (id: string, patch: Record<string, unknown>) => {
         rasterStatus[id] = { ...rasterStatus[id], ...patch };
-        post('layerStatus', { id, revision: snapshot?.revision, ...rasterStatus[id] });
+        post('layerStatus', { id, revision: snapshot?.revision, ...rasterStatus[id],
+            ...(id === 'slope' ? { slopeSource, providerCooldowns: snapshot?.slopeCooldowns } : {}) });
+    };
+    const reportSlopeSource = () => {
+        if (!slopeSource && slopeSourceFailed) reportRaster('slope', { pending: false, error: true, retry: true, permission: false, retryAt: 0, message: SLOPE_SOURCE_FAILED });
     };
     const layers = new Map(), protocol = 'bpb-overlay';
+    const tileRevision = (id: string) => id === 'sentinel' ? sceneRevision : id === 'land' ? landRevision : id === 'slope' ? slopeRevision : 0;
     const error = (id: string, failure: Failure) => {
         if (disposed || failure?.name === 'AbortError') return;
+        if (snapshot && id === 'slope' && failure?.slopeSource && (failure.retryAt ?? 0) > Date.now()) {
+            snapshot.slopeCooldowns = mergeSlopeCooldowns(snapshot.slopeCooldowns, { [failure.slopeSource]: failure.retryAt });
+            // The previous provider's deadline is kept for its return, but
+            // says nothing about the shading now on screen.
+            if (failure.slopeSource !== slopeSource) { reportRaster('slope', {}); return; }
+        }
         if (snapshot && id !== 'land' && (failure?.retryAt ?? 0) > Date.now()) snapshot.cooldowns[id] = Math.max(snapshot.cooldowns[id], failure.retryAt!);
         if (id === 'sentinel') sentinel.tileError(failure);
         else if (id === 'land') return; // Aggregate outcomes retain other providers.
         else reportRaster(id, { pending: false, error: true, retry: true, retryAt: snapshot?.cooldowns[id] || failure?.retryAt,
             permission: failure?.code === 'bc-permission-required',
             message: failure?.code === 'bc-permission-required' ? 'Allow BC parcel maps.'
-                : failure?.code === 'rate-limit' ? 'Map service is busy. Try again later.' : 'Some map tiles are unavailable. Retry.' });
+                : failure?.code === 'rate-limit' ? busyMessage(id) : id === 'slope' && slopeSource ? slopeStatusText(slopeSource, 'failed') : 'Some map tiles are unavailable. Retry.' });
     };
     // This packaged extension frame can call the worker. MAIN-world Leaflet
     // maps use the isolated bridge instead; privileged APIs stay out of them.
     const fetchBCTile = createBCTileFetch((message: unknown) => ((globalThis as unknown as { browser?: typeof chrome }).browser || globalThis.chrome).runtime.sendMessage(message));
-    const tiles = createOverlayTiles({ document: doc, referenceSlope, fetchBCTile, includeBC, onError: error, onActivity(id: string, activity: { error?: boolean; pending?: boolean; providerCooldowns?: Record<string, number>; retryAt?: number }) {
+    const tiles = createOverlayTiles({ document: doc, slopeSource, fetchBCTile, includeBC, onError: error, onActivity(id: string, activity: { error?: boolean; pending?: boolean; providerCooldowns?: Record<string, number>; retryAt?: number }) {
         if (disposed || !snapshot?.state[id]?.enabled || snapshot.state[id].opacity === 0) return;
         if (id === 'sentinel') sentinel.tileActivity(activity);
         else {
             if (['slope', 'snow'].includes(id) && snapshot.cooldowns[id] > Date.now()) return;
             if (id === 'land') { snapshot.landCooldowns = activity.providerCooldowns || {}; snapshot.cooldowns.land = activity.retryAt || 0; }
-            reportRaster(id, { ...rasterTileStatus(id, activity),
+            reportRaster(id, { ...rasterTileStatus(id, activity, slopeSource),
                 retry: activity.error || activity.pending && rasterStatus[id]?.retry === true });
         }
     } } as never);
@@ -98,11 +114,11 @@ export function createTerrainOverlays({ map, maplibre, document: doc, post, refe
         const match = /^bpb-overlay:\/\/(sentinel|snow|slope|land)\/(\d+)\/(\d+)\/(\d+)\/(\d+)$/.exec(request.url);
         if (!match || disposed) throw new Error('Invalid overlay tile.');
         const [, id, revision, z, x, y] = match;
-        if (id === 'sentinel' && Number(revision) !== sceneRevision || id === 'land' && Number(revision) !== landRevision) throw new DOMException('Cancelled.', 'AbortError');
+        if (id === 'sentinel' && Number(revision) !== sceneRevision || id === 'land' && Number(revision) !== landRevision || id === 'slope' && Number(revision) !== slopeRevision) throw new DOMException('Cancelled.', 'AbortError');
         const canvas = tiles.canvas();
         await tiles.draw(id, { z: Number(z), x: Number(x), y: Number(y) }, canvas, controller.signal);
         const blob = await new Promise(resolve => canvas.toBlob(resolve, 'image/png'));
-        if (!blob || controller.signal.aborted || disposed || id === 'land' && Number(revision) !== landRevision) throw new DOMException('Cancelled.', 'AbortError');
+        if (!blob || controller.signal.aborted || disposed || id === 'land' && Number(revision) !== landRevision || id === 'slope' && Number(revision) !== slopeRevision) throw new DOMException('Cancelled.', 'AbortError');
         return { data: await (blob as Blob).arrayBuffer() };
     };
     const remove = (id: string) => {
@@ -117,15 +133,15 @@ export function createTerrainOverlays({ map, maplibre, document: doc, post, refe
         if (!snapshot || disposed) return;
         for (const id of ['sentinel', 'land', 'snow', 'slope']) {
             const state = snapshot.state[id];
-            if (!state.enabled || state.opacity === 0 || id === 'land' && !snapshot.landTypes.length || id === 'sentinel' && !scenes.length) { remove(id); continue; }
+            if (!state.enabled || state.opacity === 0 || id === 'land' && !snapshot.landTypes.length || id === 'sentinel' && !scenes.length || id === 'slope' && !slopeSource) { remove(id); continue; }
             let source = layers.get(id);
             if (snapshot.cooldowns[id] > Date.now() && !source && !(id === 'land' && Object.keys(snapshot.landCooldowns).length)) continue;
             if (!source) {
                 if (!registered) { maplibre.addProtocol(protocol, tileProtocol); registered = true; }
                 source = `bpb-overlay-${id}-${++sourceRevision}`;
-                map.addSource(source, { type: 'raster', tiles: [`${protocol}://${id}/${id === 'sentinel' ? sceneRevision : id === 'land' ? landRevision : 0}/{z}/{x}/{y}`],
+                map.addSource(source, { type: 'raster', tiles: [`${protocol}://${id}/${tileRevision(id)}/{z}/{x}/{y}`],
                     tileSize: 256, minzoom: id === 'slope' ? SLOPE_MIN_ZOOM : OVERLAY_MIN_ZOOM, maxzoom: id === 'sentinel' ? 14 : id === 'snow' ? SNOW_DEPTH_MAX_ZOOM : 15,
-                    attribution: id === 'sentinel' ? SENTINEL_ATTRIBUTION : OVERLAY_ATTRIBUTION[id as RasterId].split(' · ').filter(part => includeBC || !part.includes('ParcelMap BC')).join(' · ') });
+                    attribution: id === 'sentinel' ? SENTINEL_ATTRIBUTION : overlayAttribution(id, slopeSource).split(' · ').filter(part => includeBC || !part.includes('ParcelMap BC')).join(' · ') });
                 // Rank, not toggle order, decides where a new overlay goes.
                 const before = overlayBefore(map.getLayersOrder(), id as OverlayKind, beforeVectors());
                 map.addLayer({ id: source, source, type: 'raster', paint: { 'raster-opacity': state.opacity / 100, 'raster-fade-duration': 0, ...(id === 'snow' || id === 'slope' ? { 'raster-resampling': 'nearest' } : {}) } }, before);
@@ -181,9 +197,11 @@ export function createTerrainOverlays({ map, maplibre, document: doc, post, refe
             const next = readLayerSnapshot(value); if (!next || snapshot && next.revision < snapshot.revision) return;
             const first = snapshot === null;
             if (snapshot) {
-                for (const id of ['slope', 'snow', 'sentinel']) next.cooldowns[id] = Math.max(snapshot.cooldowns[id], next.cooldowns[id]);
+                for (const id of ['snow', 'sentinel']) next.cooldowns[id] = Math.max(snapshot.cooldowns[id], next.cooldowns[id]);
                 next.landCooldowns = mergeLandCooldowns(snapshot.landCooldowns, next.landCooldowns);
+                next.slopeCooldowns = mergeSlopeCooldowns(snapshot.slopeCooldowns, next.slopeCooldowns);
             }
+            next.cooldowns.slope = slopeSource && next.slopeCooldowns[slopeSource] || 0;
             snapshot = next;
             updateCustom(next);
             if (!wildfire && next.state.wildfire.enabled) wildfire = createTerrainWildfires({ map, maplibre, document: doc, beforeLayer, onStatus: status => {
@@ -193,7 +211,7 @@ export function createTerrainOverlays({ map, maplibre, document: doc, post, refe
             if (next.state.wildfire.enabled && Object.keys(wildfireStatus).length) post('layerStatus', { id: 'wildfire', revision: next.revision, ...wildfireStatus });
             tiles.landCooldowns(next.landCooldowns);
             tiles.cooldown('snow', next.cooldowns.snow);
-            tiles.cooldown('slope', next.cooldowns.slope);
+            for (const source of Schema.SLOPE_SOURCES) tiles.cooldown('slope', next.slopeCooldowns[source], source);
             if (tiles.setLandTypes(next.landTypes)) { landRevision++; remove('land'); rasterStatus.land = {}; }
             for (const id of ['land', 'snow', 'slope']) if (!next.state[id].enabled || next.state[id].opacity === 0) rasterStatus[id] = {};
             sentinel.cooldown(next.cooldowns.sentinel);
@@ -205,15 +223,32 @@ export function createTerrainOverlays({ map, maplibre, document: doc, post, refe
             // transit. Reattach the current provider model to the accepted
             // revision so the outer menu cannot remain stuck in pending.
             post('layerStatus', { id: 'sentinel', revision: next.revision, ...sentinelStatus });
+            if (next.state.slope.enabled) reportSlopeSource();
             for (const id of ['land', 'snow', 'slope']) if (next.state[id].enabled) {
                 if (next.cooldowns[id] > Date.now()) reportRaster(id, { pending: false, error: true, permission: false, retry: true,
-                    retryAt: next.cooldowns[id], message: 'Map service is busy. Try again later.' });
+                    retryAt: next.cooldowns[id], message: busyMessage(id) });
                 else if (Object.keys(rasterStatus[id] || {}).length) reportRaster(id, {});
             }
             return first;
         },
+        // A confirmed choice, or null while it is unread. `failed` offers Retry.
+        slopeSource(next: SlopeProvider | null, failed = false) {
+            if (disposed) return;
+            slopeSourceFailed = !next && failed;
+            if (next !== slopeSource) {
+                // Remove the old pixels and credit before naming the new source.
+                remove('slope'); slopeSource = next; tiles.setSlopeSource(next); slopeRevision++; rasterStatus.slope = {};
+                if (snapshot) snapshot.cooldowns.slope = next && snapshot.slopeCooldowns[next] || 0;
+            }
+            if (!snapshot?.state.slope.enabled) return;
+            reportSlopeSource();
+            if (next && snapshot.cooldowns.slope > Date.now()) reportRaster('slope', { pending: false, error: true, permission: false, retry: true,
+                retryAt: snapshot.cooldowns.slope, message: busyMessage('slope') });
+            paint(); retainOverlays();
+        },
         action({ id, action, capture }: { id: string; action?: string; capture?: unknown }) {
             if (id === 'wildfire') { if (action === 'retry') wildfire?.retry(); return; }
+            if (id === 'slope' && action === 'retry' && !slopeSource) { onSlopeSourceRetry?.(); return; }
             if (action === 'capture' && id === 'sentinel' && typeof capture === 'string') sentinel.select(capture);
             if (action === 'retry' && (id === 'sentinel' ? sentinelStatus.pending : rasterStatus[id]?.pending)) return;
             // Access was just granted. A load already in flight started without
@@ -224,7 +259,7 @@ export function createTerrainOverlays({ map, maplibre, document: doc, post, refe
                     reportRaster(id, { pending: true, error: false, permission: false, retry: true, message: loadingMessage(id) });
                     const mounted = layers.get(id);
                     const source = mounted ? map.getSource<RasterTileSource>(mounted) : undefined;
-                    if (source?.setTiles) source.setTiles([`${protocol}://${id}/${id === 'land' ? landRevision : 0}/{z}/{x}/{y}`]);
+                    if (source?.setTiles) source.setTiles([`${protocol}://${id}/${tileRevision(id)}/{z}/{x}/{y}`]);
                     else { remove(id); paint(); }
                 }
             }

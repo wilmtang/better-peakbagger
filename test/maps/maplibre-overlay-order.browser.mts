@@ -11,7 +11,7 @@ import { createTerrainOverlays } from '../../src/terrain/terrain-overlays.ts';
 // draw overlays through createTerrainOverlays. The stack must match Leaflet's
 // panes (sentinel 250 < land 260 < snow 265 < slope 270 < custom 280 <
 // wildfire 350) whatever order the user toggles in and across basemap swaps.
-const createOverlays = createTerrainOverlays as unknown as (options: object) => ReturnType<typeof createTerrainOverlays>;
+const createOverlays = (options: object) => (createTerrainOverlays as unknown as (options: object) => ReturnType<typeof createTerrainOverlays>)({ slopeSource: 'aws', ...options });
 type Kind = 'sentinel' | 'land' | 'snow' | 'slope' | 'custom' | 'wildfire';
 const STACK: Kind[] = ['sentinel', 'land', 'snow', 'slope', 'custom', 'wildfire'];
 const kindOf = (id: string): Kind | null => {

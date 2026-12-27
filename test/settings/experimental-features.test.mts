@@ -70,7 +70,7 @@ test('switches stay in device storage and survive another quick change', async (
     assert.deepEqual(area.data, sync, 'browser sync is untouched');
     await store.applyPatch({ theme: 'light' });
     const synced = area.data.bpbSettings as Values;
-    for (const key of ['experimentalFeatures', 'developmentInstall']) {
+    for (const key of ['experimentalFeatures', 'developmentInstall', 'slopeSource']) {
         assert.equal(Object.hasOwn(synced, key), false, key);
         assert.ok(Schema.DEVICE_KEYS.includes(key));
         assert.ok(!Schema.PORTABLE_KEYS.includes(key) && !Schema.TRANSFER_KEYS.includes(key));
@@ -82,6 +82,25 @@ test('values planted in browser sync cannot switch a feature or claim a developm
     const settings = await createSettingsStore({ area, localArea: makeArea() }).requireCurrent();
     assert.equal(settings.developmentInstall, false);
     assert.deepEqual(settings.experimentalFeatures, {});
+});
+
+test('the slope source comes only from this device, even while GitHub is connected', async () => {
+    const auth = { bpbGithubAuth: { token: 'token', repo: { fullName: 'owner/repo' } } };
+    for (const local of [{}, auth]) {
+        const area = makeArea({ bpbSettings: { slopeSource: 'usgs' } }), localArea = makeArea(local);
+        const store = createSettingsStore({ area, localArea });
+        assert.equal((await store.requireCurrent()).slopeSource, 'aws', 'a planted synced value is ignored');
+        await store.applyPatch({ slopeSource: 'usgs' });
+        area.data.bpbSettings = { slopeSource: 'aws' };
+        assert.equal((await store.requireCurrent()).slopeSource, 'usgs', 'the device record wins');
+        await store.applyPatch({ theme: 'dark' });
+        assert.equal(Object.hasOwn(area.data.bpbSettings as Values, 'slopeSource'), false);
+        assert.doesNotMatch(JSON.stringify(Transfer.buildPayload(await store.requireCurrent(), { includeExperimental: true })), /slopeSource/);
+    }
+    for (const value of ['mapterhorn', 'AWS', true, null, ['usgs']]) {
+        assert.equal(Schema.clean({ slopeSource: value }).slopeSource, 'aws');
+        assert.equal(Schema.slopeSource(value), null, 'an unknown source is never guessed');
+    }
 });
 
 test('the worker records a development install, where every feature is on', async () => {

@@ -275,6 +275,12 @@ html:is([data-bpb-theme="dark"], [data-theme="dark"]) #bpb-peak-weather-menu:foc
 .bpb-layers-detail[data-overlay='slope'] .bpb-layers-detail-title {
     display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 4px;
 }
+/* Both provider names hold this space, so switching never moves the link. */
+.bpb-slope-source { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 2px 8px; margin: 4px 0 6px; }
+.bpb-slope-provider { display: grid; min-width: 0; color: var(--bpb-layer-muted); overflow-wrap: anywhere; }
+.bpb-slope-provider > span { grid-area: 1 / 1; }
+.bpb-slope-provider > [data-shown='false'] { visibility: hidden; }
+.bpb-map-layers .bpb-slope-source a { display: inline-flex; align-items: center; min-height: 24px; color: var(--bpb-layer-accent); font-weight: 500; text-decoration: underline; }
 .bpb-map-layers button.bpb-slope-accuracy {
     min-height: 30px; padding: 3px 8px; cursor: pointer; border-radius: 7px;
     color: var(--bpb-layer-accent); background: var(--bpb-layer-input-bg); border: 1px solid var(--bpb-layer-border);
@@ -291,13 +297,26 @@ html:is([data-bpb-theme="dark"], [data-theme="dark"]) #bpb-peak-weather-menu:foc
 .bpb-map-layers .bpb-slope-info header { display: flex; flex-wrap: wrap; align-items: center; gap: .5em; background: none; }
 .bpb-map-layers .bpb-slope-info strong { font-size: 1.22em; }
 .bpb-map-layers .bpb-slope-info p { margin: .8em 0; color: inherit; font: inherit; }
-.bpb-slope-info > div { border-block: 1px solid var(--bpb-layer-border); padding: .6em 0; }
-.bpb-slope-info > div + div { border-top: 0; }
-.bpb-map-layers .bpb-slope-info div p { margin: .15em 0 0; color: var(--bpb-layer-muted); font-variant-numeric: tabular-nums; }
+.bpb-map-layers .bpb-slope-info .bpb-slope-zoom { font-weight: 600; font-variant-numeric: tabular-nums; }
+.bpb-map-layers .bpb-slope-comparison p { margin: .6em 0; color: var(--bpb-layer-muted); font-size: .9em; }
+.bpb-map-layers .bpb-slope-comparison table { width: 100%; margin: 0; border-collapse: collapse; background: none; color: inherit; font: inherit; font-variant-numeric: tabular-nums; }
+.bpb-map-layers .bpb-slope-comparison caption { margin: 0 0 .4em; padding: 0; color: inherit; font: inherit; text-align: start; }
+.bpb-map-layers .bpb-slope-comparison :is(th, td) { width: auto; padding: .35em .3em; border: 0; border-top: 1px solid var(--bpb-layer-border); background: none; color: inherit; font: inherit; text-align: end; vertical-align: baseline; overflow-wrap: break-word; }
+.bpb-map-layers .bpb-slope-comparison th:first-child { text-align: start; }
+.bpb-map-layers .bpb-slope-comparison { container-type: inline-size; }
+/* Enlarged text on a narrow screen is too tight to keep a range on one line. */
+@container (min-width: 12em) { .bpb-map-layers .bpb-slope-comparison td { white-space: nowrap; } }
+.bpb-map-layers .bpb-slope-comparison :is(thead th, th[scope='rowgroup']) { font-weight: 600; }
+.bpb-map-layers .bpb-slope-comparison tr[data-current='true'] > * { background: color-mix(in srgb, var(--bpb-layer-accent) 14%, transparent); }
+.bpb-map-layers .bpb-slope-current { color: var(--bpb-layer-accent); font-size: .85em; font-weight: 600; white-space: nowrap; }
+@container (max-width: 12em) {
+    .bpb-map-layers .bpb-slope-comparison :is(th, td) { padding-inline: .1em; }
+    .bpb-map-layers .bpb-slope-current { white-space: normal; }
+}
 .bpb-map-layers .bpb-slope-info button {
     display: block; margin-inline-start: auto; min-height: 36px; padding: .4em 1.25em; cursor: pointer;
     border: 0; border-radius: 8px; color: var(--bpb-layer-paper); background: var(--bpb-layer-accent); font-weight: 600;
 }
 @media (pointer: coarse) {
-    .bpb-map-layers button.bpb-slope-accuracy, .bpb-map-layers .bpb-slope-info button { min-height: 44px; }
+    .bpb-map-layers button.bpb-slope-accuracy, .bpb-map-layers .bpb-slope-info button, .bpb-map-layers .bpb-slope-source a { min-height: 44px; }
 }

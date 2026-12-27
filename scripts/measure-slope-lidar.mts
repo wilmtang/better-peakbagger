@@ -48,16 +48,6 @@ async function read(url: string, type: string) {
     } finally { const next = waiting.shift(); if (next) next(); else active--; }
 }
 
-// The shipped rule omits outputPixelType, so the service rounds slope to whole
-// degrees before Remap and every color starts 0.5 degrees early. Score the F32
-// rule that docs/plans/slope-angle-source.md requires for the USGS choice.
-function usgsUrl(tile: OverlayTile) {
-    const url = new URL(overlayTileUrl('slope', tile)), rule = JSON.parse(url.searchParams.get('renderingRule')!);
-    rule.rasterFunctionArguments.Raster.rasterFunctionArguments.Raster.outputPixelType = 'F32';
-    url.searchParams.set('renderingRule', JSON.stringify(rule));
-    return url.href;
-}
-
 async function image(url: string) {
     const {pixels, bpp} = decodePng(await read(url, 'image/png'));
     const rgba = new Uint8ClampedArray(256 * 256 * 4).fill(255);
@@ -98,7 +88,7 @@ const percent = (part: number, whole: number) => (100 * part / whole).toFixed(1)
 const rows = await Promise.all(samples.map(async ({site, tile: [z, x, y], rasters, where}) => {
     const tile = {z, x, y}, name = `${z}/${x}/${y} ${site}`;
     try {
-        const [aws, usgs, reference, mask] = await Promise.all([image(terrainTileUrl(tile)), image(usgsUrl(tile)),
+        const [aws, usgs, reference, mask] = await Promise.all([image(terrainTileUrl(tile)), image(overlayTileUrl('slope', tile)),
             lidar(tile, rasters), where && lidar(tile, where)]);
         if (mask) reference.forEach((_, i) => { if (Number.isNaN(mask[i])) reference[i] = NaN; });
         const {paired, steep, hits, falsePositive, median, p95, baseline} = scoreSlope(tile, reference, singleTileSlope(tile, aws).angles, usgs);

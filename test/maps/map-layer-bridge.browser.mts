@@ -35,10 +35,11 @@ interface SetupOptions {
     held?: boolean;
     runtime?: Record<string, unknown> & { sendMessage?: (message: Record<string, unknown>) => Promise<unknown> };
     localGet?: (key: unknown) => Promise<Record<string, unknown>>;
+    deviceGet?: () => Promise<Record<string, unknown>>;
     syncGet?: () => Promise<{ bpbSettings?: Record<string, unknown> }>;
 }
 
-function setup({ catalog = snotelStations(), held = false, runtime, localGet, syncGet = async () => ({ bpbSettings: { showSnotel: true } }) }: SetupOptions = {}) {
+function setup({ catalog = snotelStations(), held = false, runtime, localGet, deviceGet = async () => ({}), syncGet = async () => ({ bpbSettings: { showSnotel: true } }) }: SetupOptions = {}) {
     const dom = new FixtureDom('<!doctype html><body></body>', { url: 'https://www.peakbagger.com/map/MasterMap.aspx', runScripts: 'outside-only' });
     const win = dom.window as unknown as Omit<Window & typeof globalThis, 'chrome'> & { chrome: { runtime: Record<string, unknown>; storage: Record<string, unknown> } };
     const messages: BridgeMessage[] = [], requests: RecordedRequest[] = [], local: Record<string, unknown> = {}, listeners: StorageListener[] = [];
@@ -47,7 +48,7 @@ function setup({ catalog = snotelStations(), held = false, runtime, localGet, sy
         if (message.type === 'SETTINGS_PATCH') { Object.assign(local, message.patch); return { ok: true, settings: Schema.clean({ ...(await syncGet()).bpbSettings, ...message.patch }) }; }
         return runtime?.sendMessage?.(message);
     } }, storage: { sync: { get: syncGet },
-        local: { get: async (key: unknown) => Array.isArray(key) && key.includes('bpbDeviceSettings') ? {} : (localGet ? localGet(key) : local), set: async (value: Record<string, unknown>) => Object.assign(local, value) },
+        local: { get: async (key: unknown) => Array.isArray(key) && key.includes('bpbDeviceSettings') ? deviceGet() : (localGet ? localGet(key) : local), set: async (value: Record<string, unknown>) => Object.assign(local, value) },
         onChanged: { addListener: (fn: StorageListener) => listeners.push(fn), removeListener: (fn: StorageListener) => listeners.splice(listeners.indexOf(fn), 1) } } };
     const response = () => new Response(JSON.stringify(catalog));
     (win as unknown as { fetch: (url: string, options?: RequestInit) => Promise<Response> }).fetch = (url, options) => {
@@ -71,6 +72,25 @@ test('opacity announcements wait for saved preferences as well as settings', asy
         assert.equal(announcements.length, 1);
         assert.deepEqual(JSON.parse(JSON.stringify(announcements[0].preferences)), { sentinel: 31, snow: 60, slope: 42, land: 73, snotel: 100, wildfire: 100, landTypes: [...Schema.MAP_LAND_TYPE_IDS] });
         assert.equal(announcements[0].snotel, true);
+    } finally { env.close(); }
+});
+test('the bridge sends only a confirmed slope source and reads again on request', async () => {
+    let fail = false, stored: unknown = 'usgs';
+    const env = setup({ localGet: async () => ({}), deviceGet: async () => { if (fail) throw new Error('Storage unavailable'); return { bpbDeviceSettings: { schemaVersion: 1, settings: { slopeSource: stored } } }; } });
+    const latest = () => env.messages.filter(message => message.type === 'preferences').at(-1)!;
+    try {
+        await tick(); await tick();
+        assert.equal(latest().slopeSource, 'usgs'); assert.equal(latest().slopeSourceFailed, false);
+        // A page can ask for another read. It can neither choose nor save one.
+        env.send({ type: 'slopeSource', slopeSource: 'aws' }); env.send({ type: 'save', preferences: { slope: 40 }, slopeSource: 'aws' });
+        await tick(); await tick();
+        assert.equal(latest().slopeSource, 'usgs'); assert.equal(Object.hasOwn(env.local, 'slopeSource'), false);
+        fail = true; env.send({ type: 'slopeSource' });
+        assert.equal(latest().slopeSource, null, 'the old answer is withdrawn while it is read again');
+        await tick(); await tick();
+        assert.equal(latest().slopeSource, null); assert.equal(latest().slopeSourceFailed, true, 'a failed read names no provider');
+        fail = false; stored = 'aws'; env.send({ type: 'slopeSource' }); await tick(); await tick();
+        assert.equal(latest().slopeSource, 'aws'); assert.equal(latest().slopeSourceFailed, false);
     } finally { env.close(); }
 });
 test('a late opacity read cannot overwrite a newer save', async () => {
@@ -219,7 +239,7 @@ test('full-screen handoffs are bounded, expiring, one-use and bound to destinati
     const service = createMapLayerHandoff({ storage, now: () => time, isPeakbaggerSender: sender => Boolean(sender?.url?.startsWith('https://www.peakbagger.com/')) });
     const source = { url: 'https://www.peakbagger.com/Peak.aspx?pid=2296', tab: { id: 7, windowId: 2 } } as chrome.runtime.MessageSender;
     const destination = 'https://www.peakbagger.com/map/BigMap.aspx?t=P&d=2296';
-    const snapshot = { revision: 5, state: { slope: { enabled: true, opacity: 60 }, wildfire: { enabled: true, opacity: 0 } }, menuOpen: true, cooldowns: { slope: time + 120000, wildfire: time + 180000 }, fires: [{ secret: 'not transferred' }] };
+    const snapshot = { revision: 5, state: { slope: { enabled: true, opacity: 60 }, wildfire: { enabled: true, opacity: 0 } }, menuOpen: true, cooldowns: { slope: time + 120000, wildfire: time + 180000 }, slopeSource: 'usgs', slopeCooldowns: { usgs: time + 120000, mapterhorn: time + 120000 }, fires: [{ secret: 'not transferred' }] };
     assert.equal((await service.prepare({ destination: 'https://example.com/map/BigMap.aspx', snapshot }, source)).ok, false);
     await service.prepare({ destination, snapshot }, source);
     assert.match((values.bpbMapLayerHandoffsV1 as { target: string }[])[0].target, /^[a-f0-9]{64}$/);
@@ -235,6 +255,8 @@ test('full-screen handoffs are bounded, expiring, one-use and bound to destinati
     };
     assert.equal(consumed.state.slope.enabled, true); assert.equal(consumed.menuOpen, false);
     assert.equal(consumed.cooldowns.slope, snapshot.cooldowns.slope);
+    assert.deepEqual((consumed as unknown as typeof snapshot).slopeCooldowns, { usgs: snapshot.slopeCooldowns.usgs });
+    assert.equal(Object.hasOwn(consumed, 'slopeSource'), false, 'the destination reads the saved source itself');
     assert.equal(consumed.state.wildfire.enabled, true); assert.equal(consumed.state.wildfire.opacity, 100);
     assert.equal(consumed.cooldowns.wildfire, snapshot.cooldowns.wildfire); assert.equal(Object.hasOwn(consumed, 'fires'), false);
     assert.equal((await service.consume({}, target)).ok, false);

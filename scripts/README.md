@@ -233,6 +233,8 @@ independent of the existing targets.
   slopes at two public sites with `--live`. See [slope accuracy](../docs/map-layers.md#slope-accuracy).
 - [measure-slope-lidar.mts](measure-slope-lidar.mts) — score AWS and USGS shading against 1 m lidar
   at fixed U.S. sites with `--live`. See [which source is more accurate](../docs/map-layers.md#which-source-is-more-accurate).
+- [slope-source-verification.mts](slope-source-verification.mts) — the installed map follows the slope
+  source chosen in Settings, in 3D and 2D. `verify -- custom-overlays` runs it in both browsers.
 - [verify-local-slope.mts](verify-local-slope.mts) — development-only slope comparison
   in guarded hidden Chrome and Firefox. Use `--slope-live` for the current overlay.
   See the [USGS trace](../docs/map-layers.md#usgs-slope-timing)

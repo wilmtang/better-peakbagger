@@ -169,9 +169,10 @@ export const createSettingsStore = ({
                 && (connected || !Schema.TRANSFER_KEYS.includes(key));
             merged[key] = device ? device[key] : legacy ? raw[key] ?? defaultsRecord[key] : defaultsRecord[key];
         }
-        // Neither key is ever trusted from sync. An installation from before the
+        // None of these keys is ever trusted from sync. An installation from before the
         // experimental list still honors its old synced Summit Cloud Cover opt-out.
         merged.developmentInstall = device?.developmentInstall;
+        merged.slopeSource = device?.slopeSource;
         merged.experimentalFeatures = {
             ...(legacyChoicesPending(installed) ? legacyExperimentalChoices(raw) : {}),
             ...cleanExperimentalChoices(device?.experimentalFeatures),

@@ -20,6 +20,8 @@ import { prepareFirefoxSource } from './run-firefox.mts';
 import { quitFirefoxDriver, stopOwnedFirefoxProcesses } from './firefox-verifier-processes.mts';
 import { verifyCustomEditor, verifyCustomHelp, readEditorFit } from './custom-overlay-editor-verification.mts';
 import { setFirefoxContentViewport } from './firefox-content-viewport.mts';
+import { SLOPE_HOSTS, verifySlopeSourceSwitch } from './slope-source-verification.mts';
+import { slopePng, steepTerrain } from '../test/helpers/slope-png.mts';
 import { readCustomLayerNavigation, assertCustomLayerNavigation } from './verify-settings-navigation.mts';
 
 interface PageMap { _layers: Record<string, { options?: { pane?: string }; _tiles?: Record<string, { el: HTMLCanvasElement }> }>;
@@ -95,6 +97,8 @@ try {
         page.on('requestfailed', request => { if (request.url().includes('tiles.example.com')) networkErrors.push({ url: request.url(), error: request.failure() }); });
         page.on('console', message => { if (message.type() === 'error' && message.text().includes('tiles.example.com')) networkErrors.push(message.text()); });
         await browser.route('https://tiles.mapterhorn.com/**', route => route.fulfill({ contentType: 'image/webp', headers: { 'access-control-allow-origin': '*' }, body: snowMapDem }));
+        const slopeRequests: string[] = [], slopeTile = slopePng(steepTerrain());
+        for (const host of Object.values(SLOPE_HOSTS)) await browser.route(`https://${host}/**`, route => { slopeRequests.push(host); return route.fulfill({ contentType: 'image/png', headers: { 'access-control-allow-origin': '*' }, body: slopeTile }); });
         const admin = await browser.newPage(); await admin.goto('chrome://extensions-internals/');
         const extension = await admin.waitForFunction(() => { try { return JSON.parse(document.body.innerText).find((item: { name: string }) => item.name === 'Better Peakbagger'); } catch { return false; } }).then(handle => handle.jsonValue());
         await admin.goto(`chrome-extension://${extension.id}/options/options.html`);
@@ -383,6 +387,7 @@ try {
         await page.goto(`${origin}/map/BigMap.aspx?t=G&d=2296&gt=rc`);
         await page.getByRole('button', { name: /^Overlays/ }).click();
         for (const name of ['Custom raster', 'Custom MVT', 'Custom polygons']) await page.getByRole('checkbox', { name, exact: true }).check();
+        await page.frameLocator('#if').locator('#map').evaluate(() => window.mapsPlaceholder.setZoom(12, { animate: false }));
         await page.locator('#bpb-terrain-toggle').click();
         if (await page.locator('.bpb-terrain-consent-primary').count()) await page.locator('.bpb-terrain-consent-primary').click();
         const terrain = page.frameLocator('#bpb-terrain-frame');
@@ -399,8 +404,16 @@ try {
         assert.equal(editorPolicy.overscroll, 'none'); assert.ok(editorPolicy.background !== 'rgba(0, 0, 0, 0)', 'Settings editor root canvas is painted');
         await editor.locator('#cancel').click();
         if (screenshots) await page.screenshot({ path: path.join(screenshots, 'custom-terrain.png') });
+        const slopeSource = await verifySlopeSourceSwitch({ requests: slopeRequests,
+            evaluate: (fn, value) => page.evaluate(fn as (value: string) => never, value), click: selector => page.locator(selector).click(),
+            wait: (condition, description) => waitFor(condition, { description, timeoutMs: 20000 }),
+            choose: async source => {
+                await page.getByRole('link', { name: 'Change source' }).click();
+                await admin.waitForURL('**/options/options.html#map-chart-map');
+                await admin.locator(`#slope-source input[value="${source}"]`).check();
+            } });
         assert.deepEqual(errors, []);
-        console.log(JSON.stringify({ verification: 'custom-overlays', scope: loadingOnly ? 'loading-only' : 'full', browser: browser.browser()!.version(), hidden: true, requests: requests.length, surfaces: surfaces.length, renderer, rasterPixels: true, vectorWorkers: true, corsRecovery: true, retryAnchored: true, scrollBoundaries: true, editorProof, helpProof, previousCanvasProof: !!process.env.BPB_PREVIOUS_PANEL_CSS }));
+        console.log(JSON.stringify({ verification: 'custom-overlays', scope: loadingOnly ? 'loading-only' : 'full', browser: browser.browser()!.version(), hidden: true, requests: requests.length, surfaces: surfaces.length, renderer, slopeSource, rasterPixels: true, vectorWorkers: true, corsRecovery: true, retryAnchored: true, scrollBoundaries: true, editorProof, helpProof, previousCanvasProof: !!process.env.BPB_PREVIOUS_PANEL_CSS }));
     }
 } catch (error) { failure = error; try { const live = await failurePage?.frameLocator('iframe[title="Custom map overlays"]').locator('#feedback').textContent({ timeout: 1000 }); console.error(JSON.stringify({ live, ...diagnostics?.() })); } catch { /* Preserve the original failure. */ } }
 await resources.dispose().catch((error: unknown) => { if (!failure) failure = error; else console.error(error); });
@@ -434,14 +447,18 @@ async function verifyFirefox({ temporaryRoot, origin, providerOrigin, setPng, de
     const bidi = await driver.getBidi() as unknown as BidiConnection, networkErrors: string[] = [];
     const send = async (request: BidiRequest) => { const result = await bidi.send(request); if (result.type === 'error') throw new Error(`${request.method}: ${result.message}`); return result; };
     await bidi.subscribe('network.beforeRequestSent');
+    const slopeRequests: string[] = [], slopeTile = slopePng(steepTerrain());
     const dem = (event: BidiRequestEvent) => {
-        if (!event.isBlocked || !event.request.url.startsWith('https://tiles.mapterhorn.com/')) return;
+        const host = URL.canParse(event.request.url) ? new URL(event.request.url).hostname : '';
+        const slope = (Object.values(SLOPE_HOSTS) as string[]).includes(host);
+        if (!event.isBlocked || !slope && host !== 'tiles.mapterhorn.com') return;
+        if (slope) slopeRequests.push(host);
         void send({ method: 'network.provideResponse', params: { request: event.request.request, statusCode: 200,
-            headers: [{ name: 'content-type', value: { type: 'string', value: 'image/webp' } }, { name: 'access-control-allow-origin', value: { type: 'string', value: '*' } }],
-            body: { type: 'base64', value: snowMapDem.toString('base64') } } }).catch(error => networkErrors.push(error.message));
+            headers: [{ name: 'content-type', value: { type: 'string', value: slope ? 'image/png' : 'image/webp' } }, { name: 'access-control-allow-origin', value: { type: 'string', value: '*' } }],
+            body: { type: 'base64', value: (slope ? slopeTile : snowMapDem).toString('base64') } } }).catch(error => networkErrors.push(error.message));
     };
     bidi.on('network.beforeRequestSent', dem); resources.defer('custom Firefox network listener', () => bidi.off('network.beforeRequestSent', dem));
-    await send({ method: 'network.addIntercept', params: { phases: ['beforeRequestSent'], urlPatterns: [{ type: 'pattern', protocol: 'https', hostname: 'tiles.mapterhorn.com' }] } });
+    await send({ method: 'network.addIntercept', params: { phases: ['beforeRequestSent'], urlPatterns: ['tiles.mapterhorn.com', ...Object.values(SLOPE_HOSTS)].map(hostname => ({ type: 'pattern', protocol: 'https', hostname })) } });
     await driver.get(extensionUrl);
     setPng(Buffer.from(await evaluate(() => { const canvas = document.createElement('canvas'); canvas.width = canvas.height = 256; const context = canvas.getContext('2d')!; context.fillStyle = '#ef2719'; context.fillRect(0, 0, 256, 256); return canvas.toDataURL().split(',')[1]; }), 'base64'));
     const definitions = ['raster', 'geojson', 'mvt'].map(kind => ({ id: `custom:${crypto.randomUUID()}`, revision: 1, name: `Custom ${kind}`, kind,
@@ -579,6 +596,9 @@ async function verifyFirefox({ temporaryRoot, origin, providerOrigin, setPng, de
     await wait(() => driver.findElements(By.css('.bpb-layers-trigger')).then(elements => elements.length === 1), 'parent map owns one control');
     await click('.bpb-layers-trigger'); for (const source of definitions) await click(`input[aria-label="${source.name}"]`);
     await wait(() => driver.findElements(By.id('bpb-terrain-toggle')).then(elements => elements.length > 0), '3D toggle');
+    await driver.switchTo().frame(await driver.findElement(By.id('if')));
+    await evaluate(() => { window.mapsPlaceholder.setZoom(12, { animate: false }); });
+    await driver.switchTo().defaultContent();
     await click('#bpb-terrain-toggle');
     if ((await driver.findElements(By.css('.bpb-terrain-consent-primary'))).length) await click('.bpb-terrain-consent-primary');
     await waitFor(() => evaluate(() => [...document.querySelectorAll<HTMLElement>('.bpb-custom-source summary')].map(element => element.innerText)), {
@@ -590,7 +610,24 @@ async function verifyFirefox({ temporaryRoot, origin, providerOrigin, setPng, de
     assert.ok(renderer && !/swiftshader|software|llvmpipe/i.test(renderer), `Firefox hardware renderer required: ${renderer}`);
     await driver.switchTo().defaultContent();
     if (screenshots) await writeFile(path.join(screenshots, 'custom-terrain-firefox.png'), await driver.takeScreenshot(), 'base64');
+    let settings = '';
+    const slopeSource = await verifySlopeSourceSwitch({ requests: slopeRequests, evaluate, click, wait,
+        choose: async source => {
+            const map = await driver.getWindowHandle(), openTabs = await driver.getAllWindowHandles();
+            await click('a[data-bpb-map-settings]');
+            if (!settings) {
+                await wait(async () => (await driver.getAllWindowHandles()).length > openTabs.length, 'Change source opens Settings');
+                settings = (await driver.getAllWindowHandles()).find(handle => !openTabs.includes(handle))!;
+            }
+            await driver.switchTo().window(settings);
+            await wait(async () => (await driver.getCurrentUrl()).endsWith('options/options.html#map-chart-map'), 'fixed map controls destination');
+            await wait(() => evaluate(() => !document.querySelector<HTMLInputElement>('#slope-source input')!.disabled), 'slope source is ready');
+            await click(`#slope-source input[value="${source}"]`);
+            await wait(() => evaluate(() => document.getElementById('status')!.textContent === 'Slope source saved.'), 'slope source saved');
+            if (screenshots) await writeFile(path.join(screenshots, `slope-source-firefox-${source}.png`), await driver.takeScreenshot(), 'base64');
+            await driver.switchTo().window(map);
+        } });
     assert.ok(origins.has(origin) && [...origins].some(value => value?.startsWith('moz-extension://')), 'both real request origins reached the provider');
     assert.deepEqual(networkErrors, []);
-    console.log(JSON.stringify({ verification: 'custom-overlays-firefox', scope: loadingOnly ? 'loading-only' : 'full', browser: (await driver.getCapabilities()).getBrowserVersion(), hidden: true, renderer, requests: requests.length, nativePixels: true, vectorWorkers: true, corsRecovery: true, keyboardRetry: true, scrollBoundaries: true }));
+    console.log(JSON.stringify({ verification: 'custom-overlays-firefox', scope: loadingOnly ? 'loading-only' : 'full', browser: (await driver.getCapabilities()).getBrowserVersion(), hidden: true, renderer, slopeSource, requests: requests.length, nativePixels: true, vectorWorkers: true, corsRecovery: true, keyboardRetry: true, scrollBoundaries: true }));
 }

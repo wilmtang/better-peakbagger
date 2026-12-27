@@ -27,9 +27,11 @@ Data leaves the browser only when a feature requires it:
   overlay, plus credential-free reads of its public analysis time and legend.
   An explicit map right-click also sends that point when Snow depth is visible.
 - **AWS Terrain Tiles** receives viewed elevation tile coordinates when slope
-  shading is enabled. BPB computes slope in the browser. No GPX, account
-  credentials or referrers accompany the requests.
-- **USGS** receives viewed-area tile bounds for enabled US public lands.
+  shading is enabled and AWS is the slope angle source, which is the default.
+  BPB computes slope in the browser. No GPX, account credentials or referrers
+  accompany the requests.
+- **USGS** receives viewed-area tile bounds for enabled US public lands, and for
+  slope shading when you choose USGS 3DEP as the slope angle source.
   These requests omit GPX, account credentials and referrers. An explicit map
   right-click sends the selected point for applicable visible slope/land readings.
 - **3D map providers** receive tile requests for the viewed area only after the
@@ -754,9 +756,13 @@ open.
 
 The compact Layers menu offers independent overlays in native and supported 3D
 maps. Opening it or reading the slope accuracy notes makes no provider request.
-Enabling slope sends tile coordinates to AWS Terrain Tiles at supported zooms.
-BPB computes shading locally without a separate server or persistent tile store.
-The US public lands layer sends tile bounds to USGS PAD-US. Both omit credentials and referrers.
+Enabling slope sends the viewed area to the one source chosen in Settings, at
+supported zooms: tile coordinates to AWS Terrain Tiles, or tile bounds to USGS
+3DEP. The source not chosen receives nothing for shading. Changing the source
+updates open maps. For AWS, BPB computes shading locally without a separate
+server or persistent tile store. The choice stays on this device: it is not
+synced, exported or backed up.
+The US public lands layer sends tile bounds to USGS PAD-US. All omit credentials and referrers.
 The public-land overlay also uses ParcelMap BC and a regional Alberta government
 parcel service when the viewed tiles intersect their coverage. BC requires the
 optional `maps.gov.bc.ca` permission, requested only through the explicit
@@ -1018,8 +1024,8 @@ backup or sync may later transfer the imported change.
 | OpenTopoMap | Viewed-area tiles only while OpenTopoMap is selected on the standalone map or in 3D. No cookies or referrer; the extension's `Origin` is visible. |
 | Maptoolkit | Style, vector/raster tile, glyph and sprite requests when Maptoolkit Hiking is selected or restored in 2D or 3D. No cookies, referrers, source GPX or Peakbagger identity. |
 | NOAA NOHRSC | Viewed-area snow tiles when enabled, public analysis time and legend; an explicitly right-clicked point for visible snow-depth readings. No credentials or referrers. |
-| AWS Terrain Tiles | Viewed-area elevation tile coordinates when slope shading is enabled. No credentials or referrers. |
-| USGS 3DEP / PAD-US | Viewed-area tile bounds for enabled US public lands and an explicitly right-clicked point for visible slope/land readings. No credentials or referrers. |
+| AWS Terrain Tiles | Viewed-area elevation tile coordinates when slope shading is enabled with AWS as its source (the default). No credentials or referrers. |
+| USGS 3DEP / PAD-US | Viewed-area tile bounds for enabled US public lands, and for slope shading when USGS 3DEP is its chosen source; also an explicitly right-clicked point for visible slope/land readings. No credentials or referrers. |
 | ParcelMap BC / Alberta Environment and Protected Areas | Viewed-area tile bounds when public lands is enabled in supported Canadian areas. BC images require explicit optional host access and pass transiently through the extension worker. Alberta returns only geometry, object IDs and ownership classes; explicit right-click point queries request ownership class only. No credentials or referrers; no extension-managed persistent parcel cache. |
 | Microsoft Planetary Computer | Viewed-area bounds and date range for capture search, and satellite tiles, only while Sentinel-2 is selected in 2D or 3D. |
 | ImgBB | A user-initiated flattened image upload and later requests for its public URL. |

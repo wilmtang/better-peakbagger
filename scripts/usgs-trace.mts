@@ -17,7 +17,7 @@ export function slopeTargets() {
         targets[overlayTileUrl('slope',{z:12,x,y})] = [12,x,y].join('/');
     }
     assert.equal(createHash('sha256').update(JSON.stringify(Object.keys(targets))).digest('hex'),
-        'c5f0994537af16e76cf97736074e3d69e6b8c5bf9206d79fb306541d951d790d', 'USGS export URL changed');
+        '51260568cf7f9b0644bc9ecdf75b09a8ae7ed48b2d1778041735e42809bd1b52', 'USGS export URL changed');
     return targets;
 }
 

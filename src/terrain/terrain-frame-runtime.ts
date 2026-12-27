@@ -8,7 +8,9 @@ import { createEngineMap } from '../maps/engine/create-map.ts';
 import { BASEMAPS, type RasterBasemap } from '../maps/catalog/basemaps.ts';
 import { createRasterRequest, rasterSourceTemplate, RASTER_PROTOCOL } from '../maps/engine/raster-protocol.ts';
 import { isPeakbaggerPageOrigin } from '../peakbagger/peakbagger-origin.ts';
-import { settingsSchema } from '../settings/settings-schema.ts';
+import { settingsSchema, type SlopeProvider } from '../settings/settings-schema.ts';
+import { settings } from '../settings/settings.ts';
+import { watchSlopeSource } from '../maps/slope-source.ts';
 import type * as MapLibre from 'maplibre-gl';
 import type { LngLat, Map as MapLibreMap, MapMouseEvent, Popup, PointLike } from 'maplibre-gl';
 import { terrainStyle as TerrainStyle } from './terrain-style.ts';
@@ -67,7 +69,10 @@ const authorizeThroughWorker = async ({ token, action }: { token?: unknown; acti
 // The production entry passes the statically imported MapLibre namespace and
 // consumes activation through the worker. Tests inject a narrow MapLibre stub
 // and an explicit authorization decision so tests never allocate WebGL.
-export const startTerrainFrame = (maplibre: typeof MapLibre, { authorize = authorizeThroughWorker }: { authorize?: (request: { token?: unknown; action: string }) => Promise<boolean> } = {}) => {
+export const startTerrainFrame = (maplibre: typeof MapLibre, { authorize = authorizeThroughWorker, slopeSettings = settings }: {
+    authorize?: (request: { token?: unknown; action: string }) => Promise<boolean>;
+    slopeSettings?: Parameters<typeof watchSlopeSource>[0];
+} = {}) => {
     let snowConditions = new Set<string>();
     const snowMarkers = createTerrainSnotelMarkers({ maplibre, document,
         canSelect: ((id: string) => snowConditions.has(id)) as () => boolean,
@@ -234,6 +239,13 @@ export const startTerrainFrame = (maplibre: typeof MapLibre, { authorize = autho
     let basemapContentLoaded = false;
     let basemapChecked = false;
     let overlays: ReturnType<typeof createTerrainOverlays> | null = null;
+    // Read here rather than taken from the page, which could forge a message
+    // that sends the viewed area to the other provider.
+    let slopeSource: SlopeProvider | null = null, slopeSourceFailed = false;
+    const slopeReader = watchSlopeSource(slopeSettings, (next, failed) => {
+        slopeSource = next; slopeSourceFailed = failed;
+        overlays?.slopeSource(next, failed);
+    });
     // True once the user chose a drape in the 3D picker. A resume then keeps
     // their choice; otherwise it re-resolves the drape from the page so a 2D
     // layer change is reflected.
@@ -2120,7 +2132,8 @@ export const startTerrainFrame = (maplibre: typeof MapLibre, { authorize = autho
                 } finally {
                     pendingBasemapSelection = null;
                 }
-                overlays = createTerrainOverlays({ map: terrainMap, maplibre, document, post });
+                overlays = createTerrainOverlays({ map: terrainMap, maplibre, document, post, slopeSource, onSlopeSourceRetry: slopeReader.refresh });
+                overlays.slopeSource(slopeSource, slopeSourceFailed);
                 installLentDrape();
                 renderPicker();
                 postOverlayView();
@@ -2367,7 +2380,12 @@ export const startTerrainFrame = (maplibre: typeof MapLibre, { authorize = autho
     // A cached document can keep its authorized terrain map. Release overlay
     // transports before freezing, then request the bridge's latest snapshot.
     window.addEventListener('pagehide', () => overlays?.suspend());
-    window.addEventListener('pageshow', event => { if (event.persisted && authorized && loaded) post('layerResume'); });
+    window.addEventListener('pageshow', event => {
+        if (!event.persisted) return;
+        // A cached document heard no settings changes while it was frozen.
+        slopeReader.refresh();
+        if (authorized && loaded) post('layerResume');
+    });
 
     // Escape leaves the 3D view, the way it leaves any full-bleed mode. This
     // frame is cross-origin to the Peakbagger page, so a key pressed while the

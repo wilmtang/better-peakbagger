@@ -8,8 +8,11 @@
 import type * as MapLibre from 'maplibre-gl';
 import { startTerrainFrame } from '../../src/terrain/terrain-frame-runtime.ts';
 
+import { settingsSchema } from '../../src/settings/settings-schema.ts';
+
 type HarnessGlobals = typeof globalThis & {
     maplibregl: typeof MapLibre;
+    slopeSource?: () => Promise<'aws' | 'usgs'>;
     authorizeTerrain?: (request: { token?: unknown; action: string }) => boolean | Promise<boolean>;
     __testLayerBasemaps?: unknown;
 };
@@ -23,5 +26,9 @@ const originalPost = window.parent.postMessage.bind(window.parent);
     return (originalPost as (message: unknown, ...args: unknown[]) => void)(message, ...args);
 };
 startTerrainFrame(globals.maplibregl, {
+    slopeSettings: {
+        requireCurrent: async () => ({ ...settingsSchema.DEFAULTS, slopeSource: await globals.slopeSource?.() ?? 'aws' }),
+        subscribe: () => () => {},
+    },
     authorize: ((request: { token?: unknown; action: string }) => (globals.authorizeTerrain ? globals.authorizeTerrain(request) : true)) as unknown as (request: { token?: unknown; action: string }) => Promise<boolean>,
 });

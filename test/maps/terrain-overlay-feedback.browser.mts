@@ -8,10 +8,11 @@ import { createTerrainOverlays } from '../../src/terrain/terrain-overlays.ts';
 
 // The overlay owner talks to a MapLibre map, document and protocol registry;
 // these stubs implement only the calls it makes, so the options stay loose.
-const createOverlays = createTerrainOverlays as unknown as (options: object) => ReturnType<typeof createTerrainOverlays>;
+const createOverlays = (options: object) => (createTerrainOverlays as unknown as (options: object) => ReturnType<typeof createTerrainOverlays>)({ slopeSource: 'aws', ...options });
 // A status post as the assertions read it.
 interface Post {
     type?: string; id?: string; revision?: number; pending?: boolean; error?: boolean; retry?: boolean;
+    slopeSource?: string | null; message?: string; providerCooldowns?: Record<string, number>;
     capturePending?: boolean; retryAt?: number; status?: { error?: boolean; pending?: boolean };
 }
 interface StyleLayer { id: string }
@@ -119,7 +120,7 @@ for (const id of ['slope', 'land', 'snow']) test(`terrain ${id} retry publishes 
         assert.equal(posts.length, count, 'cancelled renderer work is not a user-visible failure');
         if (id === 'slope') {
             const deadline = Date.now()+120000;
-            owner.update({revision:3,state:{slope:{enabled:true,opacity:50}},cooldowns:{slope:deadline}});
+            owner.update({revision:3,state:{slope:{enabled:true,opacity:50}},slopeCooldowns:{aws:deadline,usgs:Date.now()+500000}});
             const blocked = assert.rejects(draw(),{retryAt:deadline});
             await tick();
             assert.equal(held.length,0,'a mounted terrain source respects an incoming deadline');
@@ -127,6 +128,40 @@ for (const id of ['slope', 'land', 'snow']) test(`terrain ${id} retry publishes 
         }
     } finally { owner.dispose(); }
 });
+test('a terrain slope source is held until confirmed, then replaced without reviving old tiles or limits', async () => {
+    const sources = new Map<string, StubSource & { attribution?: string }>(), layers = new Map<string, StyleLayer>(), posts: Post[] = [];
+    let protocol!: Protocol, retries = 0;
+    const map = { getStyle: () => ({ layers: [...layers.values()] }), getLayersOrder: () => [...layers.keys()], getLayer: (id: string) => layers.get(id), getSource: (id: string) => sources.get(id),
+        addLayer: (layer: StyleLayer) => layers.set(layer.id, layer), addSource: (id: string, source: StubSource) => sources.set(id, source),
+        removeLayer: (id: string) => layers.delete(id), removeSource: (id: string) => sources.delete(id), setPaintProperty() {}, moveLayer() {} };
+    const owner = createOverlays({ map, document: { createElement: () => ({ getContext: () => ({}) }) }, slopeSource: null, onSlopeSourceRetry: () => { retries++; },
+        maplibre: { addProtocol: (_name: string, handler: Protocol) => { protocol = handler; }, removeProtocol() {} },
+        post: (_type: string, value: Post) => posts.push(structuredClone(value)) });
+    const slope = () => [...sources].find(([id]) => id.includes('slope')), latest = () => posts.filter(item => item.id === 'slope').at(-1)!;
+    const state = { slope: { enabled: true, opacity: 60 }, land: { enabled: true, opacity: 25 } }, deadline = Date.now() + 120000;
+    try {
+        // A forged source in a page snapshot has no effect.
+        owner.update({ revision: 1, state, slopeSource: 'usgs', slopeCooldowns: { usgs: deadline } });
+        assert.equal(slope(), undefined, 'nothing loads before the choice is read');
+        const land = [...sources].find(([id]) => id.includes('land'))!;
+        owner.slopeSource(null, true);
+        assert.match(latest().message!, /Couldn’t read your slope source/); assert.equal(latest().retry, true); assert.equal(latest().slopeSource, null);
+        owner.action({ id: 'slope', action: 'retry' }); assert.equal(retries, 1); assert.equal(slope(), undefined);
+        owner.slopeSource('aws');
+        const aws = slope()!, stale = aws[1].tiles[0].replace('{z}/{x}/{y}', '12/675/1421');
+        assert.match(aws[1].attribution!, /AWS Terrain Tiles/); assert.equal(latest().message, 'Loading AWS Terrain Tiles…');
+        owner.slopeSource('usgs');
+        assert.equal(slope(), undefined, 'the old layer leaves at once, and the USGS limit still applies');
+        assert.equal(latest().retryAt, deadline); assert.equal(latest().message, 'USGS 3DEP is busy. Try again later.');
+        await assert.rejects(protocol({ url: stale }, new AbortController()), { name: 'AbortError' });
+        owner.slopeSource('aws');
+        assert.equal(latest().error, false, 'one provider’s limit never blocks the other'); assert.ok(slope());
+        assert.notEqual(slope()![1].tiles[0], aws[1].tiles[0], 'returning to a source uses a new tile identity');
+        owner.slopeSource('usgs'); assert.equal(latest().retryAt, deadline, 'its own limit survives the round trip');
+        assert.equal(sources.get(land[0]), land[1], 'other overlays keep their painted tiles');
+    } finally { owner.dispose(); }
+});
+
 test('terrain feedback preserves a provider cooldown through first load, opacity changes and resume', () => {
     const posts: Post[] = [], sources = new Map<string, StubSource>(), retryAt = Date.now() + 120000;
     const map = { getStyle: () => ({ layers: [] }), getLayersOrder: () => [], getLayer() {}, getSource: (id: string) => sources.get(id),
@@ -175,7 +210,7 @@ test('terrain retries an initially blocked slope source after expiry and retains
     };
     const owner = createOverlays({map,document:{},maplibre:{addProtocol() {},removeProtocol() {}},post() {}});
     try {
-        owner.update({revision:1,state:{slope:{enabled:true,opacity:60}},cooldowns:{slope:now+120000}});
+        owner.update({revision:1,state:{slope:{enabled:true,opacity:60}},slopeCooldowns:{aws:now+120000}});
         owner.action({id:'slope',action:'retry'});
         assert.equal(sources,0);
         now += 120001;

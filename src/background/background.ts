@@ -4063,6 +4063,10 @@ type DraftMap = Record<string, DraftRecord>;
                         },
                     };
                 }
+                // Settings alone decides which slope provider receives viewed areas.
+                if (keys.includes('slopeSource') && !(isExtensionPage(sender) && isOptionsPageUrl(sender.url))) {
+                    return { ok: false, error: { code: 'forbidden', message: 'Change the slope source in Settings.' } };
+                }
                 // The browser reports the installation type; no page may claim it.
                 const accepted = Object.fromEntries(keys.filter(key => key !== 'developmentInstall').map(key => [key, patch[key]]));
                 return { ok: true, settings: await Settings.applyPatch(accepted, {
@@ -4084,6 +4088,7 @@ type DraftMap = Record<string, DraftRecord>;
             case 'OPTIONS_TAB_REGISTER': return registerBetaSettingsTab(sender);
             case 'OPEN_BETA_SETTINGS': return openBetaSettings(message, sender);
             case 'OPEN_CUSTOM_LAYER_SETTINGS': return openBetaSettings(message, sender, { action: TrustedActions.ACTIONS.CUSTOM_LAYER_SETTINGS, section: 'custom-map-layers' });
+            case 'OPEN_MAP_SETTINGS': return openBetaSettings(message, sender, { action: TrustedActions.ACTIONS.MAP_SETTINGS, section: 'map-chart-map' });
             case 'OPEN_DRAFTS_MANAGER': return openDraftsManager(message, sender);
             case 'CAPTURE_START': return startCapture(message);
             case 'CAPTURE_FOCUS_RECOVERY': return focusCaptureRecoveryTab(message, sender);

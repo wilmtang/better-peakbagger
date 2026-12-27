@@ -3,11 +3,25 @@
 import { CANADIAN_LAND_CLASSES, landCoverage, bcLandTileUrl, albertaLandTileUrl, intersectsLandBounds, regionCoverage, US_REGIONS, US_TERRITORY_BOUNDS } from './canadian-land.ts';
 import { SNOW_DEPTH_SERVICE, SNOW_DEPTH_BOUNDS } from './snow-depth.ts';
 import { SENTINEL_LATITUDES } from './sentinel-core.ts';
-import { settingsSchema as Schema } from '../settings/settings-schema.ts';
+import { settingsSchema as Schema, type SlopeProvider } from '../settings/settings-schema.ts';
 
 export const OVERLAY_MIN_ZOOM = 8;
 export const SLOPE_MIN_ZOOM = 11;
-export const SLOPE_LEGEND = 'AWS Terrain Tiles · Differences from USGS can exceed 20°. Below 20° and missing data are clear. Not an avalanche forecast.';
+export const SLOPE_LEGEND = 'Clear areas may be below 20°, missing data or still loading. Neither source predicts avalanches.';
+// The two providers a person can choose for slope shading. Endpoints stay fixed
+// constants; a setting or message only ever selects a key here.
+export const SLOPE_PROVIDERS: Readonly<Record<SlopeProvider, { name: string; url: string }>> = Object.freeze({
+    aws: { name: 'AWS Terrain Tiles', url: 'https://registry.opendata.aws/terrain-tiles/' },
+    usgs: { name: 'USGS 3DEP', url: 'https://www.usgs.gov/3d-elevation-program' },
+});
+export type SlopeStatusKind = 'loading' | 'partial' | 'failed' | 'busy';
+export const SLOPE_SOURCE_FAILED = 'Couldn’t read your slope source. Try again.';
+export const SLOPE_SETTINGS_FAILED = 'Couldn’t open Settings. Open Settings → Map & GPX chart → Map controls.';
+export const slopeStatusText = (source: SlopeProvider, kind: SlopeStatusKind) => {
+    const { name } = SLOPE_PROVIDERS[source];
+    return kind === 'loading' ? `Loading ${name}…` : kind === 'partial' ? `Some ${name} shading couldn’t load. Available shading is still shown.`
+        : kind === 'busy' ? `${name} is busy. Try again later.` : `${name} couldn’t load. Try again.`;
+};
 export interface OverlayTile { z: number; x: number; y: number; }
 interface RasterActivity {
     pending?: boolean; error?: boolean; partial?: boolean; permission?: boolean;
@@ -42,7 +56,7 @@ export function mapOverlayCoverage(value: unknown) {
     };
 }
 
-// The local shader, legend and historical USGS comparison share these limits.
+// The local AWS shader, the USGS export and the legend share these limits.
 export const SLOPE_BANDS = Object.freeze([
     { from: 20, to: 30, color: [245, 220, 76] },
     { from: 30, to: 35, color: [240, 151, 48] },
@@ -56,7 +70,9 @@ export const SLOPE_RULE = {
         Raster: { rasterFunction: 'Remap', rasterFunctionArguments: {
             InputRanges: SLOPE_BANDS.flatMap(band => [band.from, band.to]),
             OutputValues: SLOPE_BANDS.map((_, i) => i + 1), AllowUnmatched: false,
-            Raster: { rasterFunction: 'Slope Degrees' },
+            // Without a float output the service rounds to whole degrees first,
+            // and every band starts half a degree early.
+            Raster: { rasterFunction: 'Slope Degrees', outputPixelType: 'F32' },
         } },
     },
 };
@@ -84,18 +100,23 @@ const federalRenderer = { type: 'uniqueValue', field1: 'Mang_Name',
 
 export const OVERLAY_ATTRIBUTION = {
     snow: '<a href="https://www.nohrsc.noaa.gov/nsa/">NOAA NOHRSC</a>',
-    slope: '<a href="https://registry.opendata.aws/terrain-tiles/">AWS Terrain Tiles</a>',
     land: '<a href="https://www.usgs.gov/programs/gap-analysis-project/science/pad-us-data-overview">USGS PAD-US 4.1</a> · <a href="https://catalogue.data.gov.bc.ca/dataset/parcelmap-bc-parcel-fabric">ParcelMap BC</a> · <a href="https://geospatial.alberta.ca/arcgis/rest/services/Hosted/Land_use_owndership_NN_project/FeatureServer/10">Alberta Crown parcels</a>',
 };
-export function rasterTileStatus(id: string, activity: RasterActivity) {
-    const land = id === 'land', snow = id === 'snow';
+export const overlayAttribution = (id: string, slope: SlopeProvider | null) => id === 'slope'
+    ? slope ? `<a href="${SLOPE_PROVIDERS[slope].url}">${SLOPE_PROVIDERS[slope].name}</a>` : ''
+    : OVERLAY_ATTRIBUTION[id as keyof typeof OVERLAY_ATTRIBUTION];
+export function rasterTileStatus(id: string, activity: RasterActivity, slope: SlopeProvider | null = null) {
+    const land = id === 'land';
+    if (id === 'slope') return { pending: activity.pending, error: activity.error, partial: activity.partial === true, permission: false, retryAt: 0,
+        message: slope && (activity.error || activity.pending)
+            ? slopeStatusText(slope, activity.error ? activity.partial ? 'partial' : 'failed' : 'loading') : '' };
     return { pending: activity.pending, error: activity.error, partial: activity.partial === true,
         permission: land && activity.permission === true, retryAt: land ? activity.retryAt || 0 : 0,
         ...(land ? { providerCooldowns: activity.providerCooldowns || {} } : {}),
         message: activity.permission ? activity.partial ? 'BC maps need access. Other land coverage is shown.' : 'Allow BC parcel maps.'
-            : activity.error ? activity.partial ? land ? 'Some land coverage couldn’t load. Available coverage is shown.' : snow ? 'Some snow tiles couldn’t load. Available depth is still shown.' : 'Some slope tiles couldn’t load. Available shading is still shown.'
-                : land ? 'Land coverage couldn’t load. Try again.' : snow ? 'Snow depth couldn’t load. Try again.' : 'Slope shading couldn’t load. Try again.'
-                : activity.pending ? land ? 'Loading public lands' : snow ? 'Loading snow depth' : 'Loading slope shading' : '' };
+            : activity.error ? activity.partial ? land ? 'Some land coverage couldn’t load. Available coverage is shown.' : 'Some snow tiles couldn’t load. Available depth is still shown.'
+                : land ? 'Land coverage couldn’t load. Try again.' : 'Snow depth couldn’t load. Try again.'
+                : activity.pending ? land ? 'Loading public lands' : 'Loading snow depth' : '' };
 }
 export function tileBounds({ z, x, y }: OverlayTile) {
     if (![z, x, y].every(Number.isInteger) || z < 0 || z > 24 || y < 0 || y >= 2 ** z) throw new Error('Invalid overlay tile.');

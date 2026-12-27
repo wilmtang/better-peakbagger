@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- **Choose where slope shading comes from.** **Settings → Map & GPX chart → Map
+  controls** now offers USGS 3DEP beside the default AWS Terrain Tiles. Where the
+  U.S. has 1 m lidar, USGS is more accurate up close. AWS loads new areas faster.
+  Open maps switch as soon as you choose, and **Accuracy** in the overlay shows
+  how both compare with lidar at your zoom.
 - **Jump from someone's peak list to yours.** A peak list showing another
   climber's ascent dates now has a **Show my ascent dates** button when you are
   signed in. It opens the same list with your dates, where Peakbagger lets you

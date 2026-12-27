@@ -26,6 +26,9 @@ const PEAK_MAP_LAYERS = new Set(['L_AG', 'L_OT', 'L_AI']);
 const peakMapRaster = (value: unknown) => typeof value === 'string' && PEAK_MAP_LAYERS.has(value);
 const MAP_LAYERS = new Set([...PEAK_MAP_LAYERS, ...REGIONAL_BASEMAPS, 'L_AU', 'L_CT', 'L_MT', 'L_FS', 'L_3D', 'L_SN', 'L_OS', 'B_B1', 'G_SA']);
 const CHART_DEFAULT_SERIES = Object.freeze(['both', 'distance', 'time']);
+const SLOPE_SOURCES = Object.freeze(['aws', 'usgs'] as const);
+// Distinct from SlopeSource in src/maps/slope-grid.ts, which names elevation inputs.
+export type SlopeProvider = (typeof SLOPE_SOURCES)[number];
 const FAVORITES_SOURCES = Object.freeze(['buddies', 'custom']);
 const MAP_PROVIDERS = Object.freeze(['gaia', 'onx', 'alltrails', 'caltopo']);
 const PEAK_FILTER_ORDER = Object.freeze(['fav', 'gps', 'tr', 'link', 'beta', 'month']);
@@ -153,6 +156,8 @@ const DEFAULTS = {
     mapRouteCasingColor: ROUTE_STYLE.casingColor, mapRouteCasingWidth: ROUTE_STYLE.casingWidth,
     mapViewportWidth: VIEWPORT.width, mapViewportHeight: VIEWPORT.height,
     terrainCacheLimitMb: 512,
+    // Who supplies slope shading. Device-only: it decides where viewed areas go.
+    slopeSource: 'aws' as SlopeProvider,
     // The standalone peak map's side panel, in CSS px; null follows the window.
     peakMapPanelWidth: null as number | null,
     rememberMapLayer: false, mapLastLayer: '',
@@ -184,8 +189,8 @@ const DEFAULTS = {
 };
 
 // These values describe this installation, never another device.
-// The local-only pair never had a synced form to inherit.
-const LOCAL_ONLY_KEYS = Object.freeze(['experimentalFeatures', 'developmentInstall']);
+// The local-only keys never had a synced form to inherit.
+const LOCAL_ONLY_KEYS = Object.freeze(['experimentalFeatures', 'developmentInstall', 'slopeSource']);
 const DEVICE_KEYS = Object.freeze(['mapViewportWidth', 'mapViewportHeight', 'terrainCacheLimitMb', 'peakMapPanelWidth',
     'enableGithubBackup', 'autoGithubBackup', 'removeGithubBackupOnDelete',
     'autoSettingsBackup', 'autoFavoritesBackup', 'autoPhotoLibraryBackup', 'loadInstagramAutomatically',
@@ -210,6 +215,9 @@ const chartDefaultSeries = (value: unknown) => CHART_DEFAULT_SERIES.includes(val
 const favoritesSource = (value: unknown) => FAVORITES_SOURCES.includes(value as string)
     ? value as string
     : DEFAULTS.favoritesSource;
+// Null, never a default: a reader without a confirmed choice must not guess
+// which provider receives the viewed area.
+const slopeSource = (value: unknown): SlopeProvider | null => SLOPE_SOURCES.find(id => id === value) ?? null;
 const reportEditorMode = (value: unknown) => REPORT_EDITOR_MODES.includes(value as string)
     ? value as string
     : DEFAULTS.reportEditorMode;
@@ -341,6 +349,7 @@ const clean = (raw: unknown): typeof DEFAULTS => {
     s.mapViewportWidth = viewportWidth(s.mapViewportWidth);
     s.mapViewportHeight = viewportHeight(s.mapViewportHeight);
     s.terrainCacheLimitMb = terrainCacheLimitMb(s.terrainCacheLimitMb);
+    s.slopeSource = slopeSource(s.slopeSource) ?? DEFAULTS.slopeSource;
     s.peakMapPanelWidth = peakMapPanelWidth(s.peakMapPanelWidth);
     if (typeof s.rememberMapLayer !== 'boolean') s.rememberMapLayer = DEFAULTS.rememberMapLayer;
     s.rememberedAscentMaptoolkit = s.rememberMapLayer && s.rememberedAscentMaptoolkit === true;
@@ -417,6 +426,8 @@ const API = {
     viewportHeight,
     viewportSizeFromSettings,
     terrainCacheLimitMb,
+    SLOPE_SOURCES,
+    slopeSource,
     peakMapPanelWidth,
     reportImageWidth
 };

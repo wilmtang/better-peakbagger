@@ -55,7 +55,7 @@ try {
             onCapture:value=>{const status=statuses.sentinel;status.capture=value;status.message='Coverage 100% · Clouds '+status.captures.find(choice=>choice.id===value).title.split(' · Clouds ')[1];paint()},
             onRetry:id=>{window.fixture.retryRequests=(window.fixture.retryRequests||0)+1;statuses[id]={...statuses[id],pending:true,error:false,retry:true,message:id==='snotel'?'Loading stations':'Loading map tiles'};paint()}});
         document.body.append(control.element);
-        function paint(){control.render({state,landTypes,statuses,coverage:window.fixture?.coverage,zoom:window.fixture?.zoom??17,theme:window.matchMedia('(prefers-color-scheme:dark)').matches?'dark':'light'});control.element.dataset.theme=window.matchMedia('(prefers-color-scheme:dark)').matches?'dark':'light';control.position(document.querySelector('#map').getBoundingClientRect())}
+        function paint(){control.render({state,landTypes,statuses,coverage:window.fixture?.coverage,zoom:window.fixture?.zoom??17,slopeSource:'aws',slopeSettingsUrl:'https://options.better-peakbagger.test/options/options.html#map-chart-map',theme:window.matchMedia('(prefers-color-scheme:dark)').matches?'dark':'light'});control.element.dataset.theme=window.matchMedia('(prefers-color-scheme:dark)').matches?'dark':'light';control.position(document.querySelector('#map').getBoundingClientRect())}
         window.fixture={control,state,statuses,paint,toggles,landInfo:publicLandInfo,showPopup:scale=>{
             control.dispose();
             const station={id:'679:WA:SNTL',name:'Paradise SNOTEL station',latitude:46.78,longitude:-121.74,elevation:1570};
@@ -115,9 +115,14 @@ try {
         const dialog = page.getByRole('dialog', {name:'Slope accuracy'});
         await accuracy.press('Enter');
         await dialog.waitFor();
-        for (const range of ['0.45–0.61°', '1.87–6.12°', '4.40–6.28°', '14.85–24.40°']) {
+        for (const range of ['7–30%', '0–3%', '11–17%', '18–21%', 'Map zoom 17.00', 'This map']) {
             assert.ok((await dialog.innerText()).includes(range));
         }
+        const words = await dialog.locator('th').evaluateAll(cells => cells.every(cell => [...cell.firstChild!.textContent!.matchAll(/\S+/g)].every(match => {
+            const range = document.createRange(); range.setStart(cell.firstChild!, match.index); range.setEnd(cell.firstChild!, match.index + match[0].length);
+            return range.getClientRects().length === 1;
+        })));
+        assert.ok(words, `comparison headings never break inside words at ${width}px, ${scale}x`);
         assert.ok(await dialog.evaluate(el => el.scrollWidth <= el.clientWidth && el.getBoundingClientRect().top >= 0
             && el.getBoundingClientRect().bottom <= innerHeight && el.scrollTop === 0));
         if (screenshots) {

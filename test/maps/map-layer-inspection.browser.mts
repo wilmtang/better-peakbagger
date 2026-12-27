@@ -216,14 +216,17 @@ test('control supplies document-local context; menu cancels stale rows and inval
     } finally { menu.dispose(); control.dispose(); win.close(); }
 });
 
-test('USGS point cooldown is independent of AWS shading and zero is valid', async () => {
+test('USGS points ignore AWS limits, honor USGS ones and accept zero', async () => {
     let calls = 0;
     const layer = new SlopeLayer(async () => ++calls === 1 ? json({value:0})
         : new Response('',{status:429,headers:{'retry-after':'120'}}));
     const c = context();
     assert.equal(layer.applicable({...c,zoom:10},point),false);
     assert.equal(layer.applicable({...c,zoom:11},point),true);
-    c.statuses.slope = {retryAt:Date.now()+120000};
+    c.statuses.slope = {retryAt:Date.now()+120000,providerCooldowns:{usgs:Date.now()+120000}};
+    await assert.rejects(layer.rightClick(point,c,signal()),ServiceBusyError);
+    assert.equal(calls,0,'a USGS shading limit also covers USGS points');
+    c.statuses.slope = {retryAt:Date.now()+120000,providerCooldowns:{aws:Date.now()+120000}};
     assert.equal((await layer.rightClick(point,c,signal())).value,'≈ 0.0°');
     await assert.rejects(layer.rightClick(point,c,signal()),ServiceBusyError);
     await assert.rejects(layer.rightClick(point,c,signal()),ServiceBusyError);

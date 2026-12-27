@@ -3,7 +3,7 @@
 
 import { settings, type SettingsData } from '../../settings/settings.ts';
 import type { ErrorEvent as MapErrorEvent } from 'maplibre-gl';
-import { settingsSchema as Schema } from '../../settings/settings-schema.ts';
+import { settingsSchema as Schema, type SlopeProvider } from '../../settings/settings-schema.ts';
 import { createTerrainOverlays } from '../../terrain/terrain-overlays.ts';
 import { createTerrainSnotelMarkers } from '../../snow/snotel-map-marker.ts';
 import { createSnotelMapReveal } from '../../snow/snotel-map-view.ts';
@@ -12,7 +12,10 @@ import { nearbySnotelStations } from '../../snow/snotel-data.ts';
 import type { SnotelClient } from '../../snow/snotel-client.ts';
 import { BC_LAND_PERMISSION } from '../canadian-land.ts';
 import { createCustomOverlayControl } from '../custom-overlay-control.ts';
-import { mergeLandCooldowns, readLandCooldowns, readLayerStatus } from '../map-layer-protocol.ts';
+import { acceptSlopeStatus, mergeLandCooldowns, readLandCooldowns, readLayerStatus, readSlopeCooldowns } from '../map-layer-protocol.ts';
+import { watchSlopeSource } from '../slope-source.ts';
+import { installSettingsLink } from '../../ui/settings-link.ts';
+import { trustedActions } from '../../background/trusted-actions.ts';
 import { registerLayerInspection, notifyLayerInspection, type LayerStatus } from '../map-layer-inspection.ts';
 import { overlayBounds, mapOverlayCoverage, OVERLAY_MIN_ZOOM, publicLandInfo, SLOPE_BANDS, SLOPE_LEGEND, viewportStations } from '../map-overlay-providers.ts';
 import { sentinelTarget } from '../sentinel-core.ts';
@@ -31,6 +34,8 @@ export interface PeakOverlayView {
     zoom: number;
     snotelAllowed: boolean;
     customCount: number;
+    slopeSource: SlopeProvider | null;
+    slopeSettingsFailed: boolean;
     customCredits: readonly { id: string; text: string; url?: string | null }[];
 }
 
@@ -54,7 +59,7 @@ export function createPeakMapOverlays({ renderer, customHost, client, hasSubject
     let statuses: Record<string, OverlayStatus> = {
         sentinel: { legend: 'Copernicus Sentinel-2 · Microsoft Planetary Computer. Scene clouds can obscure coverage.' },
         snow: { legend: SNOW_DEPTH_LEGEND },
-        slope: { legend: SLOPE_LEGEND,
+        slope: { legend: SLOPE_LEGEND, providerCooldowns: readSlopeCooldowns(previous?.statuses.slope?.providerCooldowns),
             legendEntries: SLOPE_BANDS.map(band => ({ label: band.to === 91 ? '≥45°' : band.from + '–' + band.to + '°', color: 'rgb(' + band.color.join(',') + ')' })) },
         // Partial coverage can have a provider deadline without an aggregate one.
         land: { providerCooldowns: readLandCooldowns(previous?.statuses.land?.providerCooldowns) },
@@ -62,6 +67,7 @@ export function createPeakMapOverlays({ renderer, customHost, client, hasSubject
         wildfire: { legend: WILDFIRE_LEGEND },
     };
     for (const id of Schema.MAP_OVERLAY_IDS) {
+        if (id === 'slope') continue; // Its deadline follows the confirmed source.
         const retryAt = previous?.statuses[id]?.retryAt;
         if (retryAt && retryAt > Date.now()) statuses[id] = { ...statuses[id], retryAt, retry: true, error: true, message: 'Map service is busy. Try again later.' };
     }
@@ -70,6 +76,7 @@ export function createPeakMapOverlays({ renderer, customHost, client, hasSubject
     let stationTimer: ReturnType<typeof setTimeout> | undefined, stationOwner: AbortController | null = null;
     let stations: SnotelMapStation[] = [], stationViewKey = '', nearbyId: number | null = null, nearbyReady = false, cardAvailable = false;
     let coverage: Record<string, boolean> = {};
+    let slopeSource: SlopeProvider | null = null, slopeSettingsFailed = false;
     let zoom = layerZoom(map.getZoom());
     let selectable = new Set<string>();
     const postSnow = (detail: Record<string, unknown>) => window.postMessage({ __bpbPeakSnow: true, dir: 'toCS', ...detail }, location.origin);
@@ -106,18 +113,23 @@ export function createPeakMapOverlays({ renderer, customHost, client, hasSubject
             visible.land = { ...visible.land, message: 'BC access not granted.' };
         }
         onView({ state: Schema.mapOverlayState(state), landTypes: [...landTypes], statuses: visible,
-            coverage, zoom, snotelAllowed, customCount: custom.snapshot().custom.length, customCredits: custom.credits() });
+            coverage, zoom, snotelAllowed, slopeSource, slopeSettingsFailed, customCount: custom.snapshot().custom.length, customCredits: custom.credits() });
     };
     const updateStatus = (id: string, patch: OverlayStatus) => {
         statuses = { ...statuses, [id]: { ...statuses[id], ...patch } };
         if (active) announce();
     };
-    const engine = createTerrainOverlays({ map, maplibre, document, beforeLayer: renderer.basemaps.beforeOverlay, post(type, detail = {}) {
+    const engine = createTerrainOverlays({ map, maplibre, document, slopeSource, onSlopeSourceRetry: () => slopeReader.refresh(), beforeLayer: renderer.basemaps.beforeOverlay, post(type, detail = {}) {
         if (!active) return;
         if (type === 'layerStatus') {
             const next = readLayerStatus(detail);
             if (next && next.revision === revision && state[next.id]?.enabled) {
                 const current = statuses[next.id];
+                if (next.id === 'slope') {
+                    const limits = acceptSlopeStatus(current.providerCooldowns, next, slopeSource);
+                    if (limits) updateStatus('slope', { ...next, ...limits } as OverlayStatus);
+                    return;
+                }
                 updateStatus(next.id, { ...next, retryAt: next.id === 'land' ? next.retryAt : Math.max(current.retryAt ?? 0, next.retryAt),
                     providerCooldowns: mergeLandCooldowns(current.providerCooldowns, next.providerCooldowns) } as OverlayStatus);
             }
@@ -135,7 +147,7 @@ export function createPeakMapOverlays({ renderer, customHost, client, hasSubject
     } });
     const snapshot = () => ({ state, landTypes, capture, revision, menuOpen, ...custom.snapshot(),
         cooldowns: Object.fromEntries(Schema.MAP_OVERLAY_IDS.map(id => [id, statuses[id].retryAt])),
-        landCooldowns: statuses.land.providerCooldowns });
+        landCooldowns: statuses.land.providerCooldowns, slopeCooldowns: statuses.slope.providerCooldowns });
     const apply = (inspectionChanged = true) => {
         if (!active) return;
         revision++;
@@ -151,6 +163,18 @@ export function createPeakMapOverlays({ renderer, customHost, client, hasSubject
         void settings.set({ bpbMapOverlayOpacityV1: preferences }).catch(() => {});
     };
     const updateSnowMetadata = () => metadata.update(active && state.snow.enabled && state.snow.opacity > 0 && coverage.snow !== false && zoom >= OVERLAY_MIN_ZOOM);
+    const slopeReader = watchSlopeSource(settings, (next, failed) => {
+        slopeSource = next;
+        // Clear the old provider's message with its tiles. The engine reports
+        // the new one's state, including a deadline it still has to wait out.
+        statuses.slope = { ...statuses.slope, pending: false, partial: false, error: false, retry: false, message: '',
+            retryAt: next && statuses.slope.providerCooldowns?.[next] || 0 };
+        engine.slopeSource(next, failed);
+        if (active) announce();
+    });
+    const removeSettingsLink = installSettingsLink({ win: window, selector: 'a[data-bpb-map-settings]', active: () => active,
+        action: trustedActions.ACTIONS.MAP_SETTINGS, type: 'OPEN_MAP_SETTINGS',
+        onResult: ok => { slopeSettingsFailed = !ok; announce(); } });
     const unregister = registerLayerInspection(document, { at(point) {
         if (!active) return null;
         const rect = renderer.canvas.getBoundingClientRect();
@@ -249,7 +273,7 @@ export function createPeakMapOverlays({ renderer, customHost, client, hasSubject
     if (previousCustom) custom.adopt(previousCustom);
     return {
         refresh, suspend,
-        resume() { active = true; refresh(); },
+        resume() { active = true; slopeReader.refresh(); refresh(); },
         preferences(next: SettingsData) {
             snotelAllowed = next.showSnotel;
             if (!snotelAllowed) state.snotel.enabled = false;
@@ -260,7 +284,7 @@ export function createPeakMapOverlays({ renderer, customHost, client, hasSubject
             }
             refresh();
         },
-        setOpen(value: boolean) { menuOpen = value; apply(false); },
+        setOpen(value: boolean) { menuOpen = value; slopeSettingsFailed = false; apply(false); },
         select(id: string, enabled: boolean) {
             if (!active || !state[id] || coverage[id] === false || id === 'snotel' && !snotelAllowed) return;
             state[id].enabled = enabled; touched = true;
@@ -309,7 +333,7 @@ export function createPeakMapOverlays({ renderer, customHost, client, hasSubject
         basemapChanged: engine.basemapChanged,
         customSelection: () => custom.snapshot().custom,
         dispose() {
-            active = false; cancelStations(); clearNearby(); markers.clear(); unregister(); metadata.dispose();
+            active = false; slopeReader.dispose(); removeSettingsLink(); cancelStations(); clearNearby(); markers.clear(); unregister(); metadata.dispose();
             window.removeEventListener('message', handle); map.off('movestart', moved); map.off('error', error);
             custom.dispose(); engine.dispose();
         },

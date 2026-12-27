@@ -121,12 +121,13 @@ that project's separate transfer.
 
 ## Device settings and other local preferences
 
-The versioned device record contains these fifteen schema-owned values:
+The versioned device record contains these sixteen schema-owned values:
 
 | Group | Exact keys | Policy |
 | --- | --- | --- |
 | Ascent map dimensions (2) | `mapViewportWidth`, `mapViewportHeight` | Retain per-device sizing |
 | Terrain cache budget (1) | `terrainCacheLimitMb` | Retain per-device capacity; actual tiles stay local |
+| Slope angle source (1) | `slopeSource` | `aws` or `usgs`, default `aws`. Decides which provider receives viewed areas, so only Settings on this device can write it. A synced value is ignored, and it is never transferred |
 | Standalone map panel width (1) | `peakMapPanelWidth` | Retain per-device layout; `null` follows the window; never transferred |
 | Ascent/report GitHub backup (3) | `enableGithubBackup`, `autoGithubBackup`, `removeGithubBackupOnDelete` | Default off; `autoGithubBackup` follows `enableGithubBackup`; disabling backup clears deletion mirroring |
 | Companion automatic backup settings (3) | `autoSettingsBackup`, `autoPhotoLibraryBackup`, legacy `autoFavoritesBackup` | Settings and photo backup default off. The old favorites value seeds local sync consent once |

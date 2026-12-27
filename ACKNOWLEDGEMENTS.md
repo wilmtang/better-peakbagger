@@ -124,9 +124,14 @@ Units settings panel and `dist/content/summit-cloud.js` for the Summit Cloud Cov
 - License: MIT
 - Packaged license text: `THIRD_PARTY_NOTICES.txt`
 
+### USGS 3DEP
+
+Slope shading can instead come from the [USGS 3D Elevation Program](https://www.usgs.gov/3d-elevation-program)
+image service. Right-click slope readings always do. USGS data is in the public domain.
+
 ### Terrain Tiles on AWS
 
-The optional slope overlay uses [Terrain Tiles on AWS](https://registry.opendata.aws/terrain-tiles/),
+By default, the optional slope overlay uses [Terrain Tiles on AWS](https://registry.opendata.aws/terrain-tiles/),
 maintained by Mapzen. See the [source credits and terms](https://github.com/tilezen/joerd/blob/master/docs/attribution.md).
 USGS supplied 3DEP, GMTED2010 and SRTM. NOAA supplied ETOPO1. Mexican
 elevation data comes from INEGI’s 2016 continental relief. Canadian data

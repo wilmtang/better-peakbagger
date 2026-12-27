@@ -4,12 +4,13 @@
 import { createLeafletWildfires } from './wildfire-leaflet.ts';
 import { createOverlayTiles, type OverlayActivityState, type OverlayScene, type OverlayTileError } from './map-overlay-tiles.ts';
 import { createPageBCTileFetch } from './bc-land-client.ts';
-import { OVERLAY_ATTRIBUTION, OVERLAY_MIN_ZOOM, SLOPE_MIN_ZOOM, type OverlayTile } from './map-overlay-providers.ts';
+import { overlayAttribution, OVERLAY_MIN_ZOOM, SLOPE_MIN_ZOOM, type OverlayTile } from './map-overlay-providers.ts';
 import { SNOW_DEPTH_MAX_ZOOM } from './snow-depth.ts';
 import { SENTINEL_ATTRIBUTION } from './sentinel-core.ts';
 import { creditLeafletLayer, type CreditedMap } from './leaflet-credit.ts';
 import { snotelSymbol, snotelPopup, updateSnotelPopupAction } from '../snow/snotel-map-marker.ts';
 import type { SnotelMapStation } from '../snow/snotel-map-data.ts';
+import { settingsSchema as Schema, type SlopeProvider } from '../settings/settings-schema.ts';
 
 export interface LeafletOverlayState {
     enabled: boolean;
@@ -17,6 +18,8 @@ export interface LeafletOverlayState {
     landTypes?: string[];
     retryAt?: number;
     providerCooldowns?: Record<string, number>;
+    // Slope only. Null holds the layer until a choice is confirmed.
+    slopeSource?: SlopeProvider | null;
 }
 
 interface LeafletGridLayer {
@@ -64,7 +67,8 @@ export interface LeafletOverlaysOptions {
     win: LeafletOverlayWindow;
     map: LeafletOverlayMap;
     onError?: (id: string, error: OverlayTileError) => void;
-    referenceSlope?: boolean;
+    // Required so no caller sends viewed areas to a provider by omission.
+    slopeSource: SlopeProvider | null;
     onActivity?: (id: string, state: OverlayActivityState) => void;
     bridgeWindow?: Pick<LeafletOverlayWindow, 'document' | 'location' | 'addEventListener' | 'removeEventListener' | 'postMessage'>;
     onWildfireStatus?: (status: Record<string, unknown>) => void;
@@ -89,15 +93,15 @@ interface TileRecord {
     loaded: boolean;
 }
 
-export function createLeafletOverlays({ win, map, onError, onActivity, referenceSlope, bridgeWindow = win, onWildfireStatus = () => {} }: LeafletOverlaysOptions): LeafletOverlays {
+export function createLeafletOverlays({ win, map, onError, onActivity, slopeSource: initialSlopeSource, bridgeWindow = win, onWildfireStatus = () => {} }: LeafletOverlaysOptions): LeafletOverlays {
     const L = win.L, layers = new Map<string, LeafletGridLayer>(), controllers = new Map<HTMLCanvasElement, AbortController>();
     const records = new Map<HTMLCanvasElement, TileRecord>(), states = new Map<string, LeafletOverlayState>();
     const fetchBCTile = createPageBCTileFetch(bridgeWindow as unknown as Parameters<typeof createPageBCTileFetch>[0]);
-    const tiles = createOverlayTiles({ document: win.document, fetchImpl: win.fetch.bind(win), fetchBCTile, onError, onActivity, referenceSlope });
+    const tiles = createOverlayTiles({ document: win.document, fetchImpl: win.fetch.bind(win), fetchBCTile, onError, onActivity, slopeSource: initialSlopeSource });
     const z: Record<string, number> = { sentinel: 250, land: 260, snow: 265, slope: 270 };
     let wildfire: ReturnType<typeof createLeafletWildfires> | null = null;
     let stations: LeafletLayerGroup | null = null, stationPopups: { station: SnotelMapStation; content: HTMLDivElement }[] = [];
-    let stationKey = '', hasScenes = false;
+    let stationKey = '', hasScenes = false, slopeSource = initialSlopeSource;
     const draw = (record: TileRecord) => {
         const { id, coordinates, canvas, done } = record, controller = new AbortController();
         controllers.set(canvas, controller); record.failed = false;
@@ -145,7 +149,7 @@ export function createLeafletOverlays({ win, map, onError, onActivity, reference
         const layer = new Grid({ pane, tileSize: 256, minZoom: id === 'slope' ? SLOPE_MIN_ZOOM : OVERLAY_MIN_ZOOM, maxNativeZoom: id === 'sentinel' ? 14 : id === 'snow' ? SNOW_DEPTH_MAX_ZOOM : 15,
             maxZoom: 24, keepBuffer: 1, updateWhenIdle: true, bpbOverlay: true });
         // No Leaflet attribution: the native basemap switch removes attributed layers.
-        creditLeafletLayer(layer, map, id === 'sentinel' ? SENTINEL_ATTRIBUTION : OVERLAY_ATTRIBUTION[id as keyof typeof OVERLAY_ATTRIBUTION]);
+        creditLeafletLayer(layer, map, id === 'sentinel' ? SENTINEL_ATTRIBUTION : overlayAttribution(id, slopeSource));
         layer.on('tileunload', event => {
             controllers.get(event.tile)?.abort(); controllers.delete(event.tile);
             const record = records.get(event.tile); records.delete(event.tile);
@@ -168,6 +172,15 @@ export function createLeafletOverlays({ win, map, onError, onActivity, reference
             }
             if (id === 'snotel') return;
             states.set(id, { ...state });
+            if (id === 'slope') {
+                if (state.slopeSource !== undefined && state.slopeSource !== slopeSource) {
+                    // Take the old provider's pixels and credit away together,
+                    // before anything can be drawn or named for the new one.
+                    remove(id); slopeSource = state.slopeSource; tiles.setSlopeSource(slopeSource);
+                }
+                for (const source of Schema.SLOPE_SOURCES) tiles.cooldown(id, state.providerCooldowns?.[source], source);
+                if (!slopeSource) { remove(id); return; }
+            }
             if (id === 'snow' || id === 'slope') tiles.cooldown(id, state.retryAt);
             if (id === 'land') {
                 tiles.landCooldowns(state.providerCooldowns);

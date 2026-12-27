@@ -9,7 +9,7 @@ import { drawAlbertaLand } from './canadian-land.ts';
 import { requestDeadline } from '../net/request-deadline.ts';
 import { rateLimitError, cancelResponseBody } from '../net/rate-limit.ts';
 import { retryTransient, temporaryHttpStatus } from '../net/retry-transient.ts';
-import { settingsSchema as Schema } from '../settings/settings-schema.ts';
+import { settingsSchema as Schema, type SlopeProvider } from '../settings/settings-schema.ts';
 
 export interface OverlayScene {
     id: string;
@@ -22,6 +22,8 @@ export interface OverlayTileError extends Error {
     transient?: boolean;
     retryAt?: number;
     tileFailures?: OverlayTileError[];
+    // Which slope provider set a deadline. It can arrive after a source change.
+    slopeSource?: SlopeProvider;
 }
 
 export interface OverlayActivityState {
@@ -42,8 +44,8 @@ export type OverlayBCTileFetch = (
 export interface OverlayTilesOptions {
     document: Document;
     fetchImpl?: typeof fetch;
-    // Used only by the isolated USGS comparison fixtures, never read from page messages.
-    referenceSlope?: boolean;
+    // Who shades slope tiles. Null draws nothing until the owner confirms one.
+    slopeSource?: SlopeProvider | null;
     fetchBCTile?: OverlayBCTileFetch;
     includeBC?: boolean;
     onError?: (id: string, error: OverlayTileError) => void;
@@ -56,7 +58,9 @@ export interface OverlayTiles {
     setScenes(next: readonly OverlayScene[]): void;
     setLandTypes(value: unknown): boolean;
     cancel(id?: string): void;
-    cooldown(id: string, retryAt: number | undefined): void;
+    // Replaces the slope provider, cancelling its predecessor's work.
+    setSlopeSource(source: SlopeProvider | null): boolean;
+    cooldown(id: string, retryAt: number | undefined, slope?: SlopeProvider | null): void;
     retry(id: string): boolean;
     failed(id: string, coordinates: OverlayTile): boolean;
     landCooldowns(value: Record<string, number> | null | undefined): void;
@@ -120,10 +124,10 @@ export function createOverlayQueue() {
 
 // A renderer lifetime owns bounded tile work. The browser cache may reuse public
 // tiles; decoded images and scene mosaics never survive this owner.
-export function createOverlayTiles({ document: doc, referenceSlope = false, fetchImpl = globalThis.fetch, fetchBCTile, includeBC = true,
+export function createOverlayTiles({ document: doc, slopeSource: initialSlopeSource = 'aws', fetchImpl = globalThis.fetch, fetchBCTile, includeBC = true,
     onError = () => {}, onActivity = () => {}, retryDelayMs = 350, acquire = createOverlayQueue() }: OverlayTilesOptions): OverlayTiles {
     let scenes: OverlayScene[] = [], generation = 0, disposed = false;
-    let landTypes = Schema.mapLandTypes();
+    let landTypes = Schema.mapLandTypes(), slopeSource = initialSlopeSource;
     const flights = new Set<ActiveFlight>(), blocked = new Map<string, OverlayTileError>();
     const retainLimit = (key: string, error: OverlayTileError): OverlayTileError => {
         // Reuse the recorded error so earlier tile outcomes see an extended
@@ -132,6 +136,8 @@ export function createOverlayTiles({ document: doc, referenceSlope = false, fetc
         limit.retryAt = Math.max(limit.retryAt || 0, error.retryAt || Date.now() + 300000);
         blocked.set(key, limit); return limit;
     };
+    // Each slope provider keeps its own deadline across source changes.
+    const limitKey = (id: string, slope: SlopeProvider | null = slopeSource) => id === 'slope' ? `slope:${slope}` : id;
     const activity = new Map<string, ActivityBatch>();
     const landCooldowns = () => Object.fromEntries(
         [...blocked]
@@ -161,8 +167,7 @@ export function createOverlayTiles({ document: doc, referenceSlope = false, fetc
         }
         abortFlights(id);
     };
-    const localSlope = (id: string) => id === 'slope' && !referenceSlope;
-    const bitmap = async (url: string, signal: AbortSignal, bcCoordinates: OverlayTile | undefined, selected: string[], id: string): Promise<ImageBitmap> => {
+    const bitmap = async (url: string, signal: AbortSignal, bcCoordinates: OverlayTile | undefined, selected: string[], id: string, slope: SlopeProvider | null): Promise<ImageBitmap> => {
         const deadline = requestDeadline.createRequestDeadline();
         const abort = () => deadline.abort(); signal.addEventListener('abort', abort, { once: true });
         let response: Response | undefined;
@@ -177,9 +182,9 @@ export function createOverlayTiles({ document: doc, referenceSlope = false, fetc
                 // before retryTransient propagates this error to draw().
                 // Even a pruned tile can extend the provider's deadline.
                 if (id === 'slope' && !disposed) {
-                    const previous = blocked.get(id)?.retryAt || 0;
-                    const limit = retainLimit(id, error);
-                    abortFlights(id, signal);
+                    const key = limitKey(id, slope), previous = blocked.get(key)?.retryAt || 0;
+                    const limit = retainLimit(key, Object.assign(error, { slopeSource: slope! }));
+                    if (slope === slopeSource) abortFlights(id, signal);
                     if (limit.retryAt! > previous) onError(id, limit);
                     throw limit;
                 }
@@ -187,7 +192,7 @@ export function createOverlayTiles({ document: doc, referenceSlope = false, fetc
             }
             if (!response.ok || !response.headers.get('content-type')?.startsWith('image/')) throw Object.assign(new Error('Map tiles unavailable.'),
                 { status: response.status, transient: temporaryHttpStatus(response.status) });
-            const terrain = localSlope(id);
+            const terrain = id === 'slope' && slope === 'aws';
             if (terrain && response.headers.get('content-type')?.split(';')[0] !== 'image/png') throw new Error('Expected terrain PNG.');
             const limit = (terrain ? 1 : 4) * 1024 * 1024;
             if (Number(response.headers.get('content-length')) > limit) throw new Error('Map tile too large.');
@@ -225,18 +230,25 @@ export function createOverlayTiles({ document: doc, referenceSlope = false, fetc
             landTypes = next; cancel('land'); return true;
         },
         cancel,
-        cooldown(id, retryAt) {
+        setSlopeSource(source) {
+            if (source === slopeSource) return false;
+            // Cancel first: this drops the old source's outcomes, so nothing it
+            // still delivers can report under the new name.
+            cancel('slope'); slopeSource = source; return true;
+        },
+        cooldown(id, retryAt, slope = slopeSource) {
             if (typeof retryAt === 'number' && Number.isFinite(retryAt) && retryAt > Date.now()) {
-                retainLimit(id, Object.assign(new Error('Map service is busy.'), { code: 'rate-limit', retryAt }));
-                abortFlights(id);
+                if (id === 'slope' && !slope) return;
+                retainLimit(limitKey(id, slope), Object.assign(new Error('Map service is busy.'), { code: 'rate-limit', retryAt, ...(id === 'slope' ? { slopeSource: slope! } : {}) }));
+                if (id !== 'slope' || slope === slopeSource) abortFlights(id);
             }
         },
         retry(id) {
-            if ((blocked.get(id)?.retryAt ?? 0) > Date.now()) return false;
+            if ((blocked.get(limitKey(id))?.retryAt ?? 0) > Date.now()) return false;
             const previous = [...(activity.get(id)?.outcomes.values() || [])];
             if (id === 'land' && previous.length && previous.every(item => item.state === 'failed' && !item.partial
                 && item.failures?.length && item.failures.every(error => (error.retryAt ?? 0) > Date.now()))) return false;
-            blocked.delete(id);
+            blocked.delete(limitKey(id));
             const outcomes = new Map([...(activity.get(id)?.outcomes || [])].filter(([, item]) => item.state === 'loaded'));
             activity.set(id, { outcomes }); abortFlights(id);
             return true;
@@ -260,7 +272,9 @@ export function createOverlayTiles({ document: doc, referenceSlope = false, fetc
         },
         async draw(id, coordinates, canvas, signal) {
             if (disposed || signal?.aborted) throw abortError();
-            const limit = blocked.get(id);
+            const slope = slopeSource, local = id === 'slope' && slope === 'aws';
+            if (id === 'slope' && !slope) throw abortError();
+            const limit = blocked.get(limitKey(id, slope));
             if (limit && (limit.retryAt ?? 0) > Date.now()) throw limit;
             const controller = new AbortController(), flight: ActiveFlight = { id, controller }, revision = generation, selected = landTypes;
             const abort = () => controller.abort(); signal?.addEventListener('abort', abort, { once: true }); flights.add(flight);
@@ -285,11 +299,11 @@ export function createOverlayTiles({ document: doc, referenceSlope = false, fetc
                 // all of them at full alpha, then let the engine fade this ONE
                 // mosaic. Two overlapping scenes at 50% still mean 50%.
                 const coverage = mapOverlayCoverage([west, south, east, north]) as Record<string, boolean> | null;
-                const supported = coverage?.[id] !== false && (!localSlope(id) || coordinates.z >= SLOPE_MIN_ZOOM);
+                const supported = coverage?.[id] !== false && (!local || coordinates.z >= SLOPE_MIN_ZOOM);
                 const sources: TileSource[] = !supported ? [] : id === 'land' ? publicLandTileSources(coordinates, selected).filter(source => includeBC || source.provider !== 'bc')
                     : (id === 'sentinel' ? intersecting.map(scene => sentinelTileUrl(scene.id)
                         .replace('{z}', String(coordinates.z)).replace('{x}', String(coordinates.x)).replace('{y}', String(coordinates.y)))
-                        : [localSlope(id) ? terrainTileUrl(coordinates) : overlayTileUrl(id, coordinates)])
+                        : [local ? terrainTileUrl(coordinates) : overlayTileUrl(id, coordinates)])
                         .map(url => ({ url }));
                 const failures: OverlayTileError[] = []; let completed = 0;
                 for (const source of sources) {
@@ -304,12 +318,12 @@ export function createOverlayTiles({ document: doc, referenceSlope = false, fetc
                             }, { signal: controller.signal, delayMs: retryDelayMs });
                             context.drawImage(parcelCanvas, 0, 0);
                         } else {
-                            const image = await retryTransient(() => bitmap(source.url, controller.signal, source.provider === 'bc' ? coordinates : undefined, selected, id),
+                            const image = await retryTransient(() => bitmap(source.url, controller.signal, source.provider === 'bc' ? coordinates : undefined, selected, id, slope),
                                 { signal: controller.signal, delayMs: retryDelayMs });
                             try {
                                 if (disposed || controller.signal.aborted || id === 'sentinel' && revision !== generation) throw abortError();
                                 context.drawImage(image, 0, 0, 256, 256);
-                                if (localSlope(id)) {
+                                if (local) {
                                     const pixels = context.getImageData(0, 0, 256, 256);
                                     const field = singleTileSlope(coordinates, pixels.data);
                                     pixels.data.set(field.colors);

@@ -13,7 +13,7 @@ type OwnerWindow = NonNullable<Parameters<typeof installMapLayers>[0]>;
 interface Posted {
     type?: string; requestId: number; reveal?: boolean; occlusions?: number[][]; conditions: string[];
     __bpbMapLayers?: boolean; __bpbPeakSnow?: boolean; preferences: { landTypes: string[] };
-    snapshot: { revision: number; state: Record<string, { enabled: boolean; opacity: number }>; cooldowns: Record<string, number>; landTypes: string[] };
+    snapshot: { revision: number; state: Record<string, { enabled: boolean; opacity: number }>; cooldowns: Record<string, number>; slopeCooldowns: Record<string, number>; landTypes: string[] };
 }
 type MapHandler = (event: { target: object }) => void;
 
@@ -47,7 +47,7 @@ function setup(terrain = false, { preferences = true } = {}) {
     const owner = installMapLayers(win as unknown as OwnerWindow);
     const send = (detail: Record<string, unknown>, kind = '__bpbMapLayers') => win.dispatchEvent(new win.MessageEvent('message', {
         source: win as unknown as Window, origin: win.location.origin, data: { [kind]: true, dir: 'toPage', ...detail } }));
-    if (preferences) send({ type: 'preferences', snotel: true });
+    if (preferences) send({ type: 'preferences', snotel: true, slopeSource: 'aws' });
     if (terrain) { win.dispatchEvent(new win.MessageEvent('message', { source: win as unknown as Window, origin: win.location.origin, data: { __bpbTerrain: true, dir: 'toCS', type: 'init' } })); send({ type: 'loaded' }, '__bpbTerrain'); send({ type: 'layerView', bounds, zoom: 16 }, '__bpbTerrain'); }
     const toggle = () => win.document.querySelector('[data-layer="snotel"] input')!.click();
     const request = () => messages.filter(message => message.__bpbMapLayers && message.type === 'stations').at(-1);
@@ -77,7 +77,7 @@ for (const id of ['slope', 'sentinel']) test(`3D ${id} status updates cannot sho
         env.win.document.querySelector(`[data-layer="${id}"] input`)!.click();
         const revision = env.messages.filter(message => message.type === 'handoffState').at(-1)!.snapshot.revision;
         for (const deadline of [retryAt, Date.now() + 5000, 0]) {
-            env.send({ type: 'layerStatus', revision, id, error: true, retry: true, retryAt: deadline }, '__bpbTerrain');
+            env.send({ type: 'layerStatus', revision, id, error: true, retry: true, retryAt: deadline, ...(id === 'slope' ? { slopeSource: 'aws' } : {}) }, '__bpbTerrain');
         }
         // Returning to 2D publishes the same retained cooldown in the handoff.
         env.send({ type: 'destroyed' }, '__bpbTerrain');
@@ -398,6 +398,57 @@ test('a regional basemap that replaces the map rebinds overlays to the new map a
     } finally { env.close(); }
 });
 
+const slopeText = (doc: Document) => doc.querySelector('[data-overlay="slope"]')!.textContent!;
+const openSlope = (doc: Document) => { doc.querySelector<HTMLElement>('.bpb-layers-trigger')!.click(); doc.querySelector<HTMLElement>('[data-layer="slope"] button')!.click(); };
+test('the confirmed slope source drives an edited native map and never a guess', () => {
+    const env = setup(false, { preferences: false }), doc = env.win.document as unknown as Document;
+    const mounted = () => env.rasterLayers.filter(layer => layer.id === 'slope').length;
+    const prefer = (detail: object) => env.send({ type: 'preferences', snotel: true, mapSettingsUrl: 'chrome-extension://bpb/options/options.html#map-chart-map', ...detail });
+    try {
+        prefer({ slopeSource: null });
+        doc.querySelector<HTMLInputElement>('[data-layer="slope"] input')!.click(); openSlope(doc);
+        assert.equal(mounted(), 0, 'an unread source holds the layer');
+        prefer({ slopeSource: 'mapterhorn', slopeSourceFailed: true });
+        assert.equal(mounted(), 0); assert.match(slopeText(doc), /Couldn’t read your slope source/);
+        const retry = doc.querySelector<HTMLButtonElement>('[data-overlay="slope"] .bpb-layers-retry')!; assert.equal(retry.hidden, false);
+        retry.click();
+        assert.deepEqual(env.messages.filter(message => message.type === 'slopeSource').map(message => Object.keys(message).sort()), [['__bpbMapLayers', 'dir', 'type']], 'the page asks for a read and names no source');
+        prefer({ slopeSource: 'usgs' });
+        assert.equal(mounted(), 1);
+        assert.equal(doc.querySelector('.bpb-slope-provider [data-shown="true"]')!.textContent, 'USGS 3DEP');
+        const link = doc.querySelector<HTMLAnchorElement>('a[data-bpb-map-settings]')!; assert.equal(link.href, 'chrome-extension://bpb/options/options.html#map-chart-map');
+        const state = () => env.messages.filter(message => message.type === 'handoffState').at(-1)!.snapshot;
+        const slider = doc.querySelector<HTMLInputElement>('[aria-label="Slope angle opacity"]')!; slider.value = '35'; slider.dispatchEvent(new env.win.Event('input') as unknown as Event);
+        prefer({ slopeSource: 'aws' });
+        assert.equal(mounted(), 2, 'a map with local edits still follows the setting');
+        assert.equal(state().state.slope.opacity, 35); assert.equal(state().state.slope.enabled, true);
+        assert.doesNotMatch(JSON.stringify(env.messages.filter(message => message.type === 'handoffState').at(-1)), /slopeSource/, 'a handoff carries no source');
+        env.send({ type: 'mapSettings', ok: false });
+        assert.match(slopeText(doc), /Open Settings → Map & GPX chart → Map controls/);
+        env.send({ type: 'mapSettings', ok: true }); assert.doesNotMatch(slopeText(doc), /Couldn’t open/);
+    } finally { env.close(); }
+});
+test('3D slope feedback from the previous source is ignored and each limit stays with its provider', () => {
+    const env = setup(true), doc = env.win.document as unknown as Document, deadline = Date.now() + 120000;
+    const snapshot = () => env.messages.filter(message => message.type === 'handoffState').at(-1)!.snapshot;
+    const status = (detail: object) => env.send({ type: 'layerStatus', id: 'slope', revision: snapshot().revision, ...detail }, '__bpbTerrain');
+    try {
+        doc.querySelector<HTMLInputElement>('[data-layer="slope"] input')!.click(); openSlope(doc);
+        status({ slopeSource: 'usgs', error: true, retry: true, message: 'USGS 3DEP couldn’t load. Try again.' });
+        assert.doesNotMatch(slopeText(doc), /couldn’t load/);
+        status({ slopeSource: 'aws', error: true, retry: true, retryAt: deadline, providerCooldowns: { aws: deadline } });
+        assert.match(slopeText(doc), /AWS Terrain Tiles is busy\. Retry after/); assert.deepEqual(snapshot().slopeCooldowns, { aws: deadline });
+        env.send({ type: 'preferences', snotel: true, slopeSource: 'usgs' });
+        assert.doesNotMatch(slopeText(doc), /busy/); assert.equal(snapshot().cooldowns.slope, 0); assert.deepEqual(snapshot().slopeCooldowns, { aws: deadline });
+        env.send({ type: 'preferences', snotel: true, slopeSource: 'aws' });
+        assert.match(slopeText(doc), /AWS Terrain Tiles is busy/); assert.equal(snapshot().cooldowns.slope, deadline);
+        // The frame reads the setting itself, so its own failure must show too.
+        env.send({ type: 'preferences', snotel: true, slopeSource: 'usgs' });
+        status({ slopeSource: null, error: true, retry: true, message: 'Couldn’t read your slope source. Try again.' });
+        assert.match(slopeText(doc), /Couldn’t read your slope source/);
+    } finally { env.close(); }
+});
+
 test('a late full-screen slope deadline blocks the mounted grid without replacing local choices', async () => {
     const env = setup(), retryAt = Date.now()+120000;
     try {
@@ -405,7 +456,7 @@ test('a late full-screen slope deadline blocks the mounted grid without replacin
         const layer = env.rasterLayers.find(item => item.id === 'slope')!;
         const before = env.messages.filter(item => item.type === 'handoffState').at(-1)!.snapshot;
         for (const deadline of [retryAt, retryAt-10000]) {
-            env.send({type:'handoff',snapshot:{revision:1,state:{slope:{enabled:false,opacity:10}},cooldowns:{slope:deadline}}});
+            env.send({type:'handoff',snapshot:{revision:1,state:{slope:{enabled:false,opacity:10}},slopeCooldowns:{aws:deadline}}});
         }
         const after = env.messages.filter(item => item.type === 'handoffState').at(-1)!.snapshot;
         assert.equal(after.cooldowns.slope,retryAt);

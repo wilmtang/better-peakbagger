@@ -1294,6 +1294,36 @@ test('map-layer Settings navigation requires its own trusted activation and a fi
     assert.equal((await harness.send({ type: 'OPEN_CUSTOM_LAYER_SETTINGS', generation, activationToken: activation.token, disposition: 'foreground-tab' }, sender)).error.code, 'activation-required');
 });
 
+test('Change source opens Map controls from Peakbagger and the packaged map only', async () => {
+    const harness = createHarness();
+    const standalone = { tab: { id: 7, windowId: 9 }, documentId: 'standalone', frameId: 0, url: 'chrome-extension://test-extension/map/peak-map.html' };
+    const page = { tab: { id: 5, windowId: 9 }, documentId: 'map-document', frameId: 0, url: 'https://www.peakbagger.com/map/MasterMap.aspx' };
+    for (const [index, sender] of [page, standalone].entries()) {
+        const generation = `map-settings-${index}`;
+        const other = await harness.send({ type: 'TRUSTED_ACTION_ISSUE', action: 'custom-layer-settings', generation }, sender);
+        assert.equal((await harness.send({ type: 'OPEN_MAP_SETTINGS', generation, activationToken: other.token, disposition: 'foreground-tab' }, sender)).error.code,
+            'activation-required', 'another action’s capability does not transfer');
+        const activation = await harness.send({ type: 'TRUSTED_ACTION_ISSUE', action: 'map-settings', generation }, sender);
+        const reply = await harness.send({ type: 'OPEN_MAP_SETTINGS', generation, activationToken: activation.token, disposition: 'foreground-tab', section: 'evil' }, sender);
+        assert.equal(reply.ok, true);
+        assert.equal(required(harness.tabs.get(reply.tabId)).url, 'chrome-extension://test-extension/options/options.html#map-chart-map');
+    }
+    assert.equal((await harness.send({ type: 'OPEN_BETA_SETTINGS', disposition: 'foreground-tab' }, standalone)).error.code, 'forbidden');
+});
+
+test('only the Settings page can change the slope source', async () => {
+    const harness = createHarness(), send = (patch: Values, sender?: unknown) => harness.send({ type: 'SETTINGS_PATCH', patch }, sender as never);
+    const extension = (page: string) => ({ tab: { id: 8 }, frameId: 0, url: `chrome-extension://test-extension/${page}` });
+    for (const sender of [
+        { tab: { id: 5 }, frameId: 0, url: 'https://www.peakbagger.com/peak.aspx?pid=1' },
+        extension('map/peak-map.html'), extension('popup/popup.html'), extension('options/favorites.html'),
+    ]) {
+        const reply = await send({ slopeSource: 'usgs', bpbMapOverlayOpacityV1: null }, sender);
+        assert.equal(reply.ok, false, sender.url); assert.equal(reply.error.code, 'forbidden');
+    }
+    assert.equal((await send({ slopeSource: 'usgs' }, extension('options/options.html'))).settings.slopeSource, 'usgs');
+});
+
 test('rapid trusted Settings activations serialize to one exact options tab', async () => {
     const harness = createHarness();
     const sender = {

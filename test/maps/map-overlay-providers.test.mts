@@ -49,7 +49,7 @@ test('offline overlay availability distinguishes provider regions without treati
 
 test('slope classification uses the service degree template with exact inclusive lower boundaries', () => {
     const remap = SLOPE_RULE.rasterFunctionArguments.Raster.rasterFunctionArguments;
-    assert.equal(remap.Raster.rasterFunction, 'Slope Degrees');
+    assert.deepEqual(remap.Raster, { rasterFunction: 'Slope Degrees', outputPixelType: 'F32' }, 'integer slopes would start every band half a degree early');
     assert.equal(remap.AllowUnmatched, false);
     assert.deepEqual(remap.InputRanges, [20, 30, 30, 35, 35, 40, 40, 45, 45, 91]);
     for (const [value, expected] of [[0, -1], [19.99, -1], [20, 0], [29.99, 0], [30, 1], [35, 2], [40, 3], [45, 4], [90, 4]]) {

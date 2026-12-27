@@ -1,6 +1,6 @@
 // Copyright (C) 2026 wilmtang <wilm.tang@outlook.com>
 // SPDX-License-Identifier: AGPL-3.0-or-later
-import { settingsSchema as Schema } from '../settings/settings-schema.ts';
+import { settingsSchema as Schema, type SlopeProvider } from '../settings/settings-schema.ts';
 import { readWildfireRecords } from './wildfire-core.ts';
 import { sentinelTarget } from './sentinel-core.ts';
 
@@ -18,13 +18,33 @@ export const mergeLandCooldowns = (current: unknown, incoming: unknown) => {
     for (const [key, deadline] of Object.entries(readLandCooldowns(incoming))) merged[key] = Math.max(merged[key] || 0, deadline);
     return merged;
 };
+export const readSlopeCooldowns = (input: unknown): Record<string, number> => {
+    const value = input as Fields | null | undefined;
+    return Object.fromEntries(Schema.SLOPE_SOURCES.filter(key => cooldownEntry(value?.[key])).map(key => [key, value?.[key] as number]));
+};
+export const mergeSlopeCooldowns = (current: unknown, incoming: unknown) => {
+    const merged = readSlopeCooldowns(current);
+    for (const [key, deadline] of Object.entries(readSlopeCooldowns(incoming))) merged[key] = Math.max(merged[key] || 0, deadline);
+    return merged;
+};
+// A renderer and its menu each read the setting, so a status can describe the
+// other side's previous source. Accept only the confirmed one, or the
+// renderer's own failure to read the setting. Null means ignore it.
+export function acceptSlopeStatus(current: unknown, next: { slopeSource?: SlopeProvider | null; error?: boolean; retryAt: number; providerCooldowns: Record<string, number> }, source: SlopeProvider | null) {
+    const from = next.slopeSource ?? null;
+    if (from !== source && (from || !next.error)) return null;
+    const providerCooldowns = mergeSlopeCooldowns(mergeSlopeCooldowns(current, next.providerCooldowns), from ? { [from]: next.retryAt } : {});
+    return { providerCooldowns, retryAt: from ? providerCooldowns[from] || 0 : 0 };
+}
 export function readLayerSnapshot(input: unknown) {
     const value = input as (Fields & { revision: number; cooldowns?: Fields; customOpacity?: Record<string, number>; customReloads?: Record<string, number> }) | null | undefined;
     if (!value || !Number.isSafeInteger(value.revision) || value.revision < 1) return null;
     const cooldowns = Object.fromEntries(Schema.MAP_OVERLAY_IDS.map(id => [id,
         cooldownEntry(value.cooldowns?.[id])]));
+    // The snapshot deliberately carries no slope source. Every receiver reads the
+    // confirmed setting itself; only per-provider deadlines travel.
     return { revision: value.revision, state: Schema.mapOverlayState(value.state), capture: sentinelTarget(value.capture), menuOpen: value.menuOpen === true, cooldowns,
-        landCooldowns: readLandCooldowns(value.landCooldowns), landTypes: Schema.mapLandTypes(value.landTypes), custom: Schema.customOverlay.selection(value.custom),
+        landCooldowns: readLandCooldowns(value.landCooldowns), slopeCooldowns: readSlopeCooldowns(value.slopeCooldowns), landTypes: Schema.mapLandTypes(value.landTypes), custom: Schema.customOverlay.selection(value.custom),
         customSession: typeof value.customSession === 'string' && /^[a-z0-9-]{1,80}$/i.test(value.customSession) ? value.customSession : '',
         customRevision: Number.isSafeInteger(value.customRevision) ? value.customRevision : 0,
         customOpacity: Object.fromEntries(Schema.customOverlay.selection(value.custom).filter(item => Number.isFinite(value.customOpacity?.[item.id]) && value.customOpacity![item.id]! >= 0 && value.customOpacity![item.id]! <= 100).map(item => [item.id, value.customOpacity![item.id]!])),
@@ -40,7 +60,8 @@ export function readLayerStatus(input: unknown) {
             loadedAt: Number.isFinite(value.loadedAt) && value.loadedAt > 0 && value.loadedAt <= Date.now() + 300000 ? value.loadedAt : 0 } : {}), capturePending: value.id === 'sentinel' && value.capturePending === true,
         error: value.error === true, partial: value.id !== 'snotel' && value.partial === true,
         captureError: value.id === 'sentinel' && value.captureError === true,
-        providerCooldowns: value.id === 'land' ? readLandCooldowns(value.providerCooldowns) : {},
+        providerCooldowns: value.id === 'land' ? readLandCooldowns(value.providerCooldowns) : value.id === 'slope' ? readSlopeCooldowns(value.providerCooldowns) : {},
+        ...(value.id === 'slope' ? { slopeSource: Schema.slopeSource(value.slopeSource) } : {}),
         retry: value.retry === true, permission: value.id === 'land' && value.permission === true,
         retryAt: cooldownEntry(value.retryAt),
         message: text(value.message), capture: text(value.capture, 120), target: sentinelTarget(value.target),

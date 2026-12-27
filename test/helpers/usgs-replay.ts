@@ -111,7 +111,7 @@ export async function replay(engine: Engine, run: string, scenario: Scenario, ma
         };
         if (leaflet) {
             native.setView([lat,lon],12,{animate:false});
-            layers = createLeafletOverlays({referenceSlope:!trace?.local,win:window as unknown as LeafletOverlayWindow, map:native,
+            layers = createLeafletOverlays({slopeSource:trace?.local ? 'aws' : 'usgs',win:window as unknown as LeafletOverlayWindow, map:native,
                 onError: (id,error) => failures.push(id + ' ' + error.message)});
         } else {
             const path = '/maplibre-gl.mjs';
@@ -122,7 +122,7 @@ export async function replay(engine: Engine, run: string, scenario: Scenario, ma
             });
             map.on('error', event => failures.push(event.error.message));
             await map.once('load');
-            terrain = createTerrainOverlays({referenceSlope:!trace?.local,map,document,post() {},maplibre:{...maplibre,
+            terrain = createTerrainOverlays({slopeSource:trace?.local ? 'aws' : 'usgs',map,document,post() {},maplibre:{...maplibre,
                 addProtocol(name,handler) {
                     maplibre.addProtocol(name,async (request,controller) => {
                         const result = await handler(request,controller);
