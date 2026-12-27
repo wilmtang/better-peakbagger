@@ -76,6 +76,25 @@ export const waitFor = async (_dom: { window: TimerWindow }, predicate: () => un
     }
 };
 
+/**
+ * Makes a fixture window's `Date.now` advance only as its timers fire, so a
+ * short deadline measures scheduled time. A busy runner can resume a 100 ms
+ * poll after a whole 150 ms budget has really passed. Returns the clock.
+ */
+export const useScheduledClock = (win: Pick<TestWindow, 'setTimeout' | 'Date'>): (() => number) => {
+    let clockMs = 0;
+    const schedule = win.setTimeout.bind(win);
+    win.Date.now = () => clockMs;
+    win.setTimeout = ((callback: () => void, delay = 0) => {
+        const dueAt = clockMs + delay;
+        return schedule(() => {
+            clockMs = Math.max(clockMs, dueAt);
+            callback();
+        }, delay);
+    }) as typeof setTimeout;
+    return () => clockMs;
+};
+
 // Keep timer-driven behavior under test without paying production wall-clock
 // delays. The caller still asserts the requested delay, so changing the runtime
 // contract fails instead of silently making the test fast for the wrong timer.

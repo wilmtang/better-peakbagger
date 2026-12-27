@@ -5,11 +5,13 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { FixtureDom } from '../helpers/fixture-dom.mts';
+import { useScheduledClock } from '../helpers/fixture-page.mts';
 import { GAIA_MAP_URL, prepareGaiaImport, type GaiaImportResult } from '../../src/gaia/gaia-import.ts';
 
 for (const change of ['none', 'navigate', 'other import'] as const) {
     test(`Gaia rechecks its map before supplying the GPX (${change})`, async () => {
         const win = new FixtureDom('<button aria-label="Import Data">Import</button>', { url: GAIA_MAP_URL }).window;
+        useScheduledClock(win);
         try {
             let handoffs = 0;
             const input = win.document.createElement('input');

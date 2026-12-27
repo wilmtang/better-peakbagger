@@ -34,6 +34,8 @@ interface Fixture {
     holdSettings(): void;
     releaseSettings: (() => void) | null;
     finishOpen(result: { ok: boolean }): void;
+    /** Ends the worker request in progress, if there is one. */
+    finishWork: (() => void) | null;
     setTheme(theme: string): void;
     setEnabled(enabled: boolean): void;
 }
@@ -66,7 +68,7 @@ function installGarmin(defaults: Record<string, unknown>) {
     let settingsRead: Promise<void> = Promise.resolve();
     const counts = { check: 0, connect: 0, access: 0, open: 0, capture: 0, status: 0, close: 0 };
     const fixture: Fixture = {
-        accepts: true, counts, state, releaseSettings: null, finishOpen: () => {},
+        accepts: true, counts, state, releaseSettings: null, finishOpen: () => {}, finishWork: null,
         holdSettings() { settingsRead = new Promise(resolve => { fixture.releaseSettings = () => { fixture.releaseSettings = null; resolve(); }; }); },
         setTheme(theme) { settings.theme = theme; document.documentElement.dataset.bpbTheme = theme; },
         setEnabled(enabled) {
@@ -80,8 +82,8 @@ function installGarmin(defaults: Record<string, unknown>) {
     // keeps the cases that wait for several reads short; nothing else changes.
     const startInterval = window.setInterval.bind(window);
     window.setInterval = ((handler: () => void, delay?: number) => startInterval(handler, delay === 2500 ? 100 : delay)) as typeof window.setInterval;
-    // Long enough for a case to see the pending state.
-    const work = () => new Promise(resolve => { setTimeout(resolve, 350); });
+    // Pending until the case has seen it, however slow the machine.
+    const work = () => new Promise<void>(resolve => { fixture.finishWork = () => { fixture.finishWork = null; resolve(); }; });
     const refuse = (message: string) => ({ ok: false, error: { message } });
     const sendMessage = async (message: { type: string; patch?: object; id?: string }) => {
         switch (message.type) {
@@ -154,6 +156,10 @@ const setState = (page: Page, patch: Partial<GarminState>, announce = false) => 
     Object.assign(fixture.state, values);
     if (notify) fixture.setEnabled(true);
 }, [patch, announce] as const);
+const finishWork = async (page: Page) => {
+    await page.waitForFunction(() => Boolean((window as unknown as FixtureWindow).fixture.finishWork));
+    await page.evaluate(() => (window as unknown as FixtureWindow).fixture.finishWork!());
+};
 const count = (page: Page, key: keyof Fixture['counts']) => page.evaluate(name => (window as unknown as FixtureWindow).fixture.counts[name], key);
 const isFocused = (page: Page, selector: string) => page.locator(selector).evaluate(element => element === document.activeElement);
 const waitForFocus = (page: Page, id: string) => page.waitForFunction(expected => document.activeElement?.id === expected, id);
@@ -269,6 +275,7 @@ const settingsCase = async (context: DomContext, { theme, width }: Layout) => {
     await waitForBusy(page, '#garmin-connect');
     await connection('a pending connection');
     await connect.press('Enter');
+    await finishWork(page);
     await waitForText(page, '#garmin-key-status', 'Garmin didn’t accept');
     await connection('a rejected key');
     assert.equal(await count(page, 'connect'), 1, 'a pending connection ignores repeated activation');
@@ -277,6 +284,7 @@ const settingsCase = async (context: DomContext, { theme, width }: Layout) => {
     await connect.press('Enter');
     await waitForBusy(page, '#garmin-connect');
     await connection('a retried connection');
+    await finishWork(page);
     await waitForText(page, '#garmin-key-status', 'Connected on this device');
     await connection('an accepted key');
     assert.equal(await count(page, 'connect'), 2);
@@ -315,12 +323,14 @@ const settingsCase = async (context: DomContext, { theme, width }: Layout) => {
     await waitForBusy(page, '#garmin-access');
     await recovery('a pending access request');
     await access.press('Enter');
+    await finishWork(page);
     await waitForText(page, '#garmin-settings-status', 'Garmin access was not granted.');
     await recovery('refused access');
     assert.equal(await count(page, 'access'), 1, 'a pending access request ignores repeated activation');
     assert.equal(await isFocused(page, '#garmin-access'), true);
     await setAccepts(page, true);
     await access.press('Enter');
+    await finishWork(page);
     await waitForText(page, '#garmin-settings-status', 'Garmin drafts enabled.');
     assert.equal(await access.isHidden(), true, 'restored access removes its recovery action');
     assert.equal(await count(page, 'access'), 2);
@@ -350,6 +360,7 @@ const setupCase = async (context: DomContext, { theme, width }: Layout) => {
     await waitForBusy(page, '#garmin-connect');
     await setup('a pending first connection');
     await connect.press('Enter');
+    await finishWork(page);
     await waitForText(page, '#garmin-settings-status', needsSignIn);
     assert.equal(await count(page, 'connect'), 1);
     assert.equal(await page.evaluate(() => (window as unknown as FixtureWindow).fixture.state.enabled), true);
@@ -509,6 +520,7 @@ const reviewCase = async (context: DomContext, { theme }: Layout) => {
     await check.press('Space');
     await page.waitForFunction(() => (window as unknown as FixtureWindow).fixture.state.checking);
     await idle('a pending check');
+    await finishWork(page);
     await waitForText(page, '#inbox-status', 'needs a new API key');
     await idle('a failed check');
     assert.equal(await page.locator('.garmin-activity').count(), 1);
@@ -560,6 +572,7 @@ const reviewCase = async (context: DomContext, { theme }: Layout) => {
     await waitForBusy(page, '#inbox-open');
     await opening('opening drafts');
     await open.press('Enter');
+    await finishWork(page);
     await page.locator('#inbox-saved').waitFor();
     await opening('opened drafts');
     assert.equal(await count(page, 'open'), 1, 'opening drafts ignores repeated activation');

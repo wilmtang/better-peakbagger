@@ -5,6 +5,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { FixtureDom } from '../helpers/fixture-dom.mts';
+import { useScheduledClock } from '../helpers/fixture-page.mts';
 import { MAX_ALLTRAILS_GPX_BYTES, prepareAlltrailsImport } from '../../src/alltrails/alltrails-import.ts';
 
 const GPX = '<gpx version="1.1"><trk><trkseg><trkpt lat="1" lon="2"/></trkseg></trk></gpx>';
@@ -31,18 +32,7 @@ const run = async ({
         url,
     });
     const win = dom.window;
-    // Measure fixture deadlines against scheduled timer time. A busy runner
-    // can resume a 100 ms poll after the entire 150 ms fixture budget passes.
-    let clockMs = 0;
-    const schedule = win.setTimeout.bind(win);
-    win.Date.now = () => clockMs;
-    win.setTimeout = ((callback: () => void, delay = 0) => {
-        const dueAt = clockMs + delay;
-        return schedule(() => {
-            clockMs = Math.max(clockMs, dueAt);
-            callback();
-        }, delay);
-    }) as typeof setTimeout;
+    useScheduledClock(win);
     let uploadClicks = 0;
     let handoffs = 0;
     let received: File | undefined;

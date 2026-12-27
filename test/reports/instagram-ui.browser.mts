@@ -80,10 +80,14 @@ test('preview reconciliation retains the loaded post and removes deleted instanc
     }finally{s.close();}
 });
 test('failure stays actionable without an empty player and rejects spoofed ready messages',async()=>{
-    const s=setup({timeoutMs:30});try{
+    // The test ends the wait itself: a real short deadline can pass before the
+    // pending state is seen.
+    const s=setup({timeoutMs:20_000}),win=s.dom.window,startTimer=win.setTimeout.bind(win);let expire:(()=>void)|undefined;
+    win.setTimeout=((callback:()=>void,delay?:number)=>{if(delay!==20_000)return startTimer(callback,delay);expire=callback;return 0;}) as typeof win.setTimeout;
+    try{
         const button=s.card.element.querySelector('button')!;await fireTrustedEvent(button);await waitFor(s.dom,()=>s.card.element.querySelector('iframe'));
         s.dom.window.dispatchEvent(new s.dom.window.MessageEvent('message',{origin:'https://evil.test',data:{__bpbInstagram:'loaded'}}));
-        assert.equal(s.card.element.dataset.state,'pending');await waitFor(s.dom,()=>s.card.element.dataset.state==='error');
+        assert.equal(s.card.element.dataset.state,'pending');expire!();assert.equal(s.card.element.dataset.state,'error');
         assert.equal(s.card.element.querySelector('iframe'),null);assert.match(button.textContent!,/Retry/);assert(s.card.element.querySelector<HTMLElement>('.bpb-instagram-media')!.hidden);
     }finally{s.close();}
 });

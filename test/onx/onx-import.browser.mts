@@ -5,13 +5,14 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { FixtureDom } from '../helpers/fixture-dom.mts';
+import { useScheduledClock } from '../helpers/fixture-page.mts';
 import { prepareOnxImport, probeOnxImporter } from '../../src/onx/onx-import.ts';
 
 const GPX = '<gpx version="1.1"><trk><trkseg><trkpt lat="1" lon="2"/></trkseg></trk></gpx>';
 
 const run = async ({ url = 'https://backcountry.onxmaps.com/backcountry/map/content/import', body = '', ready = true } = {}) => {
     const dom = new FixtureDom(`<!doctype html><body>${body}</body>`, { url });
-    const win = dom.window;
+    const win = dom.window, now = useScheduledClock(win);
     const input = win.document.getElementById('add-files-input');
     if (input) {
         input.addEventListener('change', () => {
@@ -25,7 +26,7 @@ const run = async ({ url = 'https://backcountry.onxmaps.com/backcountry/map/cont
     const clicks = { import: 0 };
     win.document.querySelector('[data-test="import-card-import-button"]')
         ?.addEventListener('click', () => { clicks.import++; });
-    const expiresAt = Date.now() + 150;
+    const expiresAt = now() + 150;
     const probe = win.eval(`(${probeOnxImporter.toString()})({attemptId:"attempt-42",expiresAt:${expiresAt}})`);
     const result = probe.ok ? await win.eval(
         `(${prepareOnxImport.toString()})({gpx:${JSON.stringify(GPX)},filename:"peakbagger-42.gpx",attemptId:"attempt-42",documentNonce:${JSON.stringify(probe.documentNonce)},expiresAt:${expiresAt}})`,
@@ -77,24 +78,24 @@ const importerBody = '<input id="add-files-input" type="file" accept=".gpx,.kml"
 type Guarded = ReturnType<typeof guarded>;
 const guarded = () => {
     const dom = new FixtureDom(importerBody, { url: 'https://backcountry.onxmaps.com/backcountry/map/content/import' });
-    const win = dom.window;
+    const win = dom.window, now = useScheduledClock(win);
     let deliveries = 0;
     const input = win.document.querySelector('input');
     input.addEventListener('change', () => { deliveries++; });
-    const probe = (attemptId = 'attempt-first', expiresAt = Date.now() + 100) => structuredClone(win.eval(
+    const probe = (attemptId = 'attempt-first', expiresAt = now() + 100) => structuredClone(win.eval(
         `(${probeOnxImporter.toString()})(${JSON.stringify({ attemptId, expiresAt })})`));
     const deliver = (ready: Record<string, unknown>, options: Record<string, unknown> = {}) => win.eval(`(${prepareOnxImport.toString()})(${JSON.stringify({
         gpx: GPX, filename: 'peakbagger-42.gpx', expiresAt: (win as unknown as { __bpbOnxDocument?: { expiresAt?: number } }).__bpbOnxDocument?.expiresAt,
         ...ready, ...options,
     })})`);
-    return { dom, win, probe, deliver, get deliveries() { return deliveries; } };
+    return { dom, win, now, probe, deliver, get deliveries() { return deliveries; } };
 };
 
 test('queued delivery expires without supplying a file', async () => {
     const h = guarded();
     try {
-        const ready = h.probe('attempt-first', Date.now() + 100);
-        const result = await h.deliver(ready, { expiresAt: Date.now() - 1 });
+        const ready = h.probe('attempt-first', h.now() + 100);
+        const result = await h.deliver(ready, { expiresAt: h.now() - 1 });
         assert.equal(result.supplied, false);
         assert.equal(result.code, 'expired');
         assert.equal(h.deliveries, 0);
