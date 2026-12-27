@@ -165,7 +165,6 @@ independent of the existing targets.
 - [verify-wildfires.mts](verify-wildfires.mts) — real Leaflet and hardware MapLibre wildfire rendering and recovery through the weather fixture harness.
 
 - [verify-air-quality.mts](verify-air-quality.mts) — lazy AQI requests and refresh stability through the weather browser harness.
-- [verify-air-quality-refresh.mts](verify-air-quality-refresh.mts) — deterministic DST refresh, UTC viewport anchoring and equal-reading live announcements in hidden Chrome and Firefox; time/provider responses are stubbed beside native markup and shipped CSS.
 
 - [verify-ascent-weather.mts](verify-ascent-weather.mts)
 - [verify-custom-overlays.mts](verify-custom-overlays.mts) — real unpacked editor, 18 transition and 24 keyboard-help cases at asserted content widths/zoom, negative geometry checks, direct HTTPS/CORS tiles, packaged workers and hardware 2D/3D rendering. `--loading-only` explicitly excludes editor/help matrices; unknown or duplicate selections fail before launch.

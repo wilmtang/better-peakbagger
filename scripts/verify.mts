@@ -50,7 +50,7 @@ const targets: Record<string, VerifierCommand[]> = {
     'weather-intervals': [['verify-weather-intervals.mts']],
     weather: [['verify-ascent-weather.mts'], ['verify-ascent-weather.mts', '--firefox']],
     'peak-weather': [['verify-ascent-weather.mts', '--peak'], ['verify-ascent-weather.mts', '--peak', '--firefox']],
-    'air-quality': [['verify-ascent-weather.mts', '--air-quality'], ['verify-ascent-weather.mts', '--air-quality', '--firefox'], ['verify-air-quality-refresh.mts', 'chrome'], ['verify-air-quality-refresh.mts', 'firefox']],
+    'air-quality': [['verify-ascent-weather.mts', '--air-quality'], ['verify-ascent-weather.mts', '--air-quality', '--firefox'], ['verify-dom.mts', '--suite', 'air-quality-refresh']],
     'summit-cloud': [['verify-summit-cloud.mts'], ['verify-summit-cloud.mts', '--firefox']],
     snow: [['verify-ascent-weather.mts', '--snow'], ['verify-ascent-weather.mts', '--snow', '--firefox']],
     'snow-depth': [['verify-snow-depth.mts', 'chrome'], ['verify-snow-depth.mts', 'firefox']],

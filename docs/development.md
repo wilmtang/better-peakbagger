@@ -313,11 +313,12 @@ only exist under `dist/` after a build.
 
 `npm run verify -- air-quality` checks the compact Conditions and Air Quality
 surfaces in hidden Chrome and Firefox, including narrow layouts, real browser
-zoom, keyboard inspection and refresh/error/retry geometry. It also runs
-deterministic renderer fixtures for DST refresh and UTC viewport anchoring:
-those use native markup and shipped CSS with stubbed time/provider responses,
-and supplement the real-extension checks rather than proving native assistive
-technology or window-focus behavior.
+zoom, keyboard inspection and refresh/error/retry geometry. It also runs the
+[DOM-tier suite](../test/dom/air-quality-refresh.dom.mts) for DST refresh and
+UTC viewport anchoring, which CI runs too. That suite uses native markup and
+shipped CSS with stubbed time/provider responses, and supplements the
+real-extension checks rather than proving native assistive technology or
+window-focus behavior.
 
 While iterating, build and run the affected domain:
 
