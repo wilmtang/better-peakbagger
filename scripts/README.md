@@ -53,6 +53,7 @@ independent of the existing targets.
 - [create-chrome-description.mts](create-chrome-description.mts)
 - [dependency-metadata.mts](dependency-metadata.mts)
 - [privacy-guard.mts](privacy-guard.mts)
+- [browser-pool.mts](browser-pool.mts) — Runs browser DOM tier tests a few at a time, each worker in its own browser process.
 - [browser-tests.mts](browser-tests.mts) — In-page browser test runner for `test/**/*.browser.mts`: bundles each file with in-page `node:` runtimes and runs it in hidden Chromium and Firefox; part of `npm run verify -- dom`.
 - [dom-tier.mts](dom-tier.mts) — Browser DOM tier harness for `.dom.mts` suites under `test/dom/`, with routed fixtures, extension stubs, and selection by suite or case.
 - [vite-build.mts](vite-build.mts) — The production Vite compiler used by builds and watch generations.

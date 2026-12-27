@@ -16,7 +16,7 @@
 // orchestrated `test/dom/*.dom.mts` suites. `npm test` never globs them.
 
 import assert from 'node:assert/strict';
-import { mkdir, mkdtemp, readFile, readdir, realpath, rm, truncate, utimes, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readFile, readdir, realpath, rm, stat, truncate, utimes, writeFile } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
@@ -25,6 +25,7 @@ import { chromium, firefox, type Browser, type BrowserContext, type ElementHandl
 import { fixtureContentType, projectRoot } from './browser-verification-fixtures.mts';
 import { assertChromeLaunchAllowed } from './chrome-launch-guard.mts';
 import { assertFirefoxLaunchAllowed } from './browser-launch-guard.mts';
+import { runInBrowsers } from './browser-pool.mts';
 import { createResourceStack } from './resource-stack.mts';
 import { DOM_BROWSER_CLEANUP_MS, openDomTestPage, type DomEngine, type DomSelection } from './dom-tier.mts';
 import type { TrustedAction } from '../test/helpers/fixture-dom.mts';
@@ -358,7 +359,7 @@ async function openTestPage(browser: Browser, engine: DomEngine, test: BrowserTe
         // the runner entry point once every top-level statement has finished.
         // A test file that throws while loading reports a page error instead;
         // listen before the module can evaluate.
-        const failed = new Promise<never>((_, reject) => page.once('pageerror', error => reject(new Error(`${test.file} failed to load: ${error.message}`, { cause: error }))));
+        const failed = new Promise<never>((_, reject) => page.once('pageerror', error => reject(new Error(`failed to load: ${error.message}`, { cause: error }))));
         failed.catch(() => {});
         await Promise.race([page.addScriptTag({ url: RUNNER_SCRIPT, type: 'module' }), failed]);
         const loaded = page.waitForFunction(() => '__bpbRunBrowserTests' in globalThis, null, { timeout: 60_000 });
@@ -374,34 +375,42 @@ async function openTestPage(browser: Browser, engine: DomEngine, test: BrowserTe
 export async function runBrowserTests(selection: DomSelection, report: (record: Record<string, unknown>) => void,
     files?: readonly BrowserTestFile[]): Promise<number> {
     const discovered = files ?? await findBrowserTests(undefined, { scale: selection.scale });
-    const selected = discovered.filter(test => !selection.suite || test.file.includes(selection.suite));
-    if (!selected.length) return 0;
+    const matching = discovered.filter(test => !selection.suite || test.file.includes(selection.suite));
+    if (!matching.length) return 0;
+    // A file is the unit of work and the longest source is about the slowest,
+    // so start those first rather than leave one running alone at the end.
+    const sized = await Promise.all(matching.map(async test => ({ test, size: (await stat(path.join(projectRoot, test.file))).size })));
+    const selected = sized.sort((a, b) => b.size - a.size).map(({ test }) => test);
     const serve = await fileServer(selection.dist);
     const serveIife = await iifeServer();
-    const scripts = new Map<string, string>();
-    for (const test of selected) scripts.set(test.file, await bundleBrowserTest(test.file));
+    // Bundled when first needed, then kept for the other engine.
+    const scripts = new Map<string, Promise<string>>();
+    const scriptFor = (file: string) => {
+        let script = scripts.get(file);
+        if (!script) scripts.set(file, script = bundleBrowserTest(file));
+        return script;
+    };
     const resources = createResourceStack();
     let failure: unknown = null, executed = 0;
     try {
         for (const engine of selection.engines as DomEngine[]) {
             if (engine === 'chrome') assertChromeLaunchAllowed();
             else assertFirefoxLaunchAllowed();
-            const browser = await (engine === 'chrome'
+            const launch = () => engine === 'chrome'
                 ? chromium.launch({ channel: 'chromium', headless: true })
-                : firefox.launch({ headless: true }));
-            resources.defer(`${engine} browser test browser`, () => browser.close(), { timeoutMs: DOM_BROWSER_CLEANUP_MS });
-            for (const test of selected) {
+                : firefox.launch({ headless: true });
+            const runFile = async (test: BrowserTestFile, browser: Browser) => {
                 let context: BrowserContext | null = null;
                 let cleanupFiles: (() => Promise<void>) | null = null;
                 try {
-                    const opened = await openTestPage(browser, engine, test, serve, serveIife, scripts.get(test.file)!);
+                    const opened = await openTestPage(browser, engine, test, serve, serveIife, await scriptFor(test.file));
                     context = opened.context;
                     cleanupFiles = opened.cleanupFiles;
                     let timer: ReturnType<typeof setTimeout> | undefined;
                     const results = await Promise.race([opened.page.evaluate(filter =>
                         (globalThis as unknown as { __bpbRunBrowserTests(filter: string | null): Promise<BrowserTestRecord[]> })
                             .__bpbRunBrowserTests(filter), selection.filter),
-                    new Promise<never>((_, reject) => { timer = setTimeout(() => reject(new Error(`${engine} ${test.file} did not finish in ${RUN_TIMEOUT_MS} ms`)), RUN_TIMEOUT_MS); }),
+                    new Promise<never>((_, reject) => { timer = setTimeout(() => reject(new Error(`did not finish in ${RUN_TIMEOUT_MS} ms`)), RUN_TIMEOUT_MS); }),
                     ]).finally(() => clearTimeout(timer));
                     for (const record of results) {
                         report({ tier: 'browser-test', engine, version: browser.version(), hidden: true, file: test.file,
@@ -415,18 +424,20 @@ export async function runBrowserTests(selection: DomSelection, report: (record: 
                         report({ tier: 'browser-test', engine, file: test.file, unservedRequests: [...new Set(opened.unexpected)],
                             blockedByFixtureCsp: [...new Set(violations)] });
                     }
-                    assert.deepEqual(opened.unexpected.filter(entry => entry.startsWith('missing /dist/')), [], `${engine} ${test.file}: missing built files`);
+                    assert.deepEqual(opened.unexpected.filter(entry => entry.startsWith('missing /dist/')), [], 'missing built files');
                     const failed = results.filter(record => record.result === 'failed');
-                    assert.deepEqual(failed.map(record => record.name), [], `${engine} ${test.file}: failing tests`);
-                    assert.deepEqual(opened.pageErrors, [], `${engine} ${test.file}: uncaught page errors`);
-                    if (selection.filter === null) assert.ok(results.some(record => record.result === 'passed'), `${engine} ${test.file}: no test passed`);
+                    assert.deepEqual(failed.map(record => record.name), [], 'failing tests');
+                    assert.deepEqual(opened.pageErrors, [], 'uncaught page errors');
+                    if (selection.filter === null) assert.ok(results.some(record => record.result === 'passed'), 'no test passed');
                     executed += results.filter(record => record.result === 'passed').length;
                 } finally {
                     await context?.close().catch(() => {});
                     await cleanupFiles?.();
                 }
-            }
-            await browser.close();
+            };
+            await runInBrowsers({ items: selected, nameOf: test => `${engine} ${test.file}`, jobs: selection.jobs, launch, run: runFile, resources,
+                onFailure: (test, message) => report({ tier: 'browser-test', engine, file: test.file, result: 'failed', failure: message }),
+                label: `${engine} browser test browser`, closeTimeoutMs: DOM_BROWSER_CLEANUP_MS });
         }
     } catch (error) { failure = error; }
     await resources.dispose(failure as null);

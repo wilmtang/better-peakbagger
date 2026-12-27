@@ -8,11 +8,12 @@
 // their types from here; scripts/verify-dom.mts runs them through
 // `npm run verify -- dom`.
 //
-// Each case runs in a fresh context of one headless browser per engine. Pages
-// are served at their real HTTPS Peakbagger URL entirely through request
-// routing (no server, certificate or live network); every other request is
-// aborted. `chrome`/`browser` stubs are installed by init script, and built
-// IIFE bundles come from dist/ (or a disposable copy passed with --dist).
+// Each case runs in a fresh context, a few at a time in separate headless
+// browsers (scripts/browser-pool.mts). Pages are served at their real HTTPS
+// Peakbagger URL entirely through request routing (no server, certificate or
+// live network); every other request is aborted. `chrome`/`browser` stubs are
+// installed by init script, and built IIFE bundles come from dist/ (or a
+// disposable copy passed with --dist).
 // This tier does not load the extension: execution worlds, the manifest,
 // worker and bridge remain `npm run verify -- browsers` territory.
 
@@ -26,6 +27,7 @@ import { fixtureContentType, fixtureHost, projectRoot } from './browser-verifica
 import { settingsSchema } from '../src/settings/settings-schema.ts';
 import { assertChromeLaunchAllowed } from './chrome-launch-guard.mts';
 import { assertFirefoxLaunchAllowed } from './browser-launch-guard.mts';
+import { defaultJobs, runInBrowsers } from './browser-pool.mts';
 import { createResourceStack, settleWithTimeout } from './resource-stack.mts';
 
 export const DOM_ORIGIN = `https://${fixtureHost}`;
@@ -152,12 +154,14 @@ export interface DomSelection {
     // Only the production-scale browser tests (`*.scale.browser.mts`), which
     // the default run leaves to `npm run test:scale`.
     scale: boolean;
+    // How many tests run at once, each in its own browser.
+    jobs: number;
 }
 
 // Rejects unknown arguments rather than running a narrower set than asked.
 export function domSelection(args: readonly string[], cwd = projectRoot): DomSelection {
     const engines: DomEngine[] = [];
-    let filter: string | null = null, suite: string | null = null, dist = path.join(cwd, 'dist'), scale = false;
+    let filter: string | null = null, suite: string | null = null, dist = path.join(cwd, 'dist'), scale = false, jobs: number | null = null;
     for (let index = 0; index < args.length; index++) {
         const value = args[index]!;
         if ((DOM_ENGINES as readonly string[]).includes(value)) {
@@ -166,6 +170,11 @@ export function domSelection(args: readonly string[], cwd = projectRoot): DomSel
         } else if (value === '--scale') {
             if (scale) throw new Error('DOM tier --scale was given twice.');
             scale = true;
+        } else if (value === '--jobs') {
+            if (jobs !== null) throw new Error('DOM tier --jobs was given twice.');
+            const count = args[++index] ?? '';
+            if (!/^[1-9]\d?$/.test(count)) throw new Error('DOM tier --jobs requires a number from 1 to 99.');
+            jobs = Number(count);
         } else if (value === '--suite' || value.startsWith('--suite=')) {
             if (suite !== null) throw new Error('DOM tier --suite was given twice.');
             const selection = value === '--suite' ? args[++index] : value.slice('--suite='.length);
@@ -177,9 +186,11 @@ export function domSelection(args: readonly string[], cwd = projectRoot): DomSel
                 if (filter !== null) throw new Error('DOM tier --case was given twice.');
                 filter = args[++index]!;
             } else dist = path.resolve(cwd, args[++index]!);
-        } else throw new Error(`Unknown DOM tier argument: ${value}. Usage: verify -- dom [chrome] [firefox] [--scale] [--suite TEXT] [--case TEXT] [--dist DIR]`);
+        } else throw new Error(`Unknown DOM tier argument: ${value}. Usage: verify -- dom [chrome] [firefox] [--scale] [--suite TEXT] [--case TEXT] [--dist DIR] [--jobs N]`);
     }
-    return { engines: engines.length ? engines : [...DOM_ENGINES], filter, suite, dist, scale };
+    return { engines: engines.length ? engines : [...DOM_ENGINES], filter, suite, dist, scale,
+        // Scale tests measure time, so nothing runs beside them unless asked.
+        jobs: jobs ?? (scale ? 1 : defaultJobs()) };
 }
 
 export async function loadDomSuites(directory = path.join(projectRoot, 'test', 'dom')): Promise<DiscoveredDomSuite[]> {
@@ -291,17 +302,16 @@ export async function runDomTier(
     if (!selected.length) throw new Error(`No DOM tier case matches ${JSON.stringify(selection.filter)}.`);
     const built = await builtReader(selection.dist);
     const resources = createResourceStack();
-    let failure: unknown = null, executed = 0;
+    let failure: unknown = null, executed = 0, evidenceRetained = false;
     try {
         for (const engine of selection.engines) {
             // Full Chrome for Testing in new headless mode, not the headless shell.
             if (engine === 'chrome') assertChromeLaunchAllowed();
-            const browser = await (engine === 'chrome'
+            const launch = () => engine === 'chrome'
                 ? chromium.launch({ channel: 'chromium', headless: true,
                     ...(hardwareWebGL ? { ignoreDefaultArgs: ['--enable-unsafe-swiftshader'] } : {}) })
-                : launchFirefox());
-            resources.defer(`${engine} DOM tier browser`, () => browser.close(), { timeoutMs: DOM_BROWSER_CLEANUP_MS });
-            for (const { item, label } of selected) {
+                : launchFirefox();
+            const runCase = async ({ item, label }: typeof selected[number], browser: Browser) => {
                 const startedAt = performance.now();
                 const { context, domContext, pageErrors, unexpected, requests } = await createContext(browser, engine, item, built, label);
                 let caseError: unknown = null;
@@ -314,15 +324,23 @@ export async function runDomTier(
                         viewport: item.viewport ?? { width: 1000, height: 760 }, durationMs: Math.round(performance.now() - startedAt), result: 'passed' });
                 } catch (error) {
                     caseError = error;
-                    await retainBrowserFailure({ context, fixtureOrigin: DOM_ORIGIN, requests } as unknown as Parameters<typeof retainBrowserFailure>[0]);
-                    throw new Error(`${engine} ${label} failed: ${(error as Error).message}`, { cause: error });
+                    // One evidence directory: keep the first failure's.
+                    if (!evidenceRetained) {
+                        evidenceRetained = true;
+                        await retainBrowserFailure({ context, fixtureOrigin: DOM_ORIGIN, requests, test: `${engine} ${label}` } as unknown as Parameters<typeof retainBrowserFailure>[0]);
+                    }
+                    throw error;
                 } finally {
                     // A close failure must not replace the case's own error.
                     await context.close().catch(error => { if (!caseError) throw error; });
                 }
-            }
-            // Release this engine before launching the next.
-            await browser.close();
+            };
+            await runInBrowsers({ items: selected, nameOf: ({ label }) => `${engine} ${label}`, launch, run: runCase, resources,
+                onFailure: ({ label }, message) => report({ tier: 'dom', engine, case: label, result: 'failed', failure: message }),
+                label: `${engine} DOM tier browser`,
+                closeTimeoutMs: DOM_BROWSER_CLEANUP_MS,
+                // Hardware rendering shares one GPU and its cases time frames.
+                jobs: hardwareWebGL ? 1 : selection.jobs });
         }
         // Retries are off: a case that passes only on re-run is a bug in the case.
         assert.equal(executed, selected.length * selection.engines.length, 'every selected DOM tier case must execute');

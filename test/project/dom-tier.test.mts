@@ -11,16 +11,25 @@ import path from 'node:path';
 import test from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { firefox, type Browser } from 'playwright';
+import { defaultJobs } from '../../scripts/browser-pool.mts';
 import { domSelection, loadDomSuites, runDomTier } from '../../scripts/dom-tier.mts';
 import { verificationPlan } from '../../scripts/verify.mts';
 
 const root = fileURLToPath(new URL('../../', import.meta.url));
 
 test('DOM tier selection defaults to both engines and rejects anything it would not run', () => {
-    assert.deepEqual(domSelection([], root), { engines: ['chrome', 'firefox'], filter: null, suite: null, dist: path.join(root, 'dist'), scale: false });
+    const jobs = defaultJobs();
+    assert.ok(jobs >= 1);
+    assert.deepEqual(domSelection([], root), { engines: ['chrome', 'firefox'], filter: null, suite: null, dist: path.join(root, 'dist'), scale: false, jobs });
     assert.deepEqual(domSelection(['firefox', '--suite=test/dom/map-access/provider-access.dom.mts', '--case', 'Gaia', '--dist', 'tmp/copy'], root),
-        { engines: ['firefox'], filter: 'Gaia', suite: 'map-access/provider-access.dom.mts', dist: path.join(root, 'tmp/copy'), scale: false });
+        { engines: ['firefox'], filter: 'Gaia', suite: 'map-access/provider-access.dom.mts', dist: path.join(root, 'tmp/copy'), scale: false, jobs });
     assert.equal(domSelection(['chrome', '--scale'], root).scale, true);
+    assert.equal(domSelection(['chrome', '--scale'], root).jobs, 1, 'timed tests run alone');
+    assert.equal(domSelection(['--jobs', '6'], root).jobs, 6);
+    for (const args of [['--jobs'], ['--jobs', '0'], ['--jobs', 'many'], ['--jobs', '--scale']]) {
+        assert.throws(() => domSelection(args, root), /--jobs requires a number/, args.join(' '));
+    }
+    assert.throws(() => domSelection(['--jobs', '2', '--jobs', '3'], root), /--jobs was given twice/);
     assert.throws(() => domSelection(['--scale', '--scale'], root), /--scale was given twice/);
     for (const args of [['safari'], ['--case'], ['--case', '--dist'], ['--retries', '2'], ['--headed']]) {
         assert.throws(() => domSelection(args, root), /Unknown DOM tier argument/, args.join(' '));

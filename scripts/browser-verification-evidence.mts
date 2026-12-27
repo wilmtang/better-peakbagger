@@ -69,6 +69,8 @@ export interface RetainBrowserFailureOptions<TLocator = unknown> {
     extensionBaseUrl?: string | null;
     fixtureScreenshot?: (filePath: string) => Promise<unknown>;
     requests?: () => unknown;
+    /** Names the failing test, for runs where several can fail together. */
+    test?: string;
     directory?: string | null;
     timeoutMs?: number;
 }
@@ -81,6 +83,7 @@ interface EvidencePageEntry {
 }
 
 interface FailureEvidence {
+    test?: string;
     browser?: string;
     requests: unknown;
     pages: EvidencePageEntry[];
@@ -162,14 +165,14 @@ export function watchFixtureRequests(
 
 export async function retainBrowserFailure<TLocator = unknown>({
     context, driver, fixtureOrigin, extensionBaseUrl, fixtureScreenshot, requests = () => ({}),
-    directory = process.env.BPB_VERIFY_ARTIFACTS,
+    test, directory = process.env.BPB_VERIFY_ARTIFACTS,
     timeoutMs = 3000,
 }: RetainBrowserFailureOptions<TLocator>): Promise<void> {
     if (!directory || (!context && !driver)) return;
     // Diagnostics cannot replace the original test error or prevent teardown.
     try {
         await mkdir(directory, { recursive: true });
-        const evidence: FailureEvidence = { requests: requests(), pages: [] };
+        const evidence: FailureEvidence = { ...(test ? { test } : {}), requests: requests(), pages: [] };
         if (context) {
             evidence.browser = context.browser()?.version() ?? 'unknown';
             for (const page of context.pages().filter(candidate =>
