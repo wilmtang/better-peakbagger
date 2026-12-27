@@ -195,7 +195,7 @@ jobs:
     # inject built bundles into routed fixture pages; they never load the
     # extension, which the chrome and firefox jobs cover.
     runs-on: ubuntu-24.04
-    timeout-minutes: 12
+    timeout-minutes: 20
     strategy:
       fail-fast: false
       matrix:

@@ -76,6 +76,10 @@ function installGarmin(defaults: Record<string, unknown>) {
     };
     if (start === 'held-settings') fixture.holdSettings();
     window.close = () => { counts.close++; };
+    // The inbox reads the worker's state every 2.5 seconds. Reading it sooner
+    // keeps the cases that wait for several reads short; nothing else changes.
+    const startInterval = window.setInterval.bind(window);
+    window.setInterval = ((handler: () => void, delay?: number) => startInterval(handler, delay === 2500 ? 100 : delay)) as typeof window.setInterval;
     // Long enough for a case to see the pending state.
     const work = () => new Promise(resolve => { setTimeout(resolve, 350); });
     const refuse = (message: string) => ({ ok: false, error: { message } });
