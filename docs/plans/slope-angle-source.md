@@ -4,26 +4,26 @@
 Let people choose USGS-rendered slope images when they prefer that rendering.
 Keep one Slope angle overlay and one source preference for this browser profile.
 
-## What people see
+## Settings mockup
 
 In **Settings → Map & GPX chart → Map controls**, insert a full-width group
 directly below **Remember map layer**. Show the group even when 3D, remembering
 the basemap and the overlay itself are off. Use the existing Settings card,
 typography, dividers and accent color. No new sidebar item.
 
-**Slope angle source**
+<img src="evidence/slope-angle-source/settings.png" width="650" alt="Proposed Map controls group. The privacy notice sits above the selected AWS Terrain Tiles default and the USGS 3DEP option. Compare accuracy is collapsed below both choices.">
 
-> Changing this updates open maps on this device. When slope shading is on,
-> the selected provider receives the map area you’re viewing.
+Above the options, explain that changing the source updates open maps on
+this device and shares the viewed area with the selected provider when
+shading is on. Below them, keep the reminder that USGS supplies right-click
+readings and both sources can miss steep slopes.
 
 | Radio choice | Description always visible below the name |
 | --- | --- |
 | **AWS Terrain Tiles** · Default | BPB calculates slopes on your device. In our test, new areas loaded faster but used more data. |
 | **USGS 3DEP** | USGS calculates the slopes and sends shaded images. New areas can take longer to load. |
 
-> Right-click readings always come from USGS. Both sources can miss steep slopes.
-
-**Compare accuracy** opens a short inline disclosure below the choices.
+**[Compare accuracy](#accuracy-comparison-mockup)** opens a short inline disclosure below the choices.
 Make it available before selection or activation, with no network requests.
 Keep the essential caveat visible when collapsed. The two options stay visible
 because speed, bandwidth and terrain detail all affect the decision. Avoid a
@@ -36,17 +36,14 @@ Tab enters the selected radio, arrows change it and Space selects it.
 Let text wrap at 320 px and 200% text size. Keep visible focus and at least
 44 px touch targets. A checked circle identifies the choice in either theme.
 
-## From the map
+## Map overlay mockup
 
 In **Overlays**, open the arrow beside **Slope angle**. Put the provider
 immediately under the heading, above opacity and the legend, on both the
-shared control and the standalone map. For example, with USGS selected,
+shared control and the standalone map. The two examples show AWS in light
+mode and USGS in dark mode. Either provider works with either theme.
 
-```text
-Slope angle                 Accuracy
-USGS 3DEP              Change source
-Opacity                          60%
-```
+<img src="evidence/slope-angle-source/map.png" width="552" alt="Two proposed Slope angle panels. Each shows Accuracy beside the heading and Change source beside the provider name. Both retain 60% opacity and the same five slope bands.">
 
 **Change source** opens the existing **Map controls** section in Settings.
 Leave the map open at its current position. Use the existing
@@ -55,6 +52,14 @@ screens. Support keyboard and modified link activation. If navigation fails,
 show the manual Settings path in the existing feedback area. Keep the actual
 choice in Settings alone. On narrow layouts wrap actions below their labels.
 Do not duplicate the provider in the legend caption.
+
+## Accuracy comparison mockup
+
+With **USGS 3DEP** selected and **Compare accuracy** open, both choices
+remain in view. On narrow screens, stack the median and 95th percentile
+beside each zoom level so the two samples line up.
+
+<img src="evidence/slope-angle-source/comparison.png" width="430" alt="Narrow dark Settings mockup with USGS 3DEP selected and the inline comparison expanded to show the zoom 12 and 15 measurements and their limits.">
 
 **Accuracy** still opens the map dialog, with Done, Escape and focus return.
 Use the same comparison content as Settings, regardless of selected source.
