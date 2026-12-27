@@ -1,0 +1,153 @@
+# Choose a slope angle source
+
+**Reviewed proposal.** BPB currently shades [AWS Terrain Tiles locally](../map-layers.md#slope-accuracy).
+Let people choose USGS-rendered slope images when they prefer that rendering.
+Keep one Slope angle overlay and one source preference for this browser profile.
+
+## What people see
+
+In **Settings → Map & GPX chart → Map controls**, insert a full-width group
+directly below **Remember map layer**. Show the group even when 3D, remembering
+the basemap and the overlay itself are off. Use the existing Settings card,
+typography, dividers and accent color. No new sidebar item.
+
+**Slope angle source**
+
+> Changing this updates open maps on this device. When slope shading is on,
+> the selected provider receives the map area you’re viewing.
+
+| Radio choice | Description always visible below the name |
+| --- | --- |
+| **AWS Terrain Tiles** · Default | BPB calculates slopes on your device. In our test, new areas loaded faster but used more data. |
+| **USGS 3DEP** | USGS calculates the slopes and sends shaded images. New areas can take longer to load. |
+
+> Right-click readings always come from USGS. Both sources can miss steep slopes.
+
+**Compare accuracy** opens a short inline disclosure below the choices.
+Make it available before selection or activation, with no network requests.
+Keep the essential caveat visible when collapsed. The two options stay visible
+because speed, bandwidth and terrain detail all affect the decision. Avoid a
+dropdown, a speed-versus-accuracy switch or an automatic third choice.
+
+Use a native fieldset and legend with two stacked, fully clickable labels.
+Give each radio its provider name and associate its description and the
+privacy text programmatically. Keep the disclosure outside the labels.
+Tab enters the selected radio, arrows change it and Space selects it.
+Let text wrap at 320 px and 200% text size. Keep visible focus and at least
+44 px touch targets. A checked circle identifies the choice in either theme.
+
+## From the map
+
+In **Overlays**, open the arrow beside **Slope angle**. Put the provider
+immediately under the heading, above opacity and the legend, on both the
+shared control and the standalone map. For example, with USGS selected,
+
+```text
+Slope angle                 Accuracy
+USGS 3DEP              Change source
+Opacity                          60%
+```
+
+**Change source** opens the existing **Map controls** section in Settings.
+Leave the map open at its current position. Use the existing
+`#map-chart-map` landing behavior and keep the group easy to reach on small
+screens. Support keyboard and modified link activation. If navigation fails,
+show the manual Settings path in the existing feedback area. Keep the actual
+choice in Settings alone. On narrow layouts wrap actions below their labels.
+Do not duplicate the provider in the legend caption.
+
+**Accuracy** still opens the map dialog, with Done, Escape and focus return.
+Use the same comparison content as Settings, regardless of selected source.
+Show the following [absolute differences](../map-layers.md#slope-accuracy)
+as two short rows, with the scope of the measurement first.
+
+> In December 2026 we compared AWS shading with slopes calculated from USGS
+> elevations at two Cascades sites. We did not compare the two providers’
+> rendered images or measure slopes on the ground.
+
+| Tile zoom | Median difference | 95th percentile |
+| --- | ---: | ---: |
+| 12 | 0.45–0.61° | 1.87–6.12° |
+| 15 | 4.40–6.28° | 14.85–24.40° |
+
+> Each range spans the two sites. About 5% of pixels at each site differed
+> by more than its 95th percentile. Differences elsewhere can be larger.
+> Zooming past 15 adds no detail. Neither source predicts avalanches.
+
+Keep the warning that differences can exceed 20° visible on the AWS legend.
+For both sources explain that clear areas may mean below 20°, missing data
+or unloaded tiles. Show the actual provider in attribution and the comparison
+date only with the measurements. Keep **USGS slope** for point inspection
+and use “USGS point estimate. May differ from map shading.”
+
+## How a change behaves
+
+| Event | Expected behavior |
+| --- | --- |
+| First use or upgrade | A successful read with no saved choice selects AWS. The overlay stays off until enabled. Opening Settings makes no tile requests. |
+| Choose a radio | Use normal Settings autosave. Show the selection immediately and announce saving. Maps follow only the confirmed value. Focus stays in the group. |
+| Save succeeds | Announce “Slope source saved.” Preserve each map’s enabled state, opacity, position, zoom and other overlays. Refresh enabled slope layers with positive opacity, supported basemap, zoom and coverage, even if the previous provider failed. Inactive maps use the new choice on resume. |
+| Read or save fails | On initial read failure hold slope requests and offer Retry. On save failure restore the last confirmed choice, leave maps unchanged and announce “Couldn’t save the slope source. Try again.” Never infer a provider from a failed read. |
+| New tiles load | Clear the old shading and switch attribution together. Show “Loading USGS 3DEP…” or “Loading AWS Terrain Tiles…” in the existing map status. Never show old colors under a new name. |
+| Partial load, outage or rate limit | Show available tiles from the selected source only. Name that source in the existing map error and honor its Retry deadline. Keep the preference and Change source accessible. Never silently switch providers. |
+
+Use the existing save queue. Coalesce unsent choices, ignore stale completions
+and keep the latest confirmed value for rollback. A brief selection may
+already have saved and started requests. Tell users about live changes before
+the controls. Keep the radio rows, status area and following section stable
+during saves. Only explicit disclosure expansion should move later content.
+
+## Implementation boundaries
+
+- Add a separate validated `slopeSource` enum (`aws` or `usgs`) in
+  [the shared schema](../../src/settings/settings-schema.ts). Default to
+  `aws`. Treat it like a device choice about where requests go. Exclude it
+  from sync, legacy inheritance even with GitHub connected, import, export
+  and backups. Only extension Settings can write it. Use
+  [the existing save flow](../../options/options.ts).
+- Send the confirmed source through the [map bridge](../../src/maps/map-layer-bridge.ts)
+  and terrain configuration. Read it independently of the local opacity
+  and land-type edits guarded by `!touched`. Revalidate at every boundary.
+  Resolve endpoints from fixed constants. Reject preference writes from
+  pages, URLs and handoffs. A page can forge a valid enum in a MAIN-world
+  message. Extension-owned surfaces must read the authoritative setting
+  independently. Resolve the current choice on restore, including back/forward.
+- Treat Settings navigation as a trusted action with a fixed destination
+  using [the extension routes](../../src/background/options-tab-routes.ts).
+  Keep privileged navigation out of the page world. Do not accept an arbitrary
+  fragment or URL from a page message.
+- The existing `referenceSlope` flag is a benchmark constructor option.
+  Define a production source contract for [tile loading](../../src/maps/map-overlay-tiles.ts),
+  [Leaflet](../../src/maps/map-overlay-leaflet.ts) and
+  [MapLibre](../../src/terrain/terrain-overlays.ts). Reuse the fixed
+  [USGS export rule](../../src/maps/map-overlay-providers.ts) and local AWS
+  calculation. Keep the same coverage, bands, native tile zooms 11–15 and
+  higher-zoom enlargement. No private tile server or prefetching both sources.
+- Replace only the slope layer on change. Cancel old work and isolate source
+  and generation in cache keys, callbacks, retries, status and attribution.
+  Retain provider cooldowns through AWS → USGS → AWS. Keep USGS point
+  inspection independent of AWS outages and respect applicable USGS backoff.
+  Update provider credits, privacy disclosures and readiness probes for both.
+
+## Review and acceptance
+
+The design review identified a hidden comparison, provider changes on other
+devices, stale shading after switching and misleading accuracy claims as the
+main risks. The design puts the comparison in Settings, keeps the choice local,
+clears old tiles on change and describes what was measured.
+
+Before shipping, verify the following in Chrome and Firefox.
+
+- Open Settings via the sidebar and from the map. Exercise light and dark,
+  keyboard, touch targets, 320 px and desktop widths, enlarged text, slow writes,
+  failure and retry. Check selection, announcements, focus and control positions.
+- With the overlay off, verify zero slope tile requests. With it on, switch
+  sources on a panned map after editing opacity, in 2D, 3D and standalone.
+  Verify only the selected provider receives new tile requests. Verify
+  independent right-click labeling, attribution and the accuracy dialog.
+- Exercise rapid switching, late tiles, an outage, a rate limit, restoring
+  a tab, a map handoff, another settings tab and a restart. Check that old
+  imagery never reappears and no unconfirmed choice drives a map.
+- Verify the USGS export’s availability, legend thresholds and transparent
+  areas against live public fixtures before enabling it. Existing timing
+  and elevation samples cannot establish the accuracy of that export.
