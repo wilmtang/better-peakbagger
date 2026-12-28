@@ -151,6 +151,15 @@ export async function verifyGpxHeader({ evaluate, resize, click, press, wait, sc
     assert.equal(await evaluate(() => document.querySelector<HTMLElement>('.bpb-gpx-clock-notice')!.hidden), !expectClockNotice,
         'the time zone notice must appear only for the mislabelled GPX');
     if (expectClockNotice) {
+        // Real Chart.js drops visibility with the dataset objects it replaces.
+        const pressed = () => evaluate(() => [...document.querySelectorAll('.bpb-gpx-chart-legend button')].map(button => button.getAttribute('aria-pressed')));
+        await click('.bpb-gpx-chart-legend button:first-child');
+        assert.deepEqual(await pressed(), ['false', 'true']);
+        await click('.bpb-gpx-clock-action');
+        assert.deepEqual(await pressed(), ['false', 'true'], 'a redraw must keep the series the reader hid');
+        await click('.bpb-gpx-clock-action');
+        await click('.bpb-gpx-chart-legend button:first-child');
+        assert.deepEqual(await pressed(), ['true', 'true']);
         for (const [width, scale] of [[1600, 1], [800, 1], [390, 1], [390, 2]] as const) {
             await resize(width, 900);
             await evaluate(new Function(`document.querySelector('#bpb-gpx-analysis').style.fontSize = '${16 * scale}px';`) as () => void);

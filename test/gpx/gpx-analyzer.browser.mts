@@ -345,7 +345,7 @@ test('GPX analyzer adds a thick, segment-preserving route casing behind native L
         destroy() {}
         update() {}
         setDatasetVisibility() {}
-        isDatasetVisible() { return true; }
+        isDatasetVisible(index: number) { return this.data.datasets[index]?.hidden !== true; }
     };
 
     const sendSettings = (settings: BridgeSettings) => win.queueMicrotask(() => win.dispatchEvent(new win.MessageEvent('message', {

@@ -34,6 +34,8 @@
   trip would have been in the dark, the GPX panel now says the uploaded file may
   be wrong and offers **Read as local time**. It never changes times by itself,
   and **Undo** switches back.
+- **A hidden chart line stays hidden.** On the GPX chart, changing units or theme
+  no longer brings back a series you turned off in the legend.
 - **Two installed copies no longer freeze pages.** With both the store version
   and a development build enabled, an ascent with a GPS track, or the profile of
   a climber you ignore, could stop responding.

@@ -1964,6 +1964,13 @@ const run = async () => {
                 scales
             };
             if (chartInstance?.data && chartInstance?.options) {
+                // Chart.js keys visibility to the dataset objects replaced here,
+                // so carry the reader's legend choice across a redraw.
+                const activeChart = chartInstance, previous = activeChart.data.datasets;
+                if (!resetSeriesVisibility && previous.length === datasets.length
+                    && previous.every((dataset, index) => dataset.label === datasets[index].label)) {
+                    datasets.forEach((dataset, index) => { dataset.hidden = !chartDatasetVisible(activeChart, index); });
+                }
                 chartInstance.data.datasets = datasets;
                 Object.assign(chartInstance.options, chartOptions);
                 if (resetSeriesVisibility && typeof chartInstance.setDatasetVisibility === 'function') {
