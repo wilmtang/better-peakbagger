@@ -12,6 +12,7 @@ import { createBrowserFixtureServer, projectRoot } from './browser-verification-
 import { assertChromeLaunchAllowed } from './chrome-launch-guard.mts';
 import { createResourceStack } from './resource-stack.mts';
 import { suspectSegments, segmentsGpx } from '../test/helpers/suspect-gpx.mts';
+import { localAsUtcGpx } from '../test/helpers/local-as-utc-gpx.mts';
 import { createVerificationRoot, launchVerificationChrome, PEAKBAGGER_HOST_RULE } from './verification-launch.mts';
 
 type Box = { x: number; y: number; width: number; height: number };
@@ -28,10 +29,11 @@ export interface GpxHeaderDriver {
     screenshot?: ((name: string) => Promise<unknown>) | null;
     setTheme?: (theme: string) => Promise<unknown>;
     checkCoordinateUnits?: boolean;
+    expectClockNotice?: boolean;
 }
 interface HeaderProbe { __gpxHeaderProbe: { samples: HeaderState[]; running: boolean } }
 
-export async function verifyGpxHeader({ evaluate, resize, click, press, wait, screenshot, setTheme, checkCoordinateUnits = false }: GpxHeaderDriver) {
+export async function verifyGpxHeader({ evaluate, resize, click, press, wait, screenshot, setTheme, checkCoordinateUnits = false, expectClockNotice = false }: GpxHeaderDriver) {
     await wait(() => /^Interactive Stats:/.test(document.querySelector('.bpb-gpx-stats')?.textContent || ''));
     const original = await evaluate(() => {
         const panel = document.querySelector<HTMLElement>('#bpb-gpx-analysis')!;
@@ -74,7 +76,7 @@ export async function verifyGpxHeader({ evaluate, resize, click, press, wait, sc
             assert.equal(state.background, theme === 'dark' ? 'rgb(35, 38, 42)' : 'rgb(250, 250, 250)');
             assert.ok(state.fits, `${theme}/${width}/${scale}: panel overflow: ${JSON.stringify(state)}`);
             assert.deepEqual(state.overflow, [], `${theme}/${width}/${scale}: clipped header content`);
-            if (width === 1600) {
+            if (width === 1600 && !expectClockNotice) {
                 assert.ok(Math.abs(state.controls.y - state.stats.y) <= 4,
                     `controls and summary must share a row: ${JSON.stringify(state)}`);
                 assert.ok(state.header.height <= 100, `compact header exceeded 100px: ${JSON.stringify(state)}`);
@@ -146,6 +148,67 @@ export async function verifyGpxHeader({ evaluate, resize, click, press, wait, sc
         await wait(() => /Show all source segments/.test(document.querySelector('.bpb-gpx-segment-view')!.textContent || ''));
         await click('.bpb-gpx-segment-disclosure');
     }
+    assert.equal(await evaluate(() => document.querySelector<HTMLElement>('.bpb-gpx-clock-notice')!.hidden), !expectClockNotice,
+        'the time zone notice must appear only for the mislabelled GPX');
+    if (expectClockNotice) {
+        for (const [width, scale] of [[1600, 1], [800, 1], [390, 1], [390, 2]] as const) {
+            await resize(width, 900);
+            await evaluate(new Function(`document.querySelector('#bpb-gpx-analysis').style.fontSize = '${16 * scale}px';`) as () => void);
+            const layout = () => evaluate(() => {
+                const panel = document.querySelector('#bpb-gpx-analysis')!;
+                const box = (selector: string) => {
+                    const r = panel.querySelector(selector)!.getBoundingClientRect();
+                    return [r.x + window.scrollX, r.y + window.scrollY, r.width, r.height];
+                };
+                const notice = panel.querySelector('.bpb-gpx-clock-notice')!;
+                return {
+                    boxes: { action: box('.bpb-gpx-clock-action'), notice: box('.bpb-gpx-clock-notice'), stats: box('.bpb-gpx-stats'), times: box('.bpb-gpx-timing'), chart: box('canvas') },
+                    scroll: window.scrollY,
+                    clipped: [...notice.querySelectorAll('p, button')].some(element => element.scrollWidth > element.clientWidth + 1),
+                    focused: document.activeElement?.matches('.bpb-gpx-clock-action'),
+                };
+            });
+            await evaluate(() => {
+                const button = document.querySelector<HTMLElement>('.bpb-gpx-clock-action')!;
+                button.scrollIntoView({ block: 'center' });
+                button.focus({ preventScroll: true });
+            });
+            // The map column and Chart.js follow a resize asynchronously, so
+            // start from a layout that has held still, not from the first one.
+            await evaluate(() => { delete document.documentElement.dataset.settle; });
+            await wait(() => {
+                const root = document.documentElement;
+                const [previous, count] = (root.dataset.settle || '|0').split('|');
+                const now = [...document.querySelectorAll('#bpb-gpx-analysis canvas, .bpb-gpx-clock-action, #bpb-map-viewport')]
+                    .map(element => element.getBoundingClientRect()).map(r => [r.x, r.y, r.width, r.height]).join();
+                const held = now === previous ? Number(count) + 1 : 0;
+                root.dataset.settle = `${now}|${held}`;
+                return held >= 20;
+            });
+            const before = await layout();
+            assert.equal(before.clipped, false, `${width}/${scale}: clipped time zone notice`);
+            const unchanged = async (label: string) => {
+                const after = await layout();
+                assert.ok(after.focused, `${width}/${scale}: ${label} lost focus`);
+                assert.equal(after.clipped, false, `${width}/${scale}: ${label} clipped the notice`);
+                for (const region of ['action', 'notice', 'stats', 'times', 'chart'] as const) after.boxes[region].forEach((value, index) => assert.ok(
+                    Math.abs(value - before.boxes[region][index]) <= 1,
+                    `${width}/${scale}: ${label} moved ${region}: ${before.boxes[region]} → ${after.boxes[region]}`));
+                assert.equal(after.scroll, before.scroll, `${width}/${scale}: ${label} scrolled the page`);
+            };
+            await press('.bpb-gpx-clock-action', 'Enter');
+            await wait(() => /Start time: 08:18 AM/.test(document.querySelector('.bpb-gpx-timing')!.textContent || ''));
+            await unchanged('reading as local');
+            // An element screenshot may scroll; put the page back before undo.
+            await screenshot?.(`local-time-${width}-text${scale}`);
+            await evaluate(new Function(`window.scrollTo(0, ${before.scroll});`) as () => void);
+            await click('.bpb-gpx-clock-action');
+            await wait(() => /Start time: 12:18 AM/.test(document.querySelector('.bpb-gpx-timing')!.textContent || ''));
+            await unchanged('undo');
+            console.log(`time zone notice ${width}/text${scale}: stable apply and undo`);
+        }
+        await evaluate(new Function(`document.querySelector('#bpb-gpx-analysis').style.fontSize = ${JSON.stringify(original.fontSize)};`) as () => void);
+    }
     if (checkCoordinateUnits) {
         await press('#bpb-gpx-analysis canvas', 'ArrowRight');
         const originalUnits = await evaluate(() => {
@@ -167,7 +230,7 @@ async function main() {
     try {
         const profile = await createVerificationRoot(resources, 'bpb-gpx-header-', 'GPX header profile');
         const fixture = await createBrowserFixtureServer({ temporaryRoot: profile,
-            analyzerGpxByCase: { suspect: segmentsGpx(suspectSegments()) } } as never);
+            analyzerGpxByCase: { suspect: segmentsGpx(suspectSegments()), 'local-as-utc': localAsUtcGpx } } as never);
         resources.defer('GPX header fixture', () => fixture.close());
         const context = await launchVerificationChrome(resources, 'GPX header browser', profile, {
             ignoreDefaultArgs: ['--enable-unsafe-swiftshader'],
@@ -178,11 +241,12 @@ async function main() {
         const page = await context.newPage();
         const artifacts = process.env.BPB_VERIFY_GPX_HEADER_ARTIFACTS;
         if (artifacts) await mkdir(artifacts, { recursive: true });
-        for (const variant of ['success', 'suspect']) {
+        for (const variant of ['success', 'suspect', 'local-as-utc']) {
             await page.goto(`https://www.peakbagger.com:${fixture.port}/climber/ascent.aspx?aid=analyzer-${variant}`);
             const worker = context.serviceWorkers()[0] || await context.waitForEvent('serviceworker');
             await verifyGpxHeader({
                 checkCoordinateUnits: true,
+                expectClockNotice: variant === 'local-as-utc',
                 evaluate: fn => page.evaluate(fn) as Promise<never>,
                 resize: (width, height) => page.setViewportSize({ width, height }),
                 click: selector => page.locator(selector).click(),

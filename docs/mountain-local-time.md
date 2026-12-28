@@ -108,6 +108,33 @@ first coordinate-valid route point even when that point has no timestamp; the
 first later timed point supplies timing evidence only and cannot silently move
 a cross-border trailhead into another civil zone.
 
+## When a saved GPX stores local time as UTC
+
+Some tools write the local wall clock with a `Z` suffix. Ascent
+[1650074](https://www.peakbagger.com/climber/ascent.aspx?aid=1650074) stores
+`2021-02-20T08:18:00Z` for a start that Strava shows at 8:17:30 AM, so a
+correct conversion displays 12:18 AM. Peakbagger's export keeps no marker for
+this, and its whole-minute timestamps are normal for correct files too. A real
+midnight start is indistinguishable, so the analyzer never corrects the times
+by itself.
+
+`src/gpx/gpx-local-clock.ts` compares both readings with the Sun at the
+trailhead. When timing is complete, at least 55% of the recorded reading is
+darker than civil twilight, and at most 10% of the local reading is, the panel
+shows a notice that names the uploaded file as the source and offers **Read as
+local time**. Ordinary alpine starts are up to about half dark and stay below
+the first bound; a short night climb can still show the notice. The bounds
+prefer misses to false alarms, because the notice questions someone's file.
+They miss mislabelled summer days with little darkness in the recorded
+reading, winter days that finish by headlamp, and zones close to UTC.
+
+Accepting applies one shift, taken from the start, to the whole track, so
+durations stay as recorded even across a daylight-saving change. Metrics and
+chart positions keep the recorded instants. Clock text, day boundaries,
+camping, Sun & Moon and the weather cursor use the shifted ones. The choice
+lasts for the page view, including segment-view switches. **Undo** restores the recorded reading, and the GPX
+file is never changed.
+
 ## Why an offline whole-earth lookup can still fail
 
 Every point on earth has a zone, but two failure paths are real, and both of
@@ -140,6 +167,12 @@ memoized per **UTC minute**: modern IANA offsets are whole minutes, so a
 UTC-minute bucket can never straddle the climb zone's local midnight.
 
 ## Testing
+
+`test/gpx/gpx-local-clock.test.mts` pins when the local-time notice appears.
+`test/gpx/gpx-analyzer.browser.mts` covers applying and undoing it, and
+`npm run verify -- gpx-header` checks that neither action
+moves the panel for a day trip. When a false overnight disappears, its camping
+line goes too and the chart moves up, while the button stays put.
 
 `test/time/mountain-time.test.mts` pins ordinary conversion, DST gaps and folds,
 Apia's skipped civil date, unusual offsets, date-line dates, bounded formatter

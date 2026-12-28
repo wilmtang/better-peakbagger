@@ -29,6 +29,11 @@
   Preview, a form that loaded again (for example, when the browser had put its tab
   to sleep) said the preview was ready although the track was gone. Save now stays
   blocked, and **Retry GPS Preview** attaches the track again.
+- **See when an uploaded GPX has the wrong time zone.** Some tools save a track's
+  local time labeled as UTC, so an 8 AM start shows as midnight. When most of a
+  trip would have been in the dark, the GPX panel now says the uploaded file may
+  be wrong and offers **Read as local time**. It never changes times by itself,
+  and **Undo** switches back.
 - **Two installed copies no longer freeze pages.** With both the store version
   and a development build enabled, an ascent with a GPS track, or the profile of
   a climber you ignore, could stop responding.

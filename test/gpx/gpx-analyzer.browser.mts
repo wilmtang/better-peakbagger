@@ -9,6 +9,7 @@ import { waitFor } from '../helpers/fixture-page.mts';
 import { rect } from '../helpers/page-types.mts';
 import { readCompressedGpxFixture } from '../helpers/gpx-fixtures.mts';
 import { suspectSegments, segmentsGpx } from '../helpers/suspect-gpx.mts';
+import { localAsUtcGpx, localAsUtcWithStrayPointGpx } from '../helpers/local-as-utc-gpx.mts';
 
 // The MAIN-world analyzer bundle carries tz-lookup, metrics, basemap, the
 // peak-marker feed, schema, and the analyzer itself.
@@ -1316,6 +1317,11 @@ interface ElevationAnalyzerOptions {
     fetchImpl?: (() => FetchStubResponse | Promise<FetchStubResponse>) | null;
     ascentDate?: string;
 }
+
+const canvasClick = (win: FixtureWindow, setActiveElements: (elements: { datasetIndex: number; index: number }[]) => void) => {
+    setActiveElements([{ datasetIndex: 0, index: 0 }]);
+    win.document.querySelector('#bpb-gpx-analysis canvas').dispatchEvent(new win.MouseEvent('click', { bubbles: true }));
+};
 
 const loadElevationAnalyzer = async (gpxSource: string, {
     clipboard,
@@ -2676,6 +2682,120 @@ test('compact timing keeps clocks, leg durations and mountain timezone together'
     ]);
     assert.equal((timing.querySelector('.bpb-gpx-timezone') as HTMLElement).title, 'Times in the mountain’s local time');
     dom.window.close();
+});
+
+test('a GPX with local time saved as UTC offers one undoable reading and never applies it alone', async () => {
+    const { dom, chartConfig, setActiveElements, postedMessages } = await loadElevationAnalyzer(localAsUtcGpx, { ascentDate: 'Feb 20, 2021' });
+    try {
+        await waitFor(dom, () => chartConfig() !== null);
+        const { window: win } = dom, doc = win.document;
+        const notice = doc.querySelector('.bpb-gpx-clock-notice') as HTMLElement;
+        const button = notice.querySelector('button')!;
+        const visibleText = () => [...notice.querySelectorAll('p')]
+            .filter(message => win.getComputedStyle(message).visibility === 'visible').map(message => message.textContent);
+        const timing = () => Array.from(doc.querySelector('.bpb-gpx-timing').children, item => item.textContent);
+        const latest = () => postedMessages.filter(message => message.type === 'bpb:gpx-time-cursor').at(-1);
+        const sun = () => doc.querySelector('.bpb-sun-calculator__summary')!.textContent!;
+        const recorded = [
+            'Start time: 12:18 AM', 'Summit time: 03:06 AM (2h 48m up)',
+            'Back to car: 08:51 AM (5h 45m back)', 'Mountain time (PST)',
+        ];
+        assert.equal(notice.hidden, false);
+        assert.deepEqual(timing(), recorded);
+        assert.deepEqual(visibleText(), ['The uploaded GPX may have the wrong time zone. '
+            + 'The file puts the start at 12:18 AM. If it stored local time but labeled it UTC, the start was 08:18 AM.']);
+        assert.match(sun(), /below horizon/);
+
+        canvasClick(win, setActiveElements);
+        const startMs = Date.parse('2021-02-20T08:18:00Z');
+        await waitFor(dom, () => latest()?.selectionTime === startMs);
+        const place = () => [notice, button].map(element => {
+            const { x, y, width, height } = element.getBoundingClientRect();
+            return [x, y, width, height].map(Math.round);
+        });
+        button.focus();
+        const placed = place();
+        button.click();
+        assert.deepEqual(place(), placed, 'applying must not move or resize the notice or its button');
+        assert.deepEqual(timing(), [
+            'Start time: 08:18 AM', 'Summit time: 11:06 AM (2h 48m up)',
+            'Back to car: 04:51 PM (5h 45m back)', 'Mountain time (PST)',
+        ]);
+        assert.deepEqual(visibleText(), ['Reading the uploaded GPX as local time. '
+            + 'The file labels these times as UTC. The file itself is unchanged.']);
+        assert.equal(button.textContent, 'Undo');
+        assert.equal(doc.activeElement, button, 'the action keeps keyboard focus');
+        assert.match(sun(), /above horizon/);
+        assert.match(doc.getElementById('bpb-gpx-coordinate-status').textContent, /Time: 08:18 AM/);
+        await waitFor(dom, () => latest()?.selectionTime === startMs + 8 * 3_600_000);
+        const summitMs = Date.parse('2021-02-20T11:06:00Z');
+        const summit = chartConfig()!.data.datasets[0]!.data.findIndex(point => point._raw?.ms === summitMs);
+        assert.ok(summit > 0, 'chart data keeps the recorded instants');
+        chartConfig()!.options.onHover(null, [{ datasetIndex: 0, index: summit }]);
+        await waitFor(dom, () => latest()?.hoverTime === summitMs + 8 * 3_600_000);
+
+        button.click();
+        assert.deepEqual(timing(), recorded);
+        assert.deepEqual(place(), placed, 'undo must not move or resize the notice or its button');
+        assert.equal(button.textContent, 'Read as local time');
+        assert.match(sun(), /below horizon/);
+        await waitFor(dom, () => latest()?.selectionTime === startMs);
+    } finally { dom.window.close(); }
+});
+
+test('reading a GPX as local time removes a false overnight day and camp', async () => {
+    const source = `<gpx><trk><trkseg>
+      <trkpt lat="35.36000" lon="138.73000"><ele>1000</ele><time>2026-11-10T08:00:00Z</time></trkpt>
+      <trkpt lat="35.37000" lon="138.74000"><ele>1800</ele><time>2026-11-10T14:00:00Z</time></trkpt>
+      <trkpt lat="35.36100" lon="138.73100"><ele>1000</ele><time>2026-11-10T16:00:00Z</time></trkpt>
+    </trkseg></trk></gpx>`;
+    const { dom, chartConfig } = await loadElevationAnalyzer(source);
+    try {
+        await waitFor(dom, () => chartConfig() !== null);
+        const doc = dom.window.document, text = () => doc.querySelector('.bpb-gpx-substats').textContent;
+        assert.match(text(), /Back to car: Day 2 01:00 AM/);
+        assert.match(text(), /Possible Camping: Day 1/);
+        doc.querySelector('.bpb-gpx-clock-action').click();
+        assert.match(text(), /Start time: 08:00 AM.*Back to car: 04:00 PM/);
+        assert.doesNotMatch(text(), /Day \d|Possible Camping/);
+        doc.querySelector('.bpb-gpx-clock-action').click();
+        assert.match(text(), /Possible Camping: Day 1/);
+    } finally { dom.window.close(); }
+});
+
+test('a chosen local reading and its Undo survive segment-view switches', async () => {
+    const { dom, chartConfig } = await loadElevationAnalyzer(localAsUtcWithStrayPointGpx);
+    try {
+        await waitFor(dom, () => chartConfig() !== null);
+        const doc = dom.window.document;
+        const notice = doc.querySelector('.bpb-gpx-clock-notice'), action = doc.querySelector('.bpb-gpx-clock-action');
+        const view = doc.querySelector('.bpb-gpx-segment-view');
+        const times = () => doc.querySelector('.bpb-gpx-timing').textContent;
+        action.click();
+        assert.match(times(), /Start time: 08:18 AM.*Back to car: 04:51 PM/);
+        view.click();
+        assert.equal(view.textContent, 'Use interpreted view');
+        assert.match(times(), /Back to car: Day 3 04:51 PM/, 'the source view keeps the chosen reading');
+        assert.equal(notice.hidden, false);
+        assert.equal(action.textContent, 'Undo');
+        view.click();
+        assert.match(times(), /Start time: 08:18 AM/);
+        view.click();
+        action.click();
+        assert.match(times(), /Back to car: Day 4 08:51 AM/, 'Undo works from the source view');
+        view.click();
+        assert.match(times(), /Start time: 12:18 AM/);
+        assert.equal(action.textContent, 'Read as local time');
+    } finally { dom.window.close(); }
+});
+
+test('a plausible daytime GPX shows no time zone notice', async () => {
+    const { dom, chartConfig } = await loadElevationAnalyzer(gpx);
+    try {
+        await waitFor(dom, () => chartConfig() !== null);
+        const notice = dom.window.document.querySelector('.bpb-gpx-clock-notice');
+        assert.equal(dom.window.getComputedStyle(notice).display, 'none');
+    } finally { dom.window.close(); }
 });
 
 test('source point count includes excluded coordinates and uses singular for one point', async () => {

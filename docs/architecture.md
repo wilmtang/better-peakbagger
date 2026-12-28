@@ -980,8 +980,10 @@ state, is maintained in
 Clock times use the climb's local timezone resolved offline from the starting
 coordinate with packaged `tz-lookup`. Failure falls back to a labelled
 longitude estimate and never breaks the panel or sends coordinates to a time
-service. See [mountain-local-time.md](mountain-local-time.md) for the timezone,
-DST, fallback, and performance design.
+service. When a saved GPX looks like local time labelled as UTC, the panel offers
+an undoable local reading and never applies it alone. See
+[mountain-local-time.md](mountain-local-time.md) for the timezone, DST,
+mislabelled-file, fallback, and performance design.
 
 Chart.js renders elevation, route-progress, and route-position modes. When both
 elevation series exist, initial visibility follows the user setting while

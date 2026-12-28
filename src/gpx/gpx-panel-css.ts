@@ -199,6 +199,48 @@ export const gpxPanelCss: string = `
     font: 0.85em/1.4 sans-serif;
 }
 #bpb-gpx-analysis .bpb-gpx-substats:empty { display: none; }
+#bpb-gpx-analysis .bpb-gpx-clock-notice {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    align-items: center;
+    flex: 1 0 100%;
+    box-sizing: border-box;
+    min-width: 0;
+    gap: 8px 12px;
+    margin: 4px 0;
+    padding: 8px 10px;
+    border: 1px solid var(--bpb-gpx-input-border);
+    border-radius: 6px;
+    color: var(--bpb-gpx-sub);
+    font: 0.85em/1.4 sans-serif;
+}
+#bpb-gpx-analysis .bpb-gpx-clock-notice[hidden] { display: none; }
+#bpb-gpx-analysis .bpb-gpx-clock-messages { display: grid; min-width: 0; }
+#bpb-gpx-analysis .bpb-gpx-clock-messages > p { grid-area: 1 / 1; margin: 0; }
+#bpb-gpx-analysis .bpb-gpx-clock-messages strong { display: block; color: var(--bpb-gpx-text); }
+#bpb-gpx-analysis .bpb-gpx-clock-notice[data-state="suggested"] p[data-for="applied"],
+#bpb-gpx-analysis .bpb-gpx-clock-notice[data-state="applied"] p[data-for="suggested"] { visibility: hidden; }
+#bpb-gpx-analysis .bpb-gpx-clock-action {
+    display: grid;
+    place-items: center;
+    appearance: none;
+    min-height: 32px;
+    padding: 4px 10px;
+    border: 1px solid var(--bpb-gpx-input-border);
+    border-radius: 5px;
+    background: var(--bpb-gpx-input-bg);
+    color: var(--bpb-gpx-text);
+    font: inherit;
+    cursor: pointer;
+}
+#bpb-gpx-analysis .bpb-gpx-clock-action > span, #bpb-gpx-analysis .bpb-gpx-clock-action::after { grid-area: 1 / 1; }
+#bpb-gpx-analysis .bpb-gpx-clock-action::after { content: attr(data-label); visibility: hidden; }
+#bpb-gpx-analysis .bpb-gpx-clock-action:hover { border-color: var(--bpb-gpx-accent); }
+#bpb-gpx-analysis .bpb-gpx-clock-action:focus-visible { outline: 3px solid var(--bpb-gpx-accent); outline-offset: 2px; }
+@media (pointer: coarse) { #bpb-gpx-analysis .bpb-gpx-clock-action { min-height: 44px; } }
+@container bpb-route-analysis (max-width: 30em) {
+    #bpb-gpx-analysis .bpb-gpx-clock-notice { grid-template-columns: minmax(0, 1fr); justify-items: start; }
+}
 #bpb-gpx-analysis .bpb-gpx-timing { display: flex; flex-wrap: wrap; gap: 2px 12px; }
 #bpb-gpx-analysis .bpb-gpx-timezone { color: var(--bpb-gpx-muted); }
 #bpb-gpx-analysis .bpb-gpx-metric-note { display: inline-flex; max-width: 100%; vertical-align: top; white-space: nowrap; }

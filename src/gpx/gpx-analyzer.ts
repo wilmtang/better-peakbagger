@@ -50,6 +50,7 @@ import { sunState as SunState, type SunStateSnapshot } from '../sun/sun-state.ts
 import { sunCalculator as SunCalculator, type SunCalculator as SunCalculatorControl } from '../sun/sun-calculator.ts';
 import { ascentSummitSun as AscentSummitSun } from '../sun/ascent-summit-sun.ts';
 import { createGpxTimeCursorPublisher } from './gpx-time-cursor.ts';
+import { suggestLocalClock, type LocalClockReading } from './gpx-local-clock.ts';
 
 type ChartSeries = 'distance' | 'time';
 type ChartMode = 'elevation' | 'progress' | 'route';
@@ -377,6 +378,36 @@ const run = async () => {
             segmentDetailsButton.setAttribute('aria-expanded', String(!segmentDetails.hidden));
         });
 
+        // Both messages stay in one grid cell so switching between them cannot
+        // resize the notice or move its button. CSS shows one at a time.
+        const clockNotice = document.createElement('section');
+        clockNotice.className = 'bpb-gpx-clock-notice';
+        clockNotice.setAttribute('aria-label', 'Uploaded GPX time zone');
+        clockNotice.hidden = true;
+        const clockMessages = document.createElement('div');
+        clockMessages.className = 'bpb-gpx-clock-messages';
+        clockMessages.setAttribute('role', 'status');
+        const clockMessage = (state: 'suggested' | 'applied', heading: string) => {
+            const message = document.createElement('p');
+            message.dataset.for = state;
+            const title = document.createElement('strong');
+            title.textContent = heading;
+            const detail = document.createElement('span');
+            message.append(title, ' ', detail);
+            clockMessages.append(message);
+            return detail;
+        };
+        const clockSuggestion = clockMessage('suggested', 'The uploaded GPX may have the wrong time zone.');
+        clockMessage('applied', 'Reading the uploaded GPX as local time.').textContent =
+            'The file labels these times as UTC. The file itself is unchanged.';
+        const clockButton = document.createElement('button');
+        clockButton.type = 'button';
+        clockButton.className = 'bpb-gpx-clock-action';
+        clockButton.dataset.label = 'Read as local time';
+        const clockButtonLabel = document.createElement('span');
+        clockButton.append(clockButtonLabel);
+        clockNotice.append(clockMessages, clockButton);
+
         const controlsContainer = document.createElement('div');
         controlsContainer.className = 'bpb-gpx-controls';
         controlsContainer.hidden = true;
@@ -475,7 +506,8 @@ const run = async () => {
         controlsContainer.append(unitSelect, routeStyleControls);
         // Keep the source-view action above metrics that can wrap differently
         // when switching between source and interpreted tracks.
-        headerBox.append(segmentDetails, statsContainer, controlsContainer, subStats);
+        // The clock notice stays above the times for the same reason.
+        headerBox.append(segmentDetails, statsContainer, controlsContainer, clockNotice, subStats);
         const terrainMessage = document.createElement('div');
         terrainMessage.id = 'bpb-terrain-message';
         terrainMessage.setAttribute('role', 'status');
@@ -553,7 +585,7 @@ const run = async () => {
         };
         const selectedPointForSun = (point: AnalyzerPoint) => metrics.timeQuality?.reason === 'not-progressing'
             ? { ...point, timeState: 'suspect' as const }
-            : point;
+            : withClockReading(point);
         const applyHoverSunPreview = () => {
             hoverSunFrameHandle = null;
             const point = pendingHoverSunPoint;
@@ -658,14 +690,24 @@ const run = async () => {
         // shifts the epoch and formats in UTC to get the same wall clock.
         // See docs/mountain-local-time.md.
         let mountainZone: MountainZone | null = null;
-        const mountainZoneLabel = (referenceMs: number) => MountainTime.zoneLabel(mountainZone, referenceMs);
+        // Metrics and chart positions keep the recorded instants. Only the
+        // reader's choice shifts the instants that leave them: clock text, day
+        // boundaries, Sun & Moon, and the weather cursor.
+        let localClock: LocalClockReading | null = null;
+        let readAsLocal = false;
+        const clockMs = (ms: number) => readAsLocal && localClock ? ms + localClock.shiftMs : ms;
+        const withClockReading = (point: AnalyzerPoint): AnalyzerPoint => readAsLocal && localClock && point.timeState === 'valid'
+            ? { ...point, ms: clockMs(point.ms) }
+            : point;
+        const mountainZoneLabel = (referenceMs: number) => MountainTime.zoneLabel(mountainZone, clockMs(referenceMs));
         const fmtTime = (ms: number) => ms > 0 ? `${Math.floor(ms / 3600000)}h ${Math.floor((ms % 3600000) / 60000)}m` : '0m';
         // The camping-spot scan asks for the day of every track point, and
         // Intl formatting per point is too slow for full-resolution tracks.
         // Memoize per UTC minute: modern IANA offsets are whole minutes, so a
         // minute bucket never straddles the mountain's local midnight.
         const mountainDayCache = new Map<number, number | null>();
-        const mountainDayNumber = (ms: number): number | null => {
+        const mountainDayNumber = (recordedMs: number): number | null => {
+            const ms = clockMs(recordedMs);
             const key = Math.floor(ms / 60000);
             let dayNumber = mountainDayCache.get(key);
             if (dayNumber === undefined) {
@@ -677,7 +719,7 @@ const run = async () => {
         const getRelativeDay = (ms: number, startMsValue: number): number =>
             (mountainDayNumber(ms) ?? 0) - (mountainDayNumber(startMsValue) ?? 0) + 1;
         const formatTimeStr = (ms: number, startMsValue: number, isMultiDay: boolean): string => {
-            const timeStr = MountainTime.formatClock(mountainZone, ms) || '';
+            const timeStr = MountainTime.formatClock(mountainZone, clockMs(ms)) || '';
             if (isMultiDay) {
                 return `Day ${getRelativeDay(ms, startMsValue)} ${timeStr}`;
             }
@@ -767,7 +809,7 @@ const run = async () => {
         const syncCoordinateSelection = ({ unavailable = false } = {}) => {
             const selectedPoint = chartData[selectedCoordinateIndex];
             const hasSelection = isCoordinatePoint(selectedPoint);
-            timeCursor.select(hasSelection ? selectedPoint : null, metrics.timeQuality);
+            timeCursor.select(hasSelection ? withClockReading(selectedPoint) : null, metrics.timeQuality);
             copyCoordinatesButton.disabled = !hasSelection;
             if (!hasSelection) {
                 selectedCoordinateIndex = -1;
@@ -812,7 +854,7 @@ const run = async () => {
             if (chartInstance) chartInstance.update('none');
             renderRouteHighlight(point, selectedCoordinateSeries);
             selectSunPoint(point);
-            timeCursor.select(point, metrics.timeQuality);
+            timeCursor.select(withClockReading(point), metrics.timeQuality);
             return true;
         };
         const selectCoordinateFromEvent = (event: MouseEvent) => {
@@ -1233,6 +1275,15 @@ const run = async () => {
             restoreSelectedSun();
         });
 
+        const syncClockNotice = () => {
+            clockNotice.hidden = !localClock;
+            clockNotice.dataset.state = readAsLocal ? 'applied' : 'suggested';
+            clockButtonLabel.textContent = readAsLocal ? 'Undo' : 'Read as local time';
+            if (!localClock) return;
+            const recorded = MountainTime.formatClock(mountainZone, startMs);
+            const local = MountainTime.formatClock(mountainZone, startMs + localClock.shiftMs);
+            clockSuggestion.textContent = `The file puts the start at ${recorded}. If it stored local time but labeled it UTC, the start was ${local}.`;
+        };
         const renderUnavailable = (message: string, { retryable = false } = {}) => {
             timeCursor.select(null);
             clearCoordinateFeedbackTimer();
@@ -1262,6 +1313,9 @@ const run = async () => {
             campingSpots = [];
             mountainZone = null;
             mountainDayCache.clear();
+            localClock = null;
+            readAsLocal = false;
+            syncClockNotice();
 
             coordinateFallback.hidden = true;
             coordinateFallback.value = '';
@@ -1540,7 +1594,8 @@ const run = async () => {
                 }));
             });
             if (!metricNote) txt += ` · ${pointCountText}`;
-            stats.textContent = txt;
+            // Rewriting identical text would make this live region speak again.
+            if (stats.textContent !== txt) stats.textContent = txt;
             if (hasSegmentDetails) stats.setAttribute('aria-label', `${sourceView ? 'Source view' : 'Interpreted view'}. ${txt}`);
             else stats.removeAttribute('aria-label');
             subStats.replaceChildren(...subLines);
@@ -1869,7 +1924,7 @@ const run = async () => {
                         previewSunPoint(hoveredPoint);
                         // Chart.js also invokes onHover for clicks; the native
                         // click handler already owns persistent selection.
-                        if (event?.type !== 'click') timeCursor.hover(hoveredPoint, activeMetrics.timeQuality);
+                        if (event?.type !== 'click') timeCursor.hover(withClockReading(hoveredPoint), activeMetrics.timeQuality);
                     } else {
                         restoreSelectedRouteHighlight();
                         restoreSelectedSun();
@@ -2014,6 +2069,19 @@ const run = async () => {
             }
         });
 
+        const findCampingSpots = () => {
+            campingSpots = [];
+            if (!hasTime || metrics.timeQuality?.status !== 'complete') return;
+            const timePoints = metrics.timePoints ?? [];
+            timePoints.forEach((point, index) => {
+                const prev = timePoints[index - 1];
+                if (!prev || prev.timeCoordinateGroup !== point.timeCoordinateGroup) return;
+                const prevDay = getRelativeDay(prev.ms, startMs);
+                if (getRelativeDay(point.ms, startMs) > prevDay) {
+                    campingSpots.push({ day: prevDay, lat: prev.lat, lon: prev.lon });
+                }
+            });
+        };
         const applyAnalysisView = () => {
             if (!segmentDiagnostics || !analysisViews) return;
             const selectedId = chartData[selectedCoordinateIndex]?.sourcePointId;
@@ -2040,17 +2108,15 @@ const run = async () => {
             mountainDayCache.clear();
             const startPoint = activeMetrics.routePoints[0];
             mountainZone = startPoint ? MountainTime.resolve(startPoint.lat, startPoint.lon) : null;
-            campingSpots = [];
-            if (hasTime && activeMetrics.timeQuality.status === 'complete') {
-                activeMetrics.timePoints.forEach((point, index) => {
-                    const prev = activeMetrics.timePoints[index - 1];
-                    if (!prev || prev.timeCoordinateGroup !== point.timeCoordinateGroup) return;
-                    const prevDay = getRelativeDay(prev.ms, startMs);
-                    if (getRelativeDay(point.ms, startMs) > prevDay) {
-                        campingSpots.push({ day: prevDay, lat: prev.lat, lon: prev.lon });
-                    }
-                });
+            // A reading the user chose survives a segment-view switch, whose
+            // stray points could otherwise fail the check and drop it silently.
+            if (!readAsLocal) {
+                localClock = startPoint && hasTime && activeMetrics.timeQuality.status === 'complete'
+                    ? suggestLocalClock({ lat: startPoint.lat, lon: startPoint.lon, zone: mountainZone, startMs, endMs })
+                    : null;
             }
+            syncClockNotice();
+            findCampingSpots();
             if (!activeMetrics.routePoints.length) {
                 renderUnavailable('No valid track points found. Download the GPX to inspect its recorded data.');
                 return;
@@ -2062,6 +2128,12 @@ const run = async () => {
             if (survivingPoint) selectCoordinateIndex(chartData.indexOf(survivingPoint), selectedSeries);
             if (restartTerrain) coordinator.start();
         };
+        clockButton.addEventListener('click', () => {
+            readAsLocal = !readAsLocal;
+            syncClockNotice();
+            findCampingSpots();
+            renderData();
+        });
         segmentViewButton.addEventListener('click', () => {
             sourceView = !sourceView;
             applyAnalysisView();
@@ -2074,6 +2146,8 @@ const run = async () => {
         let loadGeneration = 0;
         const loadGpx = async () => {
             const generation = ++loadGeneration;
+            readAsLocal = false;
+            localClock = null;
             timeCursor.select(null);
             resetSun('Loading GPX data…');
             retryButton.disabled = true;
