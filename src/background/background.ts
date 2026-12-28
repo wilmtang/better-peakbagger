@@ -128,7 +128,7 @@ interface WorkerMessage {
     applyLeaseToken?: string; documentToken?: string; previewResult?: { state?: string; message?: string };
     pageSessionId?: string; selectionGeneration?: number; selectionNonce?: string; reason?: string;
     segments?: unknown; waypoints?: unknown; trackName?: unknown; utcOffsetMinutes?: unknown;
-    tripId?: string; gpxVerified?: boolean; recapture?: boolean; disposition?: string; mutation?: unknown; patch?: unknown;
+    tripId?: string; gpxVerified?: boolean; recapture?: boolean; retryPreview?: boolean; disposition?: string; mutation?: unknown; patch?: unknown;
     replace?: boolean; onlyIfUnset?: boolean; favoritesOnly?: boolean;
     [field: string]: unknown;
 }
@@ -3326,6 +3326,35 @@ type DraftMap = Record<string, DraftRecord>;
             || (job.boundFallback && job.boundFallback.id === draft.pid ? job.boundFallback : null);
         if (!match) return { action: 'error', message: 'The selected peak is no longer available.' };
         const peakName = typeof match.name === 'string' ? match.name : '';
+
+        // Completion belongs to the document that showed Peakbagger's success. A
+        // reload, or a discarded tab loading again, serves a blank form that
+        // would save the ascent without its GPX.
+        const shownPreview = normalizedPreviewResult(message.previewResult);
+        if (draft.complete && shownPreview.state !== 'success') {
+            if (draft.saved) return { action: 'ignore' };
+            const canRetry = !!await readCapturePayload(job);
+            if (!canRetry || message.retryPreview !== true) {
+                return {
+                    action: 'preview-missing',
+                    canRetry,
+                    message: (shownPreview.state === 'error' && !/no gps data/i.test(shownPreview.message)
+                        ? `Peakbagger rejected GPS Preview: ${shownPreview.message}` : 'This form was reloaded and no longer has the GPS track.')
+                        + ' If you already saved this ascent, close this tab. '
+                        + (canRetry ? 'Otherwise, retry GPS Preview before saving.'
+                            : 'Otherwise, attach a GPX and preview it here, or start over in a new tab.'),
+                };
+            }
+            // Only this explicit retry reopens a finished Preview: the ascent may
+            // already be saved, and its unverified save must stay on record.
+            const reopened = { complete: false, previewStarted: false, previewError: null, dayStatsPending: false,
+                // Keep whatever the user has typed into the reloaded form.
+                preserveExistingFields: true };
+            await mutateMap(DRAFTS_KEY, (map: DraftMap) => {
+                if (sameDraftIdentity(map[tabId], draft) && !map[tabId].saved) Object.assign(map[tabId], reopened);
+            });
+            Object.assign(draft, reopened);
+        }
 
         if (draft.complete) {
             return {

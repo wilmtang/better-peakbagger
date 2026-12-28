@@ -199,6 +199,24 @@ try {
             await pages[1].screenshot({ path: process.env.BPB_VERIFY_MULTI_SCREENSHOT.replace(/\.png$/, '-narrow.png') });
             await pages[1].setViewportSize({ width: 1000, height: 760 });
         }
+        if (provider === 'strava') {
+            // A discarded tab loads its form again without the uploaded track.
+            await pages[0].goto(firstUrl);
+            const retry = pages[0].getByRole('button', { name: 'Retry GPS Preview', exact: true });
+            await retry.waitFor();
+            for (const id of ['SaveButton', 'SaveButton2']) assert.equal(await pages[0].locator(`#${id}`).isDisabled(), true);
+            await pages[0].locator('#DateText').press('Enter');
+            assert.equal(savePosts, before, 'a reloaded form must not save an ascent without its GPX');
+            assert.equal(previews, before + 1, 'reloading alone must not replay Preview');
+            await Promise.all([pages[0].waitForNavigation(), retry.click()]);
+            await pages[0].waitForFunction(() => document.getElementById('GPXStatusLabel')?.textContent?.includes('successfully')
+                && !(document.getElementById('SaveButton') as HTMLButtonElement).disabled);
+            assert.equal(await pages[0].locator('#TripNameText').inputValue(), '2026-07-01');
+            assert.equal(await pages[0].locator('#SuffixText').inputValue(), 'a');
+            assert.equal(previews, before + 2);
+            previews--; // The counts below exclude this deliberate retry.
+            console.log('A reloaded form stayed unsavable until the explicit Preview retry restored its GPX.');
+        }
         if (provider === 'upload') {
             const repairFile = path.join(root, 'repair.gpx');
             await writeFile(repairFile, payload.value.gpx);

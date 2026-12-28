@@ -786,6 +786,61 @@ for (const response of [null, { action: 'error', message: 'The previous summitâ€
     });
 }
 
+test('a reloaded form without its GPS track keeps Save blocked until an explicit Preview retry succeeds', async () => {
+    let previews = 0;
+    let previewed = false;
+    const html = formHtml.replace('<button id="SaveButton" type="button">Save</button>',
+        '<button id="SaveButton" type="submit">Save</button><button id="SaveButton2" type="submit">Save</button>');
+    const { dom, messages, dispatchRuntimeMessage } = loadDraft(message => {
+        if (message.type !== 'DRAFT_READY') return { ok: true };
+        if (previewed) return { action: 'banner', classification: 'strong', confidence: 90 };
+        if (!message.retryPreview) return { action: 'preview-missing', canRetry: true, message: 'This form was reloaded.' };
+        return { action: 'apply', jobId: 'job', pid: '12', cid: '34', classification: 'strong', confidence: 90, preserveExistingFields: true,
+            fields: { date: '2026-07-01', suffix: 'b', fillAscentDetails: false },
+            gpx: '<gpx><trk><trkseg><trkpt lat="47" lon="-121"/><trkpt lat="47.1" lon="-121.1"/></trkseg></trk></gpx>' };
+    }, { html });
+    try {
+        const doc = dom.window.document;
+        let saves = 0;
+        doc.querySelector('form').addEventListener('submit', event => { saves++; event.preventDefault(); });
+        doc.getElementById('GPXPreview').addEventListener('click', () => { previews++; });
+        const retry = () => [...doc.querySelectorAll('#bpb-draft-banner button')].find(button => button.textContent === 'Retry GPS Preview');
+        await waitForCondition(retry);
+        assert.match(doc.getElementById('bpb-draft-banner').textContent ?? '', /This form was reloaded\./);
+        for (const id of ['SaveButton', 'SaveButton2']) {
+            assert.equal(doc.getElementById(id).disabled, true);
+            doc.getElementById(id).click();
+        }
+        assert.equal(doc.querySelector('form').dispatchEvent(new dom.window.SubmitEvent('submit', { bubbles: true, cancelable: true })), false);
+        assert.ok(retry(), 'a blocked Save keeps the recovery action');
+        dispatchRuntimeMessage({ type: 'DRAFT_PROCEED' });
+        await waitForCondition(() => messages.length === 2);
+        assert.equal(previews, 0, 'Preview is never replayed without the user');
+        assert.equal(messages.some(message => 'retryPreview' in message), false);
+
+        doc.getElementById('SuffixText').value = 'mine';
+        retry()!.click();
+        await waitForCondition(() => previews === 1);
+        assert.equal(doc.getElementById('SuffixText').value, 'mine');
+        assert.equal(doc.getElementById('SaveButton').disabled, true, 'starting Preview does not release Save');
+        previewed = true;
+        dispatchRuntimeMessage({ type: 'DRAFT_PROCEED' });
+        await waitForCondition(() => !doc.getElementById('SaveButton').disabled);
+        assert.equal(doc.getElementById('SaveButton2').disabled, false);
+        assert.equal(saves, 0);
+    } finally { dom.window.close(); }
+});
+
+test('Peakbaggerâ€™s save result is not mistaken for a form that lost its GPS track', async () => {
+    const { dom, messages } = loadDraft(() => ({ action: 'preview-missing', canRetry: true, message: 'This form was reloaded.' }),
+        { html: formHtml.replace('<form>', '<form><span id="SubTitle">Ascent Added/Saved Successfully!</span>') });
+    try {
+        await waitForCondition(() => messages.length === 1 && !dom.window.document.getElementById('SaveButton').disabled);
+        assert.equal(dom.window.document.getElementById('SaveButton').disabled, false);
+        assert.equal(dom.window.document.getElementById('bpb-draft-banner'), null);
+    } finally { dom.window.close(); }
+});
+
 test('queued summits cannot save until their suffix, shared trip, and GPS Preview are ready', async () => {
     let readyCalls = 0;
     let previews = 0;

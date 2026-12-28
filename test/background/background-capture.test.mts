@@ -4917,6 +4917,46 @@ test('a Garmin capture overtaken by the inbox explains itself instead of failing
     } finally { await h.store.close(); }
 });
 
+test('a reloaded draft form without its GPS track is not ready to save until the user retries Preview', async () => {
+    const h = await garminRecaptureHarness();
+    try {
+        const ready = (extra: Values = {}) => h.send({ type: 'DRAFT_READY', pid: 7, cid: 77,
+            previewResult: { state: 'error', message: 'No GPS Data for this Ascent' }, ...extra }, h.draftSender);
+        for (let repeat = 0; repeat < 2; repeat++) {
+            const blank = await ready();
+            assert.equal(blank.action, 'preview-missing', 'an earlier document\'s Preview does not vouch for this form');
+            assert.match(blank.message, /already saved this ascent, close this tab.*retry GPS Preview/);
+            assert.equal(h.values.bpbDraftTabs[h.draftTabId].complete, true, 'an unverified save stays on record');
+        }
+        assert.match((await ready({ previewResult: { state: 'error', message: 'Invalid GPX file.' } })).message, /rejected GPS Preview: Invalid GPX file\./);
+        const again = await ready({ retryPreview: true });
+        assert.equal(again.action, 'apply');
+        assert.equal(again.preserveExistingFields, true, 'a retry keeps what the user typed');
+        assert.match(again.gpx, /<trkpt/);
+        await h.send({ type: 'DRAFT_PREVIEW_STARTED', jobId: again.jobId, pid: 7, cid: 77, applyLeaseToken: again.applyLeaseToken }, h.draftSender);
+        const success = { previewResult: { state: 'success', message: 'GPX file successfully uploaded.' } };
+        assert.equal((await ready(success)).action, 'banner');
+        assert.equal((await h.save(h.draftSender, again.jobId)).ok, true);
+        assert.equal((await ready()).action, 'ignore', 'a saved draft leaves a later blank form to the user');
+        assert.equal((await ready({ retryPreview: true })).action, 'ignore', 'a saved draft is never prepared twice');
+    } finally { await h.store.close(); }
+});
+
+test('a reloaded form whose prepared GPX was already removed offers no retry', async () => {
+    const h = createHarness();
+    await h.send({ type: 'CAPTURE_START', tabId: 1 });
+    const opened = await h.send({ type: 'CAPTURE_OPEN_DRAFTS', tabId: 1, selectedIds: [7] });
+    const sender = { tab: { id: opened.tabIds[0] } };
+    const apply = await h.send({ type: 'DRAFT_READY', pid: 7, cid: 77 }, sender);
+    await h.send({ type: 'DRAFT_PREVIEW_STARTED', jobId: apply.jobId, pid: 7, cid: 77, applyLeaseToken: apply.applyLeaseToken }, sender);
+    await h.send({ type: 'DRAFT_READY', pid: 7, cid: 77, previewResult: { state: 'success', message: 'uploaded' } }, sender);
+    const blank = await h.send({ type: 'DRAFT_READY', pid: 7, cid: 77, retryPreview: true, previewResult: { state: 'unknown', message: '' } }, sender);
+    assert.equal(blank.action, 'preview-missing');
+    assert.match(blank.message, /attach a GPX and preview it here/);
+    const attached = await h.send({ type: 'DRAFT_READY', pid: 7, cid: 77, previewResult: { state: 'success', message: 'uploaded' } }, sender);
+    assert.equal(attached.action, 'banner', 'a native Preview of an attached GPX releases Save');
+});
+
 test('failed Garmin payload installation releases only its pre-opening durable intent', async () => {
     const h = await garminInboxHarness();
     try {

@@ -119,7 +119,7 @@ try {
                 probeWindow.chrome = {
                     runtime: {
                         onMessage: { addListener: (listener: (message: { type: string }) => void) => listeners.push(listener) },
-                        sendMessage: async (message: { type: string }) => {
+                        sendMessage: async (message: { type: string; retryPreview?: boolean }) => {
                             if (message.type === 'DRAFT_READY') {
                                 state.ready++;
                                 if (sessionStorage.getItem('workerError') === 'true') {
@@ -130,6 +130,16 @@ try {
                                     return state.ready === 1
                                         ? new Promise(resolve => { state.fail = () => resolve(error); })
                                         : error;
+                                }
+                                if (sessionStorage.getItem('previewMissing') === 'true') {
+                                    if (!message.retryPreview) {
+                                        return {
+                                            action: 'preview-missing', canRetry: true,
+                                            message: 'This form was reloaded and no longer has the GPS track. If you already saved this ascent, close this tab. Otherwise, retry GPS Preview before saving.',
+                                        };
+                                    }
+                                    sessionStorage.removeItem('previewMissing');
+                                    sessionStorage.removeItem('previewed');
                                 }
                                 const reply = sessionStorage.getItem('previewed') === 'true'
                                     ? { action: 'banner', classification: 'strong', confidence: 95 }
@@ -296,6 +306,28 @@ try {
             assert.equal(await page.evaluate(() => sessionStorage.getItem('previews')), '1');
             await stable(idle);
 
+            // A form loaded again after Preview has lost its GPX. Save stays
+            // blocked, without moving the form, until the user retries.
+            await page.evaluate(() => { sessionStorage.setItem('previewMissing', 'true'); });
+            await page.goto(url);
+            const retry = page.getByRole('button', { name: 'Retry GPS Preview', exact: true });
+            await retry.waitFor();
+            await focusDate(page);
+            const missingIdle = await geometry();
+            await attemptSave();
+            const missingBounds = (await page.locator('.bpb-draft-banner-error').boundingBox())!;
+            assert.ok(missingBounds.x >= 0 && missingBounds.x + missingBounds.width <= width + 0.75, 'the lost-track notice must fit the viewport');
+            const retryBounds = await retry.boundingBox();
+            await page.evaluate(() => (window as unknown as DraftRecoveryWindow).recoveryProbe.notify());
+            await page.waitForFunction(() => (window as unknown as DraftRecoveryWindow).recoveryProbe.ready >= 2);
+            assert.deepEqual(await retry.boundingBox(), retryBounds, 'a repeated notice keeps its action anchored');
+            await stable(missingIdle);
+            if (artifacts) await page.screenshot({ path: path.join(artifacts, `${browserName}-${width}-${theme}-${zoom}-preview-missing.png`) });
+            await retry.press('Enter');
+            await page.waitForFunction(() => (document.getElementById('SaveButton') as HTMLButtonElement | null)?.disabled === false);
+            assert.equal(await page.evaluate(() => sessionStorage.getItem('previews')), '2', 'one explicit retry runs one Preview');
+            await stable(missingIdle);
+
             // A fresh queued form must remain guarded when the worker cannot
             // safely resume a departed summit's unverified save.
             await page.evaluate(() => { sessionStorage.setItem('workerError', 'true'); });
@@ -416,6 +448,7 @@ try {
         scenarios: [
             'initial handshake blocks native Save',
             'apply rollback and reload recovery',
+            'reloaded form without its GPX and explicit Preview retry',
             'fresh-form worker error, repeated feedback and explicit discard',
             'lease expiry while cached and repeated Back/Forward',
         ],

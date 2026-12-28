@@ -751,7 +751,12 @@ away before confirmation, stops the remaining queue rather than guessing whether
 it was saved. No Save action is automated.
 
 `src/ascent/ascent-draft.ts` may trigger GPS Preview exactly once. A reload or repeated
-handshake offers recovery instead of clicking Preview again. No extension path
+handshake offers recovery instead of clicking Preview again. A finished
+Preview vouches only for a document that shows Peakbagger's success status: a
+form loaded again without it keeps Save blocked. An explicit retry reuses the
+retained GPX and keeps typed values; without a retained copy, a native Preview
+of an attached file releases Save. The draft stays recorded as previewed until
+that retry, because its ascent may already be saved. No extension path
 clicks either Save control; the user reviews all derived values and saves.
 
 Before the page mutates a field or attaches GPX, it claims a short-lived,

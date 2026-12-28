@@ -15,6 +15,7 @@
 // the draft-fill pipeline, so every code path is wrapped so a failure here can
 // never disturb draft filling.
 
+import { saveConfirmed } from './save-confirmation.ts';
 import { verifyCaptureSave } from './capture-save-verification.ts';
 
 interface AscentSavedExtensionApi {
@@ -42,14 +43,7 @@ interface BgResponse {
         chrome?: AscentSavedExtensionApi;
     };
     const ext = globalExt.browser || globalExt.chrome;
-    // Tolerant of the observed live text ("Ascent Added/Saved Successfully!")
-    // and the plainer "Ascent Saved Successfully" / "Ascent Added Successfully".
-    const SUCCESS_RE = /Ascent (?:Added\/Saved|Added|Saved)\s+Successfully/i;
-
-    const successConfirmed = (): boolean => {
-        const subtitle = document.getElementById('SubTitle');
-        return !!subtitle && SUCCESS_RE.test(subtitle.textContent || '');
-    };
+    const successConfirmed = (): boolean => saveConfirmed(document);
 
     const validAid = (value: string | null | undefined): string | null =>
         (value && /^\d+$/.test(value) ? value : null);

@@ -8,6 +8,7 @@ import { matchLabel, matchTone } from '../capture/match-confidence.ts';
 import { MAX_UPLOAD_POINTS, MAX_TRACK_SEGMENTS } from '../capture/upload-limits.ts';
 import { units as Units } from '../ui/units.ts';
 import { pageLifecycle as PageLifecycle } from '../ui/page-lifecycle.ts';
+import { saveConfirmed } from './save-confirmation.ts';
 
 interface DraftBroadcastMessage {
     type?: string;
@@ -131,6 +132,13 @@ interface DraftPreviewErrorResponse {
     message?: string;
 }
 
+// Preview succeeded in an earlier document, but not in this one.
+interface DraftPreviewMissingResponse {
+    action: 'preview-missing';
+    message?: string;
+    canRetry?: boolean;
+}
+
 interface DraftErrorResponse {
     action: 'error';
     message?: string;
@@ -145,6 +153,7 @@ type DraftReadyResponse =
     | DraftBannerResponse
     | DraftWaitResponse
     | DraftPreviewErrorResponse
+    | DraftPreviewMissingResponse
     | DraftErrorResponse
     | DraftIgnoreResponse;
 
@@ -234,6 +243,8 @@ type DraftReadyResponse =
         if (!saveClick && !saveSubmit) return;
         event.preventDefault();
         event.stopImmediatePropagation();
+        // A notice that offers the way out already explains the block.
+        if (document.querySelector(`#${BANNER_ID} .bpb-draft-banner-action`)) return;
         showBanner('waiting', blockedSaveMessage, { persistent: true });
     };
     document.addEventListener('click', guardUnpreparedSave, true);
@@ -765,7 +776,7 @@ type DraftReadyResponse =
         }
     };
 
-    const runInitialize = async (connectionGeneration: number): Promise<void> => {
+    const runInitialize = async (connectionGeneration: number, retryPreview: boolean): Promise<void> => {
         clearLeaseRetry();
         const ids = pageIds();
         if (!ids.pid || !ids.cid) return;
@@ -774,10 +785,13 @@ type DraftReadyResponse =
                 type: 'DRAFT_READY',
                 ...ids,
                 documentToken,
-                previewResult: readPreviewResult()
+                previewResult: readPreviewResult(),
+                ...(retryPreview ? { retryPreview } : {}),
             }) as DraftReadyResponse | null | undefined;
             if (connectionGeneration !== draftConnectionGeneration) return;
-            if (response?.action === 'ignore') {
+            // Peakbagger's save result replaces the form and its Preview status.
+            if (response?.action === 'ignore'
+                || (response?.action === 'preview-missing' && saveConfirmed(document))) {
                 setSaveBlocked('');
                 document.getElementById(BANNER_ID)?.remove();
                 return;
@@ -839,6 +853,14 @@ type DraftReadyResponse =
                 });
                 return;
             }
+            if (response.action === 'preview-missing') {
+                setSaveBlocked('This form no longer has the GPS track. GPS Preview must succeed here before saving.');
+                showBanner('error', response.message || 'This form no longer has the GPS track.', response.canRetry ? {
+                    actionLabel: 'Retry GPS Preview',
+                    onAction: () => initialize(true),
+                } : {});
+                return;
+            }
             if (response.action === 'apply') {
                 setSaveBlocked('Preparing GPS Preview. Review the result before saving.');
                 await applyAndPreview(response);
@@ -865,7 +887,7 @@ type DraftReadyResponse =
     };
 
     let initializationQueue: Promise<void> = Promise.resolve();
-    const initialize = (): Promise<void> => {
+    const initialize = (retryPreview = false): Promise<void> => {
         if (lifecycle.state !== 'active') return Promise.resolve();
         // Queueing the worker lookup must not leave native Save available,
         // even before the first promise callback runs. Only an explicit
@@ -874,7 +896,7 @@ type DraftReadyResponse =
         if (ids.pid && ids.cid) setSaveBlocked(blockedSaveMessage || 'Checking this ascent draft before saving.');
         const connectionGeneration = draftConnectionGeneration;
         const run = () => connectionGeneration === draftConnectionGeneration && lifecycle.state === 'active'
-            ? runInitialize(connectionGeneration) : undefined;
+            ? runInitialize(connectionGeneration, retryPreview) : undefined;
         initializationQueue = initializationQueue.then(run, run);
         return initializationQueue;
     };
