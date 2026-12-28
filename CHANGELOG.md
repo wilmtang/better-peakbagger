@@ -22,9 +22,10 @@
 - **Finished Garmin drafts no longer block a new capture.** After you saved or
   closed an activity's drafts, capturing it again could still say they were open
   in another tab. Only a draft form that is really open does that now.
-- **Capture a finished Garmin activity again.** If you deleted its ascent or it
-  was saved without a GPX, open the activity in Garmin Connect and choose
-  **Capture again** in the popup. Before, the drafts would not open.
+- **Capture a finished Garmin activity again.** If you deleted its ascent, open
+  the activity in Garmin Connect and choose **Capture again** in the popup.
+  Before, the drafts would not open. If the activity is still in your inbox,
+  choose **Mark activity done** there first.
 - **A reloaded draft form can't save an ascent without its GPX.** After GPS
   Preview, a form that loaded again (for example, when the browser had put its tab
   to sleep) said the preview was ready although the track was gone. Save now stays

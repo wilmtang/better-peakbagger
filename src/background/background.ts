@@ -2050,14 +2050,16 @@ type DraftMap = Record<string, DraftRecord>;
         if (activity.provider === 'garmin' && globalThis.indexedDB) {
             const current = (await readMap<CaptureJob>(JOBS_KEY))[tabId];
             const ownJob = isFresh(current) && sameProviderActivity(current, activity) ? current : null;
-            // A retry in this tab continues the choice already made for it.
-            recapture = message.recapture === true || ownJob?.recapture === true;
+            // A retry in this tab continues the choice already made for it, but
+            // an ascent saved since then needs a new one.
+            recapture = message.recapture === true
+                || (ownJob?.recapture === true && !ownJob.savedPeakIds?.length);
             // Only a job that will be reused may answer for its own receipt.
             const reusedId = !message.force && ownJob && CapturePhases.isReusable(ownJob.phase) ? ownJob.id : undefined;
             const blocked = await garminImports.captureBlocked(activity.activityId, reusedId);
             if (blocked === 'inbox') {
                 return { kind: 'complete', value: { phase: 'error', error: {
-                    code: 'garmin-inbox-activity', message: 'This Garmin activity is already in your activity inbox. Review its drafts there.',
+                    code: 'garmin-inbox-activity', message: 'This Garmin activity is already in your activity inbox. Review its drafts there. If you already saved its ascents, choose Mark activity done there before capturing it again.',
                 } } };
             }
             if (blocked === 'history' && !recapture) {
@@ -2544,6 +2546,9 @@ type DraftMap = Record<string, DraftRecord>;
                 if (draft.jobId !== job.id || draft.saved || !isFresh(draft)) continue;
                 try {
                     const tab = await ext.tabs.get(draft.tabId as number);
+                    // A new tab can still show the packaged holding page, with
+                    // no pendingUrl to say that its form is on the way.
+                    if (tab.url === ext.runtime.getURL('capture/draft-tab.html')) return true;
                     if ([tab.url, tab.pendingUrl].some(url => !!url
                         && draftTabMatches({ ...tab, url, pendingUrl: undefined }, draft))) return true;
                 } catch { /* The draft tab was closed. */ }
@@ -2793,6 +2798,10 @@ type DraftMap = Record<string, DraftRecord>;
             const savedPeaks = new Set([...(job.savedPeakIds || []), ...alreadySaved]);
             const missing = opening.confidenceOrdered.filter(match => !liveByPeak.has(String(match.id))
                 && !savedPeaks.has(match.id));
+            if (alreadySaved.length && !missing.length && !existingForJob.length) {
+                throw PublicErrors.exception('garmin-history-activity',
+                    'You already saved every ascent you selected. Capture this activity again only if they are missing from Peakbagger. Saving an ascent you still have creates a duplicate.');
+            }
             const previewOrder = new Map(opening.confidenceOrdered
                 .map((match, index) => [String(match.id), index]));
             const { created, groupWarning } = await openNewDraftTabs({

@@ -592,8 +592,9 @@ export function createGarminImports({ ext, settings, store: durableStore = creat
             // job must not count as the receipt's own.
             if (!receipt || (receipt.jobId && receipt.jobId === currentJobId)) return null;
             if (enforce) return receipt.fromToolbar && !savedPeaks(receipt) ? null : 'history';
-            // With the inbox off, history matters only where reserveCapture
-            // would withhold every peak and leave nothing to open.
+            // With the inbox off, only a fully saved capture asks up front. A
+            // partly saved one can offer its other peaks; opening drafts asks
+            // when every selected peak turns out to be saved.
             return receipt.fromToolbar && receipt.complete ? 'history' : null;
         },
         // A new toolbar job takes over a toolbar receipt that recorded no saved

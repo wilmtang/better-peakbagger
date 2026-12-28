@@ -4846,6 +4846,8 @@ test('an unsaved Garmin draft form still on screen refuses a second set', async 
         const form = required(h.tabs.get(h.draftTabId));
         Object.assign(form, { pendingUrl: form.url, url: 'chrome-extension://test-extension/capture/draft-tab.html' });
         assert.equal((await h.open()).error.code, 'garmin-capture-open', 'a form that is still loading counts as open');
+        form.pendingUrl = undefined;
+        assert.equal((await h.open()).error.code, 'garmin-capture-open', 'also before its navigation is reported');
         assert.deepEqual([...h.tabs.keys()], before);
         await h.close(h.draftTabId);
         assert.equal((await h.open()).tabIds.length, 1, 'closing the form is enough to continue');
@@ -4864,9 +4866,11 @@ test('a second Garmin capture is refused while the first is still creating its d
         gate = deferred<void>();
         const opening = h.open();
         await waitForCondition(() => h.values.bpbCaptureJobs[1].phase === 'opening');
-        const second = await h.send({ type: 'CAPTURE_OPEN_DRAFTS', tabId: 2, selectedIds: [7] });
-        assert.equal(second.error.code, 'garmin-capture-open');
+        const refusal = h.send({ type: 'CAPTURE_OPEN_DRAFTS', tabId: 2, selectedIds: [7] });
+        // A second set would wait on the same gate, so release it before asserting.
+        await Promise.race([refusal, new Promise(resolve => setTimeout(resolve, 1000))]);
         gate.resolve();
+        assert.equal((await refusal).error.code, 'garmin-capture-open');
         assert.equal((await opening).tabIds.length, 1);
     } finally { gate?.resolve(); await h.store.close(); }
 });
@@ -4904,6 +4908,39 @@ for (const ending of ['save', 'done'] as const) {
         } finally { await h.store.close(); }
     });
 }
+
+test('Capture again does not carry over to an ascent saved since', async () => {
+    const h = await garminRecaptureHarness();
+    try {
+        await h.save(); await h.close(h.draftTabId);
+        await h.capture({ force: true, recapture: true });
+        const opened = await h.open();
+        const sender = { tab: { id: opened.tabIds[0] } };
+        const { jobId } = await h.preview(sender);
+        assert.equal((await h.save(sender, jobId, '900')).ok, true);
+        await h.close(opened.tabIds[0]);
+        assert.equal((await h.capture({ force: true })).error.code, 'garmin-history-activity',
+            'a plain retry must not offer the ascent just saved');
+        assert.equal((await h.capture({ force: true, recapture: true })).phase, 'ready');
+    } finally { await h.store.close(); }
+});
+
+test('with the inbox off, opening only ascents that are already saved asks before preparing them again', async () => {
+    const h = await reopenAfterInbox();
+    try {
+        await h.done(); await h.close(h.draftTabId);
+        // A partly saved toolbar capture: peak 7 is recorded, another is not.
+        await h.store.mutate(state => { state.receipts['123'] = { fromToolbar: true, cid: '77', peaks: { 7: '800' }, complete: false }; });
+        const tabs = h.tabs.size;
+        const refused = await h.recapture();
+        assert.equal(refused.error?.code, 'garmin-history-activity', JSON.stringify(refused));
+        assert.match(refused.error.message, /already saved every ascent you selected/);
+        assert.equal(h.tabs.size, tabs);
+        assert.equal(h.values.bpbCaptureJobs[1].phase, 'ready', 'the other peaks can still be opened');
+        assert.equal((await h.capture({ force: true, recapture: true })).phase, 'ready');
+        assert.equal((await h.open()).tabIds.length, 1);
+    } finally { await h.store.close(); }
+});
 
 test('a Garmin capture overtaken by the inbox explains itself instead of failing generically', async () => {
     const h = await garminRecaptureHarness();

@@ -1512,6 +1512,33 @@ test('a finished Garmin activity is captured again only from its own button', as
     assert.equal(doc.getElementById('results').hidden, false);
 });
 
+test('opening only ascents that are already saved offers Capture again', async t => {
+    const starts: PopupMessage[] = [];
+    const message = 'You already saved every ascent you selected.';
+    const dom = mountPopup(sent => {
+        if (sent.type === 'CAPTURE_STATUS') return readyJob;
+        if (sent.type === 'CAPTURE_OPEN_DRAFTS') return { phase: 'error', error: { code: 'garmin-history-activity', message } };
+        if (sent.type === 'CAPTURE_START') { starts.push(sent); return readyJob; }
+        return { ok: true };
+    }, null);
+    t.after(() => dom.window.close());
+    const doc = dom.window.document;
+    const open = doc.getElementById('open-drafts');
+    await waitFor(() => !doc.getElementById('results').hidden && open.textContent === 'Open 1 draft');
+    open.click();
+    await waitFor(() => doc.getElementById('results').hidden);
+    assert.match(doc.getElementById('state').textContent, new RegExp(message));
+    assert.equal(starts.length, 0);
+    const again = [...doc.querySelectorAll('#state button')];
+    assert.deepEqual(again.map(button => button.textContent), ['Capture again']);
+    again[0]!.click();
+    await waitFor(() => !doc.getElementById('results').hidden);
+    assert.equal(starts.length, 1);
+    assert.equal(starts[0]!.recapture, true);
+    assert.equal(open.textContent, 'Open 1 draft');
+    assert.equal(open.getAttribute('aria-disabled'), 'false', 'the new results can be opened');
+});
+
 test('opening popup and inbox never starts a capture', async () => {
     const dom = fixtureDom(html, { url: 'https://popup.better-peakbagger.test/popup/popup.html', runScripts: 'outside-only' });
     const messages: PopupMessage[] = [];

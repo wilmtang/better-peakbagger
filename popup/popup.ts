@@ -606,6 +606,13 @@ interface CardOptions { actions?: CardAction[]; action?: CardAction; loading?: b
                 includeTimestampsOnce: includeTimestampsOnce.checked
             });
             if (revision !== captureRevision) return;
+            if (response?.error?.code === 'garmin-history-activity') {
+                // Every selected ascent was already saved: offer the choice here too.
+                setResultActionPending(false);
+                refreshSelection();
+                errorState(response.error);
+                return;
+            }
             if (response?.phase === 'error') throw reportedFailure(response.error?.message || 'Drafts could not be opened.');
             // Re-render from the worker's own state so the selection lock engages
             // in this turn. Patching only the label leaves a "ready" card offering
