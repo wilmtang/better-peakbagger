@@ -19,6 +19,9 @@
   content on any page**. Scripts and Instagram players embedded in trip reports
   stay blocked. Opening a report that loads an image or video directly from
   Instagram now contacts Instagram.
+- **Finished Garmin drafts no longer block a new capture.** After you saved or
+  closed an activity's drafts, capturing it again could still say they were open
+  in another tab. Only a draft form that is really open does that now.
 - **Two installed copies no longer freeze pages.** With both the store version
   and a development build enabled, an ascent with a GPS track, or the profile of
   a climber you ignore, could stop responding.

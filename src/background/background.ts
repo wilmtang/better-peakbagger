@@ -2517,6 +2517,26 @@ type DraftMap = Record<string, DraftRecord>;
         }
     };
 
+    // Whether any of these jobs still has an unsaved draft form on screen. The
+    // job's phase cannot answer this: it outlives a saved, closed or navigated
+    // draft tab for as long as the page that started the capture stays open.
+    const hasOpenDrafts = async (jobs: CaptureJob[], drafts: DraftMap) => {
+        for (const job of jobs) {
+            // Tabs being created have no form URL to recognize yet. A worker
+            // that stopped mid-opening leaves the phase but no running operation.
+            if (job.phase === 'opening' && lifecycleQueues.has(job.sourceTabId as number)) return true;
+            for (const draft of Object.values(drafts)) {
+                if (draft.jobId !== job.id || draft.saved || !isFresh(draft)) continue;
+                try {
+                    const tab = await ext.tabs.get(draft.tabId as number);
+                    if ([tab.url, tab.pendingUrl].some(url => !!url
+                        && draftTabMatches({ ...tab, url, pendingUrl: undefined }, draft))) return true;
+                } catch { /* The draft tab was closed. */ }
+            }
+        }
+        return false;
+    };
+
     const inspectRecordedDrafts = async (jobId: string, drafts: DraftMap) => {
         const live: DraftRecord[] = [];
         const stale: DraftRecord[] = [];
@@ -2739,9 +2759,8 @@ type DraftMap = Record<string, DraftRecord>;
             if (job.provider === 'garmin' && !job.inboxActivityId && globalThis.indexedDB) {
                 // Another tab's capture of this activity may still have open,
                 // unsaved drafts; a second set would let both be saved.
-                const otherOpen = Object.values(await readMap<CaptureJob>(JOBS_KEY)).some(other => other.id !== job.id
-                    && other.provider === 'garmin' && String(other.activityId) === String(job.activityId)
-                    && isFresh(other) && ['opening', 'opened', 'previewed'].includes(other.phase));
+                const otherOpen = await hasOpenDrafts(Object.values(await readMap<CaptureJob>(JOBS_KEY))
+                    .filter(other => other.id !== job.id && sameProviderActivity(other, job)), existingDrafts);
                 if (otherOpen) {
                     throw PublicErrors.exception('garmin-capture-open',
                         'Drafts for this activity are already open from another tab. Finish or close them first.');

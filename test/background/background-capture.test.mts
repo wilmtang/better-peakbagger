@@ -4754,6 +4754,123 @@ const garminInboxHarness = async () => {
     return { ...h, database, store, sender: { tab: { id: 9 }, url: required(h.tabs.get(9)).url },
         message: { type: 'GARMIN_OPEN_DRAFTS', id: '123', tabId: 9, selectedIds: [7] } };
 };
+// One Garmin activity drafted from the inbox (tab 9), then captured again from
+// its own activity page (tab 1). The draft form has a successful Preview.
+const garminRecaptureHarness = async (options: HarnessOptions = {}) => {
+    const track = [-0.001, 0, 0.001].map((lon, hour) => ({ lat: 0, lon, ele: 100, time: Date.UTC(2026, 6, 1, 15 + hour) }));
+    const database = new IDBFactory(), h = createHarness({
+        ...options, garminDatabase: database,
+        ownershipResult: { ok: true, provider: 'garmin', activityId: '123', viewerId: '42', authorId: '42' },
+        captureResult: { ok: true, provider: 'garmin', activityId: '123', metadata: { title: 'Hike', utcOffsetMinutes: 0 }, segments: [track] },
+    });
+    required(h.tabs.get(1)).url = 'https://connect.garmin.com/app/activity/123';
+    const capture = (extra: Values = {}) => h.send({ type: 'CAPTURE_START', tabId: 1, ...extra });
+    const derived = await capture();
+    assert.equal(derived.phase, 'ready');
+    const { matches, trackSummary } = structuredClone(h.values.bpbCaptureJobs[1]);
+    await h.send({ type: 'CAPTURE_CLEAR', tabId: 1 });
+    const store = createGarminStore<GarminImportState>(database);
+    const inboxUrl = 'chrome-extension://test-extension/options/inbox.html';
+    h.tabs.set(9, { id: 9, windowId: 9, status: 'complete', url: inboxUrl });
+    await store.mutate(state => {
+        state.items['123'] = { id: '123', cid: '77', owner: '1234', saved: [], phase: 'ready', summary: {},
+            analysis: { matches, trackSummary, route: [track], waypoints: [] } } as unknown as GarminItem;
+    });
+    const inbox = { tab: { id: 9 }, url: inboxUrl };
+    const opened = await h.send({ type: 'GARMIN_OPEN_DRAFTS', id: '123', tabId: 9, selectedIds: [7] }, inbox);
+    const draftTabId = required(opened.tabIds[0]), draftSender = { tab: { id: draftTabId } };
+    const preview = async (sender: Sender) => {
+        const apply = await h.send({ type: 'DRAFT_READY', pid: 7, cid: 77 }, sender);
+        assert.equal(apply.action, 'apply', JSON.stringify(apply));
+        await h.send({ type: 'DRAFT_PREVIEW_STARTED', jobId: apply.jobId, pid: 7, cid: 77, applyLeaseToken: apply.applyLeaseToken }, sender);
+        const ready = await h.send({ type: 'DRAFT_READY', pid: 7, cid: 77, previewResult: { state: 'success', message: 'GPX file successfully uploaded.' } }, sender);
+        assert.equal(ready.action, 'banner');
+        return apply;
+    };
+    const { jobId } = await preview(draftSender);
+    return {
+        ...h, store, capture, preview, draftTabId, draftSender,
+        done: () => h.send({ type: 'GARMIN_DONE', id: '123' }, inbox),
+        save: (sender: Sender = draftSender, id: unknown = jobId, aid = '800') => h.send({
+            type: 'DRAFT_SAVE_CONFIRMED', aid, jobId: id, pid: 7, cid: 77, gpxVerified: true }, sender),
+        close: async (tabId: number) => {
+            h.tabs.delete(tabId);
+            h.tabRemoved.listeners.forEach(listener => listener(tabId));
+            await waitForCondition(() => !h.values.bpbDraftTabs[tabId]);
+        },
+        open: () => h.send({ type: 'CAPTURE_OPEN_DRAFTS', tabId: 1, selectedIds: [7] }),
+    };
+};
+
+// The inbox is off here so import history cannot answer before the open-draft check.
+const reopenAfterInbox = async (options: HarnessOptions = {}) => {
+    const h = await garminRecaptureHarness(options);
+    return { ...h, recapture: async () => {
+        await h.send({ type: 'SETTINGS_PATCH', patch: { enableGarminInbox: false } },
+            { tab: { id: 8 }, frameId: 0, url: 'chrome-extension://test-extension/options/options.html' });
+        assert.equal((await h.capture()).phase, 'ready');
+        return h.open();
+    } };
+};
+for (const [ending, finish] of Object.entries({
+    'saved and closed': async h => { await h.save(); await h.close(h.draftTabId); },
+    'saved with its confirmation still open': async h => { await h.save(); },
+    'marked done and closed': async h => { await h.done(); await h.close(h.draftTabId); },
+    'marked done and navigated away': async h => {
+        await h.done();
+        required(h.tabs.get(h.draftTabId)).url = 'https://www.peakbagger.com/climber/ascent.aspx?aid=800';
+    },
+    'left opening by a stopped worker': async h => {
+        await h.done(); await h.close(h.draftTabId);
+        h.values.bpbCaptureJobs[9].phase = 'opening';
+    },
+} satisfies Record<string, (h: Awaited<ReturnType<typeof reopenAfterInbox>>) => Promise<unknown>>)) {
+    test(`a Garmin draft ${ending} does not claim its activity is still open`, async () => {
+        const h = await reopenAfterInbox();
+        try {
+            await finish(h);
+            assert.ok(h.values.bpbCaptureJobs[9], 'the inbox page keeps its finished job');
+            const reopened = await h.recapture();
+            assert.equal(reopened.error, undefined, JSON.stringify(reopened.error));
+            assert.equal(reopened.tabIds.length, 1);
+        } finally { await h.store.close(); }
+    });
+}
+
+test('an unsaved Garmin draft form still on screen refuses a second set', async () => {
+    const h = await reopenAfterInbox();
+    try {
+        await h.done();
+        const before = [...h.tabs.keys()];
+        assert.equal((await h.recapture()).error.code, 'garmin-capture-open');
+        const form = required(h.tabs.get(h.draftTabId));
+        Object.assign(form, { pendingUrl: form.url, url: 'chrome-extension://test-extension/capture/draft-tab.html' });
+        assert.equal((await h.open()).error.code, 'garmin-capture-open', 'a form that is still loading counts as open');
+        assert.deepEqual([...h.tabs.keys()], before);
+        await h.close(h.draftTabId);
+        assert.equal((await h.open()).tabIds.length, 1, 'closing the form is enough to continue');
+    } finally { await h.store.close(); }
+});
+
+test('a second Garmin capture is refused while the first is still creating its draft tabs', async () => {
+    let gate: ReturnType<typeof deferred<void>> | null = null;
+    const h = await reopenAfterInbox({ beforeTabCreate: () => gate?.promise });
+    try {
+        await h.save(); await h.close(h.draftTabId);
+        h.tabs.set(2, { ...required(h.tabs.get(1)), id: 2 });
+        const first = await h.recapture();
+        await h.close(first.tabIds[0]);
+        assert.equal((await h.send({ type: 'CAPTURE_START', tabId: 2 })).phase, 'ready');
+        gate = deferred<void>();
+        const opening = h.open();
+        await waitForCondition(() => h.values.bpbCaptureJobs[1].phase === 'opening');
+        const second = await h.send({ type: 'CAPTURE_OPEN_DRAFTS', tabId: 2, selectedIds: [7] });
+        assert.equal(second.error.code, 'garmin-capture-open');
+        gate.resolve();
+        assert.equal((await opening).tabIds.length, 1);
+    } finally { gate?.resolve(); await h.store.close(); }
+});
+
 test('failed Garmin payload installation releases only its pre-opening durable intent', async () => {
     const h = await garminInboxHarness();
     try {
