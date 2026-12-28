@@ -4966,6 +4966,13 @@ test('a reloaded draft form without its GPS track is not ready to save until the
             assert.equal(h.values.bpbDraftTabs[h.draftTabId].complete, true, 'an unverified save stays on record');
         }
         assert.match((await ready({ previewResult: { state: 'error', message: 'Invalid GPX file.' } })).message, /rejected GPS Preview: Invalid GPX file\./);
+        const options = { tab: { id: 8 }, frameId: 0, url: 'chrome-extension://test-extension/options/options.html' };
+        await h.send({ type: 'SETTINGS_PATCH', patch: { removeGpxTimestamps: true } }, options);
+        const refused = await ready({ retryPreview: true });
+        assert.equal(refused.action, 'error');
+        assert.match(refused.message, /timestamps was turned on/);
+        assert.equal(h.values.bpbDraftTabs[h.draftTabId].complete, true, 'a retry that cannot run changes nothing');
+        await h.send({ type: 'SETTINGS_PATCH', patch: { removeGpxTimestamps: false } }, options);
         const again = await ready({ retryPreview: true });
         assert.equal(again.action, 'apply');
         assert.equal(again.preserveExistingFields, true, 'a retry keeps what the user typed');
@@ -4992,6 +4999,28 @@ test('a reloaded form whose prepared GPX was already removed offers no retry', a
     assert.match(blank.message, /attach a GPX and preview it here/);
     const attached = await h.send({ type: 'DRAFT_READY', pid: 7, cid: 77, previewResult: { state: 'success', message: 'uploaded' } }, sender);
     assert.equal(attached.action, 'banner', 'a native Preview of an attached GPX releases Save');
+});
+
+test('an uploaded draft that lost its track is released by previewing another file', async () => {
+    const h = createHarness();
+    const sender = { tab: { id: 5, windowId: 9 }, url: 'https://www.peakbagger.com/climber/ascentedit.aspx?pid=7&cid=77' };
+    const selection = { pageSessionId: 'upload-repair-session', selectionGeneration: 1, selectionNonce: 'upload-repair-selection-nonce' };
+    await h.send({ type: 'GPX_PROCESS_INVALIDATE', ...selection }, sender);
+    const processed = await h.send({ type: 'GPX_PROCESS_START', ...selection, trackName: 'Test', utcOffsetMinutes: 0, waypoints: [],
+        segments: [[-0.001, 0, 0.001].map((lon, hour) => ({ lat: 0, lon, ele: 100, time: Date.UTC(2026, 6, 1, 15 + hour) }))] }, sender);
+    await h.send({ type: 'GPX_PROCESS_APPLY', ...selection, jobId: processed.jobId, selectedIds: [7], primaryId: 7 }, sender);
+    const ready = (state?: string, message = '') => h.send({ type: 'DRAFT_READY', pid: 7, cid: 77, ...(state ? { previewResult: { state, message } } : {}) }, sender);
+    const apply = await ready();
+    assert.equal(apply.action, 'apply', JSON.stringify(apply));
+    await h.send({ type: 'DRAFT_PREVIEW_STARTED', jobId: apply.jobId, pid: 7, cid: 77, applyLeaseToken: apply.applyLeaseToken }, sender);
+    assert.equal((await ready('success', 'uploaded')).action, 'banner');
+    const lost = await ready('error', 'No GPS Data for this Ascent');
+    assert.equal(lost.action, 'preview-missing');
+    assert.match(lost.message, /attach a GPX and preview it here/);
+    // Following that advice replaces the upload selection and its job.
+    await h.send({ type: 'GPX_PROCESS_INVALIDATE', ...selection, selectionGeneration: 2, selectionNonce: 'upload-repair-second-nonce' }, sender);
+    assert.equal((await ready('error', 'Invalid GPX file.')).action, 'preview-missing', 'a rejected file keeps Save blocked');
+    assert.equal((await ready('success', 'uploaded')).action, 'banner', 'the replacement track releases Save');
 });
 
 test('failed Garmin payload installation releases only its pre-opening durable intent', async () => {

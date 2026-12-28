@@ -831,6 +831,23 @@ test('a reloaded form without its GPS track keeps Save blocked until an explicit
     } finally { dom.window.close(); }
 });
 
+test('losing the cached capture does not release a form that has no GPS track', async () => {
+    const { dom, dispatchRuntimeMessage } = loadDraft(message => message.retryPreview
+        ? { action: 'error', message: 'Remove GPX timestamps was turned on.' }
+        : { action: 'preview-missing', canRetry: true, message: 'This form was reloaded.' });
+    try {
+        const doc = dom.window.document;
+        const banner = () => doc.getElementById('bpb-draft-banner')?.textContent ?? '';
+        await waitForCondition(() => /This form was reloaded/.test(banner()));
+        [...doc.querySelectorAll('#bpb-draft-banner button')].find(button => button.textContent === 'Retry GPS Preview')!.click();
+        await waitForCondition(() => /timestamps was turned on/.test(banner()));
+        dispatchRuntimeMessage({ type: 'DRAFT_CLEARED' });
+        await waitForCondition(() => /cached capture was discarded, and this form has no GPS track/.test(banner()));
+        assert.equal(doc.getElementById('SaveButton').disabled, true);
+        assert.equal([...doc.querySelectorAll('#bpb-draft-banner button')].some(button => button.textContent === 'Retry GPS Preview'), false);
+    } finally { dom.window.close(); }
+});
+
 test('Peakbagger’s save result is not mistaken for a form that lost its GPS track', async () => {
     const { dom, messages } = loadDraft(() => ({ action: 'preview-missing', canRetry: true, message: 'This form was reloaded.' }),
         { html: formHtml.replace('<form>', '<form><span id="SubTitle">Ascent Added/Saved Successfully!</span>') });

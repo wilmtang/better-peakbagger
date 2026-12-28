@@ -776,6 +776,9 @@ type DraftReadyResponse =
         }
     };
 
+    // The worker said this document lost its previewed GPS track, and nothing has restored it.
+    let trackMissing = false;
+
     const runInitialize = async (connectionGeneration: number, retryPreview: boolean): Promise<void> => {
         clearLeaseRetry();
         const ids = pageIds();
@@ -789,9 +792,12 @@ type DraftReadyResponse =
                 ...(retryPreview ? { retryPreview } : {}),
             }) as DraftReadyResponse | null | undefined;
             if (connectionGeneration !== draftConnectionGeneration) return;
+            if (response?.action === 'preview-missing') trackMissing = !saveConfirmed(document);
+            // A refused retry leaves the form without its track.
+            else if (response?.action === 'banner' || response?.action === 'ignore') trackMissing = false;
             // Peakbagger's save result replaces the form and its Preview status.
             if (response?.action === 'ignore'
-                || (response?.action === 'preview-missing' && saveConfirmed(document))) {
+                || (response?.action === 'preview-missing' && !trackMissing)) {
                 setSaveBlocked('');
                 document.getElementById(BANNER_ID)?.remove();
                 return;
@@ -922,6 +928,11 @@ type DraftReadyResponse =
         if (message?.type === 'DRAFT_PROCEED') void initialize();
         if (message?.type === 'DRAFT_CLEARED') {
             invalidateDraftWork();
+            if (trackMissing) {
+                // Losing the retained GPX does not put a track in this form.
+                showBanner('error', 'The cached capture was discarded, and this form has no GPS track. Attach a GPX and preview it here, or return to the activity to capture again.');
+                return;
+            }
             setSaveBlocked('');
             showBanner('error', 'The cached capture was discarded. This draft is no longer connected; return to the activity to capture again.');
         }

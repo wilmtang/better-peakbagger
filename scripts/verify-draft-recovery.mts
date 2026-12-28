@@ -135,7 +135,7 @@ try {
                                     if (!message.retryPreview) {
                                         return {
                                             action: 'preview-missing', canRetry: true,
-                                            message: 'This form was reloaded and no longer has the GPS track. If you already saved this ascent, close this tab. Otherwise, retry GPS Preview before saving.',
+                                            message: 'This form no longer has its GPS track. If you already saved this ascent, close this tab. Otherwise, retry GPS Preview before saving.',
                                         };
                                     }
                                     sessionStorage.removeItem('previewMissing');

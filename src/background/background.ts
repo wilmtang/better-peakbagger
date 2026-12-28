@@ -3309,6 +3309,12 @@ type DraftMap = Record<string, DraftRecord>;
             ? `nonce:${message.documentToken}` : null;
     };
 
+    const timestampsMessage = (job: CaptureJob) => job.provider === 'upload'
+        ? 'Remove GPX timestamps was turned on after this file was processed. Process it again.'
+        : job.inboxActivityId
+            ? 'Remove GPX timestamps was turned on after these drafts were prepared. Close them and open the activity from the inbox again.'
+            : TIMESTAMPS_TURNED_ON_MESSAGE;
+
     const draftReadyTransaction = async (message: WorkerMessage, sender: Sender) => {
         const tabId = sender.tab?.id as number;
         if (!Number.isInteger(tabId)) return { action: 'error', message: 'Draft tab identity is unavailable.' };
@@ -3325,6 +3331,24 @@ type DraftMap = Record<string, DraftRecord>;
         // job's own TTL; cleanup preserves that relationship until every draft
         // expires or closes.
         const job = Object.values(jobs).find(candidate => candidate.id === draft.jobId);
+        const shownPreview = normalizedPreviewResult(message.previewResult);
+        const previewMissing = (canRetry: boolean) => ({
+            action: 'preview-missing',
+            canRetry,
+            message: (shownPreview.state === 'error' && !/no gps data/i.test(shownPreview.message)
+                ? `Peakbagger rejected GPS Preview: ${shownPreview.message}` : 'This form no longer has its GPS track.')
+                + ' If you already saved this ascent, close this tab. '
+                + (canRetry ? 'Otherwise, retry GPS Preview before saving.'
+                    : 'Otherwise, attach a GPX and preview it here, or start over in a new tab.'),
+        });
+        if (!job && draft.complete && !draft.waitForSave) {
+            // Choosing another file on an upload form replaces its job. The
+            // finished draft needs nothing more from it, so the form decides.
+            if (shownPreview.state === 'success') {
+                return { action: 'banner', classification: draft.classification, confidence: draft.confidence };
+            }
+            return draft.saved ? { action: 'ignore' } : previewMissing(false);
+        }
         if (!job) return { action: 'error', message: 'The private draft data expired. Capture the activity again.' };
         if (job.saveRecoveryRequired) {
             return { action: 'error', message: SAVE_RECOVERY_MESSAGE };
@@ -3339,21 +3363,12 @@ type DraftMap = Record<string, DraftRecord>;
         // Completion belongs to the document that showed Peakbagger's success. A
         // reload, or a discarded tab loading again, serves a blank form that
         // would save the ascent without its GPX.
-        const shownPreview = normalizedPreviewResult(message.previewResult);
         if (draft.complete && shownPreview.state !== 'success') {
             if (draft.saved) return { action: 'ignore' };
             const canRetry = !!await readCapturePayload(job);
-            if (!canRetry || message.retryPreview !== true) {
-                return {
-                    action: 'preview-missing',
-                    canRetry,
-                    message: (shownPreview.state === 'error' && !/no gps data/i.test(shownPreview.message)
-                        ? `Peakbagger rejected GPS Preview: ${shownPreview.message}` : 'This form was reloaded and no longer has the GPS track.')
-                        + ' If you already saved this ascent, close this tab. '
-                        + (canRetry ? 'Otherwise, retry GPS Preview before saving.'
-                            : 'Otherwise, attach a GPX and preview it here, or start over in a new tab.'),
-                };
-            }
+            if (!canRetry || message.retryPreview !== true) return previewMissing(canRetry);
+            // Refuse before reopening, so a retry that cannot run changes nothing.
+            if (await timestampsTurnedOn(job)) return { action: 'error', message: timestampsMessage(job) };
             // Only this explicit retry reopens a finished Preview: the ascent may
             // already be saved, and its unverified save must stay on record.
             const reopened = { complete: false, previewStarted: false, previewError: null, dayStatsPending: false,
@@ -3431,11 +3446,7 @@ type DraftMap = Record<string, DraftRecord>;
         }
 
         if (await timestampsTurnedOn(job)) {
-            return { action: 'error', message: job.provider === 'upload'
-                ? 'Remove GPX timestamps was turned on after this file was processed. Process it again.'
-                : job.inboxActivityId
-                    ? 'Remove GPX timestamps was turned on after these drafts were prepared. Close them and open the activity from the inbox again.'
-                    : TIMESTAMPS_TURNED_ON_MESSAGE };
+            return { action: 'error', message: timestampsMessage(job) };
         }
         const uploadGpx = await readCapturePayload(job);
         if (!uploadGpx) {

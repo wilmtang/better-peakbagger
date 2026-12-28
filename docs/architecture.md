@@ -739,7 +739,8 @@ pending with an explicit repair and recheck action. The first saved trip ID is
 reused by subsequent ascents; each next form is opened afresh so its native
 Trip dropdown and WebForms validation contain that trip. Queued, preparing, or
 blocked draft forms disable both Save controls and block implicit Save submissions until
-GPS Preview is confirmed; disconnecting the capture restores native controls.
+GPS Preview is confirmed; disconnecting the capture restores native controls,
+except in an open form that lost its previewed track.
 The gate is established before queuing the first readiness lookup, including
 implicit submissions. Explicit ordinary-form replies restore original native
 control state; worker errors, missing replies and unknown actions stay blocked.
@@ -756,7 +757,8 @@ Preview vouches only for a document that shows Peakbagger's success status: a
 form loaded again without it keeps Save blocked. An explicit retry reuses the
 retained GPX and keeps typed values; without a retained copy, a native Preview
 of an attached file releases Save. The draft stays recorded as previewed until
-that retry, because its ascent may already be saved. No extension path
+that retry, because its ascent may already be saved. The guard lasts as long as
+the 30-minute draft record; a form loaded after that is an ordinary ascent form. No extension path
 clicks either Save control; the user reviews all derived values and saves.
 
 Before the page mutates a field or attaches GPX, it claims a short-lived,
@@ -773,7 +775,7 @@ mutation completes. Rejection, expiry, source replacement, or clearing rolls
 back values still owned by that lease without overwriting a later user edit.
 After failed preparation, Save remains guarded and a persistent reload action
 replaces busy feedback. Reload does not bypass Preview; clearing the capture
-restores the ordinary native Save state.
+restores the ordinary native Save state, with the same lost-track exception.
 
 For local files, one detected summit fills immediately. Multiple summits open an
 on-page picker; siblings become ordinary prepared draft tabs. A bound page whose
