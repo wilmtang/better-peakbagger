@@ -1319,7 +1319,7 @@ const readyJob = {
     }]
 };
 
-const mountPopup = (respond: (message: PopupMessage) => unknown, job: Record<string, unknown> = readyJob) => {
+const mountPopup = (respond: (message: PopupMessage) => unknown, job: Record<string, unknown> | null = readyJob) => {
     const dom = fixtureDom(html, {
         url: 'https://popup.better-peakbagger.test/popup/popup.html',
         runScripts: 'outside-only'
@@ -1328,7 +1328,8 @@ const mountPopup = (respond: (message: PopupMessage) => unknown, job: Record<str
         tabs: { query: async () => [{ id: 9 }] },
         runtime: {
             sendMessage: async (message: PopupMessage) => {
-                if (message.type === 'CAPTURE_START' || message.type === 'CAPTURE_STATUS') return job;
+                // Without a job, the case answers its own capture requests.
+                if (job && (message.type === 'CAPTURE_START' || message.type === 'CAPTURE_STATUS')) return job;
                 return respond(message);
             }
         }
@@ -1483,6 +1484,32 @@ test('a failed capture deletion preserves the current summit selection', async t
     doc.getElementById('clear-capture').click();
     await waitFor(() => !doc.getElementById('open-note').hidden);
     assert.deepEqual([...doc.querySelectorAll('#peak-list input:checked')].map(input => input.value), ['2']);
+});
+
+test('a finished Garmin activity is captured again only from its own button', async t => {
+    const starts: PopupMessage[] = [];
+    const message = 'You already finished or dismissed this activity.';
+    const dom = mountPopup(sent => {
+        if (sent.type === 'CAPTURE_STATUS') return null;
+        if (sent.type !== 'CAPTURE_START') return { ok: true };
+        starts.push(sent);
+        return sent.recapture ? readyJob : { phase: 'error', error: { code: 'garmin-history-activity', message } };
+    }, null);
+    t.after(() => dom.window.close());
+    const doc = dom.window.document;
+    const buttons = () => [...doc.querySelectorAll('#state button')];
+    await waitFor(() => buttons().some(button => button.textContent === 'Capture this activity'));
+    buttons().find(button => button.textContent === 'Capture this activity')!.click();
+    await waitFor(() => /Activity already imported/.test(doc.getElementById('state').textContent));
+    assert.match(doc.getElementById('state').textContent, new RegExp(message));
+    assert.deepEqual(buttons().map(button => button.textContent), ['Capture again']);
+    assert.equal(starts.length, 1);
+    assert.equal('recapture' in starts[0]!, false, 'the first request never carries the choice');
+    buttons()[0]!.click();
+    await waitFor(() => !doc.getElementById('results').hidden);
+    assert.equal(starts.length, 2);
+    assert.equal(starts[1]!.recapture, true);
+    assert.equal(doc.getElementById('results').hidden, false);
 });
 
 test('opening popup and inbox never starts a capture', async () => {

@@ -233,6 +233,11 @@ interface CardOptions { actions?: CardAction[]; action?: CardAction; loading?: b
                 onClick: () => (document.getElementById('activity-inbox') as HTMLButtonElement)?.click() } });
             return;
         }
+        if (code === 'garmin-history-activity') {
+            stateCard('Activity already imported', error!.message!, { action: { label: 'Capture again', primary: true,
+                onClick: () => beginCapture(true, true) } });
+            return;
+        }
         const policy = captureErrorPolicy(code);
         const action = actionForRecovery(policy.recovery);
         let detail = dynamicErrorMessages.has(code) && error?.message
@@ -504,7 +509,7 @@ interface CardOptions { actions?: CardAction[]; action?: CardAction; loading?: b
         }
     };
 
-    const beginCapture = (force: boolean) => {
+    const beginCapture = (force: boolean, recapture = false) => {
         const revision = replaceOperation();
         currentJob = null;
         popupCaptureStartedAt = (globalThis as { BPB_CAPTURE_DIAGNOSTICS?: boolean } & typeof globalThis).BPB_CAPTURE_DIAGNOSTICS === true ? monotonicNow() : null;
@@ -514,7 +519,7 @@ interface CardOptions { actions?: CardAction[]; action?: CardAction; loading?: b
         stateCard('Starting capture…', 'No GPS data is accessed until account ownership is verified.', {
             loading: true, action: { label: 'Cancel', onClick: cancelCapture }
         });
-        void ext.runtime.sendMessage({ type: 'CAPTURE_START', tabId: activeTab!.id, force })
+        void ext.runtime.sendMessage({ type: 'CAPTURE_START', tabId: activeTab!.id, force, ...(recapture ? { recapture } : {}) })
             .then(job => {
                 if (revision !== captureRevision) return;
                 capturePending = false;

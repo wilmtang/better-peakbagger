@@ -4871,6 +4871,52 @@ test('a second Garmin capture is refused while the first is still creating its d
     } finally { gate?.resolve(); await h.store.close(); }
 });
 
+for (const ending of ['save', 'done'] as const) {
+    test(`a Garmin activity finished by ${ending} can be captured again only on request`, async () => {
+        const h = await garminRecaptureHarness();
+        try {
+            assert.equal((await h.capture()).error.code, 'garmin-inbox-activity', 'an activity still in the inbox is reviewed there');
+            assert.equal((await h.capture({ force: true, recapture: true })).error.code, 'garmin-inbox-activity');
+            await h[ending](); await h.close(h.draftTabId);
+            const captures = h.providerCaptureCalls.length;
+            const refused = await h.capture();
+            assert.equal(refused.error.code, 'garmin-history-activity');
+            assert.match(refused.error.message, /missing from Peakbagger/);
+            assert.equal((await h.capture({ force: true })).error.code, 'garmin-history-activity', 'a plain retry is not consent');
+            assert.equal(h.providerCaptureCalls.length, captures, 'nothing is exported before the choice');
+
+            assert.equal((await h.capture({ force: true, recapture: true })).phase, 'ready');
+            assert.equal((await h.capture({ force: true })).phase, 'ready', 'a retry in the same tab continues the choice');
+            const first = await h.open();
+            assert.equal(first.tabIds.length, 1, JSON.stringify(first.error));
+            await h.close(first.tabIds[0]);
+            const second = await h.open();
+            assert.equal(second.tabIds.length, 1, 'an unsaved recapture can reopen its draft');
+            const sender = { tab: { id: second.tabIds[0] } };
+            const { jobId } = await h.preview(sender);
+            assert.equal((await h.save(sender, jobId, '900')).ok, true);
+            const receipt = (await h.store.read()).receipts['123'];
+            assert.deepEqual({ ...receipt.peaks }, { 7: '900' });
+            assert.equal(receipt.complete, true);
+            await h.close(second.tabIds[0]);
+            await h.send({ type: 'CAPTURE_CLEAR', tabId: 1 });
+            assert.equal((await h.capture()).error.code, 'garmin-history-activity', 'the new save is protected in turn');
+        } finally { await h.store.close(); }
+    });
+}
+
+test('a Garmin capture overtaken by the inbox explains itself instead of failing generically', async () => {
+    const h = await garminRecaptureHarness();
+    try {
+        await h.done(); await h.close(h.draftTabId);
+        await h.capture({ force: true, recapture: true });
+        delete h.values.bpbCaptureJobs[1].recapture;
+        const refused = await h.open();
+        assert.equal(refused.error.code, 'duplicate');
+        assert.match(refused.error.message, /capture it again/);
+    } finally { await h.store.close(); }
+});
+
 test('failed Garmin payload installation releases only its pre-opening durable intent', async () => {
     const h = await garminInboxHarness();
     try {

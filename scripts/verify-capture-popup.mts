@@ -33,7 +33,7 @@ const shell = popupHtml
     .replace(/\s*<link\b[^>]*rel=["']stylesheet["'][^>]*>/gi, '')
     .replace('../icons/icon-32.png', `data:image/png;base64,${icon.toString('base64')}`);
 
-type PopupCase = { code: string; title?: string | null; action?: string | null; job?: unknown; provider?: string | null; retryAt?: number };
+type PopupCase = { code: string; title?: string | null; action?: string | null; job?: unknown; provider?: string | null; retryAt?: number; message?: string };
 type PopupVariant = { name: string; theme: string; viewport: { width: number; height: number }; deviceScaleFactor: number; scheme?: string };
 type ListedExtension = { location: string; name: string };
 type PopupMessage = { type: string };
@@ -76,6 +76,8 @@ const CASES = Object.freeze([
     { code: 'rate-limit', provider: 'garmin', title: 'Peakbagger request limit reached', action: null, retryAt: Date.now() + 120000 },
     { code: 'cloudflare', provider: 'strava', title: 'Peakbagger needs a human check', action: 'Open Peakbagger' },
     { code: 'provider-unavailable', provider: 'strava', title: 'Your activity provider is unavailable', action: 'Try again' },
+    { code: 'garmin-history-activity', provider: 'garmin', title: 'Activity already imported', action: 'Capture again',
+        message: 'You already finished or dismissed this activity. Capture it again only if its ascents are missing from Peakbagger. Saving an ascent you still have creates a duplicate.' },
     { code: 'track-too-large', provider: 'strava', title: 'This route is too large', action: null },
     ...['ready', 'opening', 'opened'].map(phase => ({
         code: phase, job: readyJob(phase),
@@ -227,7 +229,7 @@ const renderCase = async (browser: Browser, browserName: string, item: PopupCase
                 phase: 'error',
                 provider: item.provider,
                 activityId: '777',
-                error: { code: item.code, ...(item.retryAt ? { retryAt: item.retryAt } : {}) },
+                error: { code: item.code, ...(item.retryAt ? { retryAt: item.retryAt } : {}), ...(item.message ? { message: item.message } : {}) },
             },
         });
         await page.addScriptTag({ content: popupBundle });

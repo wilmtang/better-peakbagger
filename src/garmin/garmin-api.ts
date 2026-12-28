@@ -25,7 +25,7 @@ export class GarminError extends Error {
             'peakbagger-signed-out': 'Sign in to Peakbagger, then try again.',
             'peakbagger-climber': 'Peakbagger is signed in as a different climber. Sign in as the climber this inbox uses, then try again.',
             handoff: 'Review the previous draft forms and saved ascents before continuing. Your activity stays in the inbox.',
-            duplicate: 'This activity is already in your import history. Review it in the activity inbox.',
+            duplicate: 'This activity is now in your inbox or import history. Delete the captured track data, then capture it again to continue.',
         } as Record<string, string>)[code] || 'Garmin could not be checked. Try again.');
         this.name = 'GarminError'; this.code = code; this.retryAt = retryAt;
     }

@@ -103,6 +103,8 @@ interface CaptureJob {
     payloadKey?: string; uploadGpx?: string; openingId?: string; savedTripId?: string | null; savedPeakIds?: (number | string)[];
     nightsOut?: number | null; dayStats?: unknown[]; tripName?: string; trackSummary?: Record<string, unknown> | null;
     error?: JobError | null; failedStage?: string; retryAt?: number; progress?: { completed: number; total: number } | null;
+    // The user chose to capture an activity its import history says is finished.
+    recapture?: boolean;
     inboxActivityId?: string; applyLease?: ApplyLease | null; saveRecoveryRequired?: boolean; sourceClosed?: boolean;
     selectionGeneration?: number; pageSessionId?: string; previewStarted?: boolean; groupWarning?: unknown;
     complete?: boolean; jobId?: string; pid?: number | string; items?: unknown; boundPid?: number | null;
@@ -126,7 +128,7 @@ interface WorkerMessage {
     applyLeaseToken?: string; documentToken?: string; previewResult?: { state?: string; message?: string };
     pageSessionId?: string; selectionGeneration?: number; selectionNonce?: string; reason?: string;
     segments?: unknown; waypoints?: unknown; trackName?: unknown; utcOffsetMinutes?: unknown;
-    tripId?: string; gpxVerified?: boolean; disposition?: string; mutation?: unknown; patch?: unknown;
+    tripId?: string; gpxVerified?: boolean; recapture?: boolean; disposition?: string; mutation?: unknown; patch?: unknown;
     replace?: boolean; onlyIfUnset?: boolean; favoritesOnly?: boolean;
     [field: string]: unknown;
 }
@@ -2044,11 +2046,23 @@ type DraftMap = Record<string, DraftRecord>;
                 },
             };
         }
+        let recapture = false;
         if (activity.provider === 'garmin' && globalThis.indexedDB) {
             const current = (await readMap<CaptureJob>(JOBS_KEY))[tabId];
-            if (await garminImports.captureBlocked(activity.activityId, current?.id)) {
+            const ownJob = isFresh(current) && sameProviderActivity(current, activity) ? current : null;
+            // A retry in this tab continues the choice already made for it.
+            recapture = message.recapture === true || ownJob?.recapture === true;
+            // Only a job that will be reused may answer for its own receipt.
+            const reusedId = !message.force && ownJob && CapturePhases.isReusable(ownJob.phase) ? ownJob.id : undefined;
+            const blocked = await garminImports.captureBlocked(activity.activityId, reusedId);
+            if (blocked === 'inbox') {
                 return { kind: 'complete', value: { phase: 'error', error: {
-                    code: 'garmin-inbox-activity', message: 'This Garmin activity is already in your import history. Open the activity inbox to review its drafts.',
+                    code: 'garmin-inbox-activity', message: 'This Garmin activity is already in your activity inbox. Review its drafts there.',
+                } } };
+            }
+            if (blocked === 'history' && !recapture) {
+                return { kind: 'complete', value: { phase: 'error', error: {
+                    code: 'garmin-history-activity', message: 'You already finished or dismissed this activity. Capture it again only if its ascents are missing from Peakbagger. Saving an ascent you still have creates a duplicate.',
                 } } };
             }
         }
@@ -2095,6 +2109,7 @@ type DraftMap = Record<string, DraftRecord>;
             matches: [],
             selectedIds: [],
             capturePreferences,
+            ...(recapture ? { recapture } : {}),
             createdAt: now(),
             updatedAt: now(),
             expiresAt: now() + JOB_TTL_MS,
@@ -2765,7 +2780,12 @@ type DraftMap = Record<string, DraftRecord>;
                     throw PublicErrors.exception('garmin-capture-open',
                         'Drafts for this activity are already open from another tab. Finish or close them first.');
                 }
-                alreadySaved = await garminImports.reserveCapture(job as Parameters<typeof garminImports.reserveCapture>[0]);
+                try {
+                    alreadySaved = await garminImports.reserveCapture(job as Parameters<typeof garminImports.reserveCapture>[0]);
+                } catch (error) {
+                    // The inbox can finish this activity between capture and opening.
+                    throw error instanceof GarminError ? PublicErrors.exception(error.code, error.message) : error;
+                }
             }
 
             const liveByPeak = new Map(existingForJob.map(draft => [String(draft.pid), draft]));

@@ -64,7 +64,7 @@ interface GarminService {
 interface BindingContext { cid: string; [key: string]: unknown }
 interface CheckOptions { prepareOnly?: boolean; resume?: boolean; tabId?: number | null; manual?: boolean }
 interface GarminMessage { type: string; id: string; key: string; full?: boolean; deleteData?: boolean; tabId?: number; selectedIds?: unknown[]; includeTimestampsOnce?: boolean }
-interface CaptureJob { id: string; activityId: string; cid: string; selectedIds: (string | number)[] }
+interface CaptureJob { id: string; activityId: string; cid: string; selectedIds: (string | number)[]; recapture?: boolean }
 interface GarminImportDependencies {
     ext: GarminExt; settings: GarminSettings; store?: GarminStore;
     clientFactory?: (options: { key: string | null; signal?: AbortSignal }) => GarminService;
@@ -580,29 +580,37 @@ export function createGarminImports({ ext, settings, store: durableStore = creat
             if (result.replaced) { controller?.abort(); clientEpoch = -1; client = null; await reconcile(); }
             return result;
         },
-        // Whether a toolbar capture of this activity belongs in the inbox instead.
-        // With the inbox off, import history is not consulted at all.
-        async captureBlocked(activityId: string, currentJobId?: string) {
-            if (!(await settings.requireCurrent()).enableGarminInbox) return false;
+        // Why a toolbar capture of this activity should not simply start: it is
+        // still waiting in the inbox, or import history says it was finished.
+        // Only the second can be overridden, by a deliberate recapture.
+        async captureBlocked(activityId: string, currentJobId?: string): Promise<'inbox' | 'history' | null> {
+            const enforce = (await settings.requireCurrent()).enableGarminInbox;
             const state = await store.read();
-            if (state.items[activityId]) return true;
+            if (enforce && state.items[activityId]) return 'inbox';
             const receipt = state.receipts[activityId];
-            return !!receipt && receipt.jobId !== currentJobId && !(receipt.fromToolbar && !savedPeaks(receipt));
+            // Receipts written by the inbox have no job, so an absent current
+            // job must not count as the receipt's own.
+            if (!receipt || (receipt.jobId && receipt.jobId === currentJobId)) return null;
+            if (enforce) return receipt.fromToolbar && !savedPeaks(receipt) ? null : 'history';
+            // With the inbox off, history matters only where reserveCapture
+            // would withhold every peak and leave nothing to open.
+            return receipt.fromToolbar && receipt.complete ? 'history' : null;
         },
         // A new toolbar job takes over a toolbar receipt that recorded no saved
         // peak (an abandoned, expired or rolled-back capture). With the inbox
         // off it also takes over one that did, for the same climber, keeping
         // those saves. Earlier job ids are kept so a surviving draft tab of an
-        // earlier capture can still record its Save.
-        // Returns the peak ids the receipt already records as saved.
+        // earlier capture can still record its Save. A recapture takes over any
+        // receipt: the user said its ascents are missing, so none are withheld.
+        // Returns the recorded peak ids that must not be offered again.
         async reserveCapture(job: CaptureJob): Promise<number[]> {
             const enforce = (await settings.requireCurrent()).enableGarminInbox;
             return store.mutate(state => {
                 const receipt = state.receipts[job.activityId];
-                const saved = () => Object.keys(receipt?.peaks || {}).map(Number);
+                const saved = () => job.recapture ? [] : Object.keys(receipt?.peaks || {}).map(Number);
                 if (receipt?.jobId === job.id) return saved();
-                const adoptable = !!receipt?.fromToolbar && (!savedPeaks(receipt)
-                    || (!enforce && String(receipt.cid) === String(job.cid)));
+                const adoptable = job.recapture || (!!receipt?.fromToolbar && (!savedPeaks(receipt)
+                    || (!enforce && String(receipt.cid) === String(job.cid))));
                 if (state.items[job.activityId] || (receipt && !adoptable)) {
                     if (enforce) throw new GarminError('duplicate');
                     return [];
@@ -610,6 +618,7 @@ export function createGarminImports({ ext, settings, store: durableStore = creat
                 if (receipt) {
                     receipt.previousJobIds = [...(receipt.previousJobIds || []), receipt.jobId as string].filter(Boolean).slice(-8);
                     receipt.jobId = job.id; receipt.cid = job.cid; receipt.at = clock();
+                    receipt.peaks ||= {}; // Dismissed or marked done without a verified Save.
                     return saved();
                 }
                 state.receipts[job.activityId] = { fromToolbar: true, jobId: job.id, cid: job.cid, peaks: {}, at: clock() };
@@ -622,6 +631,7 @@ export function createGarminImports({ ext, settings, store: durableStore = creat
                 if (!receipt || (receipt.jobId !== job.id && !receipt.previousJobIds?.includes(job.id))
                     || String(receipt.cid) !== String(job.cid)) return;
                 receipt.peaks![peakId] = aid;
+                delete receipt.dismissed;
                 receipt.complete = job.selectedIds.every(id => receipt.peaks![String(id)]);
             });
         },

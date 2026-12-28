@@ -102,6 +102,10 @@ or until a waypoint setting changes.
   marking the activity done; the extension does not automatically replay it.
 - **Mark activity done** removes an activity from the inbox and prevents another
   import.
+- If you later delete an ascent, or it was saved without its GPX, open the
+  activity in Garmin Connect and capture it from the extension popup. The popup
+  says the activity was already imported; choose **Capture again** to prepare
+  fresh drafts. Saving an ascent you still have creates a duplicate.
 - If Garmin rejects a key, imports pause and drafts remain available. Use
   **Update key**. The error cannot reliably distinguish expiry from revocation.
 - Unsupported or damaged FIT recordings need Garmin’s GPX export. Legacy FIT
