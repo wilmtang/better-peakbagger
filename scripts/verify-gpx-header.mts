@@ -76,7 +76,7 @@ export async function verifyGpxHeader({ evaluate, resize, click, press, wait, sc
             assert.equal(state.background, theme === 'dark' ? 'rgb(35, 38, 42)' : 'rgb(250, 250, 250)');
             assert.ok(state.fits, `${theme}/${width}/${scale}: panel overflow: ${JSON.stringify(state)}`);
             assert.deepEqual(state.overflow, [], `${theme}/${width}/${scale}: clipped header content`);
-            if (width === 1600 && !expectClockNotice) {
+            if (width === 1600) {
                 assert.ok(Math.abs(state.controls.y - state.stats.y) <= 4,
                     `controls and summary must share a row: ${JSON.stringify(state)}`);
                 assert.ok(state.header.height <= 100, `compact header exceeded 100px: ${JSON.stringify(state)}`);
@@ -151,13 +151,24 @@ export async function verifyGpxHeader({ evaluate, resize, click, press, wait, sc
     assert.equal(await evaluate(() => document.querySelector<HTMLElement>('.bpb-gpx-clock-notice')!.hidden), !expectClockNotice,
         'the time zone notice must appear only for the mislabelled GPX');
     if (expectClockNotice) {
+        // The site dark theme restyles buttons, so prove the choice still shows
+        // without the focus ring.
+        for (const theme of themes) {
+            await setTheme?.(theme);
+            const [recorded, local] = await evaluate(() => {
+                (document.activeElement as HTMLElement | null)?.blur();
+                return [...document.querySelectorAll('.bpb-gpx-clock-choice button')].map(button => getComputedStyle(button).borderTopColor);
+            });
+            assert.notEqual(recorded, local, `${theme}: the chosen start time must look chosen`);
+            await screenshot?.(`local-time-choice-${theme}`);
+        }
         // Real Chart.js drops visibility with the dataset objects it replaces.
         const pressed = () => evaluate(() => [...document.querySelectorAll('.bpb-gpx-chart-legend button')].map(button => button.getAttribute('aria-pressed')));
         await click('.bpb-gpx-chart-legend button:first-child');
         assert.deepEqual(await pressed(), ['false', 'true']);
-        await click('.bpb-gpx-clock-action');
+        await click('[data-reading="local"]');
         assert.deepEqual(await pressed(), ['false', 'true'], 'a redraw must keep the series the reader hid');
-        await click('.bpb-gpx-clock-action');
+        await click('[data-reading="recorded"]');
         await click('.bpb-gpx-chart-legend button:first-child');
         assert.deepEqual(await pressed(), ['true', 'true']);
         for (const [width, scale] of [[1600, 1], [800, 1], [390, 1], [390, 2]] as const) {
@@ -171,14 +182,14 @@ export async function verifyGpxHeader({ evaluate, resize, click, press, wait, sc
                 };
                 const notice = panel.querySelector('.bpb-gpx-clock-notice')!;
                 return {
-                    boxes: { action: box('.bpb-gpx-clock-action'), notice: box('.bpb-gpx-clock-notice'), stats: box('.bpb-gpx-stats'), times: box('.bpb-gpx-timing'), chart: box('canvas') },
+                    boxes: { local: box('[data-reading="local"]'), recorded: box('[data-reading="recorded"]'), notice: box('.bpb-gpx-clock-notice'), stats: box('.bpb-gpx-stats'), times: box('.bpb-gpx-timing'), chart: box('canvas') },
                     scroll: window.scrollY,
                     clipped: [...notice.querySelectorAll('p, button')].some(element => element.scrollWidth > element.clientWidth + 1),
-                    focused: document.activeElement?.matches('.bpb-gpx-clock-action'),
+                    focused: (document.activeElement as HTMLElement | null)?.dataset.reading,
                 };
             });
             await evaluate(() => {
-                const button = document.querySelector<HTMLElement>('.bpb-gpx-clock-action')!;
+                const button = document.querySelector<HTMLElement>('[data-reading="local"]')!;
                 button.scrollIntoView({ block: 'center' });
                 button.focus({ preventScroll: true });
             });
@@ -188,7 +199,7 @@ export async function verifyGpxHeader({ evaluate, resize, click, press, wait, sc
             await wait(() => {
                 const root = document.documentElement;
                 const [previous, count] = (root.dataset.settle || '|0').split('|');
-                const now = [...document.querySelectorAll('#bpb-gpx-analysis canvas, .bpb-gpx-clock-action, #bpb-map-viewport')]
+                const now = [...document.querySelectorAll('#bpb-gpx-analysis canvas, .bpb-gpx-clock-notice button, #bpb-map-viewport')]
                     .map(element => element.getBoundingClientRect()).map(r => [r.x, r.y, r.width, r.height]).join();
                 const held = now === previous ? Number(count) + 1 : 0;
                 root.dataset.settle = `${now}|${held}`;
@@ -196,25 +207,25 @@ export async function verifyGpxHeader({ evaluate, resize, click, press, wait, sc
             });
             const before = await layout();
             assert.equal(before.clipped, false, `${width}/${scale}: clipped time zone notice`);
-            const unchanged = async (label: string) => {
+            const unchanged = async (label: string, reading: string) => {
                 const after = await layout();
-                assert.ok(after.focused, `${width}/${scale}: ${label} lost focus`);
+                assert.equal(after.focused, reading, `${width}/${scale}: ${label} lost focus`);
                 assert.equal(after.clipped, false, `${width}/${scale}: ${label} clipped the notice`);
-                for (const region of ['action', 'notice', 'stats', 'times', 'chart'] as const) after.boxes[region].forEach((value, index) => assert.ok(
+                for (const region of ['local', 'recorded', 'notice', 'stats', 'times', 'chart'] as const) after.boxes[region].forEach((value, index) => assert.ok(
                     Math.abs(value - before.boxes[region][index]) <= 1,
                     `${width}/${scale}: ${label} moved ${region}: ${before.boxes[region]} → ${after.boxes[region]}`));
                 assert.equal(after.scroll, before.scroll, `${width}/${scale}: ${label} scrolled the page`);
             };
-            await press('.bpb-gpx-clock-action', 'Enter');
+            await press('[data-reading="local"]', 'Enter');
             await wait(() => /Start time: 08:18 AM/.test(document.querySelector('.bpb-gpx-timing')!.textContent || ''));
-            await unchanged('reading as local');
+            await unchanged('reading as local', 'local');
             // An element screenshot may scroll; put the page back before undo.
             await screenshot?.(`local-time-${width}-text${scale}`);
             await evaluate(new Function(`window.scrollTo(0, ${before.scroll});`) as () => void);
-            await click('.bpb-gpx-clock-action');
+            await click('[data-reading="recorded"]');
             await wait(() => /Start time: 12:18 AM/.test(document.querySelector('.bpb-gpx-timing')!.textContent || ''));
-            await unchanged('undo');
-            console.log(`time zone notice ${width}/text${scale}: stable apply and undo`);
+            await unchanged('reading as recorded', 'recorded');
+            console.log(`time zone notice ${width}/text${scale}: stable in both readings`);
         }
         await evaluate(new Function(`document.querySelector('#bpb-gpx-analysis').style.fontSize = ${JSON.stringify(original.fontSize)};`) as () => void);
     }
@@ -268,7 +279,7 @@ async function main() {
                     }, theme);
                     await page.waitForFunction(next => document.querySelector<HTMLElement>('#bpb-gpx-analysis')?.dataset.theme === next, theme);
                 },
-                screenshot: artifacts ? (name: string) => page.locator('.bpb-gpx-header').screenshot({ path: path.join(artifacts, `${variant}-${name}.png`) }) : null,
+                screenshot: artifacts ? (name: string) => page.locator(name.startsWith('local-time') ? '#bpb-gpx-analysis' : '.bpb-gpx-header').screenshot({ path: path.join(artifacts, `${variant}-${name}.png`) }) : null,
             });
         }
     } catch (error) {

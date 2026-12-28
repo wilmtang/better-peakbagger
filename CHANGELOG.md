@@ -31,9 +31,9 @@
   blocked, and **Retry GPS Preview** attaches the track again.
 - **See when an uploaded GPX has the wrong time zone.** Some tools save a track's
   local time labeled as UTC, so an 8 AM start shows as midnight. When most of a
-  trip would have been in the dark, the GPX panel now says the uploaded file may
-  be wrong and offers **Read as local time**. It never changes times by itself,
-  and **Undo** switches back.
+  trip would have been in the dark, a note below the GPX chart now says the
+  uploaded file may be wrong and lets you choose the start time **As recorded** or
+  **As local time**. It never changes times by itself.
 - **A hidden chart line stays hidden.** On the GPX chart, changing units or theme
   no longer brings back a series you turned off in the legend.
 - **Two installed copies no longer freeze pages.** With both the store version

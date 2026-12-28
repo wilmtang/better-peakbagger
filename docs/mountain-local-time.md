@@ -121,19 +121,21 @@ by itself.
 `src/gpx/gpx-local-clock.ts` compares both readings with the Sun at the
 trailhead. When timing is complete, at least 55% of the recorded reading is
 darker than civil twilight, and at most 10% of the local reading is, the panel
-shows a notice that names the uploaded file as the source and offers **Read as
-local time**. Ordinary alpine starts are up to about half dark and stay below
-the first bound; a short night climb can still show the notice. The bounds
-prefer misses to false alarms, because the notice questions someone's file.
-They miss mislabelled summer days with little darkness in the recorded
-reading, winter days that finish by headlamp, and zones close to UTC.
+shows a notice below the chart that names the uploaded file as the source and
+offers the start time **As recorded** or **As local time**. Ordinary alpine
+starts are up to about half dark and stay below the first bound; a short night
+climb can still show the notice. The bounds prefer misses to false alarms,
+because the notice questions someone's file. They miss mislabelled summer days
+with little darkness in the recorded reading, winter days that finish by
+headlamp, and zones close to UTC.
 
-Accepting applies one shift, taken from the start, to the whole track, so
-durations stay as recorded even across a daylight-saving change. Metrics and
-chart positions keep the recorded instants. Clock text, day boundaries,
-camping, Sun & Moon and the weather cursor use the shifted ones. The choice
-lasts for the page view, including segment-view switches. **Undo** restores the recorded reading, and the GPX
-file is never changed.
+Choosing the local reading applies one shift, taken from the start, to the
+whole track, so durations stay as recorded even across a daylight-saving
+change. Metrics and chart positions keep the recorded instants. Clock text,
+day boundaries, camping, Sun & Moon and the weather cursor use the shifted
+ones. The choice lasts for the page view, including segment-view switches.
+**As recorded** restores the recorded reading, and the GPX file is never
+changed.
 
 ## Why an offline whole-earth lookup can still fail
 
@@ -169,10 +171,10 @@ UTC-minute bucket can never straddle the climb zone's local midnight.
 ## Testing
 
 `test/gpx/gpx-local-clock.test.mts` pins when the local-time notice appears.
-`test/gpx/gpx-analyzer.browser.mts` covers applying and undoing it, and
-`npm run verify -- gpx-header` checks that neither action
-moves the panel for a day trip. When a false overnight disappears, its camping
-line goes too and the chart moves up, while the button stays put.
+`test/gpx/gpx-analyzer.browser.mts` covers switching between the readings, and
+`npm run verify -- gpx-header` checks that neither
+choice moves the panel. When a false overnight disappears, its camping line goes
+too; the panel holds that height until the next redraw so the buttons stay put.
 
 `test/time/mountain-time.test.mts` pins ordinary conversion, DST gaps and folds,
 Apia's skipped civil date, unusual offsets, date-line dates, bounded formatter

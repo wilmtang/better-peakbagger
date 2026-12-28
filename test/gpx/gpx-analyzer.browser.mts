@@ -2249,7 +2249,9 @@ test('GPX Sun previews chart hover and restores timed selections across mountain
     assert.ok(legend.compareDocumentPosition(calculator) & win.Node.DOCUMENT_POSITION_FOLLOWING);
     assert.equal(canvasContainer.nextElementSibling, controls,
         'coordinate feedback follows the chart so it cannot move its pointer target');
-    assert.equal(controls.nextElementSibling, calculator,
+    const clockNotice = controls.nextElementSibling as HTMLElement;
+    assert.ok(clockNotice.matches('.bpb-gpx-clock-notice[hidden]'));
+    assert.equal(clockNotice.nextElementSibling, calculator,
         'the Sun card follows chart feedback so expanding a preview cannot move its pointer target');
     assert.equal(button.disabled, false, 'the disclosure explains how to choose its route subject');
     const initialSummary = calculator.querySelector('.bpb-sun-calculator__summary')!.textContent!;
@@ -2690,9 +2692,8 @@ test('a GPX with local time saved as UTC offers one undoable reading and never a
         await waitFor(dom, () => chartConfig() !== null);
         const { window: win } = dom, doc = win.document;
         const notice = doc.querySelector('.bpb-gpx-clock-notice') as HTMLElement;
-        const button = notice.querySelector('button')!;
-        const visibleText = () => [...notice.querySelectorAll('p')]
-            .filter(message => win.getComputedStyle(message).visibility === 'visible').map(message => message.textContent);
+        const [recordedButton, localButton] = [...notice.querySelectorAll('button')] as [HTMLButtonElement, HTMLButtonElement];
+        const pressed = () => [recordedButton, localButton].map(button => button.getAttribute('aria-pressed'));
         const timing = () => Array.from(doc.querySelector('.bpb-gpx-timing').children, item => item.textContent);
         const latest = () => postedMessages.filter(message => message.type === 'bpb:gpx-time-cursor').at(-1);
         const sun = () => doc.querySelector('.bpb-sun-calculator__summary')!.textContent!;
@@ -2702,29 +2703,31 @@ test('a GPX with local time saved as UTC offers one undoable reading and never a
         ];
         assert.equal(notice.hidden, false);
         assert.deepEqual(timing(), recorded);
-        assert.deepEqual(visibleText(), ['The uploaded GPX may have the wrong time zone. '
-            + 'The file puts the start at 12:18 AM. If it stored local time but labeled it UTC, the start was 08:18 AM.']);
+        assert.equal(notice.querySelector('p')!.textContent, 'The uploaded GPX may have the wrong time zone. '
+            + 'It may label local time as UTC. Choose the start time that fits this trip.');
+        assert.deepEqual([recordedButton.textContent, localButton.textContent], ['As recorded 12:18 AM', 'As local time 08:18 AM']);
+        assert.deepEqual(pressed(), ['true', 'false']);
+        assert.ok(doc.querySelector('#bpb-gpx-analysis canvas').compareDocumentPosition(notice) & win.Node.DOCUMENT_POSITION_FOLLOWING,
+            'the notice sits below the chart');
         assert.match(sun(), /below horizon/);
 
         canvasClick(win, setActiveElements);
         const startMs = Date.parse('2021-02-20T08:18:00Z');
         await waitFor(dom, () => latest()?.selectionTime === startMs);
-        const place = () => [notice, button].map(element => {
+        const place = () => [notice, recordedButton, localButton].map(element => {
             const { x, y, width, height } = element.getBoundingClientRect();
             return [x, y, width, height].map(Math.round);
         });
-        button.focus();
+        localButton.focus();
         const placed = place();
-        button.click();
+        localButton.click();
         assert.deepEqual(place(), placed, 'applying must not move or resize the notice or its button');
         assert.deepEqual(timing(), [
             'Start time: 08:18 AM', 'Summit time: 11:06 AM (2h 48m up)',
             'Back to car: 04:51 PM (5h 45m back)', 'Mountain time (PST)',
         ]);
-        assert.deepEqual(visibleText(), ['Reading the uploaded GPX as local time. '
-            + 'The file labels these times as UTC. The file itself is unchanged.']);
-        assert.equal(button.textContent, 'Undo');
-        assert.equal(doc.activeElement, button, 'the action keeps keyboard focus');
+        assert.deepEqual(pressed(), ['false', 'true']);
+        assert.equal(doc.activeElement, localButton, 'the choice keeps keyboard focus');
         assert.match(sun(), /above horizon/);
         assert.match(doc.getElementById('bpb-gpx-coordinate-status').textContent, /Time: 08:18 AM/);
         await waitFor(dom, () => latest()?.selectionTime === startMs + 8 * 3_600_000);
@@ -2734,10 +2737,10 @@ test('a GPX with local time saved as UTC offers one undoable reading and never a
         chartConfig()!.options.onHover(null, [{ datasetIndex: 0, index: summit }]);
         await waitFor(dom, () => latest()?.hoverTime === summitMs + 8 * 3_600_000);
 
-        button.click();
+        recordedButton.click();
         assert.deepEqual(timing(), recorded);
-        assert.deepEqual(place(), placed, 'undo must not move or resize the notice or its button');
-        assert.equal(button.textContent, 'Read as local time');
+        assert.deepEqual(place(), placed, 'going back must not move or resize the notice or its buttons');
+        assert.deepEqual(pressed(), ['true', 'false']);
         assert.match(sun(), /below horizon/);
         await waitFor(dom, () => latest()?.selectionTime === startMs);
     } finally { dom.window.close(); }
@@ -2755,37 +2758,42 @@ test('reading a GPX as local time removes a false overnight day and camp', async
         const doc = dom.window.document, text = () => doc.querySelector('.bpb-gpx-substats').textContent;
         assert.match(text(), /Back to car: Day 2 01:00 AM/);
         assert.match(text(), /Possible Camping: Day 1/);
-        doc.querySelector('.bpb-gpx-clock-action').click();
+        const local = doc.querySelector('[data-reading="local"]'), top = () => Math.round(local.getBoundingClientRect().y);
+        const before = top();
+        local.click();
         assert.match(text(), /Start time: 08:00 AM.*Back to car: 04:00 PM/);
         assert.doesNotMatch(text(), /Day \d|Possible Camping/);
-        doc.querySelector('.bpb-gpx-clock-action').click();
+        assert.equal(top(), before, 'losing the camping line must not pull the choice from under the pointer');
+        doc.querySelector('[data-reading="recorded"]').click();
         assert.match(text(), /Possible Camping: Day 1/);
+        assert.equal(top(), before);
     } finally { dom.window.close(); }
 });
 
-test('a chosen local reading and its Undo survive segment-view switches', async () => {
+test('a chosen local reading and the way back survive segment-view switches', async () => {
     const { dom, chartConfig } = await loadElevationAnalyzer(localAsUtcWithStrayPointGpx);
     try {
         await waitFor(dom, () => chartConfig() !== null);
         const doc = dom.window.document;
-        const notice = doc.querySelector('.bpb-gpx-clock-notice'), action = doc.querySelector('.bpb-gpx-clock-action');
+        const notice = doc.querySelector('.bpb-gpx-clock-notice');
+        const local = doc.querySelector('[data-reading="local"]'), asRecorded = doc.querySelector('[data-reading="recorded"]');
         const view = doc.querySelector('.bpb-gpx-segment-view');
         const times = () => doc.querySelector('.bpb-gpx-timing').textContent;
-        action.click();
+        local.click();
         assert.match(times(), /Start time: 08:18 AM.*Back to car: 04:51 PM/);
         view.click();
         assert.equal(view.textContent, 'Use interpreted view');
         assert.match(times(), /Back to car: Day 3 04:51 PM/, 'the source view keeps the chosen reading');
         assert.equal(notice.hidden, false);
-        assert.equal(action.textContent, 'Undo');
+        assert.equal(local.getAttribute('aria-pressed'), 'true');
         view.click();
         assert.match(times(), /Start time: 08:18 AM/);
         view.click();
-        action.click();
-        assert.match(times(), /Back to car: Day 4 08:51 AM/, 'Undo works from the source view');
+        asRecorded.click();
+        assert.match(times(), /Back to car: Day 4 08:51 AM/, 'the recorded reading returns from the source view');
         view.click();
         assert.match(times(), /Start time: 12:18 AM/);
-        assert.equal(action.textContent, 'Read as local time');
+        assert.equal(asRecorded.getAttribute('aria-pressed'), 'true');
     } finally { dom.window.close(); }
 });
 

@@ -378,35 +378,35 @@ const run = async () => {
             segmentDetailsButton.setAttribute('aria-expanded', String(!segmentDetails.hidden));
         });
 
-        // Both messages stay in one grid cell so switching between them cannot
-        // resize the notice or move its button. CSS shows one at a time.
+        // Both readings stay visible and nothing here changes but the pressed
+        // state, so choosing one cannot resize the notice or move a button.
         const clockNotice = document.createElement('section');
         clockNotice.className = 'bpb-gpx-clock-notice';
         clockNotice.setAttribute('aria-label', 'Uploaded GPX time zone');
         clockNotice.hidden = true;
-        const clockMessages = document.createElement('div');
-        clockMessages.className = 'bpb-gpx-clock-messages';
-        clockMessages.setAttribute('role', 'status');
-        const clockMessage = (state: 'suggested' | 'applied', heading: string) => {
-            const message = document.createElement('p');
-            message.dataset.for = state;
-            const title = document.createElement('strong');
-            title.textContent = heading;
-            const detail = document.createElement('span');
-            message.append(title, ' ', detail);
-            clockMessages.append(message);
-            return detail;
+        const clockText = document.createElement('p');
+        const clockTitle = document.createElement('strong');
+        clockTitle.textContent = 'The uploaded GPX may have the wrong time zone.';
+        clockText.append(clockTitle, ' It may label local time as UTC. Choose the start time that fits this trip.');
+        const clockChoice = document.createElement('div');
+        clockChoice.className = 'bpb-gpx-clock-choice';
+        clockChoice.setAttribute('role', 'group');
+        clockChoice.setAttribute('aria-label', 'Start time');
+        const clockOption = (reading: 'recorded' | 'local', label: string) => {
+            const button = document.createElement('button');
+            button.type = 'button';
+            button.dataset.reading = reading;
+            const caption = document.createElement('span');
+            caption.textContent = label;
+            const time = document.createElement('span');
+            time.className = 'bpb-gpx-clock-time';
+            button.append(caption, ' ', time);
+            clockChoice.append(button);
+            return { button, time };
         };
-        const clockSuggestion = clockMessage('suggested', 'The uploaded GPX may have the wrong time zone.');
-        clockMessage('applied', 'Reading the uploaded GPX as local time.').textContent =
-            'The file labels these times as UTC. The file itself is unchanged.';
-        const clockButton = document.createElement('button');
-        clockButton.type = 'button';
-        clockButton.className = 'bpb-gpx-clock-action';
-        clockButton.dataset.label = 'Read as local time';
-        const clockButtonLabel = document.createElement('span');
-        clockButton.append(clockButtonLabel);
-        clockNotice.append(clockMessages, clockButton);
+        const recordedClock = clockOption('recorded', 'As recorded');
+        const localClockOption = clockOption('local', 'As local time');
+        clockNotice.append(clockText, clockChoice);
 
         const controlsContainer = document.createElement('div');
         controlsContainer.className = 'bpb-gpx-controls';
@@ -506,8 +506,7 @@ const run = async () => {
         controlsContainer.append(unitSelect, routeStyleControls);
         // Keep the source-view action above metrics that can wrap differently
         // when switching between source and interpreted tracks.
-        // The clock notice stays above the times for the same reason.
-        headerBox.append(segmentDetails, statsContainer, controlsContainer, clockNotice, subStats);
+        headerBox.append(segmentDetails, statsContainer, controlsContainer, subStats);
         const terrainMessage = document.createElement('div');
         terrainMessage.id = 'bpb-terrain-message';
         terrainMessage.setAttribute('role', 'status');
@@ -531,7 +530,7 @@ const run = async () => {
         chartLegend.hidden = true;
 
         canvasContainer.append(canvas);
-        container.append(headerBox, terrainMessage, chartLegend, canvasContainer, coordinateControls);
+        container.append(headerBox, terrainMessage, chartLegend, canvasContainer, coordinateControls, clockNotice);
         const ascentDate = AscentPage.parseDate(document);
         const sunState = SunState.create();
         let sunCalculator: SunCalculatorControl | null = null;
@@ -1275,14 +1274,14 @@ const run = async () => {
             restoreSelectedSun();
         });
 
+        const clockShiftedText = [subStats, coordinateControls];
         const syncClockNotice = () => {
             clockNotice.hidden = !localClock;
-            clockNotice.dataset.state = readAsLocal ? 'applied' : 'suggested';
-            clockButtonLabel.textContent = readAsLocal ? 'Undo' : 'Read as local time';
+            recordedClock.button.setAttribute('aria-pressed', String(!readAsLocal));
+            localClockOption.button.setAttribute('aria-pressed', String(readAsLocal));
             if (!localClock) return;
-            const recorded = MountainTime.formatClock(mountainZone, startMs);
-            const local = MountainTime.formatClock(mountainZone, startMs + localClock.shiftMs);
-            clockSuggestion.textContent = `The file puts the start at ${recorded}. If it stored local time but labeled it UTC, the start was ${local}.`;
+            recordedClock.time.textContent = MountainTime.formatClock(mountainZone, startMs);
+            localClockOption.time.textContent = MountainTime.formatClock(mountainZone, startMs + localClock.shiftMs);
         };
         const renderUnavailable = (message: string, { retryable = false } = {}) => {
             timeCursor.select(null);
@@ -1409,6 +1408,7 @@ const run = async () => {
             selectedPoint: retainedSelection = chartData[selectedCoordinateIndex],
         }: { resetSeriesVisibility?: boolean; selectedPoint?: AnalyzerPoint | null } = {}) => {
             if (!metrics.routePoints) return;
+            for (const element of clockShiftedText) element.style.minHeight = '';
             const activeMetrics = metrics;
             const selectedBeforeRebuild = retainedSelection;
             const disclosureFocused = document.activeElement === segmentDetailsButton;
@@ -2135,12 +2135,19 @@ const run = async () => {
             if (survivingPoint) selectCoordinateIndex(chartData.indexOf(survivingPoint), selectedSeries);
             if (restartTerrain) coordinator.start();
         };
-        clockButton.addEventListener('click', () => {
-            readAsLocal = !readAsLocal;
+        const chooseClock = (local: boolean) => {
+            if (readAsLocal === local) return;
+            readAsLocal = local;
+            // The text above the notice can lose a line, such as a false camp.
+            // Hold its height so the pressed button stays under the pointer.
+            const heights = clockShiftedText.map(element => element.getBoundingClientRect().height);
             syncClockNotice();
             findCampingSpots();
             renderData();
-        });
+            clockShiftedText.forEach((element, index) => { element.style.minHeight = `${heights[index]}px`; });
+        };
+        recordedClock.button.addEventListener('click', () => chooseClock(false));
+        localClockOption.button.addEventListener('click', () => chooseClock(true));
         segmentViewButton.addEventListener('click', () => {
             sourceView = !sourceView;
             applyAnalysisView();

@@ -194,53 +194,60 @@ export const gpxPanelCss: string = `
     grid-template-columns: minmax(0, 1fr);
     flex: 1 0 100%;
     min-width: 0;
+    align-content: start;
     gap: 2px;
     color: var(--bpb-gpx-sub);
     font: 0.85em/1.4 sans-serif;
 }
 #bpb-gpx-analysis .bpb-gpx-substats:empty { display: none; }
 #bpb-gpx-analysis .bpb-gpx-clock-notice {
-    display: grid;
-    grid-template-columns: minmax(0, 1fr) auto;
+    display: flex;
+    flex-wrap: wrap;
     align-items: center;
-    flex: 1 0 100%;
+    justify-content: space-between;
     box-sizing: border-box;
-    min-width: 0;
-    gap: 8px 12px;
-    margin: 4px 0;
-    padding: 8px 10px;
+    gap: 8px 16px;
+    margin: 0 0 8px;
+    padding: 10px 12px;
     border: 1px solid var(--bpb-gpx-input-border);
-    border-radius: 6px;
+    border-radius: 8px;
     color: var(--bpb-gpx-sub);
     font: 0.85em/1.4 sans-serif;
+    text-align: left;
 }
 #bpb-gpx-analysis .bpb-gpx-clock-notice[hidden] { display: none; }
-#bpb-gpx-analysis .bpb-gpx-clock-messages { display: grid; min-width: 0; }
-#bpb-gpx-analysis .bpb-gpx-clock-messages > p { grid-area: 1 / 1; margin: 0; }
-#bpb-gpx-analysis .bpb-gpx-clock-messages strong { display: block; color: var(--bpb-gpx-text); }
-#bpb-gpx-analysis .bpb-gpx-clock-notice[data-state="suggested"] p[data-for="applied"],
-#bpb-gpx-analysis .bpb-gpx-clock-notice[data-state="applied"] p[data-for="suggested"] { visibility: hidden; }
-#bpb-gpx-analysis .bpb-gpx-clock-action {
+#bpb-gpx-analysis .bpb-gpx-clock-notice > p { flex: 1 1 18em; min-width: 0; margin: 0; }
+#bpb-gpx-analysis .bpb-gpx-clock-notice strong { display: block; color: var(--bpb-gpx-text); }
+#bpb-gpx-analysis .bpb-gpx-clock-choice {
     display: grid;
-    place-items: center;
-    appearance: none;
-    min-height: 32px;
-    padding: 4px 10px;
+    grid-template-columns: 1fr 1fr;
+    flex: 0 1 auto;
+    gap: 2px;
+    padding: 2px;
     border: 1px solid var(--bpb-gpx-input-border);
+    border-radius: 7px;
+}
+/* The site dark theme restyles every button with !important; the choice must
+   still show which reading is active. */
+#bpb-gpx-analysis .bpb-gpx-clock-choice button {
+    display: grid;
+    align-content: center;
+    justify-items: center;
+    appearance: none;
+    min-height: 44px;
+    padding: 4px 14px;
+    border: 2px solid transparent !important;
     border-radius: 5px;
-    background: var(--bpb-gpx-input-bg);
-    color: var(--bpb-gpx-text);
+    background: transparent !important;
+    color: var(--bpb-gpx-sub) !important;
     font: inherit;
+    line-height: 1.3;
     cursor: pointer;
 }
-#bpb-gpx-analysis .bpb-gpx-clock-action > span, #bpb-gpx-analysis .bpb-gpx-clock-action::after { grid-area: 1 / 1; }
-#bpb-gpx-analysis .bpb-gpx-clock-action::after { content: attr(data-label); visibility: hidden; }
-#bpb-gpx-analysis .bpb-gpx-clock-action:hover { border-color: var(--bpb-gpx-accent); }
-#bpb-gpx-analysis .bpb-gpx-clock-action:focus-visible { outline: 3px solid var(--bpb-gpx-accent); outline-offset: 2px; }
-@media (pointer: coarse) { #bpb-gpx-analysis .bpb-gpx-clock-action { min-height: 44px; } }
-@container bpb-route-analysis (max-width: 30em) {
-    #bpb-gpx-analysis .bpb-gpx-clock-notice { grid-template-columns: minmax(0, 1fr); justify-items: start; }
-}
+#bpb-gpx-analysis .bpb-gpx-clock-time { color: var(--bpb-gpx-text); font-weight: 700; font-variant-numeric: tabular-nums; }
+#bpb-gpx-analysis .bpb-gpx-clock-choice button:hover { background: var(--bpb-gpx-input-bg) !important; }
+#bpb-gpx-analysis .bpb-gpx-clock-choice button[aria-pressed="true"] { border-color: var(--bpb-gpx-accent) !important; background: var(--bpb-gpx-input-bg) !important; }
+#bpb-gpx-analysis .bpb-gpx-clock-choice button:focus-visible { outline: 3px solid var(--bpb-gpx-accent); outline-offset: 2px; }
 #bpb-gpx-analysis .bpb-gpx-timing { display: flex; flex-wrap: wrap; gap: 2px 12px; }
 #bpb-gpx-analysis .bpb-gpx-timezone { color: var(--bpb-gpx-muted); }
 #bpb-gpx-analysis .bpb-gpx-metric-note { display: inline-flex; max-width: 100%; vertical-align: top; white-space: nowrap; }
@@ -287,6 +294,7 @@ export const gpxPanelCss: string = `
     flex-wrap: wrap;
     justify-content: flex-start;
     align-items: flex-start;
+    align-content: flex-start;
     gap: 5px 8px;
     margin: 0 0 8px;
 }
