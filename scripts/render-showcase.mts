@@ -4,7 +4,7 @@
 
 import { createServer } from 'node:https';
 import { spawn } from 'node:child_process';
-import { mkdir, mkdtemp, readFile, rm } from 'node:fs/promises';
+import { copyFile, mkdir, mkdtemp, readFile, rm } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -43,7 +43,7 @@ const chrome = process.env.CHROME_BIN || (({
     win32: path.join(process.env.PROGRAMFILES || 'C:\\Program Files', 'Google/Chrome/Application/chrome.exe'),
 } as Partial<Record<NodeJS.Platform, string>>)[process.platform] || 'google-chrome');
 const ffmpeg = process.env.FFMPEG_BIN || 'ffmpeg';
-const usgsTopoUrl = 'https://basemap.nationalmap.gov/arcgis/rest/services/USGSTopo/MapServer/export?bbox=-122.005,48.70,-121.625,48.79&bboxSR=4326&imageSR=4326&size=800,190&format=png32&transparent=false&f=image';
+const usgsTopoUrl = 'https://basemap.nationalmap.gov/arcgis/rest/services/USGSTopo/MapServer/export?bbox=-122.005,48.679857,-121.625,48.810143&bboxSR=4326&imageSR=4326&size=1400,480&format=png32&transparent=false&f=image';
 let usgsTopo: Buffer;
 
 const popupMock = (provider: string): string => `
@@ -59,7 +59,7 @@ const popupMock = (provider: string): string => `
       retainedPointCount: 1174,
       maxDeviationM: 2.8
     },
-    selectedIds: [2296, 21500],
+    selectedIds: [2296],
     matches: [
       {
         id: 2296,
@@ -80,11 +80,17 @@ const popupMock = (provider: string): string => `
 
   const sendMessage = async message => {
     if (message.type === 'CAPTURE_OPEN_DRAFTS') return { ...job, phase: 'opened' };
+    if (message.type === 'GARMIN_SUMMARY') return { ok: true, configured: true, enabled: true, manual: false, pending: 0, queued: 0 };
     return job;
   };
 
   window.chrome = {
     tabs: { query: async () => [{ id: 7 }], create: async () => ({}) },
+    storage: {
+      local: { get: async () => ({}) },
+      sync: { get: async () => ({ bpbSettings: { theme: 'light', units: 'imperial' } }) },
+      onChanged: { addListener: () => {}, removeListener: () => {} }
+    },
     runtime: { sendMessage }
   };
 })();
@@ -152,11 +158,11 @@ const handleRequest = async (request: IncomingMessage, response: ServerResponse)
             return;
         }
 
-        if (url.pathname === '/popup/popup.html' && url.searchParams.get('showcase') === '1') {
+        if (url.pathname === '/dist/popup/popup.html' && url.searchParams.get('showcase') === '1') {
             const provider = url.searchParams.get('provider') === 'garmin' ? 'garmin' : 'strava';
-            const html = await readFile(path.join(root, 'popup/popup.html'), 'utf8');
+            const html = await readFile(path.join(root, 'dist/popup/popup.html'), 'utf8');
             sendFixtureText(response, 200,
-                html.replace('</head>', `${popupMock(provider)}\n</head>`), 'text/html; charset=utf-8');
+                html.replace('<head>', `<head>${popupMock(provider)}`), 'text/html; charset=utf-8');
             return;
         }
 
@@ -221,8 +227,16 @@ const gif = async (frames: readonly string[], output: string, frameDuration: num
     const concat = frames.flatMap(frame => ['-loop', '1', '-t', String(frameDuration), '-i', frame]);
     const inputs = frames.map((_, index) => `[${index}:v]scale=960:600:flags=lanczos,setsar=1[v${index}]`).join(';');
     const streams = frames.map((_, index) => `[v${index}]`).join('');
-    const filter = `${inputs};${streams}concat=n=${frames.length}:v=1:a=0,split[p0][p1];[p0]palettegen=max_colors=96:stats_mode=diff[pal];[p1][pal]paletteuse=dither=bayer:bayer_scale=4`;
+    const filter = `${inputs};${streams}concat=n=${frames.length}:v=1:a=0,split[p0][p1];[p0]palettegen=max_colors=256:stats_mode=full[pal];[p1][pal]paletteuse=dither=bayer:bayer_scale=4`;
     await run(ffmpeg, ['-y', ...concat, '-filter_complex', filter, '-loop', '0', output]);
+};
+
+const mp4 = async (frames: readonly string[], output: string, frameDuration: number): Promise<void> => {
+    const inputs = frames.flatMap(frame => ['-loop', '1', '-framerate', '25', '-t', String(frameDuration), '-i', frame]);
+    const filter = `${frames.map((_, index) => `[${index}:v]scale=960:600:flags=lanczos:out_color_matrix=bt709,setsar=1[v${index}]`).join(';')};`
+        + `${frames.map((_, index) => `[v${index}]`).join('')}concat=n=${frames.length}:v=1:a=0,format=yuv420p`;
+    await run(ffmpeg, ['-y', ...inputs, '-filter_complex', filter, '-c:v', 'libx264', '-crf', '20',
+        '-colorspace', 'bt709', '-color_primaries', 'bt709', '-color_trc', 'bt709', '-movflags', '+faststart', output]);
 };
 
 try {
@@ -246,16 +260,21 @@ try {
 
     await screenshot(port, '/scripts/showcase/capture.html?provider=strava', activityStrava);
     await screenshot(port, '/scripts/showcase/capture.html?provider=garmin', activityGarmin);
-    await screenshot(port, '/scripts/showcase/capture.html?provider=strava', path.join(outputDir, 'screenshot-0-strava-capture.png'));
-    await screenshot(port, '/scripts/showcase/capture.html?provider=garmin', path.join(outputDir, 'screenshot-0-garmin-capture.png'));
+    await copyFile(activityStrava, path.join(outputDir, 'showcase-0-strava-capture.png'));
+    await copyFile(activityStrava, path.join(outputDir, 'screenshot-0-strava-capture.png'));
+    await copyFile(activityGarmin, path.join(outputDir, 'showcase-0-garmin-capture.png'));
 
     for (let index = 0; index < gpxFrames.length; index++) {
         await screenshot(port, `/scripts/showcase/gpx.html?hover=${gpxHoverFractions[index]}`, gpxFrames[index]);
     }
-    await screenshot(port, '/scripts/showcase/gpx.html?hover=.56', path.join(outputDir, 'screenshot-1-gpx-analyzer.png'));
 
-    await gif([activityStrava, activityGarmin], path.join(outputDir, 'showcase-activity-capture.gif'), 2.4);
-    await gif(gpxFrames, path.join(outputDir, 'showcase-gpx-map-sync.gif'), 1);
+    for (const [name, frames, duration] of [
+        ['showcase-activity-capture', [activityStrava, activityGarmin], 2.4],
+        ['showcase-gpx-map-sync', gpxFrames, 1],
+    ] as const) {
+        await gif(frames, path.join(outputDir, `${name}.gif`), duration);
+        await mp4(frames, path.join(outputDir, `${name}.mp4`), duration);
+    }
 } catch (error) {
     primaryError = error;
 }

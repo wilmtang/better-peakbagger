@@ -197,6 +197,7 @@ independent of the existing targets.
 ## Editors, backups, settings and layout
 
 - [render-showcase.mts](render-showcase.mts)
+- [render-store-screenshots.mts](render-store-screenshots.mts)
 - [report-table-selection.mts](report-table-selection.mts)
 - [verify-api-rate-limits.mts](verify-api-rate-limits.mts)
 - [verify-ascent-backup-lifecycle.mts](verify-ascent-backup-lifecycle.mts)

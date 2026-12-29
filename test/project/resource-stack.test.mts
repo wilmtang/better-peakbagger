@@ -44,7 +44,7 @@ test('Chrome fixture verifiers use shared launch trust instead of late or broad 
     for (const name of [
         'verify-extension', 'verify-capture-flow', 'verify-capture-readiness', 'verify-multi-summit',
         'verify-map-handoffs', 'verify-report-photos', 'verify-ascent-backup-lifecycle',
-        'verify-terrain-visual', 'verify-terrain-lod', 'render-showcase', 'verify-map-controls',
+        'verify-terrain-visual', 'verify-terrain-lod', 'render-showcase', 'render-store-screenshots', 'verify-map-controls',
     ]) {
         const file = ['.mts', '.mjs'].map(extension => path.join(projectRoot, 'scripts', `${name}${extension}`)).find(candidate => existsSync(candidate));
         assert.ok(file, `${name} exists`);
@@ -226,6 +226,7 @@ test('browser verifiers use the shared resource stack and condition-based analyz
         'scripts/verify-terrain-lod.mts',
         'scripts/verify-terrain-visual.mts',
         'scripts/render-showcase.mts',
+        'scripts/render-store-screenshots.mts',
     ];
     const sources = await Promise.all(verifierPaths.map(async verifierPath => ({
         verifierPath,

@@ -105,6 +105,7 @@ const FIXTURE_SERVERS = [
     'scripts/verify-terrain-lod.mts',
     'scripts/verify-firefox-terrain.mts',
     'scripts/render-showcase.mts',
+    'scripts/render-store-screenshots.mts',
 ];
 
 test('every showcase server speaks HTTPS on a Peakbagger host, or the analyzer refuses its own GPX', async () => {

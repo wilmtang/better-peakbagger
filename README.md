@@ -150,7 +150,7 @@ route statistics, a privacy-reduced GPX, and the activity link. Explained
 **Strong** and **Probable** summit matches help you choose which peaks to log;
 multi-peak trips and overnight details are filled when enabled.
 
-![Garmin and Strava activity capture with privacy-reduced Peakbagger drafts](store-assets/showcase-activity-capture.gif)
+![Garmin and Strava activities with the peaks found on each track, ready to open as drafts](store-assets/showcase-activity-capture.gif)
 
 Choose a GPX file on **Add Ascent** to calculate route details,
 find summits along the track, and prepare a multi-peak trip. Keep waypoint names
@@ -201,7 +201,7 @@ Without a key, open Photo Topos from any editor mode, then copy or export the
 result.
 [Report editor guide](docs/trip-report-editor.md)
 
-![Rich-text trip report editor with formatting controls and local draft recovery](store-assets/showcase-5-trip-report-editor-light.png)
+![Trip report editor in rich text, and in Markdown with a live preview](store-assets/showcase-5-trip-report-editor-light.png)
 
 ### Show the line with photo topos
 
@@ -217,7 +217,7 @@ Download and import project bundles to preserve originals and annotations
 together. Your saved ImgBB key stays in device-local extension storage.
 [Photo guide and limits](docs/photo-topo-editor.md)
 
-![Photo Topos editor with an annotated alpine route and direct ImgBB upload](store-assets/showcase-6-photo-topos.png)
+![Photo Topos editor with a route marked on an alpine photo](store-assets/showcase-6-photo-topos.png)
 
 ### Keep a copy of your climbing history
 
@@ -249,7 +249,7 @@ unit preference. “Follow Peakbagger” keeps the profile's original units.
 Exports omit credentials by default. **Include saved credentials** adds your
 ImgBB key and GitHub connection to an unencrypted file; keep it private.
 
-![Better Peakbagger settings beside Peakbagger dark mode](store-assets/showcase-3-dark-mode-settings.png)
+![A Peakbagger peak page in dark mode beside the extension’s settings](store-assets/showcase-3-dark-mode-settings.png)
 
 ## Privacy by design
 

@@ -29,7 +29,6 @@
       border: 1px solid #aeb6ae;
       border-radius: 4px;
       background: #fff;
-      box-shadow: 0 2px 6px rgba(0,0,0,.15);
     }
     .leaflet-control b { width: 27px; height: 27px; text-align: center; font-size: 19px; line-height: 25px; }
     .leaflet-control b + b { border-top: 1px solid #ccd1cc; }
@@ -67,7 +66,7 @@
   <span class="attribution">Synthetic demo track · Map services and data: U.S. Geological Survey, National Geospatial Program</span>
 
   <script>
-    const bounds = { west: -122.005, east: -121.625, south: 48.699875, north: 48.790125 };
+    const bounds = { west: -122.005, east: -121.625, south: 48.679857, north: 48.810143 };
     const routePoints = [
       [48.7061, -121.8098],
       [48.7114, -121.8112],
@@ -94,6 +93,8 @@
     }).join(' ');
     document.getElementById('route-shadow').setAttribute('points', projectedRoute);
     document.getElementById('route').setAttribute('points', projectedRoute);
+    const routeColor = new URLSearchParams(location.search).get('route');
+    if (routeColor) Object.assign(document.getElementById('route').style, { stroke: `#${routeColor}`, strokeWidth: '4', opacity: '1' });
 
     const svg = document.querySelector('svg');
     const map = window.mapsPlaceholder = {

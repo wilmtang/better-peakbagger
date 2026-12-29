@@ -23,7 +23,7 @@
     "lint": "eslint src options popup photos scripts test && npm run build && node scripts/check-web-ext-lint.mts",
     "audit:ci": "node scripts/check-npm-audit.mts",
     "release:verify-packages": "node scripts/verify-store-packages.mts",
-    "showcase:render": "npm run build && node scripts/render-showcase.mts",
+    "showcase:render": "npm run build && node scripts/render-showcase.mts && node scripts/render-store-screenshots.mts",
     "package": "npm run build:release && web-ext build --source-dir dist --overwrite-dest",
     "build:firefox": "node scripts/build-firefox-package.mts",
     "release:bump": "node scripts/release-bump.mts",

@@ -6,7 +6,7 @@
   <title>GPX analyzer showcase</title>
   <link rel="stylesheet" href="/scripts/showcase/showcase.css">
   <script>
-    let fixtureSettings = { units: 'imperial', theme: 'light', chartDefaultSeries: 'both' };
+    let fixtureSettings = { units: 'imperial', theme: 'light', chartDefaultSeries: 'both', mapViewportWidth: 700, mapViewportHeight: 240 };
     window.chrome = {
       runtime: {
         sendMessage: async message => {
@@ -23,13 +23,9 @@
     };
   </script>
 </head>
-<body class="gpx-showcase-page">
+<body>
   <main class="showcase gpx-showcase">
     <section class="browser">
-      <div class="browser-bar">
-        <span class="traffic-lights"><i></i><i></i><i></i></span>
-        <div class="address">peakbagger.com/climber/ascent.aspx?aid=482614</div>
-      </div>
       <div class="gpx-stage">
         <div class="gpx-page">
           <div class="gpx-title">
@@ -76,7 +72,8 @@
         cursor.innerHTML = '<svg viewBox="0 0 24 30"><path d="M3 2v22l6-6 4 9 4-2-4-9h8z"/></svg>';
         canvas.parentElement.append(cursor);
       }
-      cursor.style.left = `${point.x}px`;
+      // The tooltip opens toward the middle, so the cursor keeps to the outside.
+      cursor.style.left = `${point.x - (hoverFraction < .5 ? 36 : 0)}px`;
       cursor.style.top = `${point.y}px`;
       return !!iframe.contentDocument.querySelector('.track-marker');
     };
