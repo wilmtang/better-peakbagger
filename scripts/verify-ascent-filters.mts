@@ -193,6 +193,18 @@ export async function verifyAscentFilters(
     await page.evaluate(() => (globalThis as FilterProbeGlobal).__clearIgnores!());
     await page.waitForFunction(() => document.querySelector<HTMLElement>('.bpb-report-reveal')!.hidden);
     const noIgnores = await snapshot();
+    if (variant.width === 1280 && variant.zoom === 1) {
+        // On one line the taller count row must not leave spare room under the controls.
+        await page.setViewportSize({ width: 2048, height: 900 });
+        const { bar, filters } = await snapshot();
+        for (const [index, control] of filters.entries()) {
+            const above = control.y - bar.y;
+            const below = bar.y + bar.height - control.y - control.height;
+            assert.ok(Math.abs(above - below) <= 1, `toolbar control ${index} has ${above}px above and ${below}px below`);
+        }
+        await capture(page, `${variant.name}-ascent-filters-single-line`);
+        await page.setViewportSize({ width: variant.width, height: 900 });
+    }
     const favoriteChip = page.locator('.pbaf-chip[data-filter-key="fav"]');
     await favoriteChip.evaluate((button: HTMLElement) => button.focus({ preventScroll: true }));
     await page.keyboard.press('Enter');

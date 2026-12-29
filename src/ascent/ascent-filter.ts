@@ -707,15 +707,17 @@ html[data-bpb-theme="dark"] {
     /* The light ring is too dark for this bar; WCAG 1.4.11 asks for 3:1. */
     --pbaf-focus: #7ab6ff;
 }
-#pbaf-bar { position: sticky; top: 0; z-index: 400; box-sizing: border-box; max-width: calc(100vw - 24px); margin: 10px 0; padding: 8px 12px;
+#pbaf-bar { position: sticky; top: 0; z-index: 400; box-sizing: border-box; max-width: calc(100vw - 24px); margin: 10px 0; padding: 6px 12px;
     background: var(--pbaf-bar-bg); border: 1px solid var(--pbaf-bar-border); box-shadow: var(--pbaf-bar-shadow);
-    display: flex; flex-wrap: wrap; align-items: center; gap: 6px;
+    display: flex; flex-wrap: wrap; align-items: center; gap: 2px 6px;
     font: 13px/1.4 Tahoma, Geneva, sans-serif; color: var(--pbaf-bar-text); }
 #pbaf-bar * { box-sizing: border-box; }
-/* The count and ignored-climber detail can wrap onto another line independently. */
+/* The count and ignored-climber detail can wrap onto another line independently.
+   Each control centers in the 32px line the count reserves, so a single-line
+   bar keeps equal space above and below. */
 .pbaf-label, .pbaf-reset, .pbaf-filter-item { align-self: flex-start; }
-.pbaf-label { line-height: 28px; font-weight: 600; color: var(--pbaf-label); margin-right: 2px; }
-.pbaf-filter-item { position: relative; display: inline-flex; flex-wrap: wrap; align-items: center; gap: 5px 7px; margin-block-start: 1px; }
+.pbaf-label { line-height: 32px; font-weight: 600; color: var(--pbaf-label); margin-right: 2px; }
+.pbaf-filter-item { position: relative; display: inline-flex; flex-wrap: wrap; align-items: center; gap: 5px 7px; margin-block: 3px; }
 .pbaf-filter-item[data-pbaf-dragging] { z-index: 2; pointer-events: none; }
 .pbaf-filter-item[data-pbaf-settling] { z-index: 2; pointer-events: none; }
 .pbaf-chip { appearance: none; display: inline-flex; align-items: center; gap: 5px; padding: 3px 11px;
@@ -778,13 +780,13 @@ html[data-bpb-theme="dark"] {
 .pbaf-status b, .pbaf-status-slot b { color: var(--pbaf-strong); font-weight: 600; font-variant-numeric: tabular-nums;
     display:inline-block; inline-size:var(--pbaf-status-digits, auto); text-align:right; }
 .pbaf-status-slot, .pbaf-ignored-detail { display:grid; align-items:center; }
+.pbaf-status-slot { min-block-size:32px; }
 .pbaf-status-slot > *, .pbaf-ignored-detail > * { grid-area:1 / 1; }
 .pbaf-reservation { visibility:hidden; pointer-events:none; }
 .pbaf-ignored-detail { font-size:12px; }
 .pbaf-results { display:grid; grid-template-columns:minmax(0,1fr) auto; align-items:start; align-self:flex-start;
     gap:4px 8px; min-inline-size:0; max-inline-size:100%; }
 .pbaf-results .pbaf-status { white-space:normal; }
-.pbaf-results > .pbaf-status-slot { min-block-size:32px; }
 /* Keep this group at the end even when it wraps onto a line without the spacer,
    so a chip that widens cannot swing it across a wide bar. */
 @media (min-width: 601px) { .pbaf-results { margin-inline-start:auto; } }
@@ -802,7 +804,7 @@ html[data-bpb-theme="dark"] {
 }
 .pbaf-table-scroll { max-inline-size:calc(100vw - 24px); overflow-x:auto; }
 .pbaf-table-scroll:focus-visible { outline:2px solid var(--pbaf-focus); outline-offset:2px; }
-.pbaf-reset { appearance: none; min-height: 28px; margin: 0; padding: 3px 5px; border-radius: 3px;
+.pbaf-reset { appearance: none; min-height: 28px; margin: 2px 0; padding: 3px 5px; border-radius: 3px;
     border: 1px solid var(--pbaf-hover-border); background: var(--pbaf-bar-bg); color: var(--pbaf-hover-text);
     font: inherit; font-weight: 400; white-space: nowrap; cursor: pointer; }
 .pbaf-reset:hover { background: var(--pbaf-chip-on-bg); color: var(--pbaf-chip-on-text); }
