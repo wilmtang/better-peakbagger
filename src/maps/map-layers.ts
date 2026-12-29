@@ -10,7 +10,8 @@ import { createSnowDepthMetadata, SNOW_DEPTH_LEGEND } from './snow-depth.ts';
 import { WILDFIRE_LEGEND } from './wildfire-core.ts';
 import { createLeafletAvalanche, type AvalancheLeaflet, type AvalancheMap } from './avalanche-leaflet.ts';
 import { DANGER_SCALE } from '../avalanche/forecast-core.ts';
-import { forecastCenter, forecastReading } from '../avalanche/forecast-reading.ts';
+import { forecastReading, forecastStatus, pointBounds } from '../avalanche/forecast-reading.ts';
+import { FORECAST_PROVIDERS } from '../avalanche/forecast-providers.ts';
 import { createForecastSession } from '../avalanche/forecast-session.ts';
 import { sentinelTarget } from './sentinel-core.ts';
 import { NATIVE_MAP_OVERLAYS, OVERLAY_MIN_ZOOM, SLOPE_MIN_ZOOM, SLOPE_BANDS, SLOPE_LEGEND, publicLandInfo, overlayBounds, rasterTileStatus, SLOPE_SETTINGS_FAILED, SLOPE_SOURCE_FAILED, slopeStatusText, viewportStations, mapOverlayCoverage } from './map-overlay-providers.ts';
@@ -19,6 +20,7 @@ import { readSnotelMapStations, type SnotelMapStation } from '../snow/snotel-map
 import { createSnotelMapReveal } from '../snow/snotel-map-view.ts';
 import { createMapFrameLifecycle } from '../gpx/map-frame-lifecycle.ts';
 import { createPageLifecycle } from '../ui/page-lifecycle.ts';
+import type { AvalancheLookup } from './map-layer-inspection.ts';
 import { createMapLocationMenu } from './map-location-menu.ts';
 import { bindMapLocationMenu } from './peak-weather-map.ts';
 import { createMapSearchTarget, type SearchBinding } from './map-search-target.ts';
@@ -191,7 +193,7 @@ export function installMapLayers(win = window as MapOwnerWindow, { fixedMap = nu
     const statuses: Record<string, OverlayStatus> = {
         snow: { legend: SNOW_DEPTH_LEGEND },
         wildfire: { legend: WILDFIRE_LEGEND },
-        avalanche: { legend: 'Regional forecast. Read the full bulletin before you go. Credit:', legendEntries: DANGER_SCALE.map(({ label, color }) => ({ label, color })) },
+        avalanche: { legend: 'Regional rating, not for a specific slope. Right-click a zone for its full bulletin. Sources:', legendEntries: DANGER_SCALE.map(({ level, label, color }) => ({ label: level ? label : 'No rating or expired', color })), legendLinks: FORECAST_PROVIDERS.map(({ name, site }) => ({ label: name, href: site })) },
         sentinel: { legend: 'Copernicus Sentinel-2 · Microsoft Planetary Computer. Scene clouds can obscure coverage.' },
         slope: { legend: SLOPE_LEGEND,
             legendEntries: SLOPE_BANDS.map(band => ({ label: band.to === 91 ? '≥45°' : `${band.from}–${band.to}°`, color: `rgb(${band.color.join(',')})` })) },
@@ -212,34 +214,29 @@ export function installMapLayers(win = window as MapOwnerWindow, { fixedMap = nu
     } });
     // One copy per map owner: the zones, the row and the right-click menu must
     // never describe different forecasts.
-    let forecastPending = false;
+    let forecastPending = false, forecastCooldowns = '';
     const forecasts = createForecastSession({ document: doc, fetchImpl: win.fetch.bind(win), onChange() {
         if (disposed) return;
-        const previous = statuses.avalanche.retryAt || 0, { retryAt, pending } = forecasts.status();
-        statuses.avalanche.retryAt = Math.max(previous, retryAt);
-        paintAvalanche(); paint();
-        if (forecastPending && !pending) control.announce(avalancheStatus().message!);
-        forecastPending = pending;
-        if (retryAt > Date.now() && retryAt !== previous) { relay(); post({ type: 'handoffState', snapshot: snapshot() }); }
+        paint();
+        const { pending, message } = avalancheStatus(), cooldowns = JSON.stringify(forecasts.cooldowns());
+        if (forecastPending && !pending && message) control.announce(message);
+        forecastPending = pending === true;
+        if (cooldowns !== forecastCooldowns) { forecastCooldowns = cooldowns; relay(); post({ type: 'handoffState', snapshot: snapshot() }); }
     } });
     const avalancheShown = () => active && !frameMode && !!binding && !basemapBlock && state.avalanche.enabled && state.avalanche.opacity > 0 && coverage?.avalanche !== false;
-    const slopeCoversZones = () => state.slope.enabled && state.slope.opacity > 0 && coverage?.slope !== false && Math.round(binding?.map.getZoom() ?? 0) >= SLOPE_MIN_ZOOM;
+    const slopeCoversZones = () => state.slope.enabled && state.slope.opacity > 0 && coverage?.slope !== false && !statuses.slope.error && Math.round(binding?.map.getZoom() ?? 0) >= SLOPE_MIN_ZOOM;
     const paintAvalanche = () => binding?.avalanche.update({ visible: avalancheShown(), opacity: state.avalanche.opacity, outlineOnly: slopeCoversZones() }, forecasts.zones());
-    const avalancheLookup = {
-        peek: (point: { latitude: number; longitude: number }) => {
-            const reading = forecastReading(forecasts, point);
-            return forecasts.status().pending && !reading.links.length ? null : reading;
-        },
-        async read(point: { latitude: number; longitude: number }, signal: AbortSignal) { await forecasts.ready(signal); return forecastReading(forecasts, point); },
+    const avalancheLookup: AvalancheLookup = {
+        peek: point => forecastReading(forecasts, point),
+        // Null after waiting means the menu closed or the layer went off.
+        async read(point, signal) { await forecasts.ready(signal, pointBounds(point)); return forecastReading(forecasts, point) ?? { links: [], message: '' }; },
     };
     const avalancheStatus = (): OverlayStatus => {
-        const info = forecasts.status(), failed = info.failed.length > 0;
-        if (!avalancheShown()) return { ...statuses.avalanche, pending: false, error: false, saved: false, retry: false, message: '' };
+        const bounds = stationView();
+        if (!avalancheShown() || !bounds) return statuses.avalanche;
         const center = binding!.map.getCenter(), longitude = ((center.lng + 180) % 360 + 360) % 360 - 180;
-        const here = forecastCenter(forecasts, { latitude: center.lat, longitude });
-        return { ...statuses.avalanche, pending: info.pending && !info.loaded.length, error: failed, saved: info.saved, retry: failed, center: here.value,
-            message: failed ? info.saved ? 'Couldn’t refresh. Showing loaded forecasts until they expire.' : 'Couldn’t load Canadian forecasts. Try again.'
-                : info.pending && !info.loaded.length ? 'Loading Canadian forecasts…' : `${here.message}${slopeCoversZones() ? ' Outlines only with Slope angle.' : ''}` };
+        const status = forecastStatus(forecasts, { center: { latitude: center.lat, longitude }, bounds });
+        return { ...statuses.avalanche, ...status, message: `${status.message}${!status.pending && slopeCoversZones() ? ' Slope angle is on, so zones show as outlines only. Their edges may be off screen.' : ''}` };
     };
     const frameLifecycle = createMapFrameLifecycle({ document: doc, MutationObserver: win.MutationObserver, selector: FRAME_SELECTOR } as Parameters<typeof createMapFrameLifecycle>[0]);
     const theme = () => doc.documentElement.dataset.bpbTheme === 'dark' || doc.documentElement.dataset.theme === 'dark' ? 'dark' : 'light';
@@ -255,12 +252,14 @@ export function installMapLayers(win = window as MapOwnerWindow, { fixedMap = nu
             // access is still missing, keep the answer to the last prompt.
             if (statuses.land.permission && bcAnswer) statuses.land.message = bcAnswer;
         }
+        // After every status change: a failed slope source gives the fill back.
+        paintAvalanche();
         control.render({ state, landTypes, avalanche: avalancheShown() ? avalancheLookup : undefined, available: frameMode ? Schema.MAP_OVERLAY_IDS.filter(id => !NATIVE_MAP_OVERLAYS.includes(id)) : undefined,
             statuses: { ...statuses, avalanche: avalancheStatus(), snow: { ...statuses.snow, ...snowInfo, pending: statuses.snow.pending === true || snowInfo.metadataPending === true, retry: true } } as unknown as Parameters<typeof control.render>[0]['statuses'], coverage: coverage!, theme: theme(), zoom: frameMode ? terrainView?.zoom : binding?.map.getZoom(),
             blocked: drawable() ? undefined : basemapBlock!, slopeSource, slopeSettingsUrl: mapSettingsUrl, slopeSettingsFailed });
         custom?.refresh(); position(); stats.update(); locationMenu.refreshStats();
     };
-    const snapshot = () => ({ revision, state, landTypes, capture, menuOpen: control.isOpen(), landCooldowns: statuses.land.providerCooldowns, slopeCooldowns: statuses.slope.providerCooldowns,
+    const snapshot = () => ({ revision, state, landTypes, capture, menuOpen: control.isOpen(), landCooldowns: statuses.land.providerCooldowns, slopeCooldowns: statuses.slope.providerCooldowns, forecastCooldowns: forecasts.cooldowns(),
         cooldowns: Object.fromEntries(Schema.MAP_OVERLAY_IDS.map(id => [id, statuses[id]?.retryAt || 0])), ...custom?.snapshot() });
     const relay = () => {
         if (relayFrame !== null) return;
@@ -351,7 +350,7 @@ export function installMapLayers(win = window as MapOwnerWindow, { fixedMap = nu
             }
         }
         if (!opacityId || opacityId === 'avalanche' || opacityId === 'slope') {
-            forecasts.update({ enabled: avalancheShown(), retryAt: statuses.avalanche.retryAt }); paintAvalanche();
+            forecasts.update({ enabled: avalancheShown() });
         }
         if (!opacityId) sendStations();
         paint();
@@ -464,6 +463,7 @@ export function installMapLayers(win = window as MapOwnerWindow, { fixedMap = nu
         current.unbindLocation();
         current.observer?.disconnect(); current.sentinel.dispose(); current.engine.dispose(); current.avalanche.dispose();
         if (current.map.__bpbOverlayOwner === win) delete current.map.__bpbOverlayOwner;
+        forecasts.update({ enabled: false }); // the next map reuses a recent answer
     };
     const reconcileBasemap = () => {
         if (!binding || frameMode) return;
@@ -635,6 +635,7 @@ export function installMapLayers(win = window as MapOwnerWindow, { fixedMap = nu
             }
             if (data.type === 'handoff') {
                 const next = readLayerSnapshot(data.snapshot);
+                if (next) forecasts.adopt(next.forecastCooldowns);
                 if (next && touched) {
                     // Keep local choices, but a late Full Screen handoff can
                     // still carry a longer provider deadline for a mounted grid.

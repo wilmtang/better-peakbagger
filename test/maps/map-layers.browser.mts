@@ -8,7 +8,7 @@ import { waitFor } from '../helpers/fixture-page.mts';
 import { rect } from '../helpers/page-types.mts';
 import { installMapLayers } from '../../src/maps/map-layers.ts';
 import { inspectionContext } from '../../src/maps/map-layer-inspection.ts';
-import { canadianFixture } from '../helpers/avalanche-fixture.mts';
+import { box as zoneBox, canadianFixture, currentUSFixture, usCollection } from '../helpers/avalanche-fixture.mts';
 
 type OwnerWindow = NonNullable<Parameters<typeof installMapLayers>[0]>;
 // A message the layer owner posted, as the assertions read it.
@@ -565,18 +565,20 @@ test('a late full-screen slope deadline blocks the mounted grid without replacin
 async function avalancheOwner(view = [-124, 49.5, -122, 50.5]) {
     const now = Date.now(), requests: string[] = [], drawn: { features: unknown[] }[] = [];
     const data = canadianFixture([{ id: 'coast', title: 'Garibaldi', box: [-124, 49, -122, 51] }], now);
-    let fail = false;
+    const us = usCollection(currentUSFixture({ name: 'West Slopes South' }, 1, zoneBox(-122.2, 46.4, -121.2, 47.2)));
+    let fail = ''; // part of a provider's host
     // The owner binds the page's fetch when it installs.
     const env = setup(false, { fetchImpl: (async (input: string) => {
-        requests.push(String(input)); if (fail) return new Response('{}', { status: 503 });
-        return new Response(JSON.stringify(data[String(input).split('/').at(-1) as 'areas']), { headers: { 'content-type': 'application/json' } });
+        requests.push(String(input)); const url = new URL(input);
+        if (fail && url.host.endsWith(fail)) return new Response('{}', { status: fail === '.org' ? 429 : 503, headers: { 'retry-after': '600' } });
+        return new Response(JSON.stringify(url.host.endsWith('.org') ? us : data[url.pathname.split('/').at(-1) as 'areas']), { headers: { 'content-type': 'application/json' } });
     }) as typeof fetch }), doc = env.win.document;
     const page = env.win as unknown as { mapsPlaceholder: Record<string, unknown>; L: Record<string, unknown> };
     page.L.geoJSON = (collection: { features: unknown[] }) => { drawn.push(collection); return { on() {}, setStyle() {}, addTo() {} }; };
     page.mapsPlaceholder.getZoom = () => 9; page.mapsPlaceholder.getCenter = () => ({ lat: (view[1] + view[3]) / 2, lng: (view[0] + view[2]) / 2 });
     env.view(view);
     const row = doc.querySelector('[data-layer="avalanche"]')!, input = row.querySelector<HTMLInputElement>('input')!;
-    return { ...env, doc, requests, drawn, row, input, fail(value: boolean) { fail = value; }, detail: () => doc.querySelector('[data-overlay="avalanche"]')!,
+    return { ...env, view(next: number[]) { view = next; env.view(next); }, doc, requests, drawn, row, input, fail(value: string) { fail = value; }, detail: () => doc.querySelector('[data-overlay="avalanche"]')!,
         inspect: (longitude: number, latitude: number) => inspectionContext(doc as unknown as Document, { longitude, latitude, x: 100, y: 100 })?.avalanche?.peek({ longitude, latitude, x: 100, y: 100 }) };
 }
 test('avalanche zones load only when turned on, and the row, drawing and point lookup agree', async () => {
@@ -584,40 +586,58 @@ test('avalanche zones load only when turned on, and the row, drawing and point l
     try {
         assert.equal(env.requests.length, 0); assert.equal(env.row.querySelector('.bpb-layers-value-number')!.textContent, 'Off');
         env.input.click(); assert.match(env.row.textContent!, /Loading/); assert.equal(env.inspect(-123, 50), null, 'the menu waits for the first answer');
-        await waitFor({ window: env.win }, () => env.drawn.length === 1);
-        assert.equal(env.requests.length, 3); assert.ok(env.requests.every(url => url.startsWith('https://api.avalanche.ca/')));
+        await waitFor({ window: env.win }, () => env.drawn.at(-1)?.features.length === 2);
+        assert.equal(env.requests.length, 4); assert.ok(env.requests.every(url => !new URL(url).search), 'no request carries the view');
         assert.equal(env.row.querySelector('.bpb-layers-value-number')!.textContent, '3 Considerable');
-        assert.match(env.detail().textContent!, /Map center: Garibaldi, 3 Considerable\./);
+        assert.match(env.detail().textContent!, /Map center: 3\sConsiderable until .+\./);
+        const link = env.detail().querySelector<HTMLAnchorElement>('.bpb-layers-center-links a')!; assert.equal(link.textContent, 'Garibaldi forecast'); assert.match(link.href, /^https:\/\/avalanche\.ca\/en\/forecasts\//);
+        assert.match(env.row.querySelector('.bpb-layers-disclosure')!.getAttribute('aria-label')!, /40 percent\. Map center: 3 Considerable$/);
         assert.equal(env.inspect(-123, 50)!.links[0].name, 'Garibaldi'); assert.equal(env.inspect(-110, 52)!.message, 'No avalanche forecast zone here');
-        env.input.click(); assert.equal(env.inspect(-123, 50), undefined, 'an off layer answers nothing'); assert.equal(env.requests.length, 3);
+        env.input.click(); assert.equal(env.inspect(-123, 50), undefined, 'an off layer answers nothing'); assert.equal(env.requests.length, 4);
     } finally { env.close(); }
 });
-test('a US view explains itself and still offers the national forecast site', async () => {
+test('US zones work like Canadian ones, and a busy US feed leaves Canada alone', async () => {
     const env = await avalancheOwner([-122, 46.5, -121, 47]);
     try {
-        env.input.click(); await waitFor({ window: env.win }, () => env.drawn.length === 1);
-        assert.equal(env.row.querySelector('.bpb-layers-value-number')!.textContent, 'Canada only');
-        assert.equal(env.inspect(-121.7, 46.8)!.links[0].href, 'https://avalanche.org/');
-        assert.ok(env.requests.every(url => !url.includes('avalanche.org')), 'the US feed is never contacted');
+        env.input.click(); await waitFor({ window: env.win }, () => env.drawn.at(-1)?.features.length === 2);
+        assert.equal(env.row.querySelector('.bpb-layers-value-number')!.textContent, '3 Considerable');
+        assert.equal(env.inspect(-121.7, 46.8)!.links[0].href, 'https://nwac.us/forecasts/avalanche/stevens-pass');
     } finally { env.close(); }
+    const busy = await avalancheOwner([-122, 46.5, -121, 47]);
+    try {
+        busy.fail('.org'); busy.input.click(); await waitFor({ window: busy.win }, () => /Service busy/.test(busy.row.textContent!) && busy.drawn.length === 1);
+        assert.equal(busy.inspect(-121.7, 46.8)!.links[0].href, 'https://avalanche.org/');
+        const saved = busy.messages.filter(message => message.type === 'handoffState').at(-1)!.snapshot as unknown as { forecastCooldowns: Record<string, number> };
+        assert.deepEqual(Object.keys(saved.forecastCooldowns), ['us'], 'only the busy provider’s deadline travels');
+        // A view across the border keeps Canada's rating beside the US trouble.
+        busy.view([-124, 48.6, -122, 49.8]); assert.match(busy.row.textContent!, /3 Considerable.*Service busy/);
+        assert.match(busy.detail().textContent!, /Map center: 3\sConsiderable until .+ Couldn’t load US forecasts\. Avalanche\.org is busy until /);
+        busy.view([-124, 49.5, -122, 50.5]); assert.equal((busy.row as HTMLElement).dataset.status, '', 'no US trouble is reported over British Columbia');
+        const next = await avalancheOwner();
+        try {
+            next.send({ type: 'handoff', snapshot: { revision: 1, state: { avalanche: { enabled: true, opacity: 40 } }, forecastCooldowns: saved.forecastCooldowns } });
+            await waitFor({ window: next.win }, () => next.drawn.length === 1);
+            assert.ok(next.requests.length === 3 && next.requests.every(url => url.includes('avalanche.ca')), 'the next page waits for the US and still loads Canada');
+        } finally { next.close(); }
+    } finally { busy.close(); }
 });
 test('a failed avalanche load offers Retry, which recovers', async () => {
     const env = await avalancheOwner();
     try {
-        env.fail(true); env.input.click(); await waitFor({ window: env.win }, () => /Couldn’t load/.test(env.row.textContent!));
+        env.fail('.ca'); env.input.click(); await waitFor({ window: env.win }, () => /Couldn’t load/.test(env.row.textContent!));
         env.doc.querySelector<HTMLButtonElement>('.bpb-layers-trigger')!.click();
         const retry = env.detail().querySelector<HTMLButtonElement>('.bpb-layers-retry')!; assert.equal(retry.hidden, false);
-        env.fail(false); retry.click(); await waitFor({ window: env.win }, () => env.drawn.length === 1); assert.match(env.row.textContent!, /3 Considerable/);
+        env.fail(''); retry.click(); await waitFor({ window: env.win }, () => env.drawn.at(-1)?.features.length === 2); assert.match(env.row.textContent!, /3 Considerable/);
     } finally { env.close(); }
 });
 test('3D leaves the avalanche row out, stops its answers and keeps the choice for 2D', async () => {
     const env = await avalancheOwner();
     try {
-        env.input.click(); await waitFor({ window: env.win }, () => env.drawn.length === 1);
+        env.input.click(); await waitFor({ window: env.win }, () => env.drawn.at(-1)?.features.length === 2); const drawn = env.drawn.length;
         const terrain = (type: string, dir = 'toPage') => env.win.dispatchEvent(new env.win.MessageEvent('message', { source: env.win as unknown as Window, origin: env.win.location.origin, data: { __bpbTerrain: true, dir, type } }));
         terrain('init', 'toCS'); terrain('loaded');
         assert.equal((env.row as HTMLElement).hidden, true); assert.doesNotMatch(env.doc.querySelector('.bpb-layers-trigger')!.getAttribute('aria-label')!, /active/);
-        terrain('destroyed'); await waitFor({ window: env.win }, () => !(env.row as HTMLElement).hidden && env.drawn.length === 2);
-        assert.equal(env.input.checked, true); assert.equal(env.requests.length, 3, 'returning to 2D reuses the forecasts');
+        terrain('destroyed'); await waitFor({ window: env.win }, () => !(env.row as HTMLElement).hidden && env.drawn.length === drawn + 1);
+        assert.equal(env.input.checked, true); assert.equal(env.requests.length, 4, 'returning to 2D reuses the forecasts');
     } finally { env.close(); }
 });

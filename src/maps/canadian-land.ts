@@ -104,6 +104,11 @@ export const US_TERRITORY_BOUNDS: number[][] = [
 export const ALBERTA_PARCEL_EXTENT: number[] = [-117.84844, 49.13891, -113.58162, 53.64552];
 export const intersectsLandBounds = (a: readonly number[], b: readonly number[]): boolean =>
     a[0] < b[2] && a[2] > b[0] && a[1] < b[3] && a[3] > b[1];
+export const intersectsWrapped = (bounds: readonly number[], extents: readonly (readonly number[])[]) => {
+    const shift = Math.floor(((bounds[0] + bounds[2]) / 2 + 180) / 360) * 360;
+    return [-360, 0, 360].some(offset => extents.some(extent => intersectsLandBounds(
+        [bounds[0] - shift + offset, bounds[1], bounds[2] - shift + offset, bounds[3]], extent)));
+};
 
 const provinceRings: Record<string, ProvinceRing[]> = Object.fromEntries(
     Object.entries(regionData.regions as Record<string, number[][][]>).map(([province, rings]) => [
@@ -120,7 +125,7 @@ const provinceRings: Record<string, ProvinceRing[]> = Object.fromEntries(
     ]),
 );
 
-const inRing = (x: number, y: number, ring: RegionRing): boolean => {
+export const inRing = (x: number, y: number, ring: RegionRing): boolean => {
     let inside = false;
     for (let i = 0, j = ring.length - 1; i < ring.length; j = i++) {
         const [xi, yi] = ring[i], [xj, yj] = ring[j];

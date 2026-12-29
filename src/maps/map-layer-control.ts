@@ -34,7 +34,7 @@ interface Row {
 interface Detail {
     fireList: ReturnType<typeof createWildfireList> | null; analysis: HTMLParagraphElement | null; detail: HTMLElement;
     slider: HTMLInputElement | null; output: HTMLOutputElement | null; capture: HTMLSelectElement | null;
-    legend: HTMLDivElement; caption: HTMLDivElement; guidance: HTMLDivElement | null; types: HTMLDivElement | null;
+    legend: HTMLDivElement; caption: HTMLDivElement; guidance: HTMLDivElement | null; centerLinks: HTMLDivElement | null; centerKey: string; types: HTMLDivElement | null;
     allTypes: HTMLInputElement | null; typeCount: HTMLSpanElement | null;
     typeRows: Map<string, {checkbox: HTMLInputElement; only: HTMLButtonElement}>;
     feedback: HTMLDivElement; status: HTMLSpanElement; retry: HTMLButtonElement;
@@ -186,6 +186,8 @@ export function createMapLayerControl({ document: doc, onToggle = () => {}, onOp
             slopeKey.append(legend, feedback); detail.append(slopeKey, caption);
         }
         else detail.append(feedback);
+        const centerLinks = key === 'avalanche' ? node('div', 'bpb-layers-center-links') : null;
+        if (centerLinks) detail.append(centerLinks);
         well.append(detail);
         checkbox.addEventListener('change', () => {
             if (model.coverage?.[key] === false) { paint(); return; }
@@ -198,7 +200,7 @@ export function createMapLayerControl({ document: doc, onToggle = () => {}, onOp
             paint();
         });
         rows.set(key, { row, checkbox, disclosure, value, amount, spinner, rowStatus });
-        details.set(key, { fireList, analysis, detail, slider, output, capture, legend, caption, guidance, types, allTypes, typeCount, typeRows, feedback, status, retry, captureKey: '', guidanceKey: '', legendKey: '', typesKey: '' });
+        details.set(key, { fireList, analysis, detail, slider, output, capture, legend, caption, guidance, centerLinks, centerKey: '', types, allTypes, typeCount, typeRows, feedback, status, retry, captureKey: '', guidanceKey: '', legendKey: '', typesKey: '' });
     }
     panel.append(well); element.append(trigger, panel, live);
     const position = () => {
@@ -273,11 +275,13 @@ export function createMapLayerControl({ document: doc, onToggle = () => {}, onOp
             if (held) row.checkbox.setAttribute('aria-describedby', note.id); else row.checkbox.removeAttribute('aria-describedby');
             row.disclosure.setAttribute('aria-expanded', String(open && expanded === key));
             row.row.dataset.selected = String(open && expanded === key);
-            row.disclosure.setAttribute('aria-label', `Adjust ${LABELS[key]}${['snotel', 'wildfire'].includes(key) ? '' : ` opacity, ${current.opacity} percent`}${summary ? `: ${summary}` : ''}`);
+            row.disclosure.setAttribute('aria-label', `Adjust ${LABELS[key]}${['snotel', 'wildfire'].includes(key) ? '' : ` opacity, ${current.opacity} percent`}${summary ? `: ${summary}` : ''}${key === 'avalanche' && shown && status.center && (!kind || status.centerLinks?.length) ? `. Map center: ${status.center}` : ''}`);
             row.disclosure.setAttribute('aria-busy', String(kind === 'loading'));
             row.amount.textContent = key === 'avalanche' ? shown ? status.center || 'On' : current.enabled ? `${current.opacity}%` : 'Off' : ['snotel', 'wildfire'].includes(key) ? current.enabled ? Number.isInteger(status.count) ? `${status.count} in view` : 'On' : 'Off' : `${current.opacity}%`;
             if (key === 'avalanche') (row.value.firstElementChild as HTMLElement).hidden = !shown;
-            row.value.hidden = Boolean(kind); row.rowStatus.hidden = !kind; row.rowStatus.textContent = summary;
+            // Trouble with one provider does not withdraw the other's rating.
+            const rated = shown && (status.centerLinks?.length ?? 0) > 0;
+            row.value.hidden = Boolean(kind) && !rated; row.rowStatus.hidden = !kind; row.rowStatus.textContent = summary;
             row.spinner.hidden = kind !== 'loading'; row.row.dataset.status = kind;
             detail.detail.hidden = !open || expanded !== key || row.row.hidden;
             if (detail.slider) {
@@ -340,13 +344,23 @@ export function createMapLayerControl({ document: doc, onToggle = () => {}, onOp
                     item.append(swatch, doc.createTextNode(entry.label)); return item;
                 }), ...(key === 'slope' ? [] : [detail.caption]));
                 if (key === 'wildfire') { const link = node('a', '', 'Official NIFC source'); link.href = WILDFIRE_SOURCE; link.target = '_blank'; link.rel = 'noopener noreferrer'; detail.legend.append(link); }
-                if (key === 'avalanche') { const link = node('a', '', 'Avalanche Canada'); link.href = 'https://avalanche.ca/'; link.target = '_blank'; link.rel = 'noopener noreferrer'; detail.legend.append(link); }
+                for (const { label, href } of status.legendLinks || []) { const link = node('a', '', label); link.href = href; link.target = '_blank'; link.rel = 'noopener noreferrer'; detail.legend.append(link); }
             }
             detail.feedback.dataset.kind = recovered ? 'success' : kind;
             const busy = key === 'slope' && model.slopeSource ? `${SLOPE_PROVIDERS[model.slopeSource].name} is busy` : 'Service busy';
             detail.status.textContent = key === 'slope' && model.slopeSettingsFailed ? SLOPE_SETTINGS_FAILED : unavailable ? 'No coverage here.' : held ? '' : !current.enabled ? status.unavailable ? status.message || '' : 'Turn on to show this overlay.'
                 : noTypes ? 'Select a land type.' : !shown ? 'Increase opacity to show this overlay.' : zoomedOut ? `Zoom in for ${key === 'wildfire' ? 'reported fires' : key === 'sentinel' ? 'imagery' : key === 'land' ? 'public lands' : key === 'snow' ? 'snow depth' : 'slope shading'}.`
-                    : cooldown ? `${status.saved ? `Showing loaded ${key === 'avalanche' ? 'forecasts' : 'locations'}. ` : ''}${busy}. Retry after ${new Date(status.retryAt || 0).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}.` : status.message || (recovered ? 'Overlay refreshed.' : '');
+                    // Avalanche messages name each busy provider themselves.
+                    : cooldown && key !== 'avalanche' ? `${status.saved ? 'Showing loaded locations. ' : ''}${busy}. Retry after ${new Date(status.retryAt || 0).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}.` : status.message || (recovered ? 'Overlay refreshed.' : '');
+            if (detail.centerLinks) {
+                const links = shown ? status.centerLinks || [] : [], signature = JSON.stringify(links);
+                detail.centerLinks.hidden = !shown;
+                if (signature !== detail.centerKey) {
+                    detail.centerKey = signature;
+                    if (detail.centerLinks.contains(doc.activeElement)) row.disclosure.focus({ preventScroll: true });
+                    detail.centerLinks.replaceChildren(...links.map(({ label, href }) => { const link = node('a', '', label); link.href = href; link.target = '_blank'; link.rel = 'noopener noreferrer'; return link; }));
+                }
+            }
             if (detail.guidance) {
                 const keys = [...new Set((Array.isArray(status.guidanceKeys) ? status.guidanceKeys : ['blm']).slice(0, 3).filter(guide => Object.hasOwn(LAND_GUIDANCE, guide)))];
                 const signature = JSON.stringify(keys);

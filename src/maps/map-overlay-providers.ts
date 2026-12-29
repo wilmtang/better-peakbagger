@@ -1,6 +1,7 @@
 // Copyright (C) 2026 wilmtang <wilm.tang@outlook.com>
 // SPDX-License-Identifier: AGPL-3.0-or-later
-import { CANADIAN_LAND_CLASSES, landCoverage, bcLandTileUrl, albertaLandTileUrl, intersectsLandBounds, regionCoverage, US_REGIONS, US_TERRITORY_BOUNDS } from './canadian-land.ts';
+import { forecastCoverage } from '../avalanche/forecast-coverage.ts';
+import { CANADIAN_LAND_CLASSES, landCoverage, bcLandTileUrl, albertaLandTileUrl, intersectsWrapped, regionCoverage, US_REGIONS, US_TERRITORY_BOUNDS } from './canadian-land.ts';
 import { SNOW_DEPTH_SERVICE, SNOW_DEPTH_BOUNDS } from './snow-depth.ts';
 import { SENTINEL_LATITUDES } from './sentinel-core.ts';
 import { settingsSchema as Schema, type SlopeProvider } from '../settings/settings-schema.ts';
@@ -9,8 +10,6 @@ export const OVERLAY_MIN_ZOOM = 8;
 // Drawn only on Peakbagger's own 2D maps for now. 3D and Full Screen leave the
 // row out instead of offering a switch that shows nothing.
 export const NATIVE_MAP_OVERLAYS: readonly string[] = Object.freeze(['avalanche']);
-// Canada's forecast areas, plus the US outlines whose points get a US link.
-const CANADA_BOUNDS = [-141.1, 41.6, -52.5, 70.1];
 export const SLOPE_MIN_ZOOM = 11;
 export const OVERLAY_MAX_TILE_ZOOM = 15; // Slope and public lands. Closer views enlarge these tiles.
 export const SLOPE_LEGEND = 'Clear areas may be below 20°, missing data or still loading. Neither source predicts avalanches.';
@@ -43,17 +42,12 @@ export const slopePointCovered = ({ longitude, latitude }: { longitude: number; 
     return SLOPE_BOUNDS.some(([west, south, east, north]) =>
         lon >= west && lon <= east && latitude >= south && latitude <= north);
 };
-const intersectsWrapped = (bounds: number[], extents: number[][]) => {
-    const shift = Math.floor(((bounds[0] + bounds[2]) / 2 + 180) / 360) * 360;
-    return [-360, 0, 360].some(offset => extents.some(extent => intersectsLandBounds(
-        [bounds[0] - shift + offset, bounds[1], bounds[2] - shift + offset, bounds[3]], extent)));
-};
 export function mapOverlayCoverage(value: unknown) {
     const bounds = overlayBounds(value); if (!bounds) return null; // Unknown is not evidence of no coverage.
     const longitudePadding = 0.55 / Math.max(0.08, Math.cos(Math.max(Math.abs(bounds[1]), Math.abs(bounds[3])) * Math.PI / 180));
     return {
         wildfire: regionCoverage(bounds, US_REGIONS),
-        avalanche: intersectsWrapped(bounds, [CANADA_BOUNDS]) || regionCoverage(bounds, US_REGIONS),
+        avalanche: forecastCoverage(bounds),
         sentinel: bounds[3] >= SENTINEL_LATITUDES[0] && bounds[1] <= SENTINEL_LATITUDES[1],
         snow: intersectsWrapped(bounds, [SNOW_DEPTH_BOUNDS]),
         slope: intersectsWrapped(bounds, SLOPE_BOUNDS),

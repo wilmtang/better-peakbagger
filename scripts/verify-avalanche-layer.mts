@@ -5,17 +5,21 @@
 import assert from 'node:assert/strict';
 import { mkdir, readFile } from 'node:fs/promises';
 import path from 'node:path';
-import { canadianFixture } from '../test/helpers/avalanche-fixture.mts';
+import { box as area, canadianFixture, currentUSFixture, usCollection } from '../test/helpers/avalanche-fixture.mts';
 import { waitForCondition } from './browser-verification-fixtures.mts';
 import type { VerifyWildfiresOptions } from './verify-wildfires.mts';
 
 // Boxes around Garibaldi: two neighbors that overlap, and one without a rating.
+const hour = () => Math.ceil((Date.now() + 12 * 3600000) / 3600000) * 3600000; // bulletins end on the hour
 const zones = () => canadianFixture([
     { id: 'west', title: 'Brandywine-Garibaldi-Homathko-Spearhead-Tantalus and Neighboring Ranges', box: [-124.2, 49.3, -122.9, 50.4] },
     { id: 'east', title: 'Duffey', box: [-123.1, 49.3, -121.8, 50.4], ratings: ['high', 'considerable', 'moderate'] },
     { id: 'north', title: 'Chilcotin', box: [-124.2, 50.4, -121.8, 51.2], ratings: ['norating', 'norating', 'norating'], owner: 'Parks Canada' },
-].map(zone => ({ ...zone, validUntil: Math.ceil((Date.now() + 12 * 3600000) / 3600000) * 3600000 }))); // bulletins end on the hour
-export const avalancheReply = (name: string, mode: string) => ({ status: mode === 'avalanche-error' ? 503 : 200, headers: {}, body: JSON.stringify(zones()[name as 'areas'] ?? {}) });
+].map(zone => ({ ...zone, validUntil: hour() })));
+const usZones = () => usCollection(
+    currentUSFixture({ name: 'West Slopes South', danger_level: 2 }, 1, area(-122.2, 46.3, -121.4, 47.3), hour()),
+    currentUSFixture({ name: 'Mt Hood', danger_level: -1, start_date: null, end_date: null }, 2, area(-122, 45, -121.3, 45.7)));
+export const avalancheReply = (name: string, mode: string) => ({ status: mode === 'avalanche-error' || mode === 'avalanche-us-error' && name === 'map-layer' ? 503 : 200, headers: {}, body: JSON.stringify(name === 'map-layer' ? usZones() : zones()[name as 'areas'] ?? {}) });
 
 interface MapWindow {
     mapsPlaceholder: { getPane(name: string): HTMLElement | undefined; hasLayer(layer: unknown): boolean; setView(center: number[], zoom: number, options: object): void;
@@ -27,7 +31,7 @@ type Options = Omit<VerifyWildfiresOptions, 'evaluateTerrain'> & { networkErrors
 export async function verifyAvalancheLayer({ origin, evaluate, navigate, click, clickPoint, press, resize, setZoom, setSettings, wait, setMode, release, heldCount, evidence, networkErrors, screenshotPage, firefoxMode }: Options) {
     const output = process.env.BPB_VERIFY_AVALANCHE_SCREENSHOT_DIR || '/tmp/bpb-avalanche-visual', engine = firefoxMode ? 'firefox' : 'chrome';
     await mkdir(output, { recursive: true });
-    const requests = () => evidence.filter(request => request.host === 'api.avalanche.ca').length;
+    const requests = () => evidence.filter(request => String(request.host).startsWith('api.avalanche.')).length;
     const settings = (theme: string) => setSettings({ theme, enable3dMap: true, showSunMoon: false, showWeather: false, showSnotel: false });
     const expanded = () => evaluate(() => document.querySelector('.bpb-layers-trigger')!.getAttribute('aria-expanded') === 'true');
     const panel = async (open: boolean) => { if (await expanded() !== open) await click('.bpb-layers-trigger'); };
@@ -68,7 +72,7 @@ export async function verifyAvalancheLayer({ origin, evaluate, navigate, click, 
             return warm;
         }, (await readFile(file)).toString('base64'));
     };
-    const box = '[data-layer="avalanche"] input';
+    const box = '[data-layer="avalanche"] input', said = () => evaluate(() => document.querySelector('[data-overlay="avalanche"] .bpb-layers-feedback > span')!.textContent!);
 
     await settings('light'); await resize(1440, 1100);
     await navigate(`${origin}/peak.aspx?pid=2296&week-weather=map-first`);
@@ -78,17 +82,18 @@ export async function verifyAvalancheLayer({ origin, evaluate, navigate, click, 
 
     // First load: held open, so the menu's reserved space can be measured.
     await panel(true); setMode('avalanche-loading'); await click(box); await settled('loading');
-    await waitForCondition(() => heldCount() === 3, { description: 'three held forecast responses', timeoutMs: 10000 });
+    await waitForCondition(() => heldCount() === 4, { description: 'four held forecast responses', timeoutMs: 10000 });
     await panel(false); await rightClick([49.85, -123.6]); const loading = await menu();
     assert.match(loading.text, /Loading avalanche forecast…/);
     setMode('complete'); release(); await wait(() => !!document.querySelector('.bpb-map-location-link'), 'late forecast link');
     const late = await menu(); assert.equal(late.links[0].focused, true, 'a late link takes focus from the waiting menu');
     assert.ok(Math.abs(late.height - loading.height) <= 1, `a two-line zone fills the reserved space: ${loading.height} → ${late.height}`); await escape();
     await rightClick([49.85, -122.3]); const loaded = await menu();
-    assert.equal(loaded.links[0].href, 'https://avalanche.ca/en/forecasts/east-report_east'); assert.match(loaded.links[0].text!, /Duffey4 High · until .+Avalanche Canada$/); await escape();
+    assert.equal(loaded.links[0].href, 'https://avalanche.ca/en/forecasts/east-report_east'); assert.match(loaded.links[0].text!, /Duffey4\sHigh · until .+Avalanche Canada$/); await escape();
 
-    assert.equal(requests(), 3); assert.equal(await amount(), '2 zones');
-    assert.deepEqual((await paths()).map(zone => zone.fill), ['#ff9933', '#ed1c24', '#888888']);
+    assert.equal(requests(), 4); assert.equal(await amount(), '2 zones');
+    const drawn = await waitForCondition(paths, { description: 'both countries drawn', timeoutMs: 10000, isReady: value => value.length === 5 });
+    assert.deepEqual(drawn.map(zone => zone.fill), ['#ff9933', '#ed1c24', '#888888', '#f4e500', '#888888']);
     assert.equal(await evaluate(() => {
         const w = (document.getElementById('Gmap') as HTMLIFrameElement).contentWindow as unknown as MapWindow, map = w.mapsPlaceholder, z = (name: string) => Number(w.getComputedStyle(map.getPane(name)!).zIndex);
         return w.nativeLayers.every(layer => map.hasLayer(layer)) && z('bpb-avalanche') > z('tilePane') && z('bpb-avalanche') < z('overlayPane');
@@ -100,11 +105,13 @@ export async function verifyAvalancheLayer({ origin, evaluate, navigate, click, 
     assert.ok(both.links.every(link => link.target === '_blank' && link.rel === 'noopener noreferrer')); await escape();
     await rightClick([50.47, -123.5]); assert.match((await menu()).text, /ChilcotinNo ratingParks Canada/); await escape();
     await view([53, -117], 8); await rightClick([53, -117]); assert.match((await menu()).text, /No avalanche forecast zone here/); await escape();
-    await view([46.85, -121.76], 10); await rightClick([46.9, -121.6]); assert.equal((await menu()).links[0].href, 'https://avalanche.org/'); assert.equal(await amount(), 'Canada only'); await escape();
-    assert.equal(requests(), 3, 'moving and right-clicking request nothing');
+    await view([46.85, -121.76], 10); await rightClick([46.9, -121.6]); const us = await menu();
+    assert.equal(us.links[0].href, 'https://nwac.us/forecasts/avalanche/stevens-pass'); assert.match(us.links[0].text!, /West Slopes South2\sModerate · until .+Northwest Avalanche Center$/); assert.equal(await amount(), '2 Moderate');
+    await screenshotPage(path.join(output, `${engine}-us-menu.png`)); await escape();
+    assert.equal(requests(), 4, 'moving and right-clicking request nothing');
 
     // Slope angle owns the fill where it draws.
-    await view([49.85, -122.3], 12); assert.ok(Math.abs((await paths())[1].fillOpacity - .12) < .001, 'fill recedes at terrain zooms');
+    await view([49.85, -122.3], 12); assert.ok(Math.abs((await paths())[1].fillOpacity - .2) < .001, 'fill recedes at terrain zooms');
     await panel(true); await click('[data-layer="slope"] input');
     await waitForCondition(paths, { description: 'outline-only zones', timeoutMs: 10000, isReady: value => value[1]?.fillOpacity === 0 && value[1].stroke === '#ed1c24' && value[1].width === 3 });
     await screenshotPage(path.join(output, `${engine}-slope.png`)); await click('[data-layer="slope"] input');
@@ -118,14 +125,28 @@ export async function verifyAvalancheLayer({ origin, evaluate, navigate, click, 
     if (!await evaluate(selector => document.querySelector<HTMLInputElement>(selector)!.checked, box)) await click(box);
     await settled('error'); await detail();
     const place = () => evaluate(() => { const rect = (selector: string) => { const r = document.querySelector(selector)!.getBoundingClientRect(); return [r.x, r.y, r.width, r.height].map(Math.round); }; return { row: rect('[data-layer="avalanche"]'), next: rect('[data-overlay="avalanche"] .bpb-layers-legend'), panel: rect('.bpb-layers-panel') }; });
-    const failed = await place(); await panel(false); await rightClick([49.85, -122.3]); assert.match((await menu()).text, /Couldn’t check Canadian forecasts/); assert.match((await menu()).links[0].href, /^https:\/\/avalanche\.ca\/map\?lat=/); await escape();
+    const failed = await place(); assert.match(await said(), /^Couldn’t load Canadian forecasts\.$/); await panel(false); await rightClick([49.85, -122.3]); assert.match((await menu()).text, /Couldn’t check Canadian forecasts/); assert.match((await menu()).links[0].href, /^https:\/\/avalanche\.ca\/map\?lat=/); await escape();
     await detail(); setMode('complete'); await click('[data-overlay="avalanche"] .bpb-layers-retry'); await settled(); assert.deepEqual(await place(), failed, 'recovery moves no control'); assert.equal(await amount(), '4 High');
+    assert.match(await said(), /^Map center: 4\sHigh until /); assert.equal(await evaluate(() => document.querySelector<HTMLAnchorElement>('.bpb-layers-center-links a')!.href), 'https://avalanche.ca/en/forecasts/east-report_east');
+
+    // A US failure is shown over the US, and Canada carries on.
+    await click(box); setMode('avalanche-us-error'); await navigate(`${origin}/peak.aspx?pid=2296&week-weather=map-first`);
+    await wait(() => !!document.querySelector('[data-layer="avalanche"] input') && !document.querySelector<HTMLElement>('.bpb-map-layers')!.hidden, 'avalanche control after a second reload');
+    await center(); await view([46.85, -121.76], 10); await panel(true);
+    if (!await evaluate(selector => document.querySelector<HTMLInputElement>(selector)!.checked, box)) await click(box);
+    await settled('error'); await detail(); await screenshotPage(path.join(output, `${engine}-us-error.png`));
+    // Across the border the loaded rating stays beside the trouble, on one line.
+    await view([49.4, -122.3], 8); await settled('error'); assert.equal(await amount(), '4 High'); assert.match(await said(), /^Map center: 4\sHigh until .+ Couldn’t load US forecasts\.$/);
+    assert.equal(await evaluate(() => document.querySelector<HTMLElement>('[data-layer="avalanche"] .bpb-layers-value')!.offsetHeight > 0), true); await screenshotPage(path.join(output, `${engine}-border-error.png`));
+    await view([49.85, -122.3], 8); await settled(); assert.equal(await amount(), '4 High');
+    await view([46.85, -121.76], 10); await settled('error'); setMode('complete'); await click('[data-overlay="avalanche"] .bpb-layers-retry'); await settled(); assert.equal(await amount(), '2 Moderate');
 
     const cases = [];
     for (const width of [1440, 375]) for (const theme of ['light', 'dark']) for (const zoom of [1, 2]) {
         await setZoom(1); await resize(width, 1100); await settings(theme); await setZoom(zoom); await center(); await view([49.85, -123.6], 8);
         await detail(); await settled(); await evaluate(() => document.querySelector('[data-overlay="avalanche"]')!.scrollIntoView({ block: 'nearest' }));
-        const label = `${engine}-${width}-${theme}-${zoom}`; await screenshotPage(path.join(output, `${label}-panel.png`));
+        const label = `${engine}-${width}-${theme}-${zoom}`;
+        assert.deepEqual(await evaluate(() => [...document.querySelectorAll('[data-layer="avalanche"] .bpb-layers-summary, [data-overlay="avalanche"] .bpb-layers-legend > *')].filter(node => node.scrollWidth > node.clientWidth + 1).map(node => node.textContent)), [], `${label}: the rating and legend fit`); await screenshotPage(path.join(output, `${label}-panel.png`));
         await panel(false); await rightClick([49.85, -123.6]); const shown = await menu();
         assert.equal(shown.inside, true, `${label}: menu stays on screen`); assert.equal(shown.fits, true, `${label}: a long zone name wraps`); assert.equal(shown.links[0].focused, true); assert.ok(shown.links[0].height >= 44);
         await screenshotPage(path.join(output, `${label}-menu.png`)); await escape(); cases.push(label);
@@ -137,7 +158,7 @@ export async function verifyAvalancheLayer({ origin, evaluate, navigate, click, 
     await click('#bpb-terrain-toggle'); await wait(() => document.querySelector<HTMLElement>('[data-layer="avalanche"]')!.hidden, 'no avalanche row in 3D');
     await wait(() => document.getElementById('bpb-terrain-toggle')!.getAttribute('aria-pressed') === 'true', '3D renderer');
     await click('#bpb-terrain-toggle'); await wait(() => !document.querySelector<HTMLElement>('[data-layer="avalanche"]')!.hidden, 'the row returns with 2D');
-    await waitForCondition(paths, { description: 'zones return with 2D', timeoutMs: 10000, isReady: value => value.length === 3 });
-    assert.ok(evidence.every(request => request.host !== 'api.avalanche.org'), 'the US feed is never contacted'); assert.deepEqual(networkErrors, []);
+    await waitForCondition(paths, { description: 'zones return with 2D', timeoutMs: 10000, isReady: value => value.length === 5 });
+    assert.deepEqual(networkErrors, []);
     return { cases, pixels: { unpainted, painted, off }, requests: requests(), screenshots: output };
 }

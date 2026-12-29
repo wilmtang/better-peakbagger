@@ -4,7 +4,7 @@ This is the one plan for avalanche forecasts. It has two parts:
 
 | Part | Scope | Status |
 | --- | --- | --- |
-| [Map layer](#map-layer) | Canada and the US | Canada in 2D implemented December 28, 2026, not yet released; [the rest](#delivery) remains |
+| [Map layer](#map-layer) | Canada and the US | Both countries in 2D implemented December 28, 2026, not yet released; [the rest](#delivery) remains |
 | [Peak-page links](#peak-page-links) | Worldwide | Shipped October 12, 2026 |
 
 [Other countries](#other-countries-for-the-layer) lists candidates for the layer
@@ -48,8 +48,12 @@ maps are built so far. The layer is off by default.
    existing Menu key and Shift+F10 path opens the same item for the map center.
 4. **One page-owned snapshot feeds 2D, 3D and the menu**, so the link always
    matches the color under the pointer and switching to 3D does not refetch.
-5. **US zones ship only after Avalanche.org agrees.** Its API page says to contact
-   the organization for permission. Canada can ship first.
+5. **US zones are on by the owner's decision, December 28, 2026.** The feed needs no
+   key and works from a browser. Avalanche.org's API page still says to contact it for
+   permission, its API guide does not, and no permission is on record. Send the
+   [request](#permission-request-to-send) and record the answer here.
+6. **One provider contract.** A country adds a table entry and a field adapter.
+   Everything else is shared, so both countries behave the same way.
 
 ## Sources
 
@@ -106,21 +110,25 @@ in that feed on the day, so they come from NWAC's website code. Both
 countries use one local table, so the border does not change colors.
 
 - Default opacity is 40%, with the usual slider. Every zone has a thin dark
-  outline, so adjacent zones with the same rating stay distinct.
-- Fill fades from full strength at native zoom 8 to 30% of it at zoom 11. A
+  outline, so adjacent zones with the same rating stay distinct. Extreme has a white
+  one and never fades, because near black disappears on a dark basemap.
+- Fill fades from full strength at native zoom 8 to half of it at zoom 11. A
   regional rating should not look slope-specific, and terrain must stay readable.
 - **Slope angle uses similar yellow, orange and red for a different meaning.** It
   starts at zoom 11. While it is on, avalanche zones show only their outlines from
-  that zoom. The avalanche row says **Outlines only with Slope angle**.
+  that zoom, and the row's detail says their edges may be off screen. If slope
+  shading fails, the fill returns.
 - Place zones above Sentinel-2 and below public lands (rank 255). They take no
   pointer events, so native clicks and right-clicks keep working.
 
 ### Overlays row
 
 A peak map often opens inside a single zone, where color alone says little. The
-row therefore names the rating at the map center, such as **3 Considerable**. Its
-detail names the zone and holds opacity, a six-swatch legend, both credits and
-this line: **Regional forecast. Read the full bulletin before you go.**
+row therefore says **Map center** and its rating, such as **3 Considerable**. Its
+detail adds when the rating ends, a link to that zone's forecast for people who
+cannot right-click, opacity, a six-swatch legend, both sources and this line:
+**Regional rating, not for a specific slope. Right-click a zone for its full
+bulletin.**
 
 ### Right-click item
 
@@ -131,9 +139,8 @@ this line: **Regional forecast. Read the full bulletin before you go.**
 | Unrated | **No rating** and the link |
 | Expired | **Forecast expired** and the link; no danger color |
 | Feed still loading | **Loading avalanche forecast…**, replaced in the same space |
-| Outside every zone, both feeds loaded | **No avalanche forecast zone here**, no link |
-| No match and one feed failed | **Couldn't check US forecasts** or **Canadian forecasts**, linking to that country's forecast map |
-| US zones not yet enabled | **Find a US forecast**, linking to `avalanche.org`, for points in the US outline |
+| Outside every zone, every provider that could cover the point loaded | **No avalanche forecast zone here**, no link |
+| No match and such a provider failed | **Couldn't check US forecasts** or **Canadian forecasts**, linking to that country's forecast map |
 
 - The item is a real link that opens a new tab with `noopener noreferrer`, so
   middle-click and Copy Link work.
@@ -146,15 +153,20 @@ this line: **Regional forecast. Read the full bulletin before you go.**
 
 ### Refresh and failure
 
-- Fetch once when the layer turns on, then every 30 minutes while visible. Hidden
+- Fetch once when the layer turns on, then every 30 minutes while visible and two
+  minutes after a forecast expires, since the next bulletin usually follows. Hidden
   tabs do not poll. Use `cache: 'no-cache'` so the
   browser revalidates the US ETag; an unchanged feed returned 304. Do not set the
   header by hand: the feed's CORS policy does not allow it.
 - Set a timer for the next expiry or Canadian rating period. Recheck validity on
   tab return and BFCache restore, before painting.
-- The countries load independently. If one fails, keep the other and say which is
-  missing. After a failed refresh, keep the last snapshot until each forecast's
-  own expiry.
+- The countries load, fail and wait independently. If one fails, keep the other and
+  say which is missing, but only where it could cover the view. Never let one hide
+  the other's loaded rating or block its Retry. After a failed refresh, keep the last
+  snapshot until each forecast's own expiry.
+- Coverage boxes follow the border. Two US zones pass the US outline: Chilkat Pass,
+  mostly in British Columbia and Yukon, and Cordova's offshore edge. Check every
+  published zone against `FORECAST_COVERAGE` when boundaries change.
 - Publish Canada only if `areas`, `metadata` and `products` agree on area and
   product IDs. On a mismatch, refetch the set once, then report failure.
 
@@ -179,7 +191,9 @@ flowchart LR
 New files. `terrain-avalanche.ts` belongs to step 2 and does not exist yet:
 
 ```text
-src/avalanche/forecast-core.ts       adapters, validation, rating at a time, point lookup (pure)
+src/avalanche/forecast-providers.ts  provider table, two adapters, shared validation (pure)
+src/avalanche/forecast-coverage.ts   where each provider could publish
+src/avalanche/forecast-core.ts       zone model, rating at a time, point lookup (pure)
 src/avalanche/forecast-reading.ts    links and text for one point
 src/avalanche/forecast-session.ts    fetch, cancel, cooldown, refresh, expiry
 src/maps/avalanche-leaflet.ts        non-interactive GeoJSON pane
@@ -196,7 +210,7 @@ scripts/verify-avalanche-layer.mts   real-browser checks
 
 ```ts
 interface ForecastZone {
-    id: string; country: 'us' | 'ca'; name: string;
+    id: string; name: string;
     issuer: string; url: string;
     periods: { from: number; to: number; level: 0 | 1 | 2 | 3 | 4 | 5 }[]; // 0 = no rating
     expiresAt: number | null;
@@ -233,12 +247,11 @@ does. Update `PRIVACY.md`, `README.md`, `docs/map-layers.md` and
 1. **Canada in 2D (implemented December 28, 2026):** core, session, Leaflet zones,
    row and right-click item. 3D and Full Screen leave the row out.
 2. **3D and Full Screen:** snapshot message and MapLibre zones.
-3. **US zones:** the adapter is built and tested, and `FORECAST_SOURCES.us.enabled`
-   keeps it off. Enable it when permission arrives. Until then US points get the
-   `avalanche.org` link.
+3. **US zones in 2D (implemented December 28, 2026):** through the same code as
+   Canada.
 
-If Avalanche.org declines, keep that link. Do not copy zone boundaries from
-another map.
+If Avalanche.org declines, remove the `us` entry from `FORECAST_PROVIDERS` and link US
+points to `avalanche.org`. Do not copy zone boundaries from another map.
 
 ### Permission request to send
 
@@ -246,8 +259,9 @@ another map.
 > We would like to show your public map-layer zones on its maps, off by default.
 > Each zone would show your danger rating, expire at your `end_date`, credit the
 > issuing center and link to its forecast page. Each user's browser would request
-> the feed directly, at most every 30 minutes while the layer is visible. May we
-> use the feed this way, and do you have attribution or rate requirements?
+> the feed directly, every 30 minutes while the layer is visible and once shortly
+> after a forecast ends. May we use the feed this way, and do you have attribution or
+> rate requirements?
 
 ## Verification
 
@@ -275,8 +289,9 @@ another map.
 - That each issuer page opens on the right zone. One link per US center and host was
   requested: 27 returned 200. Flathead, Idaho Panhandle, Mount Washington and Utah
   returned 403 to a command-line client; check those in a browser.
-- Drawing cost of about 20,600 vertices in Peakbagger's Leaflet. Measure before
-  adding simplification.
+- Drawing cost on a slow device. With both countries' real boundaries, Leaflet 1.9.4
+  in headless Chromium on a desktop Mac drew 118 zones in 3–8 ms and panned in under
+  3 ms, so nothing is simplified.
 - Whether CAIC accepts a link to a specific zone or coordinate.
 
 ## Out of scope

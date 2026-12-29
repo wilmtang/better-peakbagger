@@ -1,6 +1,7 @@
 // Copyright (C) 2026 wilmtang <wilm.tang@outlook.com>
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import { settingsSchema as Schema, type SlopeProvider } from '../settings/settings-schema.ts';
+import { FORECAST_COVERAGE } from '../avalanche/forecast-coverage.ts';
 import { readWildfireRecords } from './wildfire-core.ts';
 import { sentinelTarget } from './sentinel-core.ts';
 import { readSnotelMapOcclusions, type SnotelMapOcclusion } from '../snow/snotel-map-data.ts';
@@ -21,24 +22,21 @@ export function readTerrainStats(input: unknown): TerrainStats | null {
         ...(value.boxes === undefined ? {} : { boxes: readSnotelMapOcclusions(value.boxes) }) };
 }
 const cooldownEntry = (value: unknown) => finite(value) && value > Date.now() && value <= Date.now() + 86400000 ? value : 0;
-export const readLandCooldowns = (input: unknown): Record<string, number> => {
-    const value = input as Fields | null | undefined;
-    return Object.fromEntries(['us', 'bc', 'ab'].filter(key => cooldownEntry(value?.[key])).map(key => [key, value?.[key] as number]));
+// Layers with several providers keep a deadline for each one.
+const cooldownSet = (keys: readonly string[]) => {
+    const read = (input: unknown): Record<string, number> => {
+        const value = input as Fields | null | undefined;
+        return Object.fromEntries(keys.filter(key => cooldownEntry(value?.[key])).map(key => [key, value?.[key] as number]));
+    };
+    return { read, merge(current: unknown, incoming: unknown) {
+        const merged = read(current);
+        for (const [key, deadline] of Object.entries(read(incoming))) merged[key] = Math.max(merged[key] || 0, deadline);
+        return merged;
+    } };
 };
-export const mergeLandCooldowns = (current: unknown, incoming: unknown) => {
-    const merged = readLandCooldowns(current);
-    for (const [key, deadline] of Object.entries(readLandCooldowns(incoming))) merged[key] = Math.max(merged[key] || 0, deadline);
-    return merged;
-};
-export const readSlopeCooldowns = (input: unknown): Record<string, number> => {
-    const value = input as Fields | null | undefined;
-    return Object.fromEntries(Schema.SLOPE_SOURCES.filter(key => cooldownEntry(value?.[key])).map(key => [key, value?.[key] as number]));
-};
-export const mergeSlopeCooldowns = (current: unknown, incoming: unknown) => {
-    const merged = readSlopeCooldowns(current);
-    for (const [key, deadline] of Object.entries(readSlopeCooldowns(incoming))) merged[key] = Math.max(merged[key] || 0, deadline);
-    return merged;
-};
+export const { read: readLandCooldowns, merge: mergeLandCooldowns } = cooldownSet(['us', 'bc', 'ab']);
+export const { read: readSlopeCooldowns, merge: mergeSlopeCooldowns } = cooldownSet(Schema.SLOPE_SOURCES);
+export const { read: readForecastCooldowns } = cooldownSet(Object.keys(FORECAST_COVERAGE));
 // A renderer and its menu each read the setting, so a status can describe the
 // other side's previous source. Accept only the confirmed one, or the
 // renderer's own failure to read the setting. Null means ignore it.
@@ -56,7 +54,7 @@ export function readLayerSnapshot(input: unknown) {
     // The snapshot deliberately carries no slope source. Every receiver reads the
     // confirmed setting itself; only per-provider deadlines travel.
     return { revision: value.revision, state: Schema.mapOverlayState(value.state), capture: sentinelTarget(value.capture), menuOpen: value.menuOpen === true, cooldowns,
-        landCooldowns: readLandCooldowns(value.landCooldowns), slopeCooldowns: readSlopeCooldowns(value.slopeCooldowns), landTypes: Schema.mapLandTypes(value.landTypes), custom: Schema.customOverlay.selection(value.custom),
+        landCooldowns: readLandCooldowns(value.landCooldowns), slopeCooldowns: readSlopeCooldowns(value.slopeCooldowns), forecastCooldowns: readForecastCooldowns(value.forecastCooldowns), landTypes: Schema.mapLandTypes(value.landTypes), custom: Schema.customOverlay.selection(value.custom),
         customSession: typeof value.customSession === 'string' && /^[a-z0-9-]{1,80}$/i.test(value.customSession) ? value.customSession : '',
         customRevision: Number.isSafeInteger(value.customRevision) ? value.customRevision : 0,
         customOpacity: Object.fromEntries(Schema.customOverlay.selection(value.custom).filter(item => Number.isFinite(value.customOpacity?.[item.id]) && value.customOpacity![item.id]! >= 0 && value.customOpacity![item.id]! <= 100).map(item => [item.id, value.customOpacity![item.id]!])),

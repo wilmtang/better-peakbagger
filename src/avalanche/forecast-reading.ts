@@ -1,20 +1,18 @@
 // Copyright (C) 2026 wilmtang <wilm.tang@outlook.com>
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-import { regionCoverage, US_REGIONS } from '../maps/canadian-land.ts';
-import { dangerColor, FORECAST_SOURCES, forecastRating, forecastZonesAt, type ForecastCountry } from './forecast-core.ts';
+import { dangerColor, forecastRating, forecastZonesAt, type ForecastZone } from './forecast-core.ts';
 import type { ForecastSession } from './forecast-session.ts';
 
 export interface ForecastLink { title: string; name: string; detail: string; source?: string; color?: string; href: string; }
 export interface ForecastReading { links: ForecastLink[]; message: string; }
 export interface ForecastPoint { latitude: number; longitude: number; }
 
-const inUS = ({ latitude, longitude }: ForecastPoint) => regionCoverage([longitude, latitude, longitude, latitude], US_REGIONS, 0);
-const fallback = (country: ForecastCountry, point: ForecastPoint) => {
-    const url = new URL(FORECAST_SOURCES[country].home);
-    if (country === 'ca') { url.searchParams.set('lat', point.latitude.toFixed(5)); url.searchParams.set('lng', point.longitude.toFixed(5)); }
-    return url.href;
-};
+type Forecasts = Pick<ForecastSession, 'zones' | 'status' | 'cooldowns'>;
+export const pointBounds = ({ latitude, longitude }: ForecastPoint) => [longitude, latitude, longitude, latitude];
+const sentence = (...parts: (string | false)[]) => parts.filter(Boolean).join(' ');
+/** "US" or "Canadian and US", for the providers that failed. */
+const adjectives = (providers: readonly { adjective: string }[]) => providers.map(({ adjective }) => adjective).join(' and ');
 
 /** The user's own clock, with the day only when it is not today. */
 export function untilText(until: number, now: number): string {
@@ -24,29 +22,38 @@ export function untilText(until: number, now: number): string {
     return `until ${`${sameDay ? '' : `${end.toLocaleDateString([], { weekday: 'short' })} `}${time}`.replace(/\s/g, '\u00a0')}`;
 }
 
-/** What the loaded forecasts say about one point. A miss is only reported as
- *  "no zone" when every source that could cover it has answered. */
-export function forecastReading(session: Pick<ForecastSession, 'zones' | 'status'>, point: ForecastPoint, now = Date.now(), sources: Readonly<Record<ForecastCountry, { enabled: boolean }>> = FORECAST_SOURCES): ForecastReading {
-    const links = forecastZonesAt(session.zones(), point.longitude, point.latitude).map((zone): ForecastLink => {
-        const rating = forecastRating(zone, now);
-        return { title: 'Avalanche forecast', name: zone.name, detail: rating.until === null ? rating.label : `${rating.label} · ${untilText(rating.until, now)}`, source: zone.issuer, color: dangerColor(rating.level), href: zone.url };
-    });
-    if (links.length) return { links, message: '' };
-    if (!sources.us.enabled && inUS(point)) return { links: [{ title: 'Find a US forecast', name: 'Avalanche.org', detail: 'US zones aren’t on this map yet.', href: fallback('us', point) }], message: '' };
-    const { failed, loaded } = session.status();
-    const missing = failed.filter(country => !loaded.includes(country));
-    if (missing.length) return { message: '', links: missing.map(country => ({ title: 'Find a forecast', name: country === 'ca' ? 'Avalanche Canada' : 'Avalanche.org',
-        detail: `Couldn’t check ${FORECAST_SOURCES[country].label} forecasts.`, href: fallback(country, point) })) };
-    return { links: [], message: 'No avalanche forecast zone here' };
+const ratingText = (zone: ForecastZone, now: number, separator: string) => {
+    const { label, until } = forecastRating(zone, now);
+    // "3 Considerable" stays on one line.
+    const rating = label.replace(/^(\d) /, '$1\u00a0');
+    return until === null ? rating : `${rating}${separator}${untilText(until, now)}`;
+};
+
+/** What the loaded forecasts say about one point. A loaded zone never waits for
+ *  the other provider; "no zone" needs an answer from every one that could cover
+ *  the point, and is null until then. */
+export function forecastReading(forecasts: Forecasts, point: ForecastPoint, now = Date.now()): ForecastReading | null {
+    const { pending, missing } = forecasts.status(pointBounds(point));
+    const links = forecastZonesAt(forecasts.zones(), point.longitude, point.latitude).map((zone): ForecastLink => ({ title: 'Avalanche forecast', name: zone.name,
+        detail: ratingText(zone, now, ' · '), source: zone.issuer, color: dangerColor(forecastRating(zone, now).level), href: zone.url }));
+    if (!links.length && pending) return null;
+    if (!links.length) links.push(...missing.map(provider => ({ title: 'Find a forecast', name: provider.name, detail: `Couldn’t check ${provider.adjective} forecasts.`, href: provider.mapUrl(point) })));
+    return { links, message: links.length ? '' : 'No avalanche forecast zone here' };
 }
 
-/** The row and detail text for the map's center. */
-export function forecastCenter(session: Pick<ForecastSession, 'zones' | 'status'>, point: ForecastPoint, now = Date.now(), sources: Readonly<Record<ForecastCountry, { enabled: boolean }>> = FORECAST_SOURCES): { value: string; message: string } {
-    const zones = forecastZonesAt(session.zones(), point.longitude, point.latitude);
-    if (zones.length) {
-        const ratings = zones.map(zone => forecastRating(zone, now).label);
-        return { value: zones.length > 1 ? `${zones.length} zones` : ratings[0], message: `Map center: ${zones.map((zone, i) => `${zone.name}, ${ratings[i]}`).join('; ')}.` };
-    }
-    if (!sources.us.enabled && inUS(point)) return { value: 'Canada only', message: 'US zones aren’t on this map yet. Right-click for a US forecast link.' };
-    return { value: 'No zone here', message: 'No forecast zone at the map center.' };
+/** The overlay row: the rating at the map's center, and trouble with any
+ *  provider that could cover the view. */
+export function forecastStatus(forecasts: Forecasts, view: { center: ForecastPoint; bounds: readonly number[] }, now = Date.now()) {
+    const { pending: first, retrying, failed, missing, partial, retryAt } = forecasts.status(view.bounds), pending = first || retrying, error = failed.length > 0;
+    const zones = forecastZonesAt(forecasts.zones(), view.center.longitude, view.center.latitude), at = forecasts.status(pointBounds(view.center));
+    const saved = error && !missing.length, deadlines = forecasts.cooldowns();
+    const center = zones.length === 1 ? `Map center: ${ratingText(zones[0], now, ' ')}.` : zones.length ? `Map center: ${zones.map(zone => `${zone.name}, ${ratingText(zone, now, ' ')}`).join('; ')}.` : '';
+    return { pending, error, saved, partial, retry: error, retryAt,
+        center: zones.length > 1 ? `${zones.length} zones` : zones.length ? forecastRating(zones[0], now).label : 'No zone here',
+        centerLinks: zones.map(zone => ({ label: `${zone.name} forecast`, href: zone.url })),
+        message: sentence(center, ...pending ? ['Loading avalanche forecasts…'] : [
+            missing.length > 0 && `Couldn’t load ${adjectives(missing)} forecasts.`,
+            saved && `Couldn’t refresh ${adjectives(failed)} forecasts. Showing loaded ones until they expire.`,
+            ...failed.map(({ id, name }) => (deadlines[id] ?? 0) > now && `${name} is busy ${untilText(deadlines[id]!, now)}.`),
+            !zones.length && !at.pending && !at.missing.length && 'No forecast zone at the map center.']) };
 }

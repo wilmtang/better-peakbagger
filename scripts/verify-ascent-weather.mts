@@ -267,7 +267,7 @@ async function runWeatherVerification() {
                     const headers = params.request.headers.map(header => ({ name: header.name, value: header.value.value }));
                     checkRequest(url, headers);
                     if (mode === 'fire-live-probe' && new URL(url).hostname === 'services3.arcgis.com') { await send({ method: 'network.continueRequest', params: { request: requestId } }); return; }
-                    if (mode === 'avalanche-loading' && new URL(url).hostname === 'api.avalanche.ca' || mode === 'fire-loading' && new URL(url).hostname === 'services3.arcgis.com' || mode === 'metadata-loading' && new URL(url).pathname.startsWith('/data/')
+                    if (mode === 'avalanche-loading' && new URL(url).hostname.startsWith('api.avalanche.') || mode === 'fire-loading' && new URL(url).hostname === 'services3.arcgis.com' || mode === 'metadata-loading' && new URL(url).pathname.startsWith('/data/')
                         || mode === 'elevation-loading' && new URL(url).hostname === 'tiles.mapterhorn.com' || mode === 'loading' && (!snowMode || cardsMode || new URL(url).hostname === 'wcc.sc.egov.usda.gov')) await new Promise<void>(resolve => held.push(resolve));
                     const reply = replyFor(url);
                     try {
@@ -455,7 +455,7 @@ async function runWeatherVerification() {
                         await route.continue();
                         return;
                     }
-                    if (mode === 'avalanche-loading' && new URL(route.request().url()).hostname === 'api.avalanche.ca' || mode === 'fire-loading' && new URL(route.request().url()).hostname === 'services3.arcgis.com' || mode === 'metadata-loading' && new URL(route.request().url()).pathname.startsWith('/data/')
+                    if (mode === 'avalanche-loading' && new URL(route.request().url()).hostname.startsWith('api.avalanche.') || mode === 'fire-loading' && new URL(route.request().url()).hostname === 'services3.arcgis.com' || mode === 'metadata-loading' && new URL(route.request().url()).pathname.startsWith('/data/')
                     || mode === 'elevation-loading' && new URL(route.request().url()).hostname === 'tiles.mapterhorn.com' || mode === 'loading' && (!snowMode || cardsMode || new URL(route.request().url()).hostname === 'wcc.sc.egov.usda.gov')) await new Promise<void>(resolve => held.push(resolve));
                     const reply = replyFor(route.request().url());
                     await route.fulfill({ status: reply.status, body: reply.body, headers: { 'content-type': reply.contentType || 'application/json', 'access-control-allow-origin': '*', 'access-control-expose-headers': 'retry-after', ...reply.headers } });

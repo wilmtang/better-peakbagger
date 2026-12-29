@@ -2,18 +2,31 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { box, canadianFixture, usCollection, usFixture, DAY } from '../helpers/avalanche-fixture.mts';
-import { FORECAST_LIMITS, FORECAST_SOURCES, forecastRating, forecastZonesAt, nextForecastChange, readCanadianForecasts, readUSForecasts,
-    type ForecastZone } from '../../src/avalanche/forecast-core.ts';
+import { box, canadianBodies, canadianFixture, usCollection, usFixture, DAY } from '../helpers/avalanche-fixture.mts';
+import { forecastRating, forecastZonesAt, nextForecastChange, type ForecastZone } from '../../src/avalanche/forecast-core.ts';
+import { FORECAST_LIMITS, FORECAST_PROVIDERS } from '../../src/avalanche/forecast-providers.ts';
 
 const now = Date.parse('2026-12-29T06:00:00Z');
-const canada = (...args: Parameters<typeof canadianFixture>) => {
-    const { areas, metadata, products } = canadianFixture(...args); return readCanadianForecasts(areas, metadata, products);
-};
+const [CA, US] = FORECAST_PROVIDERS;
+const readCanada = (areas: unknown, metadata: unknown, products: unknown) => CA.read([areas, metadata, products]);
+const readUS = (body: unknown) => US.read([body]);
+const canada = (...args: Parameters<typeof canadianFixture>) => CA.read(canadianBodies(...args));
 const coast = { id: 'coast', title: 'Garibaldi-Tantalus', box: [-124, 49.5, -122, 51] };
 
-test('US zones stay off until Avalanche.org agrees', () => {
-    assert.equal(FORECAST_SOURCES.us.enabled, false); assert.equal(FORECAST_SOURCES.ca.enabled, true);
+const usZone = () => usFixture({ start_date: new Date(now - 1000).toISOString().slice(0, 19), end_date: new Date(now + DAY).toISOString().slice(0, 19) });
+for (const [provider, bodies, geometries] of [
+    [CA, () => canadianBodies([coast, { ...coast, id: 'second' }], now), (body: unknown[]) => (body[0] as { features: { geometry: unknown }[] }).features],
+    [US, () => [usCollection(usZone(), usFixture({}, 2))], (body: unknown[]) => (body[0] as { features: { geometry: unknown }[] }).features],
+] as const) test(`${provider.name} meets the shared provider contract`, () => {
+    const zones = provider.read(bodies());
+    assert.equal(zones.length, 2); assert.equal(forecastRating(zones[0], now).label, '3 Considerable');
+    assert.ok(zones.every(zone => zone.id.startsWith(`${provider.id}:`) && zone.url.startsWith('https://') && zone.issuer));
+    assert.ok(provider.urls.every(url => new URL(url).protocol === 'https:' && !new URL(url).search), 'requests carry no location');
+    for (const geometry of [{ type: 'Point', coordinates: [0, 0] }, { type: 'Polygon', coordinates: [box(-122, 47, -121, 48).slice(0, 4)] }, null]) {
+        const broken = bodies(); geometries(broken)[1].geometry = geometry;
+        assert.throws(() => provider.read(broken), { code: 'invalid-response' }, 'one bad zone cannot become a silent gap');
+    }
+    for (const empty of [[], [null, null, null], [{ features: [] }, [], []]]) assert.throws(() => provider.read(empty));
 });
 test('Canadian areas, metadata and products join into one zone with the highest band', () => {
     const [zone] = canada([{ ...coast, ratings: ['moderate', 'high', 'low'], owner: 'Parks Canada' }], now);
@@ -44,16 +57,16 @@ test('a Canadian set read across an update is a mismatch, not a smaller map', ()
     const other = { id: 'other', title: 'Other', box: [-120, 49.5, -119, 51] };
     const both = canadianFixture([coast, other], now), one = canadianFixture([coast], now);
     const mismatch = (error: unknown) => (error as { code: string }).code === 'mismatch';
-    assert.throws(() => readCanadianForecasts(both.areas, one.metadata, both.products), mismatch);
-    assert.throws(() => readCanadianForecasts(both.areas, both.metadata, one.products), mismatch);
+    assert.throws(() => readCanada(both.areas, one.metadata, both.products), mismatch);
+    assert.throws(() => readCanada(both.areas, both.metadata, one.products), mismatch);
     const renamed = structuredClone(both); renamed.products[0].id = 'newer';
-    assert.throws(() => readCanadianForecasts(renamed.areas, renamed.metadata, renamed.products), mismatch);
+    assert.throws(() => readCanada(renamed.areas, renamed.metadata, renamed.products), mismatch);
 });
 test('Canadian links must be forecasts on avalanche.ca', () => {
     for (const url of ['http://avalanche.ca/en/forecasts/a', 'https://avalanche.ca.example/en/forecasts/a', 'https://user@avalanche.ca/en/forecasts/a',
         'https://avalanche.ca/en/news', 'javascript:alert(1)', null]) {
         const data = canadianFixture([coast], now); (data.metadata[0] as { url: unknown }).url = url;
-        assert.throws(() => readCanadianForecasts(data.areas, data.metadata, data.products), /link/, String(url));
+        assert.throws(() => readCanada(data.areas, data.metadata, data.products), /link/, String(url));
     }
 });
 test('US offset-free times are UTC in every local time zone', () => {
@@ -61,12 +74,12 @@ test('US offset-free times are UTC in every local time zone', () => {
     try {
         for (const zone of ['America/Los_Angeles', 'Asia/Tokyo', 'UTC']) {
             process.env.TZ = zone;
-            assert.equal(readUSForecasts(usCollection(usFixture()))[0].expiresAt, Date.parse('2026-12-30T02:00:00Z'), zone);
+            assert.equal(readUS(usCollection(usFixture()))[0].expiresAt, Date.parse('2026-12-30T02:00:00Z'), zone);
         }
     } finally { if (previous === undefined) delete process.env.TZ; else process.env.TZ = previous; }
 });
 test('US -1 and undated zones have no rating; an unknown rating rejects the feed', () => {
-    const rate = (patch: object) => forecastRating(readUSForecasts(usCollection(usFixture(patch as Record<string, unknown>)))[0], now);
+    const rate = (patch: object) => forecastRating(readUS(usCollection(usFixture(patch as Record<string, unknown>)))[0], now);
     assert.equal(rate({}).label, '3 Considerable');
     assert.equal(rate({ danger_level: -1 }).label, 'No rating'); assert.equal(rate({ danger_level: 0 }).label, 'No rating');
     assert.equal(rate({ danger_level: -1, start_date: null, end_date: null }).expired, false);
@@ -75,7 +88,7 @@ test('US -1 and undated zones have no rating; an unknown rating rejects the feed
     for (const danger_level of ['3', 6, 2.5, null, undefined]) assert.throws(() => rate({ danger_level }), /rating/);
 });
 test('US links are HTTPS, with one named upgrade and safe fallbacks', () => {
-    const link = (value: unknown, center: unknown = 'https://nwac.us/') => readUSForecasts(usCollection(usFixture({ link: value, center_link: center })))[0].url;
+    const link = (value: unknown, center: unknown = 'https://nwac.us/') => readUS(usCollection(usFixture({ link: value, center_link: center })))[0].url;
     assert.equal(link('http://www.missoulaavalanche.org/forecasts/#/seeley-lake'), 'https://www.missoulaavalanche.org/forecasts/#/seeley-lake');
     assert.equal(link('http://nwac.us/zone'), 'https://nwac.us/');
     assert.equal(link('javascript:alert(1)', 'http://nwac.us/'), 'https://avalanche.org/');
@@ -84,24 +97,21 @@ test('US links are HTTPS, with one named upgrade and safe fallbacks', () => {
 test('point lookup honors holes, separate polygons and overlaps', () => {
     const feature = usFixture(); feature.geometry = { type: 'MultiPolygon', coordinates: [
         [box(-122, 47, -121, 48), box(-121.6, 47.4, -121.4, 47.6)], [box(-120, 47, -119, 48)]] } as never;
-    const zones = [...readUSForecasts(usCollection(feature)), ...canada([{ ...coast, box: [-122, 47.8, -120, 49] }], now)];
-    const names = (lon: number, lat: number) => forecastZonesAt(zones, lon, lat).map(zone => zone.country);
+    const zones = [...readUS(usCollection(feature)), ...canada([{ ...coast, box: [-122, 47.8, -120, 49] }], now)];
+    const names = (lon: number, lat: number) => forecastZonesAt(zones, lon, lat).map(zone => zone.id.slice(0, 2));
     assert.deepEqual(names(-121.8, 47.2), ['us']); assert.deepEqual(names(-121.5, 47.5), [], 'inside the hole');
     assert.deepEqual(names(-119.5, 47.5), ['us']); assert.deepEqual(names(-121.5, 47.9), ['us', 'ca']);
     assert.deepEqual(names(-100, 40), []);
 });
 test('malformed boundaries, times and oversized feeds are rejected whole', () => {
-    const bad = (geometry: unknown) => () => readUSForecasts(usCollection({ ...usFixture(), geometry }));
+    const bad = (geometry: unknown) => () => readUS(usCollection({ ...usFixture(), geometry }));
     assert.throws(bad({ type: 'Point', coordinates: [0, 0] }), /boundary/);
     assert.throws(bad({ type: 'Polygon', coordinates: [box(-122, 47, -121, 48).slice(0, 4)] }), /Unclosed/);
     assert.throws(bad({ type: 'Polygon', coordinates: [box(-190, 47, -121, 48)] }), /boundary/);
     assert.throws(bad({ type: 'Polygon', coordinates: [Array(FORECAST_LIMITS.vertices + 1).fill([0, 0])] }), { code: 'overflow' });
-    assert.throws(() => readUSForecasts(usCollection(usFixture({ end_date: 'tomorrow' }))), /time/);
-    assert.throws(() => readUSForecasts(usCollection(...Array.from({ length: FORECAST_LIMITS.zones + 1 }, (_, id) => usFixture({}, id)))), /zones/);
-    assert.throws(() => readUSForecasts(usCollection(usFixture(), usFixture())), /zone/, 'duplicate IDs');
-    for (const empty of [null, {}, usCollection()]) assert.throws(() => readUSForecasts(empty));
-    const { metadata, products } = canadianFixture([], now);
-    assert.throws(() => readCanadianForecasts({ features: [] }, metadata, products), /areas/);
+    assert.throws(() => readUS(usCollection(usFixture({ end_date: 'tomorrow' }))), /time/);
+    assert.throws(() => readUS(usCollection(...Array.from({ length: FORECAST_LIMITS.zones + 1 }, (_, id) => usFixture({}, id)))), /zones/);
+    assert.throws(() => readUS(usCollection(usFixture(), usFixture())), /zone/, 'duplicate IDs');
 });
 test('provider text is bounded and stripped of control and direction marks', () => {
     const zone: ForecastZone = canada([{ ...coast, title: `A\u202e\n${'b'.repeat(400)}` }], now)[0];

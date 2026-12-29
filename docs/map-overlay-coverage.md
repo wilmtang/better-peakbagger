@@ -53,10 +53,9 @@ model resolution is about 1 km. [Controls, image and limits](map-layers.md#snow-
 ## Avalanche forecast availability
 
 **Avalanche forecasts** is offered in Canada and the US, on native 2D maps only.
-Zones are drawn only where Avalanche Canada, Parks Canada and other Canadian
-agencies publish forecasts, mostly in the western mountains. Some zones reach
-slightly across the border. US points get a link to avalanche.org; US zones wait on
-that organization's permission. See
+Zones are drawn only where Canadian agencies or US avalanche centers publish
+forecasts, mostly in mountain areas. A clear area has no forecast zone; it is not an
+area without avalanche danger. See
 [Avalanche forecasts](map-layers.md#avalanche-forecasts).
 
 ## Wildfire availability

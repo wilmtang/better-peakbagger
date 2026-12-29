@@ -31,10 +31,15 @@ export function canadianFixture(zones: CanadianZoneFixture[], now = Date.now()) 
     };
 }
 
+/** A US zone whose rating is current now, in the feed's offset-free UTC. */
+export const currentUSFixture = (properties: Record<string, unknown> = {}, id?: number, area?: number[][], end = Date.now() + DAY / 2) =>
+    usFixture({ start_date: iso(Date.now() - DAY / 2).slice(0, 19), end_date: iso(end).slice(0, 19), ...properties }, id, area);
 export function usFixture(properties: Record<string, unknown> = {}, id = 3024, area = box(-122, 47, -121, 48)) {
     return { type: 'Feature', id, properties: { name: 'Stevens Pass', center: 'Northwest Avalanche Center', center_id: 'NWAC',
         center_link: 'https://nwac.us/', timezone: 'America/Los_Angeles', state: 'WA', off_season: false, danger: 'considerable', danger_level: 3,
         color: '#ff9933', link: 'https://nwac.us/forecasts/avalanche/stevens-pass', start_date: '2026-12-29T02:00:00', end_date: '2026-12-30T02:00:00',
         warning: { product: null }, ...properties }, geometry: { type: 'Polygon', coordinates: [area] } };
 }
+/** Response bodies in each provider's request order. */
+export const canadianBodies = (...args: Parameters<typeof canadianFixture>) => { const { areas, metadata, products } = canadianFixture(...args); return [areas, metadata, products]; };
 export const usCollection = (...features: unknown[]) => ({ type: 'FeatureCollection', features, start_time: null, end_time: null });

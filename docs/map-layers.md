@@ -482,31 +482,43 @@ These ownership records do not establish whether dispersed camping is allowed.
 
 ## Avalanche forecasts
 
-**Avalanche forecasts** draws Canada's regional forecast zones in the standard
-danger colors. It is off by default and works on native 2D maps. 3D and the
-standalone map leave the row out until they can draw the zones; the choice is
-kept for the return to 2D.
+**Avalanche forecasts** draws the regional forecast zones of Avalanche Canada and
+Avalanche.org in the standard danger colors. It is off by default and works on
+native 2D maps. 3D and the standalone map leave the row out until they can draw the
+zones; the choice is kept for the return to 2D.
 
-- **Right-click inside a zone** and the first item opens that zone's forecast on
-  avalanche.ca. It shows the zone, danger rating, when the rating ends and the
-  issuing agency. Overlapping zones each get an item. **No avalanche forecast zone
+- **Right-click inside a zone** and the first item opens that zone's forecast on the
+  issuer's site. It shows the zone, danger rating, when the rating ends and the
+  issuing center. Overlapping zones each get an item. **No avalanche forecast zone
   here** means only that no zone covers the point, never that there is no danger.
 - **The row names the rating at the map center**, because a peak map often opens
-  inside one zone. Its settings name the zone and hold opacity and the legend.
-- **The color is the highest of the three elevation bands** for the current
-  period. **No rating** and expired forecasts are gray, never Low.
-- **Fill fades between zooms 8 and 11**, since a regional rating says nothing about
-  one slope. Where **Slope angle** draws, zones become colored outlines so the two
-  color scales never mix.
-- **US zones are built but off.** Avalanche.org asks projects to get permission
-  before using its feed. Until then US points link to avalanche.org, and its feed
-  is never contacted. `FORECAST_SOURCES` in
-  [forecast-core.ts](../src/avalanche/forecast-core.ts) holds the switch.
+  inside one zone. Its settings add when the rating ends and a link to that zone's
+  forecast, which touch and keyboard users can reach, plus opacity and the legend.
+- **Canada's color is the highest of three elevation bands** for the current period;
+  the US feed supplies one rating. **No rating** and expired forecasts are gray,
+  never Low.
+- **Fill fades to half between zooms 8 and 11**, since a regional rating says nothing
+  about one slope. Extreme keeps its full fill and a white edge, because near black
+  disappears on dark maps. Where **Slope angle** draws, zones become colored outlines
+  so the two color scales never mix. If slope shading fails, the fill returns.
 
-Each map loads all Canadian zones once, then again every 30 minutes while visible.
-Ratings change and expire on time without a request. A failed refresh keeps loaded
-forecasts until their own expiry. If the three Canadian responses disagree, the set
-is read once more and then reported as a failure, not drawn with zones missing.
+Each map loads every zone from both providers once, then again every 30 minutes while
+visible and two minutes after a bulletin ends. Ratings change and expire on time
+without a request. A failed refresh keeps
+loaded forecasts until their own expiry. An incomplete response is reported as a
+failure, not drawn with zones missing.
+
+The providers load, fail and wait separately, and trouble with one never hides the
+other's rating. The row and the menu mention trouble only with a provider that could
+cover the view or the clicked point, and link to that provider's own map. Retry shows
+its progress; automatic retries stay quiet. Rate-limit deadlines travel separately to Full Screen.
+
+`FORECAST_PROVIDERS` in
+[forecast-providers.ts](../src/avalanche/forecast-providers.ts) holds one table entry
+and one field adapter for each country, and
+[forecast-coverage.ts](../src/avalanche/forecast-coverage.ts) says where each could
+publish. Nothing else is country-specific: validation, requests, status, drawing and
+links are shared.
 
 Focused browser coverage: `node scripts/verify-ascent-weather.mts --avalanche`
 and the same command with `--firefox`. `BPB_VERIFY_AVALANCHE_SCREENSHOT_DIR` sets

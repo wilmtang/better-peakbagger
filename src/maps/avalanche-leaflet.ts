@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 import { dangerColor, forecastRating, type ForecastZone } from '../avalanche/forecast-core.ts';
+import { FORECAST_PROVIDERS } from '../avalanche/forecast-providers.ts';
 import { creditLeafletLayer, type CreditedMap } from './leaflet-credit.ts';
 import { SLOPE_MIN_ZOOM } from './map-overlay-providers.ts';
 
@@ -17,7 +18,8 @@ export interface AvalancheMap extends CreditedMap {
 }
 export interface AvalancheView { visible: boolean; opacity: number; outlineOnly: boolean; }
 
-const FADE_START = 8, FADE_END = SLOPE_MIN_ZOOM, FADE_FLOOR = .3;
+const CREDIT = `Avalanche forecasts: ${FORECAST_PROVIDERS.map(({ name, site }) => `<a href="${site}">${name}</a>`).join(', ')} and issuing centers`;
+const FADE_START = 8, FADE_END = SLOPE_MIN_ZOOM, FADE_FLOOR = .5;
 /** A regional rating recedes at the scales where terrain decisions are made. */
 export const avalancheFade = (zoom: number) => zoom <= FADE_START ? 1 : zoom >= FADE_END ? FADE_FLOOR
     : 1 - (1 - FADE_FLOOR) * (zoom - FADE_START) / (FADE_END - FADE_START);
@@ -27,6 +29,9 @@ export function avalancheStyle(zone: ForecastZone, view: AvalancheView, zoom: nu
     // Slope shading reuses yellow, orange and red for angles. Where it draws,
     // the rating moves to the outline instead of tinting those colors.
     if (view.outlineOnly) return { color, weight: 3, opacity: Math.min(1, .5 + opacity), fillColor: color, fillOpacity: 0 };
+    // Near black disappears into a dark basemap, so the worst rating keeps a white
+    // edge and its full fill.
+    if (level === 5) return { color: '#ffffff', weight: 2, opacity: Math.min(.9, opacity * 2.5), fillColor: color, fillOpacity: opacity };
     return { color: '#33383d', weight: 1, opacity: Math.min(.8, opacity * 1.5), fillColor: color, fillOpacity: opacity * avalancheFade(zoom) * (level ? 1 : .5) };
 }
 
@@ -50,7 +55,7 @@ export function createLeafletAvalanche({ L, map, now = Date.now }: { L: Avalanch
         const next = L.geoJSON({ type: 'FeatureCollection', features: zones.map((zone, index) => ({ type: 'Feature', properties: { index },
             geometry: { type: 'MultiPolygon', coordinates: world ? zone.polygons.map(polygon => polygon.map(ring => ring.map(([lon, lat]) => [lon + world, lat]))) : zone.polygons } })) },
         { pane, interactive: false, bubblingMouseEvents: false, style, bpbOverlay: true });
-        creditLeafletLayer(next, map, 'Avalanche forecasts © <a href="https://avalanche.ca/">Avalanche Canada</a> and issuing agencies');
+        creditLeafletLayer(next, map, CREDIT);
         next.addTo(map); remove(); group = next; drawn = zones; shift = world; styled = key;
     };
     return {

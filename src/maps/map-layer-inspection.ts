@@ -24,7 +24,7 @@ export interface LayerStatus {
     unavailable?: boolean; uncovered?: boolean; retry?: boolean; message?: string; count?: number;
     capturePending?: boolean; captureError?: boolean; analysisTime?: number; metadataError?: boolean; metadataPending?: boolean;
     captures?: { id: string; label: string; title?: string }[]; capture?: string;
-    guidanceKeys?: string[]; fires?: unknown[]; center?: string;
+    guidanceKeys?: string[]; fires?: unknown[]; center?: string; centerLinks?: { label: string; href: string }[]; legendLinks?: { label: string; href: string }[];
 }
 export interface LayerControlModel {
     state?: unknown; landTypes?: unknown; statuses?: Record<string, LayerStatus>;
