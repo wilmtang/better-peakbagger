@@ -1,9 +1,37 @@
 # Default image service and Imgur uploads
 
-Proposed design. Implementation has not started. Provider research dates from
-2026-09-13 and needs revalidation before release.
+**Archived — No longer pursued · 2026-12-28**
 
-## Recommendation
+Better Peakbagger will keep [ImgBB uploads](../photo-topo-editor.md). We closed
+the Imgur proposal before implementation. The design below preserves the
+default service picker, per-photo overrides, provider integration and separate
+MP4 workflow for future reference.
+
+## Why we closed the plan
+
+- **New users cannot reliably get a Client ID.** During the December review,
+  Imgur's [registration page](https://api.imgur.com/oauth2/addclient) returned
+  HTTP 301 to the homepage. We saw the same redirect when signed in.
+  [Account settings](https://imgur.com/account/settings/apps) listed apps used
+  but offered no way to register one. An upload with an existing ID succeeded,
+  but we found no supported way for a new user to obtain one.
+- **Postman and RapidAPI still depend on registration.** Imgur's
+  [Postman collection](https://apidocs.imgur.com/api/collections/1688173/6YsWHMa?segregateAuth=true&versionTag=latest)
+  linked to the same form. Its 85 requests included token generation but no
+  client registration. [Imgur's commercial API instructions](https://apidocs.imgur.com/)
+  also required registering an application before subscribing through RapidAPI.
+- **A shared ID would put everyone on one quota.** Revocation would interrupt
+  uploads for all users. We have no authorization to distribute the Postman
+  example ID with the extension.
+- **Hosting permission remains unclear.** [Imgur's terms](https://imgur.com/tos)
+  restrict externally linked image libraries and CDN use. A reusable library
+  of photos embedded in Peakbagger reports could fall under that restriction.
+
+Reconsider Imgur only when a new user can register their own application and
+complete an upload, and Imgur's terms or written permission clearly cover
+this use. We have no confirmation that registration is permanently closed.
+
+## Original recommendation
 
 Let users choose **ImgBB** or **Imgur** once in **Settings → Capture & reports →
 Report photos → Default image service**. Start with ImgBB to preserve current
@@ -617,13 +645,10 @@ audio retention, or Peakbagger server acceptance. Before claiming live support,
 have a user-authorized report saved/reopened and viewed without the extension.
 Verify owned browser/process/profile teardown and retain only deliberate evidence.
 
-## Evidence ledger
+## Closure ledger
 
 | Category | Current state |
 | --- | --- |
-| Fixed and verified | Design only. Checked Settings, Photo Topos, paste, Save, journal and restore assumptions against the repository. Provider research is historical. |
+| Fixed and verified | Reviewed Settings, Photo Topos, paste, Save, journal and restore assumptions against the repository. Confirmed the registration redirect and checked the signed-in settings and published API collection. |
 | Intentionally not changed | ImgBB remains the initial service. Existing credentials, photo formats, metadata stripping, native Save authority and captions stay intact. Arbitrary embeds, video editing or paste, automatic publication or deletion, shared applications, quota fallback, client secrets and unattended refresh are outside scope. |
-| Changed but not fully proven | The proposed preference, overrides, mixed-service Save and recovery have no runtime or visual verification yet. New-user registration, hosting suitability, anonymous MP4 behavior, live quotas/limits/response/processing/audio, OAuth browser callbacks and server save/reopen remain open. |
-
-Keep this plan active until implementation evidence and remaining limitations are
-recorded. Archive it only with this ledger preserved and maintained guides updated.
+| Changed but not fully proven | Documentation only. We did not verify new Client ID issuance or permission for this hosting model. The proposed picker, overrides, mixed-service Save, recovery, MP4 behavior, live limits, OAuth callbacks and server save/reopen remain untested. No implementation work is scheduled. |
