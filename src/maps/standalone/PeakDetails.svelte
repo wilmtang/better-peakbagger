@@ -3,7 +3,7 @@
 <script lang="ts">
     import type { Snippet } from 'svelte';
     import { units, type UnitSystem } from '../../ui/units.ts';
-    import type { MapPeak } from './peak-catalog.ts';
+    import { peakPageUrl, type MapPeak } from './peak-catalog.ts';
     import { coordinateLabel } from './peak-map-state.ts';
 
     interface Props {
@@ -26,5 +26,5 @@
     </p>
 {/if}
 <p class="summit-coordinates">{coordinateLabel(peak.latitude, peak.longitude)}</p>
-<a class="peak-external" href={`https://www.peakbagger.com/peak.aspx?pid=${peak.id}`} target="_blank" rel="noopener noreferrer">View on Peakbagger <span aria-hidden="true">↗</span></a>
+<a class="peak-external" href={peakPageUrl(peak.id)} target="_blank" rel="noopener noreferrer">View on Peakbagger <span aria-hidden="true">↗</span></a>
 {@render children?.()}

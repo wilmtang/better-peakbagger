@@ -300,6 +300,14 @@ html[data-bpb-theme='dark'] .map-viewport { --map-ground: #354b3e; }
     padding: 5px 10px; max-width: min(220px, 55vw); background: var(--card); color: var(--text);
     border: 1px solid var(--border); border-radius: 7px; white-space: normal; text-align: center; font-weight: 600; z-index: 2;
 }
+/* The link fills the tag, so its whole face is the target. */
+.map-mark--summit a {
+    display: block; margin: -5px -10px; padding: 5px 10px; border-radius: 6px;
+    text-decoration: none; pointer-events: auto;
+}
+.map-mark--summit a:hover { text-decoration: underline; }
+/* Inspect point reads the map under the tag. */
+.map-canvas canvas[data-inspecting='true'] ~ .map-mark--summit a { pointer-events: none; }
 .map-mark--inspection, .map-mark--search {
     width: 20px; height: 20px; border-radius: 100%; background: var(--card); border: 2px solid var(--text);
     text-align: center; box-shadow: 0 0 0 2px var(--card);

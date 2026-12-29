@@ -10,7 +10,7 @@ import { MAP_MAX_LATITUDE } from '../coordinate-parse.ts';
 import type { InspectionPoint } from '../map-layer-inspection.ts';
 import { readMapPoint } from '../map-location-menu.ts';
 import { visibleInsets } from '../map-search-target.ts';
-import { normalizeLongitude, PEAK_MAP_ZOOM, type MapPeak, type PeakBounds } from './peak-catalog.ts';
+import { normalizeLongitude, PEAK_MAP_ZOOM, peakPageUrl, type MapPeak, type PeakBounds } from './peak-catalog.ts';
 import { createPeakBasemaps, peakMapRequest, type BasemapStatus, type PeakBasemap } from './peak-map-basemaps.ts';
 import { createPeakTerrain, type TerrainMode } from './peak-map-terrain.ts';
 
@@ -53,7 +53,54 @@ function drawPoint(kind: 'inspection' | 'summit' | 'place') {
     const element = document.createElement('div');
     element.className = 'map-mark map-mark--' + kind;
     element.setAttribute('aria-hidden', 'true');
-    return new maplibre.Marker({ element, opacityWhenCovered: 1, offset: kind === 'summit' ? [0, -29] : [0, 0] });
+    // The name tag grows upward, so a wrapped name never covers its own dot.
+    return new maplibre.Marker({ element, opacityWhenCovered: 1,
+        ...kind === 'summit' ? { anchor: 'bottom' as const, offset: [0, -13] as [number, number] } : {} });
+}
+
+function createNameTag(map: maplibre.Map, canvas: HTMLCanvasElement) {
+    const marker = drawPoint('summit'), element = marker.getElement();
+    const link = document.createElement('a');
+    link.target = '_blank'; link.rel = 'noopener noreferrer'; link.title = 'View on Peakbagger';
+    // MapLibre cancels every context menu inside the map. Keep the browser's
+    // link menu, except where a right-drag rotation ends on the tag and for
+    // touch, where MapLibre's long press already inspects the point.
+    link.addEventListener('contextmenu', event => {
+        if (!map.isMoving() && !('pointerType' in event && event.pointerType === 'touch')) event.stopPropagation();
+    });
+    // Shift+click opens a window; MapLibre's box zoom would swallow the click.
+    link.addEventListener('mousedown', event => { if (event.shiftKey) event.stopPropagation(); });
+    /** A tag panned out of view must not take Tab focus. */
+    const settle = () => {
+        const tag = link.getBoundingClientRect(), view = canvas.getBoundingClientRect();
+        const shown = tag.right > view.left && tag.left < view.right && tag.bottom > view.top && tag.top < view.bottom;
+        link.tabIndex = shown || link === document.activeElement ? 0 : -1;
+    };
+    return {
+        owns: (target: EventTarget | null) => target instanceof Node && link.contains(target),
+        /** Only a summit has a Peakbagger page; other places keep a plain label. */
+        show(name: string, point: MapPoint, summitId: number | null) {
+            if (summitId === null) {
+                element.setAttribute('aria-hidden', 'true');
+                element.textContent = name;
+            } else {
+                element.removeAttribute('aria-hidden');
+                link.href = peakPageUrl(summitId); link.textContent = name;
+                // Repainting must not detach a focused link.
+                if (link.parentElement !== element) element.replaceChildren(link);
+            }
+            marker.setLngLat([point.lon, point.lat]);
+            if (!element.isConnected) marker.addTo(map);
+            settle();
+        },
+        settle,
+        hide() {
+            const focused = element.contains(document.activeElement);
+            marker.remove();
+            if (focused) canvas.focus({ preventScroll: true });
+        },
+        dispose() { marker.remove(); },
+    };
 }
 
 export function createPeakMapRenderer(options: RendererOptions) {
@@ -79,7 +126,8 @@ export function createPeakMapRenderer(options: RendererOptions) {
     canvas.setAttribute('aria-label', 'Peak map. Use arrow keys to move and the context menu key to inspect the center.');
     map.touchZoomRotate.disableRotation();
     map.keyboard.disableRotation();
-    const markers = { inspection: drawPoint('inspection'), summit: drawPoint('summit'), place: drawPoint('place') };
+    const markers = { inspection: drawPoint('inspection'), place: drawPoint('place') };
+    const nameTag = createNameTag(map, canvas);
     const peakMarkers = new Map<number, maplibre.Marker>();
     let peaks: MapPeak[] = [], selected: number | null = null, searchInvoker: HTMLElement | null = null;
     let named: NamedMapSelection | null = null;
@@ -125,13 +173,9 @@ export function createPeakMapRenderer(options: RendererOptions) {
             markers.place.setLngLat([named.point.lon, named.point.lat]);
             if (!ring.isConnected) markers.place.addTo(map);
         } else markers.place.remove();
-        const peak = named ? { name: named.name, latitude: named.point.lat, longitude: named.point.lon }
-            : selectedDot;
-        if (!peak) { markers.summit.remove(); return; }
-        const label = markers.summit.getElement();
-        label.textContent = peak.name;
-        markers.summit.setLngLat([peak.longitude, peak.latitude]);
-        if (!label.isConnected) markers.summit.addTo(map);
+        if (named) nameTag.show(named.name, named.point, named.summitId);
+        else if (selectedDot) nameTag.show(selectedDot.name, { lat: selectedDot.latitude, lon: selectedDot.longitude }, selectedDot.id);
+        else nameTag.hide();
     };
     let levelling = false;
     /** Centres on a point by the shorter way round, at least at the dot threshold. */
@@ -167,7 +211,7 @@ export function createPeakMapRenderer(options: RendererOptions) {
         options.onContext(toInspection(event.point.x, event.point.y), canvas);
     };
     const click = (event: MapMouseEvent) => {
-        if (!active || !ready) return;
+        if (!active || !ready || nameTag.owns(event.originalEvent.target)) return;
         if (event.originalEvent.ctrlKey) { event.preventDefault(); return; }
         const { x, y } = event.point;
         const point = toInspection(x, y);
@@ -201,7 +245,7 @@ export function createPeakMapRenderer(options: RendererOptions) {
     map.on('rotate', () => { if (active) options.onBearing(map.getBearing()); });
     map.on('zoom', () => {
         if (active && map.getZoom() < PEAK_MAP_ZOOM) {
-            if (!named) markers.summit.remove();
+            if (!named) nameTag.hide();
             canPick = false; options.onZoomBelowPeaks();
         }
     });
@@ -211,7 +255,7 @@ export function createPeakMapRenderer(options: RendererOptions) {
         if (!layout) canPick = false;
         options.onMoving(map.getZoom(), layout);
     });
-    map.on('moveend', () => { if (active && ready) options.onCamera(camera()); });
+    map.on('moveend', () => { nameTag.settle(); if (active && ready) options.onCamera(camera()); });
     const observer = new ResizeObserver(() => {
         if (!active || !ready) return;
         map.resize({ layout: true });
@@ -294,7 +338,7 @@ export function createPeakMapRenderer(options: RendererOptions) {
         dispose() {
             disposed = true; active = false; startup.clear(); observer.disconnect(); search.dispose();
             for (const marker of peakMarkers.values()) marker.remove();
-            markers.summit.remove(); markers.inspection.remove(); markers.place.remove();
+            nameTag.dispose(); markers.inspection.remove(); markers.place.remove();
             basemaps.dispose(); terrain.dispose(); map.remove();
         },
     };

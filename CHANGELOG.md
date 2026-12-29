@@ -6,6 +6,8 @@
   forecasts** in Canada or the US. Zones use the standard danger colors in 2D, 3D
   and on the standalone map, and right-clicking inside one links straight to its
   forecast.
+- **Open a summit's page from its name on the map.** On the standalone map, the
+  name above the selected summit now links to its Peakbagger page.
 - **Choose where slope shading comes from.** **Settings → Map & GPX chart → Map
   controls** now offers USGS 3DEP beside the default AWS Terrain Tiles. Where the
   U.S. has 1 m lidar, USGS is more accurate up close. AWS loads new areas faster.

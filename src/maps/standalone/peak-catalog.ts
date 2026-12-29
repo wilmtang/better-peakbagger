@@ -1,11 +1,13 @@
 // Copyright (C) 2026 wilmtang <wilm.tang@outlook.com>
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
+import { PEAKBAGGER_ORIGIN } from '../../peakbagger/peakbagger-origin.ts';
 import { MAP_MAX_LATITUDE } from '../coordinate-parse.ts';
 
 export const PEAK_MAP_ZOOM = 11;
 export const MAX_VIEW_PEAKS = 400;
 export const MAX_CATALOG_PEAKS = 20_000;
+export const peakPageUrl = (id: number) => `${PEAKBAGGER_ORIGIN}/peak.aspx?pid=${id}`;
 
 export type CatalogRow = readonly [
     id: number, item: string, name: string, latitude: number, longitude: number,

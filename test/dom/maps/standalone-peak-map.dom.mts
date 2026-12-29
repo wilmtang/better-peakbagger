@@ -2445,6 +2445,134 @@ export const standaloneGpuSuite = defineDomSuite({
             await heading.waitFor();
         },
     }, {
+        name: 'the summit name tag links to Peakbagger without taking map gestures',
+        viewport: { width: 1280, height: 800 },
+        async run(context) {
+            const { page } = context;
+            await prepare(context);
+            const href = 'https://www.peakbagger.com/peak.aspx?pid=2296';
+            await page.context().route(href, route => route.fulfill({ contentType: 'text/html', body: '<title>Peak page</title>' }));
+            await context.open('/dist/map/peak-map.html');
+            await page.getByRole('button', { name: 'Load map' }).click();
+            await page.locator('button[data-peak-id="2296"]').click();
+            const tag = page.locator('.map-mark--summit');
+            const link = tag.getByRole('link', { name: 'Mount Rainier', exact: true });
+            await link.waitFor();
+            assert.equal(await link.getAttribute('href'), href);
+            assert.equal(await link.getAttribute('rel'), 'noopener noreferrer');
+            const box = async () => (await tag.boundingBox())!;
+            // Pans ease out, so measure only once the tag stops.
+            const settled = async () => {
+                let last = '';
+                await waitForCondition(async () => {
+                    const next = JSON.stringify(await box()), still = next === last;
+                    last = next;
+                    return still;
+                }, { description: 'a still name tag', intervalMs: 100 });
+                return box();
+            };
+            const dot = page.locator('.map-peak-dot[data-peak-id="2296"]');
+            const clear = async (what: string) => {
+                const name = await box(), ring = (await dot.boundingBox())!;
+                assert.ok(name.y + name.height <= ring.y, what + ' covers its dot: ' + JSON.stringify({ name, ring }));
+            };
+            await clear('the name tag');
+            const opened: string[] = [];
+            page.context().on('page', popup => { opened.push(popup.url()); });
+            // Click the padding: the whole tag is the target, not just its text.
+            const at = await settled();
+            const [popup] = await Promise.all([page.waitForEvent('popup'), page.mouse.click(at.x + 4, at.y + 4)]);
+            await popup.waitForURL(href);
+            await popup.close();
+            // Shift+click must reach the link instead of starting a box zoom.
+            const [shifted] = await Promise.all([page.context().waitForEvent('page'),
+                page.locator('.map-mark--summit a').click({ modifiers: ['Shift'] })]);
+            await shifted.close();
+            // A right click keeps the browser's own link menu.
+            const menu = (selector: string) => page.locator(selector).evaluate(node => new Promise<boolean>(resolve => {
+                const { left, top, width, height } = node.getBoundingClientRect();
+                const init = { bubbles: true, cancelable: true, button: 2, clientX: left + width / 2, clientY: top + height / 2 };
+                node.dispatchEvent(new MouseEvent('mousedown', { ...init, buttons: 2 }));
+                const event = new MouseEvent('contextmenu', init);
+                node.dispatchEvent(event);
+                node.dispatchEvent(new MouseEvent('mouseup', init));
+                resolve(event.defaultPrevented);
+            }));
+            assert.equal(await menu('.map-mark--summit a'), false, 'the link menu was cancelled');
+            // A drag that starts on the tag pans the map and opens nothing.
+            await page.mouse.move(at.x + at.width / 2, at.y + at.height / 2);
+            await page.mouse.down();
+            await page.mouse.move(at.x + at.width / 2 + 60, at.y + at.height / 2 + 40, { steps: 6 });
+            await page.mouse.up();
+            await waitForCondition(async () => (await box()).x > at.x + 30, { description: 'the name tag following a pan' });
+            const moved = await settled();
+            assert.equal(opened.length, 2, 'panning from the tag opened a page');
+            // Inspect point reads the map under the tag instead of leaving it.
+            await page.getByRole('button', { name: 'Inspect point', exact: true }).click();
+            await page.mouse.click(moved.x + moved.width / 2, moved.y + moved.height / 2);
+            const point = page.getByRole('dialog', { name: 'Map location' });
+            await point.waitFor();
+            await point.getByRole('button', { name: 'Close map location' }).click();
+            assert.equal(opened.length, 2, 'inspecting through the tag opened a page');
+            // The keyboard still follows the link in Inspect point, and only the link.
+            await page.getByRole('button', { name: 'Inspect point', exact: true }).click();
+            await link.focus();
+            const [inspected] = await Promise.all([page.waitForEvent('popup'), page.keyboard.press('Enter')]);
+            await inspected.close();
+            assert.equal(await point.count(), 0, 'the tag click also reached the map');
+            await page.getByRole('button', { name: 'Inspect point', exact: true }).click();
+            // Repainting the markers keeps keyboard focus on the link.
+            await link.focus();
+            await tag.evaluate(node => {
+                new MutationObserver(() => { node.dataset.testRepainted = 'yes'; }).observe(node, { childList: true, subtree: true });
+            });
+            // A menu event while the map moves ends a right-drag; it must stay cancelled.
+            assert.equal(await link.evaluate(node => {
+                node.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowRight', keyCode: 39, bubbles: true, cancelable: true }));
+                const event = new MouseEvent('contextmenu', { bubbles: true, cancelable: true, button: 2 });
+                node.dispatchEvent(event);
+                return event.defaultPrevented;
+            }), true, 'a moving map opened the link menu');
+            await waitForCondition(async () => (await box()).x < moved.x - 30, { description: 'the name tag following a keyboard pan' });
+            await tag.and(page.locator('[data-test-repainted]')).waitFor();
+            assert.ok(await link.evaluate(node => node === document.activeElement));
+            const [keyed] = await Promise.all([page.waitForEvent('popup'), page.keyboard.press('Enter')]);
+            await keyed.waitForURL(href);
+            await keyed.close();
+            // A wrapped name grows away from its dot.
+            await link.evaluate(node => { node.textContent = 'A long summit name that wraps over several lines of its tag'; });
+            assert.ok((await box()).height > at.height + 10, 'the fixture name must wrap');
+            await clear('a wrapped name');
+            // Out of view, the tag leaves the Tab order; back in view, it returns.
+            const face = page.locator('.map-mark--summit a');
+            const canvas = page.locator('canvas.maplibregl-canvas');
+            await canvas.focus();
+            for (let press = 0; press < 12 && await face.getAttribute('tabindex') !== '-1'; press++) {
+                await page.keyboard.press('ArrowRight'); await settled();
+            }
+            assert.equal(await face.getAttribute('tabindex'), '-1', 'an off-screen tag still takes Tab focus');
+            for (let press = 0; press < 12 && await face.getAttribute('tabindex') !== '0'; press++) {
+                await page.keyboard.press('ArrowLeft'); await settled();
+            }
+            assert.equal(await face.getAttribute('tabindex'), '0');
+        },
+    }, {
+        name: 'a place without a Peakbagger page keeps a plain name tag',
+        viewport: { width: 1280, height: 800 },
+        async run(context) {
+            const { page } = context;
+            await prepare(context);
+            await context.open('/dist/map/peak-map.html');
+            await page.getByRole('button', { name: 'Search places or coordinates' }).click();
+            await page.getByRole('combobox', { name: 'Search places or coordinates' }).fill('Emmons Glacier');
+            await page.getByRole('option', { name: /^Emmons Glacier Glacier/ }).first().click();
+            await page.getByRole('button', { name: 'Load map' }).click();
+            const tag = page.locator('.map-mark--summit');
+            await tag.waitFor();
+            assert.equal(await tag.locator('a').count(), 0);
+            assert.equal(await tag.getAttribute('aria-hidden'), 'true');
+        },
+    }, {
         name: 'failed basemap keeps last visible imagery and a stable retry action',
         viewport: { width: 390, height: 790 },
         stub: { settings: { theme: 'dark', rememberMapLayer: true, mapLastLayer: 'L_AG' } },
