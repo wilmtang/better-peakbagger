@@ -71,7 +71,7 @@ date, time, map bearing, and astronomical results remain in the Peakbagger tab.
 | Optional GitHub host access | Access to `github.com` and `api.github.com` is requested only when the user connects GitHub. It supports device-flow sign-in and the one repository the user grants. |
 | Optional ImgBB host access | Access to `api.imgbb.com` is requested only from the photo editor when the user uploads or from Settings when the user saves an API key. It does not inspect unrelated browsing. |
 | Optional custom-map provider access | `https://*/*` is declared optional to support user-selected providers. BPB requests only configured HTTPS hostnames when saving/checking a private source or approving its map access. It does not automatically gain access to all sites. The worker uses saved endpoints only and does not inject scripts or inspect provider tabs. |
-| Optional Instagram host access | Requested only by **Match BPB theme** in Settings → Capture & reports → Trip report viewing. The browser grants `www.instagram.com`; BPB registers packaged code only for captioned post/Reel embeds, and activates it only inside BPB's own authenticated wrapper. It styles player chrome; it does not extract captions, media URLs, cookies or browsing history. Ordinary post loading does not require this permission. |
+| Optional Instagram host access | Requested only by **Match Instagram posts to BPB’s theme** in Settings → Capture & reports → Trip report viewing. The browser grants `www.instagram.com`; BPB registers packaged code only for captioned post/Reel embeds, and activates it only inside BPB's own authenticated wrapper. It styles player chrome; it does not extract captions, media URLs, cookies or browsing history. Ordinary post loading does not require this permission. |
 | Optional Gaia GPS host access | Access to `www.gaiagps.com` is requested only when the user clicks **Send to Gaia**. It lets the extension open Gaia's map and supply the saved GPX to Gaia's visible import preview; the extension does not click Gaia's **Save** control. |
 | Optional onX host access | Access to `backcountry.onxmaps.com` is requested only when the user clicks **Send to onX**. It lets the extension open onX Backcountry's import page and supply the saved GPX to its visible preview; the extension does not click onX's **Import** control and has no access to `identity.onxmaps.com`. |
 | Optional CalTopo host access | Access to `caltopo.com` is requested only when the user clicks **Send to CalTopo**. File selection sends the saved GPX to CalTopo for parsing and object review; the extension does not confirm **Import** or **Save**. |
@@ -341,7 +341,7 @@ acknowledgement cannot silently replay a possible delivery.
   use the same selected instant as the Sun position. The calculator adds no
   permission or storage key and does not persist its coordinate, date, time,
   bearing, or result. Its only request is on a saved ascent without a GPS
-  track: once the extension confirms **Show Sun & Moon** is on, it reads the
+  track: once the extension confirms **Sun & Moon** is on, it reads the
   matching Peakbagger peak page for the summit coordinates, without a
   referrer. It reads again only after an abandoned or failed read. Nothing
   leaves Peakbagger.
@@ -497,7 +497,7 @@ the feature or page suspension cancels pending work. See
 
 ### Nearby snow observations
 
-The independent **Settings → General → Show SNOTEL** preference controls the
+The independent **Settings → General → SNOTEL snow observations** preference controls the
 Nearby snow card on recognized western-US and Alaska peak pages and the
 viewport station layer on ascent, peak and Full Screen maps. Existing weather opt-outs are retained for older settings until
 SNOTEL is explicitly enabled. When an enabled card approaches the viewport, the
@@ -535,7 +535,7 @@ CAMS/Open-Meteo provide regional surface model estimates, not summit observation
 
 ### Forecast and historical weather
 
-**Settings → General → Show weather cards** controls both historical ascent
+**Settings → General → Weather forecast and archive** controls both historical ascent
 weather and peak-page forecasts. It is on by default, and the preference may
 sync through the browser account and travel with settings exports or optional
 GitHub settings backup. Turning it off hides both cards on open pages, cancels

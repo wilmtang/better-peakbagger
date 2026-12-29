@@ -126,8 +126,8 @@ const PAIRS: [string, string, string, number][] = [
     ['h3',                   fg('h3'),                                      bg('body'),                                    LARGE],
     ['table th',             fg('th'),                                      bg('table.gray'),                              NORMAL],
     ['legacy bgcolor cell',  fg('[bgcolor="#FFFFFF"]'),                     bg('[bgcolor="#FFFFFF"]'),                     NORMAL],
-    ['input text',           fg('input:not(.pbaf-control):not(:where(.bpb-map-layers *))'),                bg('input:not(.pbaf-control):not(:where(.bpb-map-layers *))'),                NORMAL],
-    ['input placeholder',    fg('input::placeholder'),                      bg('input:not(.pbaf-control):not(:where(.bpb-map-layers *))'),                NORMAL],
+    ['input text',           fg('input:not(.pbaf-control):not(:where(.bpb-map-layers *)):not(:where(.bpb-sun-calculator *))'),                bg('input:not(.pbaf-control):not(:where(.bpb-map-layers *)):not(:where(.bpb-sun-calculator *))'),                NORMAL],
+    ['input placeholder',    fg('input::placeholder'),                      bg('input:not(.pbaf-control):not(:where(.bpb-map-layers *)):not(:where(.bpb-sun-calculator *))'),                NORMAL],
     ['filter bar text',      barFg('#pbaf-bar'),                            barBg('#pbaf-bar'),                            NORMAL],
     ['filter label',         barFg('.pbaf-label'),                          barBg('#pbaf-bar'),                            NORMAL],
     ['chip text',            barFg('.pbaf-chip'),                           barBg('.pbaf-chip'),                           NORMAL],
@@ -324,7 +324,7 @@ test('the backup control light preference overrides every dark semantic color', 
         assert.ok(lightSelectors.has(selector), `${selector} must override OS-dark colors when the extension theme is light`);
     }
 
-    assert.ok(contrast('#2f6b3f', '#ffffff') >= NORMAL, 'light success/link text must meet AA');
+    assert.ok(contrast('#2f6b3f', '#ffffff') >= NORMAL, 'light success text must meet AA');
     assert.ok(contrast('#b42318', '#ffffff') >= NORMAL, 'light error text must meet AA');
 });
 

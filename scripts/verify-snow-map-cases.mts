@@ -308,13 +308,13 @@ export async function verifySnowMapCases({ origin, evaluate, evaluateTerrain, na
             button: popup.querySelector('button') ? style('button').backgroundColor : null };
     });
     const themedPopup = (palette: PopupPalette, theme: string) => {
-        assert.equal(palette.background, theme === 'dark' ? 'rgb(39, 44, 41)' : 'rgb(255, 255, 255)', `${theme}: native popup surface follows the site theme`);
+        assert.equal(palette.background, theme === 'dark' ? 'rgb(38, 40, 42)' : 'rgb(255, 255, 255)', `${theme}: native popup surface follows the site theme`);
         assert.equal(palette.tip, palette.background, 'the geographic arrow matches its popup');
         if (theme === 'dark') {
-            assert.equal(palette.text, 'rgb(226, 222, 213)');
-            assert.equal(palette.link, 'rgb(170, 208, 255)');
+            assert.equal(palette.text, 'rgb(228, 228, 226)');
+            assert.equal(palette.link, 'rgb(122, 182, 255)');
             assert.equal(palette.close, palette.text);
-            if (palette.button) assert.equal(palette.button, 'rgb(52, 59, 55)');
+            if (palette.button) assert.equal(palette.button, 'rgb(54, 58, 61)');
         }
     };
     const popupSettled = () => {
@@ -376,7 +376,7 @@ export async function verifySnowMapCases({ origin, evaluate, evaluateTerrain, na
         const popupBefore=await popupGeometry();
         for(const next of [theme==='dark'?'light':'dark',theme]){
             await setSettings({theme:next,units:'imperial',enable3dMap:true,showSunMoon:false,showWeather:true,showSnotel:true});
-            await waitForCondition(popupPalette,{description:`popup theme ${next}`,isReady:palette=>palette.background===(next==='dark'?'rgb(39, 44, 41)':'rgb(255, 255, 255)')});
+            await waitForCondition(popupPalette,{description:`popup theme ${next}`,isReady:palette=>palette.background===(next==='dark'?'rgb(38, 40, 42)':'rgb(255, 255, 255)')});
             themedPopup(await popupPalette(),next);assert.deepEqual(await popupGeometry(),popupBefore,'theme preserves station popup and focus');
         }
         await click('#bpb-snow-map-toggle');await waitMarkers(0);const requests=snowEvidence.length;await click('#bpb-snow-map-toggle');await ready();await waitMarkers(2);

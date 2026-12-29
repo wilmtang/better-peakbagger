@@ -11,10 +11,7 @@
 </head>
 <body class="guide-body">
   <header class="app-header">
-    <div>
-      <p class="eyebrow">Better Peakbagger</p>
-      <h1>Photo Topos guide</h1>
-    </div>
+    <h1>Photo Topos guide</h1>
     <!-- The same three views, in the same order, on every Photo Topos page. A
          set that changed its labels between pages left the reader with no way
          to see which view they were in or return to the one they left. -->
@@ -30,7 +27,6 @@
        instead of being a block of links the reader scrolls away from. -->
   <div class="guide-frame">
     <nav class="side-nav" aria-label="On this page">
-      <p class="side-nav-title">Contents</p>
       <ol class="nav-list">
         <li><a class="nav-item" href="#start">Two ways to add a photo</a></li>
         <li><a class="nav-item" href="#key">Setting up an ImgBB key</a></li>
@@ -78,10 +74,10 @@
           <a href="#url">What counts as a direct link.</a>
         </li>
       </ul>
-      <p class="guide-note">
+      <p>
         Better Peakbagger never uploads anything on its own. A photo leaves this device
         only when you choose <strong>Upload</strong>. Copy and Export stay on this device.</p>
-      <p class="guide-note" id="output">
+      <p id="output">
         <strong>Copy image</strong> puts the finished topo on the clipboard as a PNG, for
         pasting into a message or another app. <strong>Export image</strong> downloads it
         as a file in the format you chose, named after its title. Both carry the photo and
@@ -98,7 +94,7 @@
       </p>
       <ol>
         <li>Go to <a href="https://api.imgbb.com/" target="_blank" rel="noopener noreferrer">api.imgbb.com</a> and choose <strong>Get API key</strong>. Sign in or create a free account if asked.</li>
-        <li>Paste it into <strong>Settings → Capture &amp; reports → Report photos</strong>, or into the box at the top of the Photo Topos page, and save.</li>
+        <li>Paste it into <strong>Settings → Capture &amp; reports → Report photos</strong>, or into the box that opens when you choose Upload, and save.</li>
         <li>Your browser will ask permission for Better Peakbagger to reach <code>api.imgbb.com</code>. Allow it — without it, uploads cannot happen.</li>
       </ol>
       <p>
@@ -113,7 +109,7 @@
         page immediately before that page sends a direct upload to ImgBB. Removing it
         stops new uploads; photos you have already uploaded keep working.
       </p>
-      <p class="guide-note">
+      <p>
         A manual settings export includes this key so another browser can restore it.
         Keep that downloaded file private.
       </p>
@@ -222,10 +218,10 @@
         original file name, and nothing about the report it came from.
       </p>
       <p>
-        Choose <strong>Follow original format</strong> to keep a JPEG or PNG as that
+        Choose <strong>Original format</strong> to keep a JPEG or PNG as that
         format, <strong>PNG</strong> for lossless compression, or <strong>JPEG</strong>
         for a smaller file. JPEG adds a quality control: lower quality usually means
-        a smaller file. Every choice, including Follow original format, writes a new
+        a smaller file. Every choice, including Original format, writes a new
         file from the pixels rather than reusing yours, which is how the metadata stays
         behind. The size shown beside these choices, and beside the photo, is
         estimated by encoding the full-resolution photo with its annotations on this
@@ -249,7 +245,7 @@
         <strong>Copy URL</strong>. Without a report, the button turns into
         <strong>Copy link</strong> once the photo is on ImgBB.
       </p>
-      <p class="guide-note">
+      <p>
         An uploaded photo is never edited in place. Changing it makes a new version and
         a new link, so a report that already points at the old image keeps working.
       </p>
@@ -270,7 +266,7 @@
         <li><strong>Download project</strong> saves a <code>.bpb-photo</code> file holding the original picture and your annotations. This is the only copy of the original pixels outside this browser, so it is worth keeping for photos you care about. Note that the original file's own metadata travels with it.</li>
         <li><strong>Import project…</strong> reads one of those files back — on a new computer, or after clearing browser data. If the photo is already here, it comes in as a separate draft rather than replacing anything.</li>
       </ul>
-      <p class="guide-note">
+      <p>
         Clearing your browser's site data for this extension erases the library,
         including original images. The public ImgBB links keep working; the editable
         copies do not come back on their own.

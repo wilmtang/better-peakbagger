@@ -8,7 +8,7 @@
 #selmap[data-bpb-vector-map] { box-sizing: border-box; max-width: calc(100% - 20px); }
 #selboxdiv[data-bpb-vector-picker] { box-sizing: border-box; width: max-content !important; max-width: calc(100% - 20px); }
 #selboxdiv[data-bpb-vector-picker] #selmap { max-width: 100%; }
-.bpb-vector-status { position: absolute; display: flex; align-items: flex-end; gap: 8px; z-index: 1000; left: 10px; bottom: 30px; max-width: calc(100% - 90px); padding: 5px 8px; border-radius: 4px; background: #fff; color: #222; box-shadow: 0 1px 5px #0003; font: 12px/1.4 Arial, sans-serif; }
+.bpb-vector-status { position: absolute; display: flex; align-items: flex-end; gap: 8px; z-index: 1000; left: 10px; bottom: 30px; max-width: calc(100% - 90px); padding: 5px 8px; border-radius: 4px; background: #fff; color: #1a1a1a; box-shadow: 0 1px 4px rgb(0 0 0 / 30%); font: 12px/1.4 Arial, sans-serif; }
 .bpb-vector-status[hidden] { display: none !important; }
 .bpb-vector-status button { flex: none; font: inherit; }
 .bpb-vector-status button[aria-disabled="true"] { opacity: .6; cursor: default; }
@@ -18,5 +18,5 @@
 .bpb-vector-credits[data-provider="maptoolkit"] { left: auto; right: 0; max-width: calc(100% - 20px); }
 .bpb-vector-maptoolkit-logo { position: absolute; z-index: 800; left: 10px; bottom: calc(var(--bpb-vector-credit-height, 18px) + 4px); width: 89px; height: 28px; background-position: center; background-size: contain; background-repeat: no-repeat; }
 .bpb-vector-maptoolkit-logo[hidden] { display: none !important; }
-.bpb-vector-maptoolkit-logo:focus-visible { outline: 2px solid #348bd0; outline-offset: 2px; }
-:root[data-bpb-theme="dark"] .bpb-vector-status { background: #252a31; color: #e8eaed; }
+.bpb-vector-maptoolkit-logo:focus-visible { outline: 2px solid #fff; outline-offset: 2px; box-shadow: 0 0 0 2px #1f5597; }
+:root[data-bpb-theme="dark"] .bpb-vector-status { background: #26282a; color: #e4e4e2; }

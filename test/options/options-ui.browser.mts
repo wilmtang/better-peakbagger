@@ -1106,7 +1106,7 @@ test('the sidebar exposes always-visible sub-links for the grouped sections', as
     assert.equal(ascentBackupLink.textContent, 'Ascent and report backup');
     assert.equal(ascentBackup.querySelector('h3').textContent, 'Ascent and report backup');
     assert.match(ascentBackup.textContent, /Back up ascents and TRs to GitHub/);
-    assert.match(ascentBackup.textContent, /Enable ascent and TR backup/);
+    assert.equal(ascentBackup.querySelector('label[for="enable-github-backup"]').textContent, 'Back up ascents and TRs to GitHub');
     assert.equal(doc.getElementById('github-ascent-panel').getAttribute('aria-label'),
         'Ascent and report backup options');
 });

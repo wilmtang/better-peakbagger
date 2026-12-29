@@ -14,7 +14,6 @@
 <body>
     <nav class="side-nav" aria-label="Settings sections">
         <header class="head">
-            <img class="logo" src="../icons/icon-48.png" alt="" width="40" height="40">
             <div>
                 <h1>Better Peakbagger</h1>
                 <p class="sub">These settings apply across all Peakbagger pages.</p>
@@ -92,63 +91,49 @@
             <div class="subsection" id="general-features" role="group" aria-labelledby="general-features-heading">
                 <h3 class="subsection-title" id="general-features-heading">Feature switch</h3>
                 <div class="card">
-                    <div class="row">
-                        <div class="label"><span class="title" id="enable-garmin-inbox-title">Automatically detect Garmin activities</span><span class="desc" id="enable-garmin-inbox-desc">Find new activities and prepare ascent drafts. Requires your own Garmin API key in <a href="#capture-garmin">Garmin connection</a>.</span></div>
-                        <div class="control"><label class="check" for="enable-garmin-inbox"><input type="checkbox" id="enable-garmin-inbox" aria-labelledby="enable-garmin-inbox-title" aria-describedby="enable-garmin-inbox-desc"><span>Enabled</span></label></div>
-                    </div>
-                    <div class="row">
-                        <div class="label"><span class="title" id="show-inbox-toolbar-count-title">Activity count on toolbar icon</span><span class="desc" id="show-inbox-toolbar-count-desc">Show how many Garmin activities are waiting for peak checks.</span></div>
-                        <div class="control"><label class="check" for="show-inbox-toolbar-count"><input type="checkbox" id="show-inbox-toolbar-count" aria-labelledby="show-inbox-toolbar-count-title" aria-describedby="show-inbox-toolbar-count-desc"><span>Show count</span></label></div>
-                    </div>
-                    <div class="row">
+                    <div class="row check-row">
+                        <input type="checkbox" id="enable-garmin-inbox" aria-describedby="enable-garmin-inbox-desc">
                         <div class="label">
-                            <span class="title">Sun &amp; Moon</span>
+                            <label class="title" id="enable-garmin-inbox-title" for="enable-garmin-inbox">Automatically detect Garmin activities</label>
+                            <span class="desc" id="enable-garmin-inbox-desc">Find new activities and prepare ascent drafts. Requires your own Garmin API key in <a href="#capture-garmin">Garmin connection</a>.</span>
+                        </div>
+                    </div>
+                    <div class="row check-row">
+                        <input type="checkbox" id="show-inbox-toolbar-count" aria-describedby="show-inbox-toolbar-count-desc">
+                        <div class="label">
+                            <label class="title" id="show-inbox-toolbar-count-title" for="show-inbox-toolbar-count">Activity count on toolbar icon</label>
+                            <span class="desc" id="show-inbox-toolbar-count-desc">Show how many Garmin activities are waiting for peak checks.</span>
+                        </div>
+                    </div>
+                    <div class="row check-row">
+                        <input type="checkbox" id="show-sun-moon" aria-describedby="show-sun-moon-desc">
+                        <div class="label">
+                            <label class="title" for="show-sun-moon">Sun &amp; Moon</label>
                             <span class="desc" id="show-sun-moon-desc">Show the Sun &amp; Moon section on peak pages and ascent GPX charts.</span>
                         </div>
-                        <div class="control">
-                            <label class="check" for="show-sun-moon">
-                                <input type="checkbox" id="show-sun-moon" aria-describedby="show-sun-moon-desc">
-                                <span>Show Sun &amp; Moon</span>
-                            </label>
-                        </div>
                     </div>
 
-                    <div class="row">
+                    <div class="row check-row">
+                        <input type="checkbox" id="show-weather" aria-describedby="show-weather-desc">
                         <div class="label">
-                            <span class="title">Weather forecast and archive</span>
+                            <label class="title" for="show-weather">Weather forecast and archive</label>
                             <span class="desc" id="show-weather-desc">Show summit weather on peak pages and the weather archive on ascent pages. Weather powered by <a href="https://open-meteo.com/" target="_blank" rel="noopener noreferrer">Open-Meteo</a>. Free weather access is subject to <a href="https://open-meteo.com/en/terms" target="_blank" rel="noopener noreferrer">fair-use limits</a>; with an <a href="#general-weather">Open-Meteo API key</a>, your plan’s limits apply instead.</span>
                         </div>
-                        <div class="control">
-                            <label class="check" for="show-weather">
-                                <input type="checkbox" id="show-weather" aria-describedby="show-weather-desc">
-                                <span>Show weather forecast and archive</span>
-                            </label>
-                        </div>
                     </div>
 
-                    <div class="row">
+                    <div class="row check-row">
+                        <input type="checkbox" id="show-snotel" aria-describedby="show-snotel-desc">
                         <div class="label">
-                            <span class="title">SNOTEL snow observations</span>
+                            <label class="title" for="show-snotel">SNOTEL snow observations</label>
                             <span class="desc" id="show-snotel-desc">Show nearby NRCS snow readings and SNOTEL stations on peak maps in the western US and Alaska.</span>
                         </div>
-                        <div class="control">
-                            <label class="check" for="show-snotel">
-                                <input type="checkbox" id="show-snotel" aria-describedby="show-snotel-desc">
-                                <span>Show SNOTEL</span>
-                            </label>
-                        </div>
                     </div>
 
-                    <div class="row">
+                    <div class="row check-row">
+                        <input type="checkbox" id="enable-3d-map" aria-describedby="enable-3d-map-desc">
                         <div class="label">
-                            <span class="title">3D map</span>
+                            <label class="title" for="enable-3d-map">3D map</label>
                             <span class="desc" id="enable-3d-map-desc">Shows a 3D terrain option on ascent maps, Full Screen GPS maps, and Peak pages. Loading it requests elevation tiles from open-source project <a href="https://mapterhorn.com/privacy-policy/" target="_blank" rel="noopener noreferrer">Mapterhorn</a>; choosing Maptoolkit Hiking requests map tiles from <a href="https://www.maptoolkit.org/privacy" target="_blank" rel="noopener noreferrer">Maptoolkit</a>. Those services receive the viewed map area and request metadata.</span>
-                        </div>
-                        <div class="control">
-                            <label class="check" for="enable-3d-map">
-                                <input type="checkbox" id="enable-3d-map" aria-describedby="enable-3d-map-desc">
-                                <span>Enable 3D map</span>
-                            </label>
                         </div>
                     </div>
                 </div>
@@ -204,81 +189,51 @@
             <div class="subsection" id="capture-gpx" role="group" aria-labelledby="capture-gpx-heading">
                 <h3 class="subsection-title" id="capture-gpx-heading">GPX capture</h3>
                 <div class="card">
-                    <div class="row">
+                    <div class="row check-row">
+                        <input type="checkbox" id="retain-waypoints" aria-describedby="retain-waypoints-desc">
                         <div class="label">
-                            <span class="title">Retain GPX waypoints</span>
-                            <span class="desc">Include waypoint names and coordinates in the GPX sent to Peakbagger. Other waypoint details remain excluded.</span>
-                        </div>
-                        <div class="control">
-                            <label class="check" for="retain-waypoints">
-                                <input type="checkbox" id="retain-waypoints">
-                                <span>Include waypoints</span>
-                            </label>
+                            <label class="title" for="retain-waypoints">Retain GPX waypoints</label>
+                            <span class="desc" id="retain-waypoints-desc">Include waypoint names and coordinates in the GPX sent to Peakbagger. Other waypoint details remain excluded.</span>
                         </div>
                     </div>
 
-                    <div class="row">
+                    <div class="row check-row">
+                        <input type="checkbox" id="fill-ascent-details" aria-describedby="fill-ascent-details-desc">
                         <div class="label">
-                            <span class="title">Ascent details</span>
-                            <span class="desc">Fill elevation, distance, time, and gain for the route up and down, plus statistics for each day shown.</span>
-                        </div>
-                        <div class="control">
-                            <label class="check" for="fill-ascent-details">
-                                <input type="checkbox" id="fill-ascent-details">
-                                <span>Fill automatically</span>
-                            </label>
+                            <label class="title" for="fill-ascent-details">Fill ascent details</label>
+                            <span class="desc" id="fill-ascent-details-desc">Fill elevation, distance, time, and gain for the route up and down, plus statistics for each day shown.</span>
                         </div>
                     </div>
 
-                    <div class="row">
+                    <div class="row check-row">
+                        <input type="checkbox" id="fill-trip-info" aria-describedby="fill-trip-info-desc">
                         <div class="label">
-                            <span class="title">Trip info for multiple peaks</span>
-                            <span class="desc">Create one Peakbagger trip named for the activity’s start date, or the selected summits when no date is available. Sequence peaks in track order.</span>
-                        </div>
-                        <div class="control">
-                            <label class="check" for="fill-trip-info">
-                                <input type="checkbox" id="fill-trip-info">
-                                <span>Fill automatically</span>
-                            </label>
+                            <label class="title" for="fill-trip-info">Fill trip info for multiple peaks</label>
+                            <span class="desc" id="fill-trip-info-desc">Create one Peakbagger trip named for the activity’s start date, or the selected summits when no date is available. Sequence peaks in track order.</span>
                         </div>
                     </div>
 
-                    <div class="row">
+                    <div class="row check-row">
+                        <input type="checkbox" id="fill-wilderness-nights" aria-describedby="fill-wilderness-nights-desc">
                         <div class="label">
-                            <span class="title">Wilderness nights for overnight ascents</span>
-                            <span class="desc">Set nights from the GPX date span and show the day-by-day table for overnight ascents.</span>
-                        </div>
-                        <div class="control">
-                            <label class="check" for="fill-wilderness-nights">
-                                <input type="checkbox" id="fill-wilderness-nights">
-                                <span>Fill automatically</span>
-                            </label>
+                            <label class="title" for="fill-wilderness-nights">Fill wilderness nights for overnight ascents</label>
+                            <span class="desc" id="fill-wilderness-nights-desc">Set nights from the GPX date span and show the day-by-day table for overnight ascents.</span>
                         </div>
                     </div>
 
-                    <div class="row">
+                    <div class="row check-row">
+                        <input type="checkbox" id="fill-external-url" aria-describedby="fill-external-url-desc">
                         <div class="label">
-                            <span class="title">External trip report link</span>
-                            <span class="desc">Put the captured Garmin or Strava link into Peakbagger’s “URL Link to External Trip Report” field when it is empty.</span>
-                        </div>
-                        <div class="control">
-                            <label class="check" for="fill-external-url">
-                                <input type="checkbox" id="fill-external-url">
-                                <span>Fill automatically</span>
-                            </label>
+                            <label class="title" for="fill-external-url">Fill the external trip report link</label>
+                            <span class="desc" id="fill-external-url-desc">Put the captured Garmin or Strava link into Peakbagger’s “URL Link to External Trip Report” field when it is empty.</span>
                         </div>
                     </div>
 
-                    <div class="row">
+                    <div class="row check-row">
+                        <input type="checkbox" id="remove-gpx-timestamps" aria-describedby="remove-gpx-timestamps-desc">
                         <div class="label">
-                            <span class="title">Remove GPX timestamps</span>
-                            <span class="desc">Remove recorded times from GPX uploaded to Peakbagger, including captures and files you attach. You can include them for one capture or file. Ascent dates and calculated durations still fill normally.</span>
-                        </div>
-                        <div class="control">
-                            <label class="check" for="remove-gpx-timestamps">
-                                <input type="checkbox" id="remove-gpx-timestamps">
-                                <span>Remove timestamps</span>
-                            </label>
+                            <label class="title" for="remove-gpx-timestamps">Remove GPX timestamps</label>
+                            <span class="desc" id="remove-gpx-timestamps-desc">Remove recorded times from GPX uploaded to Peakbagger, including captures and files you attach. You can include them for one capture or file. Ascent dates and calculated durations still fill normally.</span>
                         </div>
                     </div>
                 </div>
@@ -287,13 +242,19 @@
             <div class="subsection" id="capture-view" role="group" aria-labelledby="capture-view-heading">
                 <h3 class="subsection-title" id="capture-view-heading">Trip report viewing</h3>
                 <div class="card">
-                    <div class="row">
-                        <div class="label"><span class="title">Instagram posts</span><span class="desc">Posts in trip reports and editor previews wait for you to load them unless you allow automatic loading on this device.</span></div>
-                        <div class="control"><label class="check" for="load-instagram-automatically"><input type="checkbox" id="load-instagram-automatically"><span>Load Instagram posts automatically</span></label></div>
+                    <div class="row check-row">
+                        <input type="checkbox" id="load-instagram-automatically" aria-describedby="load-instagram-automatically-desc">
+                        <div class="label">
+                            <label class="title" for="load-instagram-automatically">Load Instagram posts automatically</label>
+                            <span class="desc" id="load-instagram-automatically-desc">Posts in trip reports and editor previews wait for you to load them unless you allow automatic loading on this device.</span>
+                        </div>
                     </div>
-                    <div class="row" id="instagram-display-row">
-                        <div class="label"><span class="title">Instagram theme</span><span class="desc" id="instagram-display-desc">Match embedded posts to BPB’s theme. Requires optional Instagram access. The browser permission covers Instagram; BPB uses it only in its own embedded posts.</span></div>
-                        <div class="control"><label class="check" for="instagram-display-fixes"><input type="checkbox" id="instagram-display-fixes" aria-describedby="instagram-display-desc"><span>Match BPB theme</span></label></div>
+                    <div class="row check-row" id="instagram-display-row">
+                        <input type="checkbox" id="instagram-display-fixes" aria-describedby="instagram-display-desc">
+                        <div class="label">
+                            <label class="title" for="instagram-display-fixes">Match Instagram posts to BPB’s theme</label>
+                            <span class="desc" id="instagram-display-desc">Match embedded posts to BPB’s theme. Requires optional Instagram access. The browser permission covers Instagram; BPB uses it only in its own embedded posts.</span>
+                        </div>
                     </div>
                 </div>
             </div>
@@ -301,29 +262,19 @@
             <div class="subsection" id="capture-report" role="group" aria-labelledby="capture-report-heading">
                 <h3 class="subsection-title" id="capture-report-heading">Report editor</h3>
                 <div class="card">
-                    <div class="row">
+                    <div class="row check-row">
+                        <input type="checkbox" id="enable-report-editor" aria-describedby="enable-report-editor-desc">
                         <div class="label">
-                            <span class="title">Report editor</span>
-                            <span class="desc">Replace the ascent form’s trip report box with a rich text and Markdown editor that saves in Peakbagger’s own format, with drafts kept on this device. “Plain” mode inside the editor is the original textarea.</span>
-                        </div>
-                        <div class="control">
-                            <label class="check" for="enable-report-editor">
-                                <input type="checkbox" id="enable-report-editor">
-                                <span>Enable editor</span>
-                            </label>
+                            <label class="title" for="enable-report-editor">Report editor</label>
+                            <span class="desc" id="enable-report-editor-desc">Replace the ascent form’s trip report box with a rich text and Markdown editor that saves in Peakbagger’s own format, with drafts kept on this device. “Plain” mode inside the editor is the original textarea.</span>
                         </div>
                     </div>
 
-                    <div class="row">
+                    <div class="row check-row">
+                        <input type="checkbox" id="add-report-credit" aria-describedby="add-report-credit-desc">
                         <div class="label">
-                            <span class="title">Support development by crediting Better Peakbagger</span>
-                            <span class="desc">Add a small, editable store link to blank trip reports. You can change or remove it before saving.</span>
-                        </div>
-                        <div class="control">
-                            <label class="check" for="add-report-credit">
-                                <input type="checkbox" id="add-report-credit">
-                                <span>Add credit</span>
-                            </label>
+                            <label class="title" for="add-report-credit">Support development by crediting Better Peakbagger</label>
+                            <span class="desc" id="add-report-credit-desc">Add a small, editable store link to blank trip reports. You can change or remove it before saving.</span>
                         </div>
                     </div>
                 </div>
@@ -438,16 +389,11 @@
                         </fieldset>
                     </div>
 
-                    <div class="row">
+                    <div class="row check-row">
+                        <input type="checkbox" id="remember-map-layer" aria-describedby="remember-map-layer-desc">
                         <div class="label">
-                            <span class="title">Remember map layer</span>
+                            <label class="title" for="remember-map-layer">Remember map layer</label>
                             <span class="desc" id="remember-map-layer-desc">2D maps use your last compatible basemap. Choosing Maptoolkit automatically shares future map areas with Maptoolkit and Mapterhorn on this device. Turn this off to forget saved layers.</span>
-                        </div>
-                        <div class="control">
-                            <label class="check" for="remember-map-layer">
-                                <input type="checkbox" id="remember-map-layer" aria-describedby="remember-map-layer-desc">
-                                <span>Use last selected</span>
-                            </label>
                         </div>
                     </div>
 
@@ -575,16 +521,11 @@
                     </div>
                 </div>
 
-                <div class="row">
+                <div class="row check-row">
+                    <input type="checkbox" id="beta-sort-date-desc" aria-describedby="beta-sort-date-desc-desc">
                     <div class="label">
-                        <span class="title">Newest ascents first</span>
-                        <span class="desc">Open ascent lists sorted by date, newest first, when the page arrives in its default oldest-first order. A sort you choose by clicking a column always wins.</span>
-                    </div>
-                    <div class="control">
-                        <label class="check" for="beta-sort-date-desc">
-                            <input type="checkbox" id="beta-sort-date-desc">
-                            <span>Sort newest first</span>
-                        </label>
+                        <label class="title" for="beta-sort-date-desc">Newest ascents first</label>
+                        <span class="desc" id="beta-sort-date-desc-desc">Open ascent lists sorted by date, newest first, when the page arrives in its default oldest-first order. A sort you choose by clicking a column always wins.</span>
                     </div>
                 </div>
 
@@ -642,16 +583,11 @@
             <div class="subsection" id="github-backup" role="group" aria-labelledby="github-backup-heading">
                 <h3 class="subsection-title" id="github-backup-heading">Ascent and report backup</h3>
                 <div class="card">
-                    <div class="row">
+                    <div class="row check-row">
+                        <input type="checkbox" id="enable-github-backup" aria-describedby="enable-github-backup-desc">
                         <div class="label">
-                            <span class="title">Back up ascents and TRs to GitHub</span>
-                            <span class="desc">Automatically back up new and edited ascents and their TRs after each save. My Ascents also offers backup for earlier ascents.</span>
-                        </div>
-                        <div class="control">
-                            <label class="check" for="enable-github-backup">
-                                <input type="checkbox" id="enable-github-backup">
-                                <span>Enable ascent and TR backup</span>
-                            </label>
+                            <label class="title" for="enable-github-backup">Back up ascents and TRs to GitHub</label>
+                            <span class="desc" id="enable-github-backup-desc">Automatically back up new and edited ascents and their TRs after each save. My Ascents also offers backup for earlier ascents.</span>
                         </div>
                     </div>
 

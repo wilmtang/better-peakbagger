@@ -91,7 +91,7 @@ test('verifier settings patches fail closed when the worker refuses the write', 
 
 test('dark analyzer focus waits for the rendered palette and diagnoses persistent failures', async () => {
     const ready = { theme: 'dark', focused: true, focusVisible: true,
-        outlineStyle: 'solid', outlineWidth: '3px', outlineColor: 'rgb(121, 184, 255)' };
+        outlineStyle: 'solid', outlineWidth: '3px', outlineColor: 'rgb(122, 182, 255)' };
     // Use the same object identity as the real activeElement inside the realm.
     type FocusState = typeof ready;
     const canvas = (states: () => Partial<FocusState>) => ({ evaluate: (fn: PageFunction) => {

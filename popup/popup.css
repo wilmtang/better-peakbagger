@@ -10,21 +10,21 @@
    cap (for example 100vw) feeds its initial narrow viewport back into sizing. */
 body { width: 390px; min-height: 180px; max-height: 600px; overflow-y: auto; }
 
-main { padding: 16px; }
+main { padding: 12px 14px 14px; }
 
 .brand {
   display: flex;
   align-items: center;
   gap: 10px;
-  margin-bottom: 14px;
-  padding-bottom: 14px;
+  margin-bottom: 10px;
+  padding-bottom: 8px;
   border-bottom: 1px solid var(--border);
 }
 
 .brand > div { min-width: 0; }
 
 h2, p { margin: 0; }
-h2 { font-size: 14px; }
+h2 { font-size: 13px; }
 .brand p { color: var(--sub); font-size: 12px; }
 /* The subtitle doubles as the tab launch status. The hidden copy reserves
    the longest message, so a wrapped failure never moves the header. */
@@ -33,17 +33,20 @@ h2 { font-size: 14px; }
 .brand-status > [aria-hidden="true"] { visibility: hidden; }
 .brand-status:has(#header-launch-status:not(:empty)) #provider-label { visibility: hidden; }
 
-.state-card { padding: 14px; }
+.state-card { padding: 11px 0 13px; }
 
 /* A capture that failed or is locked reads as the panel's danger state, not as
    a second red. */
 .state-card.error, .state-card.locked {
   color: var(--text);
+  /* The box reaches into the page margin, so its text and buttons stay put. */
+  margin-inline: -13px;
+  padding: 10px 12px 12px;
   background: var(--danger-bg);
-  border-color: var(--danger-border);
+  border: 1px solid var(--danger-border);
 }
 
-.state-title { font-size: 15px; font-weight: 650; }
+.state-title { font-size: 13px; font-weight: 600; }
 .state-detail { margin-top: 5px; color: var(--sub); font-size: 12px; line-height: 1.45; }
 
 .spinner {
@@ -89,7 +92,7 @@ button.primary, button.secondary { width: 100%; }
   margin: 0;
   padding: 6px;
   border: 0;
-  border-radius: 8px;
+  border-radius: 3px;
   color: var(--sub);
   background: transparent;
 }
@@ -98,7 +101,7 @@ button.primary, button.secondary { width: 100%; }
   background: color-mix(in srgb, var(--text) 8%, transparent);
 }
 
-.track-details { margin-top: 12px; color: var(--sub); font-size: 11px; }
+.track-details { margin-top: 12px; color: var(--sub); font-size: 12px; }
 .track-details summary { cursor: pointer; }
 #track-summary { margin-top: 6px; line-height: 1.45; }
 #track-summary strong { color: var(--text); }
@@ -110,15 +113,13 @@ button.primary, button.secondary { width: 100%; }
   margin-bottom: 8px;
 }
 
-#selection-count { color: var(--sub); font-size: 11px; }
+#selection-count { color: var(--sub); font-size: 12px; }
 .peak-list {
   /* Leave room for the inbox entry and capture actions within the browser's
      600px popup cap. More matches stay available in this scrolling list. */
   max-height: 160px;
   overflow-y: auto;
-  background: var(--card);
-  border: 1px solid var(--border);
-  border-radius: 8px;
+  border-block: 1px solid var(--border);
 }
 
 .peak-row {
@@ -126,32 +127,25 @@ button.primary, button.secondary { width: 100%; }
   grid-template-columns: 19px minmax(0, 1fr) auto;
   gap: 9px;
   align-items: start;
-  background: transparent;
-  border: 0;
-  border-left: 3px solid transparent;
-  border-radius: 0;
-  box-shadow: none;
-  padding: 10px;
+  padding: 7px 2px;
   cursor: pointer;
 }
 .peak-row + .peak-row { border-top: 1px solid var(--border); }
 .peak-row > span { min-width: 0; overflow-wrap: anywhere; }
 
-/* Confidence is a status, not the accent: the same Strong and Probable pair the
-   ascent form and the trip-report banner show. */
-.peak-row.strong { border-left-color: var(--strong-rule); }
-.peak-row.probable { border-left-color: var(--probable-rule); }
 .peak-row input { margin: 2px 0 0; }
 .peak-row.selection-locked { cursor: default; }
-.peak-name { display: block; font-size: 13px; font-weight: 700; }
-.peak-evidence { display: block; margin-top: 3px; color: var(--sub); font-size: 11px; line-height: 1.35; }
-.confidence { border-radius: 4px; padding: 3px 6px; font-size: 10px; font-weight: 650; white-space: nowrap; }
-.strong .confidence { color: var(--strong); background: var(--strong-bg); }
-.probable .confidence { color: var(--probable); background: var(--probable-bg); }
+.peak-name { display: block; font-size: 13px; font-weight: 600; }
+.peak-evidence { display: block; margin-top: 3px; color: var(--sub); font-size: 12px; line-height: 1.35; }
+/* Confidence is a word first: the same Strong and Probable pair the ascent form
+   and the trip-report banner show. */
+.confidence { font-size: 12px; font-weight: 600; white-space: nowrap; }
+.strong .confidence { color: var(--strong); }
+.probable .confidence { color: var(--probable); }
 
 .selection-lock-hint,
 .open-note,
-.privacy-note { margin: 12px 1px 0; color: var(--sub); font-size: 11px; line-height: 1.45; }
+.privacy-note { margin: 12px 1px 0; color: var(--sub); font-size: 12px; line-height: 1.45; }
 .selection-lock-hint + .open-note,
 .selection-lock-hint + .privacy-note,
 .open-note + .privacy-note { margin-top: 5px; }
@@ -162,20 +156,16 @@ button.primary, button.secondary { width: 100%; }
 .timestamp-choice small { display: block; font-size: 12px; color: var(--sub); }
 /* Persistent inbox navigation stays anchored above capture progress. */
 .inbox-entry {
-  margin: 16px 0;
-  padding: 12px;
-  background: var(--card);
-  border: 1px solid var(--border);
-  border-radius: 8px;
+  margin: 0 0 12px;
+  padding: 0 0 10px;
+  border-bottom: 1px solid var(--border);
 }
 .inbox-heading { display: flex; align-items: center; gap: 8px; }
-.inbox-icon { flex: 0 0 auto; color: var(--sub); }
-#inbox-heading { font-size: 14px; }
 #activity-inbox { flex: 0 0 auto; width: auto; margin: 0 0 0 auto; }
 /* Reserve the badge even for an empty inbox so arriving counts never move the
    heading or action. Empty badges are unpainted and noninteractive. */
-#inbox-count { flex: 0 0 30px; min-height: calc(1.4em + 4px); justify-content: center; padding-inline: 3px; font-variant-numeric: tabular-nums; }
+#inbox-count { flex: 0 0 30px; min-height: calc(1.4em + 4px); text-align: center; padding-inline: 3px; font-variant-numeric: tabular-nums; }
 #inbox-count:empty { visibility: hidden; }
-.inbox-feedback { display:grid; color:var(--sub); font-size:11px; line-height:1.5; margin-top:6px; overflow-wrap:break-word; }
+.inbox-feedback { display:grid; color:var(--sub); font-size: 12px; line-height:1.5; margin-top:6px; overflow-wrap:break-word; }
 .inbox-feedback>span { grid-area:1/1; }
 .inbox-feedback>span[aria-hidden] { visibility:hidden; pointer-events:none; }

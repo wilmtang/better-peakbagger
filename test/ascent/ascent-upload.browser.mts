@@ -3,7 +3,7 @@
 //
 // Ascent-editor upload processing, exercised against the captured ascentedit
 // fixture through the built content bundle: date autofill, the native-Preview
-// → ✦ Process swap (user-initiated file picks only), busy states, and the
+// → Process swap (user-initiated file picks only), busy states, and the
 // GPX_PROCESS_START/APPLY messaging. The worker side of the pipeline lives in
 // background-gpx-process.test.mts.
 
@@ -1258,11 +1258,11 @@ test('the stylesheet keeps its reduced-motion and dark-theme guards', async () =
     const css = await readFile(new globalThis.URL('../../src/ascent/ascent-upload.css', import.meta.url), 'utf8');
     assert.match(css, /@media \(prefers-reduced-motion: reduce\)/);
     assert.match(css, /html\[data-bpb-theme='dark'\] \.bpb-process-button/);
-    assert.match(css, /html\[data-bpb-theme='dark'\] \.bpb-capture-hint/);
+    assert.match(css, /html\[data-bpb-theme='dark'\] :is\(\.bpb-capture-hint/);
     assert.match(css, /\.is-gpx-page-drag-over \.bpb-gpx-page-drop-overlay/);
     assert.match(css, /html\[data-bpb-theme='dark'\] \.bpb-gpx-page-drop-overlay/);
     assert.match(css, /\.bpb-gpx-page-drop-overlay \{ transition: none; \}/);
-    assert.match(css, /animation: none !important/);
+    assert.doesNotMatch(css, /@keyframes|animation:/, 'progress is shown by the label, not a looping ring');
 });
 
 test('native upload is timeless before Attach or Save; exception restores only this file and Process still analyzes original times', async () => {

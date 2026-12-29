@@ -151,7 +151,7 @@ test('the API key is a password field inside a modal outside the editor, and fin
 test('file format, JPEG quality, and the encoded size are summarized beside the canvas', () => {
     const format = doc.getElementById('upload-format');
     assert.deepEqual([...format.options].map(option => [option.value, option.textContent.trim()]), [
-        ['original', 'Follow original format'],
+        ['original', 'Original format'],
         ['png', 'PNG · lossless'],
         ['jpeg', 'JPEG · smaller file'],
     ]);
@@ -167,7 +167,7 @@ test('file format, JPEG quality, and the encoded size are summarized beside the 
     assert.equal(estimate!.getAttribute('role'), 'status');
     assert.equal(estimate!.getAttribute('aria-live'), 'polite');
     assert.match(estimate!.textContent, /full resolution.+annotations included/is);
-    assert.ok(format.closest('.editor-footer'));
+    assert.ok(format.closest('.editor-sidebar .file-options'), 'file options sit in the inspector');
     assert.match(doc.querySelector('label.upload-option > span').textContent, /^File format$/);
     const summary = doc.getElementById('output-summary');
     assert.ok(summary.closest('.viewport-actions'), 'the format summary stays in view beside the photo');

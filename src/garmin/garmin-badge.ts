@@ -3,7 +3,7 @@
 // The toolbar badge mirrors the inbox queue: activities still waiting for peak
 // checks. Capture errors use tab-specific badges, which browsers show in
 // preference to this global value, so a warning is never hidden by a count.
-const BADGE_COLOR = '#2c6244';
+const BADGE_COLOR = '#1f5597';
 const DEFAULT_TITLE = 'Capture activity for Peakbagger';
 
 export const waitingCountLabel = (count: number) => count > 99 ? '99+' : count > 0 ? String(count) : '';

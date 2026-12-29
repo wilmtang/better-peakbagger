@@ -5,7 +5,7 @@
 //
 // A fresh "Add Ascent" form gets today's date filled in, and when the user
 // picks a .gpx file in Peakbagger's native GPS Track field the native Preview
-// button is swapped for the extension's ✦ Process button. Processing parses
+// button is swapped for the extension's Process button. Processing parses
 // the file on this page (the raw XML never leaves it), resolves the climb's
 // timezone offline from the track's starting coordinate, and asks the
 // background worker to run the same corridor-lookup/detection/derivation
@@ -143,7 +143,7 @@ type CodedError = Error & { code?: string; settingsUnavailable?: boolean };
     const formatTrackDistance = Units.formatDistance;
     const formatApproachDistance = Units.formatApproach;
 
-    // ---- The ✦ Process button ---------------------------------------------
+    // ---- The Process button -----------------------------------------------
 
     const setupUploadProcessing = () => {
         const upload = document.getElementById('GPXUpload') as HTMLInputElement | null;
@@ -237,15 +237,11 @@ type CodedError = Error & { code?: string; settingsUnavailable?: boolean };
 
         const dropOverlayMessage = document.createElement('div');
         dropOverlayMessage.className = 'bpb-gpx-page-drop-message';
-        const dropOverlayBadge = document.createElement('span');
-        dropOverlayBadge.className = 'bpb-gpx-page-drop-badge';
-        dropOverlayBadge.setAttribute('aria-hidden', 'true');
-        dropOverlayBadge.textContent = 'GPX';
         const dropOverlayTitle = document.createElement('strong');
         dropOverlayTitle.textContent = 'Drop GPX to add it';
         const dropOverlayDetail = document.createElement('span');
         dropOverlayDetail.textContent = 'Release anywhere on this page';
-        dropOverlayMessage.append(dropOverlayBadge, dropOverlayTitle, dropOverlayDetail);
+        dropOverlayMessage.append(dropOverlayTitle, dropOverlayDetail);
         dropOverlay.append(dropOverlayMessage);
         document.body.append(dropOverlay);
 
@@ -421,15 +417,11 @@ type CodedError = Error & { code?: string; settingsUnavailable?: boolean };
                 button.type = 'button';
                 button.className = 'bpb-process-button';
                 button.setAttribute('aria-label', 'Process the chosen GPX and fill this form');
-                const glyph = document.createElement('span');
-                glyph.className = 'bpb-process-glyph';
-                glyph.setAttribute('aria-hidden', 'true');
-                glyph.textContent = '✦';
                 labelElement = document.createElement('span');
                 labelElement.className = 'bpb-process-label';
                 processText = createStableText(labelElement);
                 processText.reserve(['Process', 'Reading track…', 'Finding summits…', 'Filling form…', 'Opening drafts…', 'Restoring…']);
-                button.append(glyph, labelElement);
+                button.append(labelElement);
                 button.addEventListener('click', () => void processFile());
                 nativePreview.parentNode!.insertBefore(button, nativePreview);
             }

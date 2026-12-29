@@ -3,17 +3,17 @@
 /* Explicit opt-in: native page controls and embedded MAIN-world panels do not
    inherit this shell. Features retain density, content and placement. */
 [data-bpb-card="weather"] {
-    --bpb-card-bg: #fff; --bpb-card-text: #1d232a; --bpb-card-sub: #606873;
-    --bpb-card-border: #c8cdd4; --bpb-card-control: #fff;
-    --bpb-card-soft: #f4f6f8; --bpb-card-accent: #1769aa;
+    --bpb-card-bg: #fff; --bpb-card-text: #000000; --bpb-card-sub: #595959;
+    --bpb-card-border: #d3d3d3; --bpb-card-control: #fff;
+    --bpb-card-soft: #f5f5f5; --bpb-card-accent: #1f5597;
     box-sizing: border-box; min-width: 0; text-align: left;
-    border: 1px solid var(--bpb-card-border); border-radius: 12px;
+    border: 1px solid var(--bpb-card-border); border-radius: 0;
     background: var(--bpb-card-bg); color: var(--bpb-card-text);
 }
 html[data-bpb-theme="dark"] [data-bpb-card="weather"] {
-    --bpb-card-bg: #24272b; --bpb-card-text: #f1eee7; --bpb-card-sub: #b6b0a6;
-    --bpb-card-border: #4a5058; --bpb-card-control: #2b2f34;
-    --bpb-card-soft: #2b2f34; --bpb-card-accent: #83bbff;
+    --bpb-card-bg: #202224; --bpb-card-text: #e6e1d8; --bpb-card-sub: #b6b0a6;
+    --bpb-card-border: #3a3f45; --bpb-card-control: #2b2f34;
+    --bpb-card-soft: #2b2f34; --bpb-card-accent: #7ab6ff;
 }
 [data-bpb-card] *, [data-bpb-card] *::before, [data-bpb-card] *::after { box-sizing: border-box; }
 [data-bpb-card][hidden], [data-bpb-card] [hidden] { display: none !important; }

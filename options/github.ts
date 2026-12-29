@@ -478,10 +478,7 @@ export function initGithubBackup({ extensionApi, flash, save }: InitGithubBackup
         const repo = status.repo ? status.repo.fullName || `${status.repo.owner}/${status.repo.name}` : '';
         const url = repositoryUrl(status);
         render(
-            el('p', { class: 'github-line github-connected' }, [
-                el('span', { class: 'github-dot' }),
-                el('span', { text: `Connected as ${who} · Repository ${repo}` }),
-            ]),
+            el('p', { class: 'github-line github-connected', text: `Connected as ${who} · Repository ${repo}` }),
             el('div', { class: 'github-actions' }, [
                 url ? el('a', {
                     class: 'panel-button secondary', href: url,

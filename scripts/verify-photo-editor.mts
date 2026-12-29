@@ -64,7 +64,7 @@ try {
         await page.locator('#editor-workspace').screenshot({ path: path.join(screenshots, `${name}.png`) });
     };
     const geometry = () => page.evaluate(() => Object.fromEntries([
-        '.tool-rail', '.view-controls', '.editor-sidebar', '.editor-footer', '#photo-viewport',
+        '.tool-rail', '.view-controls', '.editor-sidebar', '.topo-details', '#photo-viewport',
     ].map(selector => {
         const rect = document.querySelector<PageElement>(selector)!.getBoundingClientRect();
         return [selector, { x: rect.x, y: rect.y, width: rect.width, height: rect.height }];
@@ -112,13 +112,13 @@ try {
         return view.clientHeight === 480 && view.clientWidth === 620;
     });
     await page.locator('.viewport-size-control summary').click();
-    await page.locator('#fit-photo').click();
+    await page.locator('#photo-zoom').selectOption('fit');
     await capture('resized');
     await page.locator('.viewport-size-control summary').click();
     await page.locator('#viewport-width').fill('280'); await page.locator('#viewport-width').press('Tab');
     await page.waitForFunction(() => (document.getElementById('photo-viewport') as PageElement).clientWidth === 280);
     await capture('minimum-width');
-    assert.equal(await page.locator('.editor-footer').evaluate(el => el.scrollWidth > el.clientWidth), false);
+    assert.equal(await page.locator('.topo-details').evaluate(el => el.scrollWidth > el.clientWidth), false);
     assert.equal(await page.locator('.view-controls').evaluate(el => el.scrollWidth > el.clientWidth), false);
     await page.locator('.viewport-size-control summary').click();
     // Confirm the accepted preference write before testing a separate page.

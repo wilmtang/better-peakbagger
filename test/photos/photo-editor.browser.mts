@@ -1224,7 +1224,7 @@ test('without a photo the whole editor shows, its tools inert and its canvas the
     const tools = [...doc.querySelectorAll<PageElement>('[data-tool]')];
     assert.ok(tools.length > 5);
     assert.ok(tools.every(tool => tool.disabled), 'tools are shown but unavailable until a photo is open');
-    for (const id of ['photo-title', 'photo-caption', 'zoom-in', 'zoom-out', 'fit-photo', 'pan-photo', 'photo-zoom']) {
+    for (const id of ['photo-title', 'photo-caption', 'zoom-in', 'zoom-out', 'pan-photo', 'photo-zoom']) {
         assert.equal(doc.getElementById(id).disabled, true, id);
     }
     assert.equal(doc.getElementById('export-image').getAttribute('aria-disabled'), 'true');
@@ -1251,7 +1251,7 @@ test('without a photo the whole editor shows, its tools inert and its canvas the
     assert.equal(doc.getElementById('finish-actions').inert, false);
     assert.ok(tools.every(tool => !tool.disabled));
     assert.equal(doc.getElementById('photo-title').disabled, false);
-    assert.equal(doc.getElementById('fit-photo').disabled, false);
+    assert.equal(doc.getElementById('photo-zoom').disabled, false);
     assert.deepEqual(page.errors, []);
 });
 
@@ -3857,7 +3857,8 @@ test('zoom and pan are view-only and drawing uses zoomed image coordinates', asy
     page.pointer('pointermove', 180, 240);
     page.pointer('pointerup', 280, 340);
     assert.match(page.routePath(), /^M 600 500 L 650 550 L 700 600$/);
-    page.click(doc.getElementById('fit-photo'));
+    doc.getElementById('photo-zoom').value = 'fit';
+    doc.getElementById('photo-zoom').dispatchEvent(new page.win.Event('change', { bubbles: true }));
     assert.equal(zoom.value, 'fit');
     assert.equal(stage.style.width, '800px');
     assert.deepEqual(page.errors, []);

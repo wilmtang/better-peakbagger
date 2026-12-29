@@ -437,8 +437,8 @@ Alaska uses the nearest wrapped longitude copy. The catalog and 50 km search
 remain local and use the existing device cache.
 **Show conditions** appears only for stations authorized
 by the current peak's Nearby snow card, within its existing 50 km membership.
-Other stations have an official NRCS link. **Settings → General → Show SNOTEL**
-controls the card and every station layer independently of weather.
+Other stations have an official NRCS link. **Settings → General → SNOTEL snow
+observations** controls the card and every station layer independently of weather.
 Startup waits for the stored setting before reporting availability, preserving
 an enabled Full Screen handoff while the read is pending. A later settings change
 takes precedence over that startup read. Delayed Nearby snow availability updates

@@ -622,7 +622,6 @@ const popupCase = (theme: Theme, zoom: number): DomCase => ({
         assert.ok(action!.width < entry!.width / 2, 'Open inbox is a compact action, not a full-width button');
         assert.equal(await page.locator('.inbox-entry h2').textContent(), 'Activity inbox');
         assert.equal(await inbox.textContent(), 'Open inbox');
-        assert.equal(await page.locator('.inbox-entry svg[aria-hidden="true"]').isVisible(), true);
         await inbox.focus();
         const still = await watchGeometry(page, ['#activity-inbox', '.inbox-entry', '#inbox-count', '.brand', '#state']);
         await inbox.hover();

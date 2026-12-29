@@ -58,21 +58,21 @@ export const climberProfileFeedback = (doc: Document = document): ClimberProfile
     style.textContent = `
 #TitleLabel.bpb-climber-profile-host { padding-block:2px; }
 #TitleLabel.bpb-climber-profile-host > h1 { margin:0; }
-#bpb-climber-profile-feedback { position:fixed; z-index:2147483646; inset:auto auto 16px 50%; transform:translateX(-50%); box-sizing:border-box; width:min(440px,calc(100vw - 32px)); max-height:calc(100dvh - 32px); overflow:auto; overscroll-behavior:contain; margin:0; padding:12px 40px 12px 16px; border:1px solid #bdc8bf; border-radius:10px; background:#f6f8f6; box-shadow:0 4px 20px #0002; color:#424b44; font:13px/1.4 Arial,sans-serif; text-align:left; }
+#bpb-climber-profile-feedback { position:fixed; z-index:2147483646; inset:auto auto 16px 50%; transform:translateX(-50%); box-sizing:border-box; width:min(440px,calc(100vw - 32px)); max-height:calc(100dvh - 32px); overflow:auto; overscroll-behavior:contain; margin:0; padding:12px 40px 12px 16px; border:1px solid #d3d3d3; border-radius:4px; background:#ffffff; box-shadow:0 1px 4px rgb(0 0 0 / 30%); color:#595959; font:13px/1.4 Arial,sans-serif; text-align:left; }
 #bpb-climber-profile-feedback[hidden] { display:none !important; }
 #bpb-climber-membership-note { flex-basis:100%; min-width:0; overflow-wrap:anywhere; }
 .bpb-profile-feedback-actions { display:flex; flex-wrap:wrap; align-items:center; gap:4px 12px; }
-#bpb-climber-profile-feedback button, #bpb-climber-profile-feedback summary { box-sizing:border-box; min-height:2em; border:0; background:none; color:#23593e; margin:0; padding:0; font:inherit; cursor:pointer; }
+#bpb-climber-profile-feedback button, #bpb-climber-profile-feedback summary { box-sizing:border-box; min-height:2em; border:0; background:none; color:#000080; margin:0; padding:0; font:inherit; cursor:pointer; }
 #bpb-climber-profile-feedback button:is(:disabled,[aria-disabled="true"]) { opacity:.5; cursor:not-allowed; }
 #bpb-climber-profile-feedback button[aria-busy="true"] { cursor:wait; }
 #bpb-climber-profile-feedback .bpb-profile-feedback-dismiss { position:absolute; top:8px; right:8px; display:grid; place-items:center; width:24px; height:24px; min-height:24px; font-size:20px; line-height:1; color:inherit; }
-#bpb-climber-profile-feedback :is(button,summary):focus-visible { outline:2px solid #2f6b3f; outline-offset:2px; }
+#bpb-climber-profile-feedback :is(button,summary):focus-visible { outline:2px solid #1f5597; outline-offset:2px; }
 #bpb-climber-profile-feedback details[open] { max-width:100%; flex-basis:100%; }
 #bpb-climber-profile-feedback details p { margin:8px 0; font:inherit; text-align:left; overflow-wrap:anywhere; max-height:50dvh; overflow:auto; overscroll-behavior:contain; }
 #bpb-climber-profile-feedback [hidden] { display:none !important; }
 #bpb-climber-profile-announcement { position:absolute; width:1px; height:1px; overflow:hidden; clip-path:inset(50%); }
-html[data-bpb-theme="dark"] #bpb-climber-profile-feedback { color:#ced5d0; background:#252c27; border-color:#59675e; box-shadow:0 4px 20px #0005; }
-html[data-bpb-theme="dark"] #bpb-climber-profile-feedback :is(button,summary) { color:#7ac78d; }
+html[data-bpb-theme="dark"] #bpb-climber-profile-feedback { color:#b6b0a6; background:#26282a; border-color:#404346; box-shadow:0 1px 4px rgb(0 0 0 / 30%); }
+html[data-bpb-theme="dark"] #bpb-climber-profile-feedback :is(button,summary) { color:#7ab6ff; outline-color:#7ab6ff; }
 `;
     doc.head.append(style);
     const channels = new Map<string, FeedbackChannelEntry>();

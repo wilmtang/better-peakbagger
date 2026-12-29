@@ -109,12 +109,14 @@ html[data-bpb-theme="dark"] [bgcolor="#f0f0f0"] {
    intact, and .pbaf-control marks the Ascent Beta Filter's controls, whose
    complete light+dark theme lives in src/ascent/ascent-filter.js. Climber-card
    controls carry data-bpb-climber-ui and own their palette too. Weather cards
-   also own their selected, disclosure and focus control styles. Planning-link
+   also own their selected, disclosure and focus control styles, as do the
+   report editor, the Process button, map handoffs, Sun & Moon and the column
+   dividers. Planning-link
    grips likewise own their quiet hover and focus treatment. */
-html[data-bpb-theme="dark"] input:not(.pbaf-control):not(:where(.bpb-map-layers *)),
+html[data-bpb-theme="dark"] input:not(.pbaf-control):not(:where(.bpb-map-layers *)):not(:where(.bpb-sun-calculator *)),
 html[data-bpb-theme="dark"] select:not(.pbaf-control):not(:where(.bpb-map-layers *)),
 html[data-bpb-theme="dark"] textarea,
-html[data-bpb-theme="dark"] button:not(.bpb-re-swatch):not(.pbaf-control):not([data-bpb-climber-ui]):not(:where([data-bpb-card] *, [data-bpb-peak-card] *, #bpb-peak-links *, #bpb-snow-map-toggle, .bpb-snow-map-notice *, .bpb-map-layers *)) {
+html[data-bpb-theme="dark"] button:not(.bpb-re-swatch):not(.pbaf-control):not([data-bpb-climber-ui]):not(:where([data-bpb-card] *, [data-bpb-peak-card] *, #bpb-peak-links *, #bpb-snow-map-toggle, .bpb-snow-map-notice *, .bpb-map-layers *, .bpb-re *, .bpb-process-button, .bpb-map-handoff-control *, .bpb-sun-calculator *, .bpb-column-resize-handle)) {
     background: #2b2f34 !important;
     color: #e6e1d8 !important;
     border: 1px solid #4a5058 !important;

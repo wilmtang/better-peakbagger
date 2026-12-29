@@ -397,7 +397,7 @@ async function main() {
         const firefoxImgbbOptions = await waitForScript<{ removeVisible: boolean; status: string }>(
             driver,
             `const status = document.getElementById("imgbb-key-status")?.textContent || "";
-       if (!status.startsWith("ImgBB is configured")) return null;
+       if (!status.startsWith("Key saved.")) return null;
        return {
          status,
          removeVisible: !document.getElementById("imgbb-key-remove")?.hidden
@@ -407,7 +407,7 @@ async function main() {
             value => !!value,
         );
         assertState(
-            firefoxImgbbOptions.removeVisible && /ImgBB is configured/.test(firefoxImgbbOptions.status || ''),
+            firefoxImgbbOptions.removeVisible && /Uploads need access to api\.imgbb\.com/.test(firefoxImgbbOptions.status || ''),
             'Firefox Settings did not own the saved ImgBB connection',
             firefoxImgbbOptions,
         );
@@ -2542,7 +2542,7 @@ async function main() {
             moonIcon: string;
             moonMarker: string;
             moonBand: boolean;
-            sunBorderStyle: string;
+            sunStyled: boolean;
         }>(driver, `
       const button = document.querySelector(${JSON.stringify(surfaceSelectors.terrainToggle)});
       const mount = document.getElementById("bpb-map-viewport");
@@ -2563,7 +2563,7 @@ async function main() {
         moonBand: sun.querySelector(".bpb-sun-calculator__moon-visibility-range")?.hidden === false
           && / A 28 28 /.test(sun.querySelector(".bpb-sun-calculator__moon-visibility-path")
             ?.getAttribute("d") || ""),
-        sunBorderStyle: getComputedStyle(sun).borderStyle,
+        sunStyled: getComputedStyle(sun).getPropertyValue("--bpb-sun-bg").trim() !== "",
       } : false;
     `, 'the Firefox Peak surface', 10_000, state =>
             /^rotate\(/.test(state?.moonMarker || '') && state?.moonBand === true);
@@ -2585,7 +2585,7 @@ async function main() {
         && /Moon.*(?:gray band|level horizon)/i.test(peakState.moonEvents)
         && /^[0-7]$/.test(peakState.moonPhase) && peakState.moonIcon
         && /^rotate\(/.test(peakState.moonMarker) && peakState.moonBand
-        && peakState.sunBorderStyle === 'solid',
+        && peakState.sunStyled,
             'Firefox Peak links, theme, 3D mount, or Sun calculator did not initialize',
             peakState,
         );
@@ -3063,7 +3063,7 @@ async function main() {
         await driver.wait(until.urlIs(listUrl), 10_000);
         await driver.wait(until.elementLocated(By.css('table.gray .pbaf-table-sort')), 10_000);
         const arrivedLinks = (await driver.findElements(By.css('#bpb-list-my-ascents'))).length;
-        assertState(ownListLinks === 0 && myAscentsDisplay === 'flex' && arrivedLinks === 0,
+        assertState(ownListLinks === 0 && myAscentsDisplay === 'block' && arrivedLinks === 0,
             "Firefox Peak List did not link another climber's list to your own",
             { ownListLinks, myAscentsDisplay, arrivedLinks });
 

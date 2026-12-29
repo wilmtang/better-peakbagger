@@ -73,7 +73,7 @@ export async function verifyGpxHeader({ evaluate, resize, click, press, wait, sc
             await screenshot?.(`${theme}-${width}-text${scale}`);
             assert.equal(state.theme, theme);
             assert.deepEqual(state.viewport, { width, height: 900 }, 'header checks must use the requested content viewport');
-            assert.equal(state.background, theme === 'dark' ? 'rgb(35, 38, 42)' : 'rgb(250, 250, 250)');
+            assert.equal(state.background, theme === 'dark' ? 'rgb(32, 34, 36)' : 'rgb(255, 255, 255)');
             assert.ok(state.fits, `${theme}/${width}/${scale}: panel overflow: ${JSON.stringify(state)}`);
             assert.deepEqual(state.overflow, [], `${theme}/${width}/${scale}: clipped header content`);
             if (width === 1600) {

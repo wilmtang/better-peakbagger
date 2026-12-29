@@ -1,11 +1,11 @@
 .bpb-sun-calculator {
-    --bpb-sun-bg: #f4f6f8;
+    --bpb-sun-bg: #ffffff;
     --bpb-sun-panel: #ffffff;
     --bpb-sun-input: #ffffff;
-    --bpb-sun-border: #c8cdd4;
-    --bpb-sun-text: #1d232a;
-    --bpb-sun-muted: #606873;
-    --bpb-sun-accent: #1769aa;
+    --bpb-sun-border: #d3d3d3;
+    --bpb-sun-text: #000000;
+    --bpb-sun-muted: #595959;
+    --bpb-sun-accent: #1f5597;
     --bpb-sun-track: #d8dde3;
     --bpb-sun-dawn: #8ca0b4;
     --bpb-sun-glow: #f4a62a;
@@ -19,20 +19,20 @@
     text-align: start;
     background: var(--bpb-sun-bg);
     border: 1px solid var(--bpb-sun-border);
-    border-radius: 0.65rem;
-    font: 15px/1.35 -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+    font: 13px/1.35 Tahoma, Geneva, sans-serif;
 }
 
+.bpb-sun-calculator--gpx { border-width: 1px 0; }
 .bpb-sun-calculator[hidden] { display: none !important; }
 
 .bpb-sun-calculator[data-theme="dark"] {
-    --bpb-sun-bg: #24272b;
-    --bpb-sun-panel: #24272b;
+    --bpb-sun-bg: #202224;
+    --bpb-sun-panel: #202224;
     --bpb-sun-input: #2b2f34;
-    --bpb-sun-border: #4a5058;
-    --bpb-sun-text: #f1eee7;
+    --bpb-sun-border: #3a3f45;
+    --bpb-sun-text: #e6e1d8;
     --bpb-sun-muted: #b6b0a6;
-    --bpb-sun-accent: #83bbff;
+    --bpb-sun-accent: #7ab6ff;
     --bpb-sun-track: #5a5f65;
     --bpb-sun-dawn: #8da3b5;
     --bpb-sun-glow: #ffb23f;
@@ -77,7 +77,7 @@
     stroke-linecap: round;
     stroke-width: 1.25;
 }
-.bpb-sun-calculator__title { font-size: 1.15em; font-weight: 720; }
+.bpb-sun-calculator__title { font-size: 1.15em; font-weight: 600; }
 .bpb-sun-calculator__summary {
     display: -webkit-box;
     min-inline-size: 0;
@@ -147,7 +147,7 @@
     display: block;
     block-size: 1.55rem;
     font-size: 1.1em;
-    font-weight: 650;
+    font-weight: 600;
     font-variant-numeric: tabular-nums;
     line-height: 1.55rem;
     white-space: nowrap;
@@ -219,7 +219,7 @@
     color: var(--bpb-sun-text);
     background: var(--bpb-sun-input);
     border: 1px solid var(--bpb-sun-border);
-    border-radius: 0.45rem;
+    border-radius: 3px;
     font: inherit;
     cursor: pointer;
 }
@@ -246,7 +246,7 @@
     min-block-size: 0;
     overflow: hidden;
 }
-.bpb-sun-calculator__label { font-size: 1.05em; font-weight: 650; }
+.bpb-sun-calculator__label { font-size: 1.05em; font-weight: 600; }
 .bpb-sun-calculator__date,
 .bpb-sun-calculator__date-value,
 .bpb-sun-calculator__clock {
@@ -268,7 +268,7 @@
     color-scheme: light;
     background: var(--bpb-sun-input);
     border: 1px solid var(--bpb-sun-border);
-    border-radius: 0.45rem;
+    border-radius: 3px;
     font-size: 1.15em;
 }
 .bpb-sun-calculator__date-value { font-size: 1.05em; font-weight: 600; }
@@ -276,7 +276,7 @@
 .bpb-sun-calculator__clock {
     color: var(--bpb-sun-accent);
     font-size: 1.05em;
-    font-weight: 650;
+    font-weight: 600;
 }
 .bpb-sun-calculator__time {
     appearance: none;
@@ -286,9 +286,9 @@
     margin: -0.45rem 0 -0.65rem;
     padding: 0;
     cursor: pointer;
-    background: transparent;
-    border: 0;
-    border-radius: 0.45rem;
+    /* The site dark theme boxes every input. */
+    background: transparent !important;
+    border: 0 !important;
 }
 .bpb-sun-calculator__time::-webkit-slider-runnable-track {
     block-size: 0.38rem;
@@ -296,7 +296,6 @@
         var(--bpb-sun-glow) 0 var(--bpb-sun-progress, 50%),
         var(--bpb-sun-track) var(--bpb-sun-progress, 50%) 100%);
     border: 1px solid color-mix(in srgb, var(--bpb-sun-border) 82%, transparent);
-    border-radius: 999px;
 }
 .bpb-sun-calculator__time::-moz-range-track {
     block-size: 0.38rem;
@@ -304,7 +303,6 @@
         var(--bpb-sun-glow) 0 var(--bpb-sun-progress, 50%),
         var(--bpb-sun-track) var(--bpb-sun-progress, 50%) 100%);
     border: 1px solid color-mix(in srgb, var(--bpb-sun-border) 82%, transparent);
-    border-radius: 999px;
 }
 .bpb-sun-calculator__time::-webkit-slider-thumb {
     appearance: none;
@@ -423,7 +421,7 @@
     inset-inline-start: 50%;
     color: var(--bpb-sun-muted);
     font-size: 0.82em;
-    font-weight: 700;
+    font-weight: 600;
     line-height: 1;
     transform-origin: center;
     transition: transform 120ms ease-out;
@@ -447,7 +445,6 @@
     background: var(--bpb-sun-glow);
     border: 1px solid color-mix(in srgb, var(--bpb-sun-glow) 70%, #6b4200);
     border-radius: 50%;
-    box-shadow: 0 0 0 0.35rem color-mix(in srgb, var(--bpb-sun-glow) 18%, transparent);
 }
 .bpb-sun-calculator__sun--below-horizon::before {
     background: var(--bpb-sun-muted);
@@ -477,7 +474,6 @@
     overflow: hidden;
     background: var(--bpb-moon);
     border-radius: 50%;
-    box-shadow: 0 0 0 0.3rem color-mix(in srgb, var(--bpb-moon) 16%, transparent);
     transition: transform 120ms ease-out;
 }
 .bpb-sun-calculator__moon-marker-disc::after {
@@ -628,7 +624,7 @@
     display: block;
     block-size: 0.28rem;
     background: linear-gradient(90deg, var(--bpb-sun-dawn), var(--bpb-sun-glow), var(--bpb-sun-dawn));
-    border-radius: 999px;
+    border-radius: 3px;
 }
 .bpb-sun-calculator__event-marker {
     position: absolute;
@@ -636,7 +632,7 @@
     inline-size: 0.16rem;
     block-size: 1rem;
     background: var(--bpb-sun-text);
-    border-radius: 999px;
+    border-radius: 3px;
     transform: translate(-50%, -50%);
 }
 .bpb-sun-calculator__event-marker[hidden] { display: none; }
@@ -686,7 +682,7 @@
 }
 
 @media (max-width: 440px) {
-    .bpb-sun-calculator { font-size: 14px; }
+    .bpb-sun-calculator { font-size: 13px; }
     .bpb-sun-calculator__toggle {
         grid-template-columns: auto minmax(0, 1fr) auto;
         grid-template-rows: 1.6rem 2.7rem;

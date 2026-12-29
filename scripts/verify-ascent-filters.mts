@@ -157,7 +157,8 @@ export async function verifyAscentFilters(
             await stable(before, `${key} enabled`);
             assert.equal(await chip.evaluate(button => document.activeElement === button), true, 'filter keeps keyboard focus');
             if (key === 'fav' && cycle === 0) {
-                await page.waitForFunction(() => getComputedStyle(document.querySelector('.pbaf-chip[data-filter-key="fav"]')!).backgroundColor === 'rgb(47, 107, 63)');
+                await page.waitForFunction((fill: string) => getComputedStyle(document.querySelector('.pbaf-chip[data-filter-key="fav"]')!).backgroundColor === fill,
+                    variant.theme === 'dark' ? 'rgb(59, 117, 187)' : 'rgb(31, 85, 151)');
                 await capture(page, `${variant.name}-ascent-filters-selected`);
             }
             await page.keyboard.press('Space');
@@ -208,7 +209,8 @@ export async function verifyAscentFilters(
         // Frame the whole toolbar for visual review at enlarged sizes. This
         // deliberate test-runner scroll occurs after every scroll assertion.
         await favoriteChip.evaluate((button: HTMLElement) => button.click());
-        await page.waitForFunction(() => getComputedStyle(document.querySelector('.pbaf-chip[data-filter-key="fav"]')!).backgroundColor === 'rgb(47, 107, 63)');
+        await page.waitForFunction((fill: string) => getComputedStyle(document.querySelector('.pbaf-chip[data-filter-key="fav"]')!).backgroundColor === fill,
+            variant.theme === 'dark' ? 'rgb(59, 117, 187)' : 'rgb(31, 85, 151)');
         await page.locator('#pbaf-bar').evaluate(bar => bar.scrollIntoView({ block: 'start' }));
         await capture(page, `${variant.name}-ascent-filters-enlarged`);
     }

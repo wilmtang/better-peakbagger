@@ -7,9 +7,9 @@
     --hourly-bg: var(--week-bg); --hourly-text: var(--week-text); --hourly-sub: var(--week-sub);
     --hourly-border: var(--week-border); --hourly-soft: var(--week-soft); --hourly-accent: var(--week-accent);
     box-sizing: border-box; width: 100%; min-width: 0; margin: 16px 0 0; padding: 16px 20px 0;
-    border: 1px solid var(--week-border); border-radius: 12px;
+    border: 1px solid var(--week-border);
     background: var(--week-bg); color: var(--week-text); text-align: left;
-    font: 13px/1.45 system-ui, -apple-system, sans-serif; container: bpb-week / inline-size;
+    font: 13px/1.45 Tahoma, Geneva, sans-serif; container: bpb-week / inline-size;
 }
 #bpb-peak-weather * { box-sizing: border-box; }
 #bpb-peak-weather[hidden],
@@ -19,15 +19,15 @@
 /* Keep wrapping stable when Summit weather changes to Location weather. */
 #bpb-peak-weather .bpb-week-heading { flex: 1 1 200px; min-width: 0; }
 #bpb-peak-weather .bpb-week-actions { display: flex; align-items: center; gap: 6px; margin-left: auto; }
-:where(#bpb-peak-weather) h2 { display: flex; align-items: center; gap: 8px; font: 600 17px/1.3 system-ui, sans-serif; color: var(--week-text) !important; margin: 0; }
+:where(#bpb-peak-weather) h2 { display: flex; align-items: center; gap: 8px; font: 600 15px/1.3 Tahoma, Geneva, sans-serif; color: var(--week-text) !important; margin: 0; }
 #bpb-peak-weather h2 .bpb-weather-symbol { width: 26px; height: 26px; flex: 0 0 auto; }
 #bpb-peak-weather p { margin: 8px 0; }
-#bpb-peak-weather .bpb-week-range { font-size: 14px; font-weight: 500; margin: 3px 0 0; }
+#bpb-peak-weather .bpb-week-range { font-size: 14px; font-weight: 400; margin: 3px 0 0; }
 #bpb-peak-weather .bpb-week-sub, #bpb-peak-weather .bpb-week-help { color: var(--week-sub); font-size: 12px; }
 #bpb-peak-weather .bpb-week-accuracy { font-size: 12px; color: var(--week-sub); margin: 4px 0; }
 #bpb-peak-weather .bpb-week-status { color: var(--week-sub); min-height: 1.45em; font-size: 12px; margin: 4px 0; }
 #bpb-peak-weather .bpb-week-status[data-kind="rate-limit"] { color: var(--week-text); }
-:where(#bpb-peak-weather) button { font: inherit; color: var(--week-accent); border: 1px solid var(--week-border); background: var(--week-bg); padding: 6px 10px; border-radius: 7px; cursor: pointer; }
+:where(#bpb-peak-weather) button { font: inherit; color: var(--week-accent); border: 1px solid var(--week-border); background: var(--week-bg); padding: 6px 10px; border-radius: 3px; cursor: pointer; }
 #bpb-peak-weather button:disabled, #bpb-peak-weather button[aria-disabled="true"] { opacity: .65; cursor: default; }
 #bpb-peak-weather .bpb-week-refresh { min-width: 70px; }
 #bpb-peak-weather .bpb-week-refresh { display: grid; }
@@ -42,7 +42,7 @@
 #bpb-peak-weather .bpb-week-overview { display: grid; grid-template-columns: minmax(0, 1fr) minmax(220px, 1fr); align-items: center; gap: 8px 24px; margin: 8px 0 4px; }
 #bpb-peak-weather .bpb-week-model-control { margin: 0; min-width: 0; }
 #bpb-peak-weather .bpb-week-model-control label { display: block; color: var(--week-sub); font-size: 12px; margin-bottom: 4px; }
-#bpb-peak-weather select { width: 100%; min-width: 0; max-width: 100%; font: inherit; color: var(--week-text); background: var(--week-bg); border: 1px solid var(--week-border); border-radius: 7px; padding: 8px; }
+#bpb-peak-weather select { width: 100%; min-width: 0; max-width: 100%; font: inherit; color: var(--week-text); background: var(--week-bg); border: 1px solid var(--week-border); border-radius: 3px; padding: 8px; }
 #bpb-peak-weather select:disabled, #bpb-peak-weather select[aria-disabled="true"] { opacity: .65; }
 #bpb-peak-weather .bpb-week-days { margin-top: 10px; }
 #bpb-peak-weather .bpb-week-day { border-top: 1px solid var(--week-border); }
@@ -56,7 +56,7 @@
 #bpb-peak-weather .bpb-week-date strong { font-weight: 600; }
 #bpb-peak-weather .bpb-week-date > span { font-size: 11px; color: var(--week-sub); }
 #bpb-peak-weather .bpb-week-icon { --weather-icon-size: 32px; grid-row: 1 / span 2; }
-#bpb-peak-weather .bpb-week-condition { font-weight: 500; overflow-wrap: anywhere; }
+#bpb-peak-weather .bpb-week-condition { font-weight: 400; overflow-wrap: anywhere; }
 #bpb-peak-weather .bpb-week-temp { grid-column: 4; grid-row: 1 / span 2; display: flex; align-items: center; justify-content: flex-end; gap: 1.5ch; font-variant-numeric: tabular-nums; text-align: left; }
 #bpb-peak-weather :is(.bpb-week-low, .bpb-week-high) { display: inline-block; flex: 0 0 auto; width: 10ch; white-space: nowrap; }
 #bpb-peak-weather .bpb-week-metrics { grid-column: 3; color: var(--week-sub); font-size: 11px; }
@@ -66,10 +66,10 @@
 #bpb-peak-weather .bpb-week-day > summary:has(.bpb-week-partial) :is(.bpb-week-date, .bpb-week-icon, .bpb-week-temp, .bpb-week-chevron) { grid-row: 1 / span 3; }
 #bpb-peak-weather .bpb-week-days { overflow-anchor: none; }
 #bpb-peak-weather .bpb-week-hourly { padding-bottom: 12px; }
-#bpb-peak-weather :is(.bpb-week-tabs, .bpb-week-periods) { display: flex; flex-wrap: wrap; gap: 4px; padding: 4px; border-radius: 9px; background: var(--week-soft); }
+#bpb-peak-weather :is(.bpb-week-tabs, .bpb-week-periods) { display: flex; flex-wrap: wrap; gap: 0 4px; border-bottom: 1px solid var(--week-border); }
 #bpb-peak-weather .bpb-week-periods { margin: 8px 0; }
-#bpb-peak-weather :is(.bpb-week-tabs, .bpb-week-periods) button { flex: 1 0 auto; padding: 6px 8px; font-size: 12px; color: var(--week-sub); background: transparent; border-color: transparent; }
-#bpb-peak-weather :is(.bpb-week-tabs, .bpb-week-periods) button[aria-selected="true"] { background: var(--week-bg); color: var(--week-accent); border-color: var(--week-border); font-weight: 600; }
+#bpb-peak-weather :is(.bpb-week-tabs, .bpb-week-periods) button { flex: 1 0 auto; padding: 6px 8px; font-size: 12px; color: var(--week-sub); background: transparent; border: 0; border-bottom: 2px solid transparent; border-radius: 0; }
+#bpb-peak-weather :is(.bpb-week-tabs, .bpb-week-periods) button[aria-selected="true"] { color: var(--week-text); border-bottom-color: var(--week-accent); font-weight: 600; }
 #bpb-peak-weather :is(.bpb-week-tabs, .bpb-week-periods) button { display: grid; place-items: center; }
 /* Reserve the selected label's width while retaining regular inactive text. */
 #bpb-peak-weather :is(.bpb-week-tabs, .bpb-week-periods) button::after { content: attr(data-label); font-weight: 600; visibility: hidden; pointer-events: none; grid-area: 1 / 1; }
@@ -91,17 +91,17 @@
 }
 #bpb-peak-weather .bpb-week-panel { min-width: 0; }
 #bpb-peak-weather .bpb-week-readout { min-height: 36px; display: flex; align-items: center; font-size: 12px; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
-#bpb-peak-weather .bpb-week-chart { width: 100%; min-width: 0; border-radius: 7px; }
+#bpb-peak-weather .bpb-week-chart { width: 100%; min-width: 0; }
 #bpb-peak-weather .bpb-week-chart svg { display: block; width: 100%; height: 184px; overflow: hidden; }
 #bpb-peak-weather .bpb-week-reference { stroke: var(--week-sub); stroke-width: 1; stroke-dasharray: 5 4; }
 #bpb-peak-weather .bpb-week-chart-help { position: relative; display: grid; grid-template-columns: minmax(0, 1fr) 28px; align-items: center; gap: 8px; margin: 8px 0; }
 #bpb-peak-weather .bpb-week-chart-help > p { margin: 0; }
 #bpb-peak-weather .bpb-week-info { display: grid; place-items: center; width: 28px; height: 28px; padding: 0; border: 0; border-radius: 50%; background: transparent; color: var(--week-sub); font-size: 18px; }
 #bpb-peak-weather .bpb-week-info[aria-expanded="true"] { color: var(--week-accent); background: var(--week-soft); }
-#bpb-peak-weather .bpb-week-explanation { position: absolute; z-index: 3; right: 0; width: min(340px, 100%, calc(100vw - 24px)); padding: 12px; border: 1px solid var(--week-border); border-radius: 8px; background: var(--week-bg); color: var(--week-text); box-shadow: 0 3px 12px #0002; font-size: 12px; overflow-wrap: anywhere; }
+#bpb-peak-weather .bpb-week-explanation { position: absolute; z-index: 3; right: 0; width: min(340px, 100%, calc(100vw - 24px)); padding: 12px; border: 1px solid var(--week-border); border-radius: 4px; background: var(--week-bg); color: var(--week-text); box-shadow: 0 1px 4px rgb(0 0 0 / 30%); font-size: 12px; overflow-wrap: anywhere; }
 @media (pointer: coarse) { #bpb-peak-weather .bpb-week-chart-help { grid-template-columns: minmax(0, 1fr) 44px; } #bpb-peak-weather .bpb-week-info { width: 44px; height: 44px; } }
 #bpb-peak-weather .bpb-week-chart-empty { min-height: 184px; margin: 0; display: grid; place-items: center; padding: 30px 12px; text-align: center; color: var(--week-sub); }
-#bpb-peak-weather .bpb-week-axis { fill: var(--week-sub); font: 10px system-ui, sans-serif; }
+#bpb-peak-weather .bpb-week-axis { fill: var(--week-sub); font: 10px Tahoma, Geneva, sans-serif; }
 #bpb-peak-weather .bpb-week-grid { stroke: var(--week-border); stroke-width: 1; }
 #bpb-peak-weather .bpb-week-line { fill: none; stroke: var(--weather-plot, var(--week-accent)); stroke-width: 2; stroke-linejoin: round; stroke-linecap: round; }
 #bpb-peak-weather .bpb-week-point { fill: var(--weather-plot, var(--week-accent)); }
@@ -110,7 +110,7 @@
 #bpb-peak-weather .bpb-week-help { border-top: 1px solid var(--week-border); margin: 0; padding-top: 12px; }
 #bpb-peak-weather .bpb-week-source { margin: 12px 0; color: var(--week-sub); font-size: 12px; }
 #bpb-peak-weather .bpb-week-source summary { cursor: pointer; color: var(--week-accent); }
-#bpb-peak-weather .bpb-week-updates { max-width: 100%; margin-top: 14px; overflow-x: auto; overscroll-behavior-x: contain; border: 1px solid var(--week-border); border-radius: 7px; }
+#bpb-peak-weather .bpb-week-updates { max-width: 100%; margin-top: 14px; overflow-x: auto; overscroll-behavior-x: contain; border: 1px solid var(--week-border); }
 #bpb-peak-weather .bpb-week-updates-table { width: 100%; min-width: 430px; margin: 0; border: 0; border-spacing: 0; font: inherit; color: var(--week-text); }
 #bpb-peak-weather .bpb-week-updates-table caption { text-align: left; padding: 10px; font-weight: 600; }
 #bpb-peak-weather .bpb-week-updates-table :is(th, td) { padding: 8px 10px; border: 0; border-top: 1px solid var(--week-border); text-align: left; font-weight: 400; font-variant-numeric: tabular-nums; }
@@ -118,7 +118,7 @@
 #bpb-peak-weather .bpb-week-updates-table thead th:first-child { width: 24%; }
 #bpb-peak-weather .bpb-week-updates-table thead :is(th:nth-child(2), th:nth-child(3)) { width: 28%; }
 #bpb-peak-weather .bpb-week-updates-table thead th:last-child { width: 20%; }
-#bpb-peak-weather .bpb-week-updates-table tbody th { font-weight: 500; }
+#bpb-peak-weather .bpb-week-updates-table tbody th { font-weight: 400; }
 #bpb-peak-weather footer { display: flex; flex-wrap: wrap; gap: 5px 14px; justify-content: space-between; padding: 12px 0; border-top: 1px solid var(--week-border); font-size: 11px; color: var(--week-sub); }
 #bpb-peak-weather a { color: var(--week-accent); }
 #bpb-peak-weather .bpb-week-attribution { margin-left: auto; text-align: right; }
@@ -153,7 +153,7 @@
 #bpb-peak-weather .bpb-air-hours { min-height: 106px; overflow-x: auto; }
 #bpb-peak-weather .bpb-air-table { margin: 0; }
 #bpb-peak-weather .bpb-air-table .bpb-air-days th { padding: 4px 3px; background: color-mix(in srgb, var(--week-border) 25%, var(--week-bg)); text-align: left; font-size: 11px; white-space: normal; overflow-wrap: anywhere; }
-#bpb-peak-weather .bpb-air-table td[data-band] { font-weight: 500; background: var(--air-band); color: #17252d; }
+#bpb-peak-weather .bpb-air-table td[data-band] { font-weight: 400; background: var(--air-band); color: #17252d; }
 #bpb-peak-weather .bpb-air-table [data-selected] { box-shadow: inset 1px 0 var(--week-accent), inset -1px 0 var(--week-accent); }
 #bpb-peak-weather .bpb-air-table th[data-selected] { background: var(--week-accent); color: var(--week-bg); }
 #bpb-peak-weather .bpb-air-table [data-sizing-only] { visibility: hidden; pointer-events: none; user-select: none; }

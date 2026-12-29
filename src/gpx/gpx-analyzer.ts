@@ -330,7 +330,7 @@ const run = async () => {
         const container = document.createElement('div');
         container.id = 'bpb-gpx-analysis';
         // Colors come from gpx-panel-css.js; only layout stays inline.
-        Object.assign(container.style, { marginTop: '15px', padding: '10px', borderWidth: '1px', borderStyle: 'solid', borderRadius: '5px', maxWidth: '800px' });
+        Object.assign(container.style, { marginTop: '15px', padding: '10px', borderWidth: '1px', borderStyle: 'solid', maxWidth: '800px' });
 
         const headerBox = document.createElement('div');
         headerBox.className = 'bpb-gpx-header';
@@ -342,7 +342,7 @@ const run = async () => {
         stats.setAttribute('role', 'status');
         stats.setAttribute('aria-live', 'polite');
         stats.setAttribute('aria-atomic', 'true');
-        Object.assign(stats.style, { fontFamily: 'sans-serif', fontWeight: 'bold' });
+        Object.assign(stats.style, { fontFamily: 'Tahoma, Geneva, sans-serif', fontWeight: 'bold' });
         stats.textContent = 'Analyzing GPX data…';
 
         const subStats = document.createElement('div');
@@ -420,7 +420,7 @@ const run = async () => {
         unitSelect.id = 'bpb-gpx-units';
         unitSelect.setAttribute('aria-label', 'Distance and elevation');
         unitSelect.title = 'Distance & elevation';
-        Object.assign(unitSelect.style, { padding: '2px 6px', borderRadius: '4px', borderWidth: '1px', borderStyle: 'solid', cursor: 'pointer' });
+        Object.assign(unitSelect.style, { padding: '2px 6px', borderRadius: '3px', borderWidth: '1px', borderStyle: 'solid', cursor: 'pointer' });
         const unitOption = (value: string, label: string) => {
             const option = document.createElement('option');
             option.value = value;
@@ -467,7 +467,7 @@ const run = async () => {
             input.id = id;
             input.type = 'color';
             input.setAttribute('aria-label', `${text} color`);
-            Object.assign(input.style, { width: '26px', height: '22px', padding: '2px', borderWidth: '1px', borderStyle: 'solid', borderRadius: '5px', cursor: 'pointer' });
+            Object.assign(input.style, { width: '26px', height: '22px', padding: '2px', borderWidth: '1px', borderStyle: 'solid', borderRadius: '3px', cursor: 'pointer' });
             label.append(caption, input);
             routeStyleControls.append(label);
             return { label, input };
@@ -512,8 +512,8 @@ const run = async () => {
         terrainMessage.setAttribute('role', 'status');
         terrainMessage.setAttribute('aria-live', 'polite');
         Object.assign(terrainMessage.style, {
-            display: 'none', margin: '0 0 10px', padding: '7px 9px', borderRadius: '6px',
-            fontFamily: 'sans-serif', fontSize: '0.88em'
+            display: 'none', margin: '0 0 10px', padding: '7px 9px',
+            fontFamily: 'Tahoma, Geneva, sans-serif', fontSize: '0.88em'
         });
 
         const canvasContainer = document.createElement('div');

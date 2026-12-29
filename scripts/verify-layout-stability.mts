@@ -795,7 +795,7 @@ async function photoCase(page: Page, origin: string, variant: LayoutVariant) {
     await page.evaluate(({ theme }: { theme: string }) => {
         document.documentElement.dataset.bpbTheme = theme;
         (document.getElementById('editor-view') as FixtureElement)!.hidden = false;
-        document.querySelector<FixtureElement>('.editor-footer')!.closest<FixtureElement>('[hidden]')?.removeAttribute('hidden');
+        document.querySelector<FixtureElement>('.topo-details')!.closest<FixtureElement>('[hidden]')?.removeAttribute('hidden');
         (document.getElementById('jpeg-quality-control') as FixtureElement)!.hidden = false;
     }, variant);
     // Report context: the finish group ends on Upload, set apart by the gap,

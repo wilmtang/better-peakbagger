@@ -22,16 +22,13 @@ export function initExperimentalFeatures({ save }: { save: (patch: SettingsPatch
     };
     const rows = EXPERIMENTAL_FEATURE_IDS.map(id => {
         const { name, description, customerFacing } = EXPERIMENTAL_FEATURES[id];
-        const row = element('div', 'row'), label = element('div', 'label'), control = element('div', 'control');
-        const title = element('span', 'title', name), detail = element('span', 'desc', description);
-        const input = element('input', ''), check = element('label', 'check');
+        const row = element('div', 'row check-row'), label = element('div', 'label');
+        const title = element('label', 'title', name), detail = element('span', 'desc', description);
+        const input = element('input', '');
         input.type = 'checkbox'; input.id = `experimental-${id}`;
-        title.id = `${input.id}-title`; detail.id = `${input.id}-desc`;
-        input.setAttribute('aria-labelledby', title.id);
+        title.htmlFor = input.id; detail.id = `${input.id}-desc`;
         input.setAttribute('aria-describedby', detail.id);
-        check.htmlFor = input.id;
-        check.append(input, element('span', '', 'Enabled'));
-        label.append(title, detail); control.append(check); row.append(label, control); card.append(row);
+        label.append(title, detail); row.append(input, label); card.append(row);
         input.addEventListener('change', () => void save({ experimentalFeatures: { [id]: input.checked } }));
         return { id, row, input, customerFacing };
     });

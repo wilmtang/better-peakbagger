@@ -22,15 +22,15 @@ const mount = (): void => {
     style.textContent = `
 #TitleLabel.bpb-climber-ignore-host { display:inline-flex; flex-wrap:wrap; align-items:center; justify-content:center; gap:8px; max-width:min(100%,calc(100vw - 32px)); }
 #TitleLabel.bpb-climber-ignore-host h1 { min-width:0; overflow-wrap:anywhere; }
-.bpb-ignore-actions { display:inline-flex; flex:0 0 auto; align-items:center; font:13px/1.2 Arial,sans-serif; color:#424b44; }
-.bpb-ignore-actions button { box-sizing:border-box; place-items:center; min-height:32px; margin:0; padding:5px 10px; border:1px solid #9ba79e; border-radius:6px; background:#f6f8f6; color:#354239; font:inherit; cursor:pointer; }
+.bpb-ignore-actions { display:inline-flex; flex:0 0 auto; align-items:center; font:13px/1.2 Arial,sans-serif; color:#595959; }
+.bpb-ignore-actions button { box-sizing:border-box; place-items:center; min-height:32px; margin:0; padding:5px 10px; border:1px solid #8c8c8c; border-radius:3px; background:#ffffff; color:#1a1a1a; font:inherit; cursor:pointer; }
 #bpb-climber-ignore { min-width:83px; }
-.bpb-ignore-actions button:focus-visible { outline:2px solid #2f6b3f; outline-offset:2px; }
+.bpb-ignore-actions button:focus-visible { outline:2px solid #1f5597; outline-offset:2px; }
 .bpb-ignore-actions button:is(:disabled,[aria-disabled="true"]) { opacity:.5; cursor:not-allowed; }
 .bpb-ignore-actions button[aria-busy="true"] { cursor:wait; }
-html[data-bpb-theme="dark"] .bpb-ignore-actions { color:#ced5d0; }
-html[data-bpb-theme="dark"] .bpb-ignore-actions button { color:#d5e0d8; background:#29322b; border-color:#71927a; }
-html[data-bpb-theme="dark"] .bpb-ignore-actions button:focus-visible { outline-color:#8fc99c; }
+html[data-bpb-theme="dark"] .bpb-ignore-actions { color:#b6b0a6; }
+html[data-bpb-theme="dark"] .bpb-ignore-actions button { color:#e6e1d8; background:#2b2f34; border-color:#74787c; }
+html[data-bpb-theme="dark"] .bpb-ignore-actions button:focus-visible { outline-color:#7ab6ff; }
 @media(max-width:600px) { #TitleLabel.bpb-climber-ignore-host { display:flex; width:calc(100vw - 32px); margin:0; } }
 `;
     document.head.append(style);

@@ -60,8 +60,15 @@ Hand, Space-drag, middle-button drag, and ordinary scrolling pan the view.
 
 Viewport width and height are optional device-local preferences under
 `bpbPhotoViewport`. Automatic width fills the available editor and automatic
-height is 60vh bounded to 360–640 CSS pixels. Explicit widths are capped by the
+height fills the window below the header, or 60% of the window (360–640px) at
+900px and below. Explicit widths are capped by the
 available window; container queries keep controls usable at user-chosen sizes.
+
+The editor fills the window without scrolling the page above 900px. The page
+header holds undo, redo and the finish actions; the inspector holds title,
+caption, file options, annotations and the selection; the status bar holds
+messages, save state and the view controls. Below 900px these stack in document
+order. Editor shortcuts also work from the header actions.
 
 When a text label is selected below 900px, its existing text field moves beneath
 the photo so multiline typing keeps the composition and input visible together.
@@ -337,7 +344,7 @@ one the export draws.
 The exported file contains flattened pixels only: no original EXIF, source file
 name, delete URL, API key, catalog record, project JSON, or report identity.
 The upload control resolves to effective `{ mime, quality }` settings in the
-project: **Follow original format** keeps a JPEG or PNG source in that format,
+project: **Original format** keeps a JPEG or PNG source in that format,
 **PNG** uses a lossless re-encode, and **JPEG** exposes a 10–100% quality
 control. A browser-decodable source outside the two encoded project formats
 cannot honestly follow its original format after the annotations are

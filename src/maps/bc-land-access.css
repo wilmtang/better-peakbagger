@@ -4,5 +4,4 @@
 .access-card .status { min-height: 3em; }
 @media (max-width: 420px) {
     body { padding: 24px 16px; }
-    .access-card { padding: 24px; }
 }

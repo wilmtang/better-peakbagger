@@ -39,7 +39,7 @@
             recovery.closest('.bpb-layers-panel')?.querySelector<HTMLButtonElement>('.bpb-layers-disclosure[aria-expanded=true]')?.focus();
         }
     });
-    const said = $derived(id === 'slope' && layers.slopeSettingsFailed ? SLOPE_SETTINGS_FAILED : unavailable ? id === 'snotel' && !layers.snotelAllowed ? 'Enable Show SNOTEL in settings.' : 'Outside coverage'
+    const said = $derived(id === 'slope' && layers.slopeSettingsFailed ? SLOPE_SETTINGS_FAILED : unavailable ? id === 'snotel' && !layers.snotelAllowed ? 'Turn on SNOTEL snow observations in Settings.' : 'Outside coverage'
         : zoomedOut && current.enabled ? 'Zoom in to see this layer.' : status.message ?? '');
     const busy = $derived(!!retryBlocked || !status.retry);
     let fireList = $state.raw<WildfireList | null>(null);

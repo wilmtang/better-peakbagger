@@ -104,6 +104,7 @@ Hold every user-facing change to the clarity, restraint, and finish a senior App
 - **Clarity first.** Give each surface one obvious primary action. Use plain language, explain confidence and failure states in terms users can act on, and move technical detail to the README instead of crowding the popup.
 - **Restraint.** Prefer a sensible default over another setting, control, banner, or line of copy. Reuse the extension's existing components and visual language; Strong and Probable states must stay consistent everywhere.
 - **Reversible and safe.** Make consequential actions explicit, keep temporary feedback dismissible, preserve manual review before Save, and never transmit or retain activity data beyond the consent and privacy boundaries documented by the product.
+- **Our own look.** Follow [the design language](docs/design-language.md) for color, type, borders and radius on every surface.
 - **Native browser feel.** Use familiar browser and platform affordances, keyboard navigation, meaningful focus states, accessible names, sufficient contrast, and layouts that work in both Chrome and Firefox, light and dark contexts.
 - **Show, don't tell.** Prefer a concise visual cue, progress state, or actionable error over explanatory prose. Motion should be brief, purposeful, and respect reduced-motion preferences.
 

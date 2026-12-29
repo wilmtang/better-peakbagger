@@ -101,7 +101,7 @@ On western US and Alaska peaks, **Nearby snow** adds public NRCS SNOTEL snow
 depth and water-equivalent observations, station distance/elevation, and a
 seven-day trend. The compact **Overlays** menu adds station markers and NRCS links to ascent,
 peak and Full Screen maps in 2D or supported 3D. Nearby stations describe their own location; route and summit
-conditions can differ. **Settings → General → Show SNOTEL** disables the whole
+conditions can differ. **Settings → General → SNOTEL snow observations** disables the whole
 feature independently of weather. [Nearby snow guide](docs/nearby-snow.md).
 
 Check sunrise, sunset, Moon phase, and Sun and Moon directions on a peak map,

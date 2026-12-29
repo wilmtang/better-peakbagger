@@ -297,7 +297,7 @@ export async function waitForAnalyzerDarkFocus(
         description: 'the rendered analyzer dark-theme focus ring',
         isReady: state => state.theme === 'dark' && state.focused && state.focusVisible
             && state.outlineStyle === 'solid' && state.outlineWidth === '3px'
-            && state.outlineColor === 'rgb(121, 184, 255)',
+            && state.outlineColor === 'rgb(122, 182, 255)',
     });
 }
 

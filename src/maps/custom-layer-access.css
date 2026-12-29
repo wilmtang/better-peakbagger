@@ -1,3 +1,10 @@
 /* Copyright (C) 2026 wilmtang <wilm.tang@outlook.com>
  * SPDX-License-Identifier: AGPL-3.0-or-later */
-body{margin:0;background:var(--bg);color:var(--text);font:15px/1.5 system-ui}main{max-width:560px;margin:40px auto;padding:24px}h1{font-size:23px}.sub{color:var(--sub);font-size:13px}.actions{display:flex;gap:12px;flex-wrap:wrap}button{font:inherit;min-height:44px;padding:8px 16px;border:1px solid var(--border);border-radius:8px;background:var(--card);color:var(--text);cursor:pointer}button:focus-visible{outline:2px solid var(--accent);outline-offset:3px}button[aria-disabled=true]{opacity:.6;cursor:default}#status{min-height:4.5em;overflow-wrap:anywhere}#hosts{overflow-wrap:anywhere}
+body { padding: clamp(24px, 9vh, 88px) 24px 24px; }
+main { max-width: 560px; margin: 0 auto; }
+.sub { color: var(--sub); font-size: 12px; }
+.actions { display: flex; gap: 8px; flex-wrap: wrap; }
+button { min-height: 44px; padding: 5px 14px; border: 1px solid var(--input-border); border-radius: 3px; background: var(--input-bg); color: var(--text); }
+button[aria-disabled=true] { opacity: .6; }
+#status { min-height: 4.5em; overflow-wrap: anywhere; }
+#hosts { overflow-wrap: anywhere; }

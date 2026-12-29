@@ -182,10 +182,10 @@ try {
                     credits: getComputedStyle(document.querySelector('.leaflet-control-attribution')!).backgroundColor,
                     creditLink: getComputedStyle(document.querySelector('.leaflet-control-attribution a')!).color,
                 }));
-                assert.equal(appearance.background, 'rgb(39, 44, 41)', `${label}: native zoom follows dark mode`);
-                assert.equal(appearance.color, 'rgb(226, 222, 213)');
-                assert.equal(appearance.credits, 'rgba(31, 35, 33, 0.82)');
-                assert.equal(appearance.creditLink, 'rgb(170, 208, 255)');
+                assert.equal(appearance.background, 'rgb(38, 40, 42)', `${label}: native zoom follows dark mode`);
+                assert.equal(appearance.color, 'rgb(228, 228, 226)');
+                assert.equal(appearance.credits, 'rgba(27, 28, 30, 0.82)');
+                assert.equal(appearance.creditLink, 'rgb(122, 182, 255)');
             }
             await screenshot(`${surface}-${width}-2d`);
             const point = { x: before.button.x + before.button.width / 2, y: before.button.y + before.button.height / 2 };
@@ -302,7 +302,7 @@ try {
                     assert.equal(focused.scheme, theme, `${label}: native menu must follow the map theme`);
                     assert.equal(focused.width, '2px', `${label}: use the compact map-control focus ring`);
                     assert.equal(focused.offset, '-2px', `${label}: focus ring stays inside the scrollable corner control`);
-                    assert.equal(focused.color, theme === 'dark' ? 'rgb(121, 184, 255)' : 'rgb(47, 111, 208)');
+                    assert.equal(focused.color, theme === 'dark' ? 'rgb(122, 182, 255)' : 'rgb(31, 85, 151)');
                     assert.deepEqual(focused.rect, idle.rect, `${label}: focus moved or resized the layer picker`);
                     await picker.press('Escape');
                     assert.equal((await pickerState()).focused, true, `${label}: native picker Escape preserves focus`);

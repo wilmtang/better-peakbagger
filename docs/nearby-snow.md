@@ -3,7 +3,7 @@
 Peak pages in the western United States and Alaska show **Nearby snow** beneath
 Summit weather. It uses public [USDA NRCS SNOTEL observations](https://wcc.sc.egov.usda.gov/awdbRestApi/swagger-ui.html),
 without an account, API key, subscription, or Better Peakbagger server.
-**Settings → General → SNOTEL snow observations → Show SNOTEL** controls the
+**Settings → General → SNOTEL snow observations** controls the
 whole feature independently of weather. Turning it off hides the card and map
 control, clears station markers and popups, cancels pending snow work, and
 prevents new NRCS requests. Settings must load successfully before any request.
@@ -162,7 +162,7 @@ rendering and the 3D frame. Selection returns only a station identifier, which
 the isolated source resolves against its own previously exposed nearby catalog;
 page-supplied coordinates, names, and time offsets cannot select a station.
 Fetching stays isolated, summit coordinates stay
-local, and disabling **Show SNOTEL** clears both renderers' station layers.
+local, and turning off **SNOTEL snow observations** clears both renderers' station layers.
 Pending requests can be canceled with the same SNOTEL toggle; failures provide
 Retry, respecting the NRCS retry deadline. A completed empty local match is
 distinct from a catalog failure.

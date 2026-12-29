@@ -596,7 +596,7 @@ async function verifyFirefox({ temporaryRoot, origin, providerOrigin, setPng, de
     await driver.switchTo().frame(await driver.findElement(By.css('#custom-layer-dialog iframe')));
     await wait(() => evaluate(() => document.getElementById('form-title')?.textContent === 'Add custom overlay'), 'Settings editor ready');
     assert.equal(await evaluate(() => getComputedStyle(document.documentElement).overscrollBehaviorY), 'none');
-    assert.ok(await evaluate(() => document.documentElement.scrollWidth <= innerWidth && getComputedStyle(document.body).color !== 'rgb(35, 54, 41)'), 'narrow dark Settings editor fits');
+    assert.ok(await evaluate(() => document.documentElement.scrollWidth <= innerWidth && getComputedStyle(document.body).color !== 'rgb(26, 26, 26)'), 'narrow dark Settings editor fits');
     const screenshots = process.env.BPB_CUSTOM_SCREENSHOTS;
     if (screenshots) { await mkdir(screenshots, { recursive: true }); await writeFile(path.join(screenshots, 'custom-editor-firefox-narrow.png'), await driver.takeScreenshot(), 'base64'); }
     await click('#cancel'); await driver.switchTo().defaultContent(); await driver.close(); await driver.switchTo().window(mapWindow);

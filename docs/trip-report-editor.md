@@ -1263,8 +1263,8 @@ new tabs cannot navigate the report's tab.
 
 ### Dark mode
 
-In **Settings → Capture & reports → Trip report viewing → Instagram theme**,
-turn on **Match BPB theme** and accept the browser's optional Instagram permission.
+In **Settings → Capture & reports → Trip report viewing**, turn on
+**Match Instagram posts to BPB’s theme** and accept the browser's optional Instagram permission.
 Reload an already-open post afterward. This is separate from loading consent:
 posts still wait for **Load post** unless automatic loading is enabled.
 

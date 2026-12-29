@@ -9,8 +9,8 @@
     margin-left: 8px;
     max-width: calc(100% - 8px);
     vertical-align: top;
-    font: 11px/1.35 Verdana, Arial, Helvetica, sans-serif;
-    color: #1c1c1a;
+    font: 11px/1.35 Tahoma, Geneva, sans-serif;
+    color: #000000;
 }
 .bpb-gh-body { display: grid; grid-template-columns: minmax(0, max-content) max-content; align-items: center; gap: 6px; }
 /* Reserve the compact link slot before completion so native neighbors stay
@@ -31,35 +31,35 @@
 .bpb-gh-feedback > * + * { margin-left: 6px; }
 .bpb-gh-label { font-weight: 600; }
 .bpb-gh-ok { color: #2f6b3f; }
-.bpb-gh-err { color: #b42318; font-weight: 500; }
-.bpb-gh-link { color: #2f6b3f; font-weight: 600; text-decoration: underline; }
+.bpb-gh-err { color: #b42318; font-weight: 400; }
+.bpb-gh-link { color: #000080; font-weight: 600; text-decoration: underline; }
 
 .bpb-gh-btn {
     display: grid;
     font: inherit;
-    color: #1c1c1a;
+    color: #000000;
     background: #fff;
-    border: 1px solid #c8c8c2;
-    border-radius: 4px;
+    border: 1px solid #8c8c8c;
+    border-radius: 3px;
     padding: 2px 7px;
     cursor: pointer;
 }
 .bpb-gh-btn:disabled { cursor: default; }
 .bpb-gh-btn:hover:not(:disabled) {
-    color: #2f6b3f;
-    background: #f3f6f3;
-    border-color: #2f6b3f;
+    color: #1f5597;
+    background: #f5f5f5;
+    border-color: #1f5597;
 }
-.bpb-gh-btn:focus-visible { outline: 2px solid #2f6b3f; outline-offset: 2px; }
+.bpb-gh-btn:focus-visible { outline: 2px solid #1f5597; outline-offset: 2px; }
 
 @media (prefers-color-scheme: dark) {
     .bpb-gh-control { color: #e6e1d8; }
     .bpb-gh-ok { color: #7ac78d; }
     .bpb-gh-err { color: #f2a099; }
-    .bpb-gh-link { color: #7ac78d; }
-    .bpb-gh-btn { color: #e6e1d8; background: #2b2f34; border-color: #4a5058; }
-    .bpb-gh-btn:hover:not(:disabled) { color: #7ac78d; background: #23262a; border-color: #7ac78d; }
-    .bpb-gh-btn:focus-visible { outline-color: #7ac78d; }
+    .bpb-gh-link { color: #7ab6ff; }
+    .bpb-gh-btn { color: #e6e1d8; background: #2b2f34; border-color: #74787c; }
+    .bpb-gh-btn:hover:not(:disabled) { color: #7ab6ff; background: #202224; border-color: #7ab6ff; }
+    .bpb-gh-btn:focus-visible { outline-color: #7ab6ff; }
 }
 
 /* The extension's own site dark theme, set as data-bpb-theme="dark" on <html>
@@ -68,15 +68,15 @@
 :root[data-bpb-theme="dark"] .bpb-gh-control { color: #e6e1d8; }
 :root[data-bpb-theme="dark"] .bpb-gh-ok { color: #7ac78d; }
 :root[data-bpb-theme="dark"] .bpb-gh-err { color: #f2a099; }
-:root[data-bpb-theme="dark"] .bpb-gh-link { color: #7ac78d; }
-:root[data-bpb-theme="dark"] .bpb-gh-btn { color: #e6e1d8; background: #2b2f34; border-color: #4a5058; }
-:root[data-bpb-theme="dark"] .bpb-gh-btn:hover:not(:disabled) { color: #7ac78d; background: #23262a; border-color: #7ac78d; }
-:root[data-bpb-theme="dark"] .bpb-gh-btn:focus-visible { outline-color: #7ac78d; }
+:root[data-bpb-theme="dark"] .bpb-gh-link { color: #7ab6ff; }
+:root[data-bpb-theme="dark"] .bpb-gh-btn { color: #e6e1d8; background: #2b2f34; border-color: #74787c; }
+:root[data-bpb-theme="dark"] .bpb-gh-btn:hover:not(:disabled) { color: #7ab6ff; background: #202224; border-color: #7ab6ff; }
+:root[data-bpb-theme="dark"] .bpb-gh-btn:focus-visible { outline-color: #7ab6ff; }
 /* A light preference must win even when the OS is dark. */
-:root[data-bpb-theme="light"] .bpb-gh-control { color: #1c1c1a; }
+:root[data-bpb-theme="light"] .bpb-gh-control { color: #000000; }
 :root[data-bpb-theme="light"] .bpb-gh-ok { color: #2f6b3f; }
 :root[data-bpb-theme="light"] .bpb-gh-err { color: #b42318; }
-:root[data-bpb-theme="light"] .bpb-gh-link { color: #2f6b3f; }
-:root[data-bpb-theme="light"] .bpb-gh-btn { color: #1c1c1a; background: #fff; border-color: #c8c8c2; }
-:root[data-bpb-theme="light"] .bpb-gh-btn:hover:not(:disabled) { color: #2f6b3f; background: #f3f6f3; border-color: #2f6b3f; }
-:root[data-bpb-theme="light"] .bpb-gh-btn:focus-visible { outline-color: #2f6b3f; }
+:root[data-bpb-theme="light"] .bpb-gh-link { color: #000080; }
+:root[data-bpb-theme="light"] .bpb-gh-btn { color: #000000; background: #fff; border-color: #8c8c8c; }
+:root[data-bpb-theme="light"] .bpb-gh-btn:hover:not(:disabled) { color: #1f5597; background: #f5f5f5; border-color: #1f5597; }
+:root[data-bpb-theme="light"] .bpb-gh-btn:focus-visible { outline-color: #1f5597; }

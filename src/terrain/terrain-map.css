@@ -6,9 +6,9 @@
     inset: 0 0 var(--bpb-map-resize-rail-height, 16px);
     z-index: 2;
     overflow: hidden;
-    border: 1px solid #b8b3aa;
+    border: 1px solid #d3d3d3;
     border-radius: 4px;
-    background: #d9ded2;
+    background: #e3e3e1;
     box-sizing: border-box;
     width: 100%;
     height: calc(100% - var(--bpb-map-resize-rail-height, 16px));
@@ -36,14 +36,12 @@
     height: 32px;
     min-height: 32px;
     padding: 5px 11px;
-    border: 1px solid rgb(53 58 49 / 20%);
-    border-radius: 8px;
-    background: rgb(250 249 245 / 92%);
-    color: #252821;
-    box-shadow: 0 1px 4px rgb(0 0 0 / 18%);
-    backdrop-filter: blur(8px);
+    border: 1px solid #8c8c8c;
+    border-radius: 4px;
+    background: rgb(255 255 255 / 92%);
+    color: #1a1a1a;
+    box-shadow: 0 1px 4px rgb(0 0 0 / 30%);
     font: 600 13px/1 -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
-    letter-spacing: 0.02em;
     cursor: pointer;
     pointer-events: auto;
     -webkit-user-select: none;
@@ -90,24 +88,25 @@
     position: absolute; top: 50px; right: 10px; z-index: 3;
     display: inline-flex; align-items: center; justify-content: center; gap: 5px;
     box-sizing: border-box; width: 94px; height: 32px; padding: 4px 7px;
-    border: 1px solid #aeb7bd; border-radius: 6px; background: #fff; color: #28333b;
-    box-shadow: 0 1px 4px #0003; cursor: pointer;
+    border: 1px solid #8c8c8c; border-radius: 4px; background: #fff; color: #1a1a1a;
+    box-shadow: 0 1px 4px rgb(0 0 0 / 30%); cursor: pointer;
     font: 600 12px/1 -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
 }
 .bpb-snow-map-toggle svg { width: 20px; height: 20px; flex: none; }
-.bpb-snow-map-toggle[aria-pressed="true"] { background: #e0f1fc; border-color: #176a9c; color: #124e73; }
-.bpb-snow-map-toggle[data-theme="dark"] { background: #242d33; color: #e8f3fc; border-color: #637582; }
-.bpb-snow-map-toggle[data-theme="dark"][aria-pressed="true"] { background: #194965; border-color: #71b8e0; }
+.bpb-snow-map-toggle[aria-pressed="true"] { background: #e9eff7; border-color: #1f5597; color: #1f5597; }
+.bpb-snow-map-toggle[data-theme="dark"] { background: #26282a; color: #e4e4e2; border-color: #74787c; }
+.bpb-snow-map-toggle[data-theme="dark"][aria-pressed="true"] { background: #3b75bb; border-color: #7ab6ff; color: #fff; }
 .bpb-snow-map-toggle:hover { filter: brightness(1.08); }
-.bpb-snow-map-toggle:focus-visible, .bpb-snow-map-notice button:focus-visible { outline: 2px solid #348bd0; outline-offset: 2px; }
+.bpb-snow-map-toggle:focus-visible, .bpb-snow-map-notice button:focus-visible { outline: 2px solid #1f5597; outline-offset: 2px; }
+.bpb-snow-map-toggle[data-theme="dark"]:focus-visible, .bpb-snow-map-notice[data-theme="dark"] button:focus-visible { outline-color: #7ab6ff; }
 .bpb-snow-map-notice {
     position: absolute; top: 88px; right: 10px; z-index: 3;
     box-sizing: border-box; max-width: calc(100% - 20px); padding: 7px 10px;
-    border: 1px solid #aeb7bd; border-radius: 6px; background: #fff; color: #28333b;
+    border: 1px solid #8c8c8c; border-radius: 4px; background: #fff; color: #1a1a1a;
     font: 12px/1.5 -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
-    box-shadow: 0 1px 4px #0003; text-align: left;
+    box-shadow: 0 1px 4px rgb(0 0 0 / 30%); text-align: left;
 }
-.bpb-snow-map-notice[data-theme="dark"] { background: #242d33; color: #e8f3fc; border-color: #637582; }
+.bpb-snow-map-notice[data-theme="dark"] { background: #26282a; color: #e4e4e2; border-color: #74787c; }
 .bpb-snow-map-notice button { margin-left: 8px; font: inherit; cursor: pointer; }
 .bpb-snow-map-notice button[aria-disabled="true"] { opacity: .6; cursor: default; }
 .bpb-snow-map-toggle[hidden], .bpb-snow-map-notice[hidden], .bpb-snow-map-notice button[hidden] { display: none; }
@@ -127,10 +126,10 @@
 }
 
 .bpb-map-3d-toggle[data-theme="dark"] {
-    border-color: rgb(255 255 255 / 16%);
-    background: rgb(31 35 33 / 90%);
-    color: #f1eee7;
-    box-shadow: 0 1px 5px rgb(0 0 0 / 38%);
+    border-color: #74787c;
+    background: rgb(38 40 42 / 90%);
+    color: #e4e4e2;
+    box-shadow: 0 1px 4px rgb(0 0 0 / 30%);
 }
 
 .bpb-map-3d-toggle:hover:not(:disabled) {
@@ -138,12 +137,17 @@
 }
 
 .bpb-map-3d-toggle[data-theme="dark"]:hover:not(:disabled) {
-    background: rgb(40 45 42 / 96%);
+    background: rgb(54 58 61 / 96%);
 }
 
 .bpb-map-3d-toggle:focus-visible {
-    outline: 2px solid #2f6fd0;
+    outline: 2px solid #1f5597;
     outline-offset: 2px;
+}
+
+.bpb-map-3d-toggle[data-theme="dark"]:focus-visible,
+.bpb-map-compass[data-theme="dark"]:focus-visible {
+    outline-color: #7ab6ff;
 }
 
 .bpb-map-3d-toggle:disabled {
@@ -166,11 +170,10 @@
     width: 36px;
     height: 36px;
     padding: 0;
-    border: 1px solid rgb(53 58 49 / 20%);
+    border: 1px solid #8c8c8c;
     border-radius: 50%;
-    background: rgb(250 249 245 / 92%);
-    box-shadow: 0 1px 4px rgb(0 0 0 / 18%);
-    backdrop-filter: blur(8px);
+    background: rgb(255 255 255 / 92%);
+    box-shadow: 0 1px 4px rgb(0 0 0 / 30%);
     perspective: 100px;
     cursor: pointer;
     pointer-events: auto;
@@ -194,9 +197,9 @@
 }
 
 .bpb-map-compass[data-theme="dark"] {
-    border-color: rgb(255 255 255 / 16%);
-    background: rgb(31 35 33 / 90%);
-    box-shadow: 0 1px 5px rgb(0 0 0 / 38%);
+    border-color: #74787c;
+    background: rgb(38 40 42 / 90%);
+    box-shadow: 0 1px 4px rgb(0 0 0 / 30%);
 }
 
 .bpb-map-compass:hover {
@@ -204,11 +207,11 @@
 }
 
 .bpb-map-compass[data-theme="dark"]:hover {
-    background: rgb(40 45 42 / 96%);
+    background: rgb(54 58 61 / 96%);
 }
 
 .bpb-map-compass:focus-visible {
-    outline: 2px solid #2f6fd0;
+    outline: 2px solid #1f5597;
     outline-offset: 2px;
 }
 
@@ -224,11 +227,11 @@
     margin: 0;
     padding: 7px 10px;
     border: 1px solid #dfb6b6;
-    border-radius: 8px;
+    border-radius: 4px;
     background: rgb(255 240 240 / 96%);
     color: #3b2020;
-    box-shadow: 0 1px 5px rgb(0 0 0 / 18%);
-    font: 500 12px/1.35 -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+    box-shadow: 0 1px 4px rgb(0 0 0 / 30%);
+    font: 12px/1.35 -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
     pointer-events: none;
 }
 
@@ -239,8 +242,8 @@
 .bpb-terrain-failure[data-theme="dark"] {
     border-color: #885359;
     background: rgb(67 40 42 / 96%);
-    color: #f1eee7;
-    box-shadow: 0 1px 5px rgb(0 0 0 / 38%);
+    color: #e4e4e2;
+    box-shadow: 0 1px 4px rgb(0 0 0 / 30%);
 }
 
 .bpb-terrain-mount-fullscreen .bpb-terrain-failure {
@@ -259,8 +262,7 @@
     place-items: start center;
     box-sizing: border-box;
     padding: 20px;
-    background: rgb(15 20 18 / 48%);
-    backdrop-filter: blur(3px);
+    background: rgb(0 0 0 / 48%);
     font: 14px/1.45 -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
 }
 
@@ -271,26 +273,25 @@
     overflow: auto;
     margin: clamp(0px, 5vh, 48px) 0 0;
     padding: 22px;
-    border: 1px solid rgb(33 39 35 / 16%);
-    border-radius: 16px;
-    background: #fbfaf7;
-    color: #20231f;
-    box-shadow: 0 18px 60px rgb(0 0 0 / 30%);
+    border: 1px solid rgb(0 0 0 / 16%);
+    border-radius: 4px;
+    background: #ffffff;
+    color: #1a1a1a;
+    box-shadow: 0 1px 4px rgb(0 0 0 / 30%);
     text-align: left;
 }
 
 .bpb-terrain-consent-backdrop[data-theme="dark"] .bpb-terrain-consent-dialog {
     border-color: rgb(255 255 255 / 14%);
-    background: #252a27;
-    color: #f1eee7;
-    box-shadow: 0 20px 64px rgb(0 0 0 / 55%);
+    background: #26282a;
+    color: #e4e4e2;
+    box-shadow: 0 1px 4px rgb(0 0 0 / 30%);
 }
 
 .bpb-terrain-consent-dialog h2 {
     margin: 3px 0 10px;
     color: inherit;
-    font: 650 22px/1.2 -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
-    letter-spacing: -0.015em;
+    font: 600 18px/1.25 -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
 }
 
 .bpb-terrain-consent-dialog p {
@@ -301,9 +302,9 @@
 
 .bpb-terrain-consent-providers {
     display: grid;
-    gap: 8px;
     margin: 0 0 14px;
     padding: 0;
+    border-top: 1px solid rgb(0 0 0 / 16%);
     list-style: none;
 }
 
@@ -313,15 +314,13 @@
     justify-content: space-between;
     gap: 16px;
     box-sizing: border-box;
-    padding: 10px 12px;
-    border: 1px solid rgb(33 39 35 / 11%);
-    border-radius: 10px;
-    background: rgb(255 255 255 / 70%);
+    padding: 9px 0;
+    border-bottom: 1px solid rgb(0 0 0 / 16%);
 }
 
+.bpb-terrain-consent-backdrop[data-theme="dark"] .bpb-terrain-consent-providers,
 .bpb-terrain-consent-backdrop[data-theme="dark"] .bpb-terrain-consent-providers li {
-    border-color: rgb(255 255 255 / 11%);
-    background: rgb(255 255 255 / 5%);
+    border-color: rgb(255 255 255 / 16%);
 }
 
 .bpb-terrain-consent-providers li > span {
@@ -331,27 +330,27 @@
 
 .bpb-terrain-consent-providers strong {
     color: inherit;
-    font-weight: 650;
+    font-weight: 600;
 }
 
 .bpb-terrain-consent-providers li > span > span {
-    color: #667068;
+    color: #595959;
     font-size: 12px;
 }
 
 .bpb-terrain-consent-backdrop[data-theme="dark"] .bpb-terrain-consent-providers li > span > span {
-    color: #acb5ae;
+    color: #a9a9a6;
 }
 
 .bpb-terrain-consent-dialog a {
     flex: none;
-    color: #1f63b5;
+    color: #000080;
     font-weight: 600;
     text-decoration: none;
 }
 
 .bpb-terrain-consent-backdrop[data-theme="dark"] .bpb-terrain-consent-dialog a {
-    color: #87b7f1;
+    color: #7ab6ff;
 }
 
 .bpb-terrain-consent-dialog a:hover {
@@ -360,13 +359,13 @@
 
 .bpb-terrain-consent-dialog .bpb-terrain-consent-detail,
 .bpb-terrain-consent-dialog .bpb-terrain-consent-later {
-    color: #5c655f;
+    color: #595959;
     font-size: 12px;
 }
 
 .bpb-terrain-consent-backdrop[data-theme="dark"] .bpb-terrain-consent-detail,
 .bpb-terrain-consent-backdrop[data-theme="dark"] .bpb-terrain-consent-later {
-    color: #b2bab4;
+    color: #a9a9a6;
 }
 
 .bpb-terrain-consent-dialog .bpb-terrain-consent-later {
@@ -397,27 +396,32 @@
     margin: 0;
     padding: 8px 14px;
     border: 1px solid transparent;
-    border-radius: 9px;
-    font: 650 13px/1 -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+    border-radius: 4px;
+    font: 600 13px/1 -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
     cursor: pointer;
 }
 
-.bpb-terrain-consent-secondary {
-    border-color: rgb(33 39 35 / 16%) !important;
+.bpb-terrain-consent-actions .bpb-terrain-consent-secondary {
+    border-color: #8c8c8c;
     background: transparent;
     color: inherit;
 }
 
+.bpb-terrain-consent-backdrop[data-theme="dark"] .bpb-terrain-consent-secondary {
+    border-color: #74787c;
+}
+
 .bpb-terrain-consent-primary {
     display: grid;
-    background: #2867bd;
+    background: #1f5597;
     color: #ffffff;
 }
+.bpb-terrain-consent-backdrop[data-theme="dark"] .bpb-terrain-consent-primary { background: #3b75bb; }
 .bpb-terrain-consent-primary > span, .bpb-terrain-consent-primary::after { grid-area: 1 / 1; }
 .bpb-terrain-consent-primary::after { content: "Enable and open 3D"; visibility: hidden; }
 
 .bpb-terrain-consent-actions button:hover:not(:disabled) {
-    filter: brightness(1.06);
+    filter: brightness(.92);
 }
 
 .bpb-terrain-consent-actions button:disabled {
@@ -427,8 +431,13 @@
 
 .bpb-terrain-consent-dialog a:focus-visible,
 .bpb-terrain-consent-actions button:focus-visible {
-    outline: 2px solid #2f6fd0;
+    outline: 2px solid #1f5597;
     outline-offset: 2px;
+}
+
+.bpb-terrain-consent-backdrop[data-theme="dark"] .bpb-terrain-consent-dialog a:focus-visible,
+.bpb-terrain-consent-backdrop[data-theme="dark"] .bpb-terrain-consent-actions button:focus-visible {
+    outline-color: #7ab6ff;
 }
 
 @media (max-width: 480px) {
@@ -439,7 +448,7 @@
     .bpb-terrain-consent-dialog {
         max-height: calc(100vh - 24px);
         padding: 18px;
-        border-radius: 13px;
+        border-radius: 4px;
     }
 
     .bpb-terrain-consent-providers li {
@@ -470,14 +479,14 @@
     height: 15px;
     margin: -7.5px 0 0 -7.5px;
     border-radius: 50%;
-    border: 2px solid rgb(53 58 49 / 25%);
-    border-top-color: #2f6fd0;
+    border: 2px solid #8c8c8c;
+    border-top-color: #1f5597;
     animation: bpb-map-3d-spin 0.7s linear infinite;
 }
 
 .bpb-map-3d-toggle[data-theme="dark"].bpb-map-3d-toggle-loading::after {
     border-color: rgb(255 255 255 / 25%);
-    border-top-color: #7fb0ff;
+    border-top-color: #7ab6ff;
 }
 
 @keyframes bpb-map-3d-spin {
@@ -502,16 +511,16 @@ html:has(.bpb-terrain-frame-body),
     position: absolute;
     inset: 0;
     overflow: hidden;
-    background: #d9ded2;
-    color: #252821;
+    background: #e3e3e1;
+    color: #1a1a1a;
     font: 12px/1.35 -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
     pointer-events: none;
 }
 
 #bpb-terrain-map[data-theme="dark"] {
-    border-color: #4a5058;
-    background: #252a27;
-    color: #f1eee7;
+    border-color: #404346;
+    background: #26282a;
+    color: #e4e4e2;
 }
 
 #bpb-terrain-canvas {
@@ -550,21 +559,20 @@ html:has(.bpb-terrain-frame-body),
     max-width: 100%;
     margin: 0;
     padding: 5px 8px;
-    border: 1px solid rgb(53 58 49 / 20%);
-    border-radius: 7px;
-    background: rgb(250 249 245 / 88%);
-    color: #252821;
-    box-shadow: 0 1px 4px rgb(0 0 0 / 14%);
-    backdrop-filter: blur(8px);
+    border: 1px solid #8c8c8c;
+    border-radius: 4px;
+    background: rgb(255 255 255 / 92%);
+    color: #1a1a1a;
+    box-shadow: 0 1px 4px rgb(0 0 0 / 30%);
     font: inherit;
 }
 
 #bpb-terrain-map[data-theme="dark"] .bpb-terrain-status,
 #bpb-terrain-map[data-theme="dark"] .bpb-terrain-notice {
-    border-color: rgb(255 255 255 / 16%);
-    background: rgb(31 35 33 / 88%);
-    color: #f1eee7;
-    box-shadow: 0 1px 5px rgb(0 0 0 / 32%);
+    border-color: #74787c;
+    background: rgb(38 40 42 / 92%);
+    color: #e4e4e2;
+    box-shadow: 0 1px 4px rgb(0 0 0 / 30%);
 }
 
 /* Peakbagger's native #selboxdiv/#selmap, including the dark palette in
@@ -580,9 +588,9 @@ html:has(.bpb-terrain-frame-body),
 }
 
 #bpb-terrain-map[data-theme="dark"] .bpb-terrain-picker-box {
-    border-color: #384a3e;
-    background: #1e2b23;
-    color: #eeeade;
+    border-color: #404346;
+    background: #26282a;
+    color: #e4e4e2;
     color-scheme: dark;
 }
 
@@ -599,19 +607,19 @@ html:has(.bpb-terrain-frame-body),
 }
 
 #bpb-terrain-map[data-theme="dark"] .bpb-terrain-picker {
-    border-color: #526752;
-    background: #26362c;
-    color: #eeeade;
+    border-color: #74787c;
+    background: #1b1c1e;
+    color: #e4e4e2;
 }
 
 /* Keep keyboard focus inside the border, as the native picker does. */
 #bpb-terrain-map .bpb-terrain-picker:focus-visible {
-    outline: 2px solid #2f6fd0;
+    outline: 2px solid #1f5597;
     outline-offset: -2px;
 }
 
 #bpb-terrain-map[data-theme="dark"] .bpb-terrain-picker:focus-visible {
-    outline-color: #79b8ff;
+    outline-color: #7ab6ff;
 }
 
 #bpb-terrain-map .bpb-terrain-notice {
@@ -629,8 +637,8 @@ html:has(.bpb-terrain-frame-body),
 #bpb-terrain-map[data-theme="dark"] .bpb-terrain-notice {
     border-color: rgb(160 90 95 / 65%);
 }
-#bpb-terrain-map .bpb-terrain-notice[data-kind="loading"] { border-color: rgb(53 58 49 / 20%); }
-#bpb-terrain-map[data-theme="dark"] .bpb-terrain-notice[data-kind="loading"] { border-color: rgb(255 255 255 / 16%); }
+#bpb-terrain-map .bpb-terrain-notice[data-kind="loading"] { border-color: #8c8c8c; }
+#bpb-terrain-map[data-theme="dark"] .bpb-terrain-notice[data-kind="loading"] { border-color: #74787c; }
 
 #bpb-terrain-map .bpb-terrain-status {
     position: absolute;
@@ -661,7 +669,7 @@ html:has(.bpb-terrain-frame-body),
 #bpb-terrain-map .maplibregl-ctrl-attrib a:focus-visible { outline: 2px solid currentColor; outline-offset: 1px; }
 #bpb-terrain-map .bpb-terrain-maptoolkit-logo { width: 89px; height: 28px; background-position: center; background-size: contain; background-repeat: no-repeat; }
 #bpb-terrain-map .bpb-terrain-maptoolkit-logo[hidden] { display: none !important; }
-#bpb-terrain-map .bpb-terrain-maptoolkit-logo:focus-visible { outline: 2px solid #348bd0; outline-offset: 2px; }
+#bpb-terrain-map .bpb-terrain-maptoolkit-logo:focus-visible { outline: 2px solid #fff; outline-offset: 2px; box-shadow: 0 0 0 2px #1f5597; }
 #bpb-terrain-map .maplibregl-ctrl-attrib-inner::before {
     content: "";
     float: right;
@@ -693,11 +701,10 @@ html:has(.bpb-terrain-frame-body),
     box-sizing: border-box;
     margin: 0 0 6px 10px;
     padding: 3px 8px;
-    border-radius: 7px;
-    background: rgb(250 249 245 / 82%);
-    color: #3a3f36;
-    box-shadow: 0 1px 4px rgb(0 0 0 / 14%);
-    backdrop-filter: blur(8px);
+    border-radius: 4px;
+    background: rgb(255 255 255 / 92%);
+    color: #1a1a1a;
+    box-shadow: 0 1px 4px rgb(0 0 0 / 30%);
     font-size: 0.82em;
     white-space: normal;
     pointer-events: none;
@@ -709,21 +716,21 @@ html:has(.bpb-terrain-frame-body),
 }
 
 #bpb-terrain-map[data-theme="dark"] .bpb-terrain-hint {
-    background: rgb(31 35 33 / 82%);
-    color: #d7d3c9;
-    box-shadow: 0 1px 5px rgb(0 0 0 / 32%);
+    background: rgb(38 40 42 / 92%);
+    color: #e4e4e2;
+    box-shadow: 0 1px 4px rgb(0 0 0 / 30%);
 }
 
 #bpb-terrain-map .maplibregl-ctrl-group {
     overflow: hidden;
-    border: 1px solid rgb(53 58 49 / 20%);
-    border-radius: 8px;
-    box-shadow: 0 1px 4px rgb(0 0 0 / 16%);
+    border: 1px solid #8c8c8c;
+    border-radius: 4px;
+    box-shadow: 0 1px 4px rgb(0 0 0 / 30%);
 }
 
 #bpb-terrain-map[data-theme="dark"] .maplibregl-ctrl-group {
-    border-color: rgb(255 255 255 / 16%);
-    background: #272c29;
+    border-color: #74787c;
+    background: #26282a;
 }
 
 #bpb-terrain-map[data-theme="dark"] .maplibregl-ctrl-group button + button {
@@ -735,17 +742,17 @@ html:has(.bpb-terrain-frame-body),
 }
 
 #bpb-terrain-map .maplibregl-ctrl-attrib {
-    color: #343730;
-    background: rgb(250 249 245 / 82%);
+    color: #1a1a1a;
+    background: rgb(255 255 255 / 92%);
 }
 
 #bpb-terrain-map[data-theme="dark"] .maplibregl-ctrl-attrib {
-    color: #e2ded5;
-    background: rgb(31 35 33 / 82%);
+    color: #e4e4e2;
+    background: rgb(38 40 42 / 92%);
 }
 
 #bpb-terrain-map[data-theme="dark"] .maplibregl-ctrl-attrib a {
-    color: #aad0ff;
+    color: #7ab6ff;
 }
 
 /* Fixed-size native-style summit rings. MapLibre Marker owns terrain-aware
@@ -778,8 +785,8 @@ html:has(.bpb-terrain-frame-body),
 }
 
 #bpb-terrain-map .maplibregl-popup-content {
-    border-radius: 8px;
-    box-shadow: 0 1px 6px rgb(0 0 0 / 24%);
+    border-radius: 4px;
+    box-shadow: 0 1px 4px rgb(0 0 0 / 30%);
 }
 
 #bpb-terrain-map .bpb-snotel-map-popup {
@@ -794,23 +801,23 @@ html:has(.bpb-terrain-frame-body),
 }
 
 #bpb-terrain-map[data-theme="dark"] .maplibregl-popup-content {
-    color: #e2ded5;
-    background: #272c29;
+    color: #e4e4e2;
+    background: #26282a;
 }
 
 #bpb-terrain-map[data-theme="dark"] .maplibregl-popup-tip {
-    border-top-color: #272c29;
-    border-bottom-color: #272c29;
+    border-top-color: #26282a;
+    border-bottom-color: #26282a;
 }
 
 #bpb-terrain-map[data-theme="dark"] .maplibregl-popup-close-button {
-    color: #e2ded5;
+    color: #e4e4e2;
 }
 
 #bpb-terrain-map[data-theme="dark"] .bpb-peak-popup a,
 #bpb-terrain-map[data-theme="dark"] .bpb-route-popup a,
 #bpb-terrain-map[data-theme="dark"] .bpb-snotel-popup a {
-    color: #aad0ff;
+    color: #7ab6ff;
 }
 
 @media (prefers-reduced-motion: reduce) {

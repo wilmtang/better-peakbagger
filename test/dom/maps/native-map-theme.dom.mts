@@ -55,11 +55,11 @@ const themeCase = (width: number, zoom: number): DomCase => ({
                     map: getComputedStyle(document.getElementById('map')!).backgroundColor };
             });
             if (theme === 'dark') {
-                assert.equal(look.background, 'rgb(38, 54, 44)', 'the picker uses the dark input color');
-                assert.equal(look.box, 'rgb(30, 43, 35)', 'its white box turns dark');
+                assert.equal(look.background, 'rgb(27, 28, 30)', 'the picker uses the dark input color');
+                assert.equal(look.box, 'rgb(38, 40, 42)', 'its white box turns dark');
                 assert.equal(look.option, look.background, 'the option list has a dark fallback');
-                assert.equal(look.borderColor, 'rgb(56, 74, 62)', 'its black border follows the dark controls');
-                assert.equal(look.color, 'rgb(238, 234, 222)');
+                assert.equal(look.borderColor, 'rgb(64, 67, 70)', 'its black border follows the dark controls');
+                assert.equal(look.color, 'rgb(228, 228, 226)');
                 assert.equal(look.scheme, 'dark');
                 assert.equal(look.outline, 'solid 2px');
             } else assert.equal(look.box, 'rgb(255, 255, 255)', 'the light theme restores the native box');

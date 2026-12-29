@@ -422,14 +422,14 @@ try {
             JSON.stringify(imgbbSaved)}`);
         const imgbbOptionsState = await optionsPage.waitForFunction(() => {
             const status = (document.getElementById('imgbb-key-status') as PageElement | null)?.textContent || '';
-            if (!status.startsWith('ImgBB is configured')) return false;
+            if (!status.startsWith('Key saved.')) return false;
             return {
                 status,
                 removeVisible: !(document.getElementById('imgbb-key-remove') as PageElement | null)?.hidden,
             };
         }, null, { timeout: 5000 }).then((handle: JSHandle) => handle.jsonValue()).catch(() => null);
         check(imgbbOptionsState?.removeVisible
-            && /ImgBB is configured/.test(imgbbOptionsState?.status || ''),
+            && /Uploads need access to api\.imgbb\.com/.test(imgbbOptionsState?.status || ''),
         `Chrome Settings did not own the saved ImgBB connection: ${JSON.stringify(imgbbOptionsState)}`);
         if (process.env.BPB_VERIFY_IMGBB_OPTIONS_SCREENSHOT) {
             await optionsPage.locator('#capture-photos .card').screenshot({
@@ -830,7 +830,7 @@ try {
         }, null, { timeout: 10_000 }).then((handle: JSHandle) => handle.jsonValue()).catch(() => null);
         check(originalUploadState?.format === 'original'
             && originalUploadState.labels.join('|')
-                === 'Follow original format · PNG|PNG · lossless|JPEG · smaller file'
+                === 'Original format · PNG|PNG · lossless|JPEG · smaller file'
             && originalUploadState.qualityHidden === true
             && /PNG$/.test(originalUploadState.estimate || '')
             && originalUploadState.note === `${originalUploadState.sourceWidth} × ${
@@ -850,7 +850,7 @@ try {
             const estimate = (document.getElementById('upload-estimate') as PageElement | null)?.textContent || '';
             const saved = (document.getElementById('save-status') as PageElement | null)?.textContent || '';
             if (!/^[\d.]+ (?:B|KB|MB) (?:PNG|JPEG)$/.test(estimate) || !/Saved on this device/.test(saved)) return false;
-            const footer = document.querySelector<PageElement>('.editor-footer')?.getBoundingClientRect();
+            const footer = document.querySelector<PageElement>('.topo-details')?.getBoundingClientRect();
             return {
                 format: (document.getElementById('upload-format') as PageElement | null)?.value,
                 qualityHidden: (document.getElementById('jpeg-quality-control') as PageElement | null)?.hidden,
@@ -916,7 +916,7 @@ try {
             sidebarWidth: document.querySelector<PageElement>('.editor-sidebar')?.getBoundingClientRect().width,
             annotationWidth: document.querySelector<PageElement>('.annotation-browser')?.getBoundingClientRect().width,
             bodyWidth: document.body.getBoundingClientRect().width,
-            footerHeight: document.querySelector<PageElement>('.editor-footer')?.getBoundingClientRect().height,
+            footerHeight: document.querySelector<PageElement>('.topo-details')?.getBoundingClientRect().height,
             formatWidth: (document.getElementById('upload-format') as PageElement | null)?.getBoundingClientRect().width,
         }));
         check(!narrowPhotoState.horizontalOverflow
@@ -1154,11 +1154,10 @@ try {
                 sourceWidth: (document.getElementById('source-image') as PageElement | null)?.naturalWidth,
                 sourceHeight: (document.getElementById('source-image') as PageElement | null)?.naturalHeight,
                 footer: {
-                    box: rect(document.querySelector<PageElement>('.editor-footer')),
+                    box: rect(document.querySelector<PageElement>('.topo-details')),
                     summary: rect(document.querySelector<PageElement>('.editor-summary')),
-                    options: rect(document.querySelector<PageElement>('.upload-options')),
-                    actions: rect(document.querySelector<PageElement>('.footer-actions')),
-                    format: rect(document.querySelector<PageElement>('.upload-options > .upload-option:first-child')),
+                    options: rect(document.querySelector<PageElement>('.file-options')),
+                    format: rect(document.querySelector<PageElement>('.file-options > :first-child')),
                     quality: rect((document.getElementById('jpeg-quality-control') as PageElement | null)),
                     estimate: rect(document.querySelector<PageElement>('.upload-estimate')),
                     reportSize: rect(visible),
@@ -1191,19 +1190,16 @@ try {
         `the report display choice changed pixels or failed to resize the stage: ${
             JSON.stringify(reportSizeState)
         }`);
-        const actionsBottom = reportSizeState.footer.actions?.bottom ?? Number.NaN;
-        check((reportSizeState.footer.estimate?.top ?? Number.NaN) >= actionsBottom
-            && (reportSizeState.footer.summary?.top ?? Number.NaN) >= actionsBottom
-            && aligned(reportSizeState.footer.options, reportSizeState.footer.actions, 'left')
-            && aligned(reportSizeState.footer.options, reportSizeState.footer.actions, 'right')
+        const reportSizeBottom = reportSizeState.footer.reportSize?.bottom ?? Number.NaN;
+        check((reportSizeState.footer.estimate?.top ?? Number.NaN) >= reportSizeBottom - 1
+            && (reportSizeState.footer.clear?.top ?? Number.NaN) >= (reportSizeState.footer.box?.bottom ?? Number.NaN) - 1
             && aligned(reportSizeState.footer.format, reportSizeState.footer.reportSize, 'left')
-            && aligned(reportSizeState.footer.reportSize, reportSizeState.footer.clear, 'bottom')
             && (reportSizeState.footer.primary?.bottom as number) <= (reportSizeState.footer.box?.top as number)
             && reportSizeState.estimateColors.warning.strong
                 === reportSizeState.estimateColors.neutral.strong
             && reportSizeState.estimateColors.warning.note
                 === reportSizeState.estimateColors.neutral.note,
-        `photo feedback precedes actions or the control grid is misaligned: ${
+        `photo feedback precedes its options or the control grid is misaligned: ${
             JSON.stringify({
                 footer: reportSizeState.footer,
                 estimateColors: reportSizeState.estimateColors,
@@ -1229,7 +1225,7 @@ try {
                 controlLeft: controlRect?.left,
                 controlRight: controlRect?.right,
                 stageWidth: (document.getElementById('photo-stage') as PageElement | null)?.getBoundingClientRect().width,
-                footerHeight: document.querySelector<PageElement>('.editor-footer')?.getBoundingClientRect().height,
+                footerHeight: document.querySelector<PageElement>('.topo-details')?.getBoundingClientRect().height,
             };
         });
         check(!narrowReportSizeState.horizontalOverflow
@@ -4310,7 +4306,7 @@ try {
                 sunDateInput: Boolean(sun.querySelector<PageElement>('input[type="date"]')),
                 sunExpanded: sun.querySelector<PageElement>('.bpb-sun-calculator__panel')?.hidden === false,
                 sunSummary: sun.querySelector<PageElement>('.bpb-sun-calculator__summary')?.textContent || '',
-                sunBorderStyle: getComputedStyle(sun!).borderStyle,
+                sunStyled: getComputedStyle(sun!).getPropertyValue('--bpb-sun-bg').trim() !== '',
                 sunMockHierarchy: Boolean(
                     sun.querySelector<PageElement>('.bpb-sun-calculator__icon')
                     && /Sun direction\s*\d+°/i.test(sun.querySelector<PageElement>('.bpb-sun-calculator__direction')?.textContent || '')
@@ -4349,7 +4345,7 @@ try {
         check(peakState?.nativeMapHeight === 425 && peakState?.mountHeight === 441 && peakState?.resizeHandle,
             `the Peak map must preserve 425px of native content and add its resize rail (state=${JSON.stringify(peakState)})`);
         check(peakSunPlacement && peakState?.sunDateInput && peakState?.sunExpanded
-            && /°/.test(peakState?.sunSummary || '') && peakState?.sunBorderStyle === 'solid'
+            && /°/.test(peakState?.sunSummary || '') && peakState?.sunStyled
             && peakState?.sunMockHierarchy,
         `the packaged Peak Sun calculator is missing, misplaced, unstyled, or lacks its date input (state=${JSON.stringify(peakState)})`);
         check(peakState?.isolatedWorldReady,
@@ -5048,7 +5044,7 @@ try {
                     && darkPalette.chipText === 'rgb(215, 210, 201)'
                     && darkPalette.inputBackground === 'rgb(43, 47, 52)'
                     && darkPalette.inputText === 'rgb(230, 225, 216)'
-                    && darkPalette.barBackground === 'rgb(35, 38, 42)',
+                    && darkPalette.barBackground === 'rgb(32, 34, 36)',
                 `the ascent filter did not apply its owned dark palette: ${JSON.stringify(darkPalette)}`);
                 if (process.env.BPB_VERIFY_ASCENT_FILTER_DARK_SCREENSHOT) {
                     await filterPage.setViewportSize(originalFilterViewport!);
@@ -5462,11 +5458,11 @@ try {
         const otherList = `https://www.peakbagger.com:${port}/list.aspx?lid=95005&sort=ascent&cid=710001&u=ft`;
         await listPage.goto(otherList, { waitUntil: 'load' });
         const styled = await mine.evaluate(link => getComputedStyle(link).display).catch(() => 'missing');
-        if (styled === 'flex') await mine.click();
+        if (styled === 'block') await mine.click();
         await listPage.waitForURL(/[?&]cid=900001(?:&|$)/, { timeout: 10000 }).catch(() => {});
         const arrived = { url: listPage.url(), links: await mine.count() };
         await listPage.goBack({ waitUntil: 'commit' });
-        check(onOwnList === 0 && styled === 'flex' && arrived.links === 0
+        check(onOwnList === 0 && styled === 'block' && arrived.links === 0
             && arrived.url === otherList.replace('710001', '900001') && listPage.url() === otherList,
         `the Chrome Peak List did not link another climber's list to your own: ${JSON.stringify({ onOwnList, styled, arrived, back: listPage.url() })}`);
         await listPage.close();

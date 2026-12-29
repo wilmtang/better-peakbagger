@@ -319,8 +319,7 @@
 
 <header class="map-header">
     <div class="map-brand">
-        <img src="../icons/icon-48.png" alt="" width="36" height="36">
-        <div><h1>Peak map</h1><p>Better Peakbagger</p></div>
+        <h1>Peak map</h1><p>Better Peakbagger</p>
     </div>
     {#if ready}
         <button type="button" class="map-button icon-button map-rail-toggle" aria-controls="map-peak-rail" aria-expanded={!model.mapOnly}

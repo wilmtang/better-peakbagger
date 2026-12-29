@@ -25,6 +25,7 @@ shipped subsystem.
 These are living documents. Update them with the implementation when their
 subsystem changes.
 
+- [Design language](design-language.md)
 - [Trip-report editor: markup, Markdown, and safety](trip-report-editor.md)
 - [Photo topo editor, ImgBB upload, and local library](photo-topo-editor.md)
 - [GitHub backup: ascents, TRs, root files, and recovery](github-ascent-backup.md)

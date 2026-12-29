@@ -166,14 +166,16 @@ try {
         document.getElementById('finish-note')!.hidden = true;
     });
     await page.setViewportSize({ width: 1440, height: 790 });
-    // The top bar stays under the page header while the page scrolls.
-    await page.setViewportSize({ width: 1440, height: 790 });
-    await page.evaluate(() => scrollTo(0, 500));
-    await page.waitForFunction(() => scrollY > 0);
+    // The editor fills the window: nothing can scroll the actions out of reach.
+    const fixed = await page.evaluate(() => {
+        scrollTo(0, 500);
+        return { scrolled: scrollY, overflow: document.documentElement.scrollHeight - document.documentElement.clientHeight };
+    });
     const header = await box(page, '.app-header');
     const topbar = await box(page, '.editor-topbar');
-    assert.ok(Math.abs(topbar.y - (header.y + header.height)) <= 1, `top bar did not stick: ${JSON.stringify({ header, topbar })}`);
-    await page.evaluate(() => scrollTo(0, 0));
+    assert.deepEqual(fixed, { scrolled: 0, overflow: 0 }, 'the desktop editor must not scroll the page');
+    assert.ok(topbar.y >= header.y && topbar.y + topbar.height <= header.y + header.height + 1,
+        `the actions left the page header: ${JSON.stringify({ header, topbar })}`);
 
     // Standalone order and emphasis: publish first, Export last and primary.
     assert.deepEqual(await page.locator('#finish-actions button:not([hidden])').evaluateAll(buttons =>

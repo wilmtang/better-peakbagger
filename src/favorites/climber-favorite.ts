@@ -202,9 +202,9 @@ const BUDDY_CONTROL_SELECTOR = F.BUDDY_CONTROL_SELECTOR;
 .bpb-native-buddy-action[data-bpb-buddy-blocked] { opacity:.5; cursor:not-allowed; }
 .bpb-native-buddy-action[data-bpb-buddy-pending="true"] { cursor:wait; }
 .bpb-native-buddy-action:hover:not(:disabled):not([aria-disabled="true"]) { filter: brightness(.92); }
-.bpb-native-buddy-action:focus-visible { outline: 2px solid #2f6b3f; outline-offset: 2px; }
+.bpb-native-buddy-action:focus-visible { outline: 2px solid #1f5597; outline-offset: 2px; }
 html[data-bpb-theme="dark"] .bpb-native-buddy-action:hover:not(:disabled):not([aria-disabled="true"]) { filter: brightness(1.18); }
-html[data-bpb-theme="dark"] .bpb-native-buddy-action:focus-visible { outline-color: #8fc99c; }
+html[data-bpb-theme="dark"] .bpb-native-buddy-action:focus-visible { outline-color: #7ab6ff; }
 @media (prefers-reduced-motion: reduce) { .bpb-native-buddy-action { transition: none; } }
 `;
         document.head.appendChild(style);
@@ -444,16 +444,17 @@ html[data-bpb-theme="dark"] .bpb-native-buddy-action:focus-visible { outline-col
 #TitleLabel.bpb-climber-favorite-host > h1 { flex: 0 1 auto; min-width: 0; }
 #bpb-climber-favorite { appearance: none; display: inline-flex; flex: 0 0 auto; align-items: center;
     justify-content: center; box-sizing: border-box; width: 32px; height: 32px; margin: 0; padding: 0 0 2px;
-    border: 1px solid #8fab96; border-radius: 50%; background: #f3f8f4; color: #2f6b3f;
-    font: 700 20px/1 Arial, Helvetica, sans-serif; cursor: pointer; }
-#bpb-climber-favorite:hover { border-color: #2f6b3f; background: #e7f1e9; }
-#bpb-climber-favorite:focus-visible { outline: 2px solid #2f6b3f; outline-offset: 2px; }
-#bpb-climber-favorite[aria-pressed="true"] { border-color: #2f6b3f; background: #2f6b3f; color: #fff; }
+    border: 1px solid #8c8c8c; border-radius: 3px; background: #ffffff; color: #1f5597;
+    font: 600 20px/1 Arial, Helvetica, sans-serif; cursor: pointer; }
+#bpb-climber-favorite:hover { border-color: #1f5597; background: #e9eff7; }
+#bpb-climber-favorite:focus-visible { outline: 2px solid #1f5597; outline-offset: 2px; }
+#bpb-climber-favorite[aria-pressed="true"] { border-color: #1f5597; background: #1f5597; color: #fff; }
 #bpb-climber-favorite:is(:disabled,[aria-disabled="true"]) { cursor: not-allowed; opacity: .58; }
 #bpb-climber-favorite[aria-busy="true"] { cursor: wait; }
-html[data-bpb-theme="dark"] #bpb-climber-favorite { border-color: #71927a; background: #29322b; color: #b5e0bf; }
-html[data-bpb-theme="dark"] #bpb-climber-favorite:hover { border-color: #9ad5a7; background: #334238; }
-html[data-bpb-theme="dark"] #bpb-climber-favorite[aria-pressed="true"] { border-color: #8fc99c; background: #3f8a54; color: #fff; }
+html[data-bpb-theme="dark"] #bpb-climber-favorite { border-color: #74787c; background: #2b2f34; color: #7ab6ff; }
+html[data-bpb-theme="dark"] #bpb-climber-favorite:focus-visible { outline-color: #7ab6ff; }
+html[data-bpb-theme="dark"] #bpb-climber-favorite:hover { border-color: #7ab6ff; background: #363a3d; }
+html[data-bpb-theme="dark"] #bpb-climber-favorite[aria-pressed="true"] { border-color: #7ab6ff; background: #3b75bb; color: #fff; }
 `;
         document.head.appendChild(style);
     };

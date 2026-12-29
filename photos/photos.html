@@ -11,61 +11,50 @@
 </head>
 <body>
   <header class="app-header">
-    <div>
-      <p class="eyebrow">Better Peakbagger</p>
-      <h1>Photo Topos</h1>
-    </div>
+    <h1>Photo Topos</h1>
     <nav class="view-tabs" aria-label="Photo views">
       <button id="show-editor" type="button" class="tab-button" aria-current="page">Editor</button>
       <button id="show-library" type="button" class="tab-button">Library</button>
       <button id="show-guide" type="button" class="tab-button">Guide</button>
     </nav>
+    <!-- The editor's own actions share the page header, so they stay in view
+         and the canvas gets the rest of the window. -->
+    <div class="editor-topbar">
+      <button id="new-photo" type="button" class="panel-button quiet quiet-button new-photo"
+              title="Start a new topo from another photo. This one stays saved.">New photo</button>
+      <div class="history-actions">
+        <button id="undo" type="button" class="icon-button" title="Undo" aria-label="Undo" disabled>
+          <svg class="history-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+               stroke-width="2" stroke-linecap="round" stroke-linejoin="round"
+               focusable="false" aria-hidden="true">
+            <path d="M9 14 4 9l5-5M4 9h10.5a5.5 5.5 0 0 1 0 11H11"/>
+          </svg>
+        </button>
+        <button id="redo" type="button" class="icon-button" title="Redo" aria-label="Redo" disabled>
+          <svg class="history-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+               stroke-width="2" stroke-linecap="round" stroke-linejoin="round"
+               focusable="false" aria-hidden="true">
+            <path d="m15 14 5-5-5-5m5 5H9.5a5.5 5.5 0 0 0 0 11H13"/>
+          </svg>
+        </button>
+      </div>
+      <div id="finish-actions" class="finish-actions" role="group" aria-label="Finish this topo">
+        <button id="upload-insert" type="button" class="panel-button quiet quiet-button finish-upload"
+                data-sizing-label="Upload to ImgBB…"><span>Upload to ImgBB…</span></button>
+        <span id="finish-status" class="finish-status" role="status" hidden></span>
+        <span class="finish-gap" aria-hidden="true"></span>
+        <button id="copy-image" type="button" class="panel-button secondary secondary-button"
+                data-sizing-label="Copy image" title="Copies the flattened image as PNG"><span>Copy image</span></button>
+        <button id="export-image" type="button" class="panel-button primary primary-button"
+                data-sizing-label="Export image"><span>Export image</span></button>
+      </div>
+    </div>
   </header>
 
   <main>
 
     <section id="editor-view" aria-label="Editor">
       <div id="editor-workspace" class="editor-workspace" hidden>
-        <div class="editor-topbar">
-          <button id="new-photo" type="button" class="panel-button quiet quiet-button new-photo"
-                  title="Start a new topo from another photo. This one stays saved.">New photo</button>
-          <label class="field grow">
-            Title
-            <input id="photo-title" type="text" maxlength="200">
-          </label>
-          <label class="field grow">
-            Caption (optional)
-            <input id="photo-caption" type="text" maxlength="500"
-                   placeholder="Shown in reports only">
-          </label>
-          <div class="history-actions">
-            <button id="undo" type="button" class="icon-button" title="Undo" aria-label="Undo" disabled>
-              <svg class="history-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor"
-                   stroke-width="2" stroke-linecap="round" stroke-linejoin="round"
-                   focusable="false" aria-hidden="true">
-                <path d="M9 14 4 9l5-5M4 9h10.5a5.5 5.5 0 0 1 0 11H11"/>
-              </svg>
-            </button>
-            <button id="redo" type="button" class="icon-button" title="Redo" aria-label="Redo" disabled>
-              <svg class="history-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor"
-                   stroke-width="2" stroke-linecap="round" stroke-linejoin="round"
-                   focusable="false" aria-hidden="true">
-                <path d="m15 14 5-5-5-5m5 5H9.5a5.5 5.5 0 0 0 0 11H13"/>
-              </svg>
-            </button>
-          </div>
-          <div id="finish-actions" class="finish-actions" role="group" aria-label="Finish this topo">
-            <button id="upload-insert" type="button" class="panel-button quiet quiet-button finish-upload"
-                    data-sizing-label="Upload to ImgBB…"><span>Upload to ImgBB…</span></button>
-            <span id="finish-status" class="finish-status" role="status" hidden></span>
-            <span class="finish-gap" aria-hidden="true"></span>
-            <button id="copy-image" type="button" class="panel-button secondary secondary-button"
-                    data-sizing-label="Copy image" title="Copies the flattened image as PNG"><span>Copy image</span></button>
-            <button id="export-image" type="button" class="panel-button primary primary-button"
-                    data-sizing-label="Export image"><span>Export image</span></button>
-          </div>
-        </div>
-
         <div class="editor-body">
           <div class="tool-rail" role="toolbar" aria-label="Topo tools">
             <button type="button" data-tool="select" aria-pressed="true"
@@ -137,31 +126,6 @@
           </div>
 
           <div class="viewport-column">
-            <div class="view-controls-container">
-              <div class="view-controls" aria-label="Photo view controls">
-                <button id="zoom-out" type="button" aria-label="Zoom out" title="Zoom out (−)">−</button>
-                <label class="zoom-control"><span class="sr-only">Zoom</span>
-                  <select id="photo-zoom">
-                    <option value="fit">Fit</option>
-                    <option value="0.25">25%</option><option value="0.5">50%</option>
-                    <option value="1">100%</option><option value="2">200%</option>
-                    <option value="4">400%</option><option value="8">800%</option>
-                    <option id="zoom-custom" value="custom" hidden></option>
-                  </select>
-                </label>
-                <button id="zoom-in" type="button" aria-label="Zoom in" title="Zoom in (+)">+</button>
-                <button id="fit-photo" type="button" title="Fit photo (0)">Fit</button>
-                <button id="pan-photo" type="button" aria-pressed="false" title="Pan photo (H); hold Space to pan">Hand</button>
-                <details class="viewport-size-control">
-                  <summary>Viewport</summary>
-                  <div class="viewport-size-panel">
-                    <label class="field">Width (px)<input id="viewport-width" type="number" min="280" max="2400" step="10" placeholder="Auto"></label>
-                    <label class="field">Height (px)<input id="viewport-height" type="number" min="240" max="1400" step="10" placeholder="Auto"></label>
-                    <button id="reset-viewport" type="button">Use automatic size</button>
-                  </div>
-                </details>
-              </div>
-            </div>
             <div id="photo-viewport" class="photo-viewport" tabindex="0"
                  aria-label="Topo preview" aria-describedby="annotation-help view-help">
               <div id="photo-stage" class="photo-stage">
@@ -175,15 +139,10 @@
             <div id="editor-empty" class="photo-drop-zone" role="group"
                  aria-labelledby="photo-drop-heading" hidden>
               <div class="photo-drop-target">
-                <svg class="photo-drop-icon" viewBox="0 0 24 24" width="36" height="36" fill="none"
-                     stroke="currentColor" stroke-width="1.4" stroke-linecap="round"
-                     stroke-linejoin="round" focusable="false" aria-hidden="true">
-                  <rect x="3" y="4" width="18" height="16" rx="2.5"/>
-                  <path d="m3.5 17.5 5.5-6.5 4 4.5 2.5-2.5 5 4.5"/>
-                  <circle cx="16" cy="8.5" r="1.5"/>
-                </svg>
-                <h2 id="photo-drop-heading">Drop a photo here</h2>
-                <p class="photo-import-hint">or paste one from the clipboard</p>
+                <div class="photo-drop-line">
+                  <h2 id="photo-drop-heading">Drop a photo here</h2>
+                  <p class="photo-import-hint">or paste one from the clipboard</p>
+                </div>
                 <label class="panel-button primary file-button">
                   Choose photo…
                   <input id="photo-file" type="file" accept="image/*">
@@ -198,25 +157,101 @@
             <div id="photo-text-editor" class="photo-text-editor" hidden></div>
             <p id="view-help" class="sr-only">Use plus and minus to zoom, 0 to fit. Hold Space and drag to pan, or choose Hand. Pinch or hold Ctrl, Command, or Alt while scrolling to zoom.</p>
             <div class="viewport-actions">
-              <button id="finish-route" type="button" class="panel-button secondary secondary-button" hidden>Done drawing</button>
-              <span id="editor-status" class="status-line" role="status" aria-live="polite"></span>
-              <p class="photo-drop-limits">Stays on this device and never changes your file ·
-                up to 128 MiB, decoded up to 64 MP and 16,384 px per side</p>
-              <span id="finish-note" class="finish-note" hidden>
-                <span id="finish-note-text"></span>
-                <button id="forget-key" type="button" class="panel-button link" hidden>Forget</button>
-              </span>
-              <button id="output-summary" type="button" class="panel-button quiet output-summary"
-                      aria-describedby="output-summary-hint">Estimating…</button>
-              <span id="output-summary-hint" class="sr-only">Shows the file format; activate to change it.</span>
+              <div class="status-bar">
+                <div class="status-text">
+                  <button id="finish-route" type="button" class="panel-button secondary secondary-button" hidden>Done drawing</button>
+                  <span id="editor-status" class="status-line" role="status" aria-live="polite"></span>
+                  <p class="photo-drop-limits">Stays on this device and never changes your file ·
+                    up to 128 MiB, decoded up to 64 MP and 16,384 px per side</p>
+                  <span id="finish-note" class="finish-note" hidden>
+                    <span id="finish-note-text"></span>
+                    <button id="forget-key" type="button" class="panel-button link" hidden>Forget</button>
+                  </span>
+                </div>
+                <div class="editor-summary">
+                  <button id="save-conflicted-draft" type="button" class="panel-button secondary secondary-button" hidden>Replace other tab’s edits</button>
+                  <span id="save-status" class="save-status">Not yet saved</span>
+                  <button id="output-summary" type="button" class="panel-button quiet output-summary"
+                          aria-describedby="output-summary-hint">Estimating…</button>
+                  <span id="output-summary-hint" class="sr-only">Shows the file format; activate to change it.</span>
+                </div>
+                <div class="view-controls-container">
+                  <div class="view-controls" aria-label="Photo view controls">
+                    <button id="zoom-out" type="button" aria-label="Zoom out" title="Zoom out (−)">−</button>
+                    <label class="zoom-control"><span class="sr-only">Zoom</span>
+                      <select id="photo-zoom">
+                        <option value="fit">Fit</option>
+                        <option value="0.25">25%</option><option value="0.5">50%</option>
+                        <option value="1">100%</option><option value="2">200%</option>
+                        <option value="4">400%</option><option value="8">800%</option>
+                        <option id="zoom-custom" value="custom" hidden></option>
+                      </select>
+                    </label>
+                    <button id="zoom-in" type="button" aria-label="Zoom in" title="Zoom in (+)">+</button>
+                    <button id="pan-photo" type="button" aria-pressed="false" title="Pan photo (H); hold Space to pan">Hand</button>
+                    <details class="viewport-size-control">
+                      <summary>Viewport</summary>
+                      <div class="viewport-size-panel">
+                        <label class="field">Width (px)<input id="viewport-width" type="number" min="280" max="2400" step="10" placeholder="Auto"></label>
+                        <label class="field">Height (px)<input id="viewport-height" type="number" min="240" max="1400" step="10" placeholder="Auto"></label>
+                        <button id="reset-viewport" type="button">Use automatic size</button>
+                      </div>
+                    </details>
+                  </div>
+                </div>
+              </div>
             </div>
           </div>
 
-          <aside class="editor-sidebar" aria-label="Topo annotations and selection">
+          <aside class="editor-sidebar" aria-label="Topo details, annotations and selection">
+            <section class="topo-details" aria-label="Topo details">
+              <label class="field">
+                Title
+                <input id="photo-title" type="text" maxlength="200">
+              </label>
+              <label class="field">
+                Caption
+                <input id="photo-caption" type="text" maxlength="500"
+                       placeholder="Optional, shown in reports">
+              </label>
+              <div class="file-options" role="group" aria-label="File options">
+                <label class="field upload-option">
+                  <span>File format</span>
+                  <select id="upload-format">
+                    <option id="upload-format-original" value="original">Original format</option>
+                    <option value="png">PNG · lossless</option>
+                    <option value="jpeg">JPEG · smaller file</option>
+                  </select>
+                </label>
+                <label id="jpeg-quality-control" class="field upload-option" hidden>
+                  <span class="field-label">
+                    JPEG quality
+                    <output id="jpeg-quality-value" for="jpeg-quality">92%</output>
+                  </span>
+                  <input id="jpeg-quality" type="range" min="10" max="100" step="1" value="92"
+                         aria-describedby="jpeg-quality-note">
+                  <span id="jpeg-quality-note" class="sr-only">
+                    Lower quality makes a smaller file.
+                  </span>
+                </label>
+                <label class="field report-width-control" data-report-width-control hidden>
+                  <span class="report-width-label">Size in report</span>
+                  <select data-report-width aria-label="Size in report"></select>
+                  <span class="report-width-note">Upload stays full resolution · remembered for new report photos</span>
+                </label>
+                <p id="export-summary" class="export-summary">Local draft</p>
+                <div class="upload-estimate" role="status" aria-live="polite" aria-atomic="true">
+                  <strong id="upload-estimate">Estimating size…</strong>
+                  <span id="upload-estimate-note">Full resolution · annotations included</span>
+                </div>
+              </div>
+            </section>
             <section class="annotation-browser" aria-labelledby="annotation-heading">
               <div class="annotation-heading-row">
                 <h2 id="annotation-heading">Annotations</h2>
                 <button id="add-at-center" type="button" class="panel-button quiet quiet-button" disabled>Add at center</button>
+                <button id="clear-annotations" type="button" class="panel-button quiet quiet-button"
+                        aria-label="Clear all annotations">Clear all</button>
               </div>
               <p id="annotation-help" class="annotation-help">
                 Select a mark to edit it. Use Cmd/Ctrl+C to copy and Cmd/Ctrl+V to paste.
@@ -319,50 +354,6 @@
           </aside>
         </div>
 
-        <footer class="editor-footer">
-
-          <div class="upload-options" aria-label="File options">
-            <label class="upload-option">
-              <span>File format</span>
-              <select id="upload-format">
-                <option id="upload-format-original" value="original">Follow original format</option>
-                <option value="png">PNG · lossless</option>
-                <option value="jpeg">JPEG · smaller file</option>
-              </select>
-            </label>
-            <label id="jpeg-quality-control" class="upload-option" hidden>
-              <span class="field-label">
-                JPEG quality
-                <output id="jpeg-quality-value" for="jpeg-quality">92%</output>
-              </span>
-              <input id="jpeg-quality" type="range" min="10" max="100" step="1" value="92"
-                     aria-describedby="jpeg-quality-note">
-              <span id="jpeg-quality-note" class="upload-option-note">
-                Lower quality makes a smaller file.
-              </span>
-            </label>
-
-          </div>
-          <div class="footer-actions">
-            <label class="report-width-control" data-report-width-control hidden>
-              <span class="report-width-label">Size in report</span>
-              <select data-report-width aria-label="Size in report"></select>
-              <span class="report-width-note">Upload stays full resolution · remembered for new report photos</span>
-            </label>
-            <button id="clear-annotations" type="button" class="panel-button quiet quiet-button">Clear annotations</button>
-          </div>
-          <div class="editor-summary">
-            <strong id="export-summary">Local draft</strong>
-            <span id="save-status" class="fine-print">Not yet saved</span>
-            <button id="save-conflicted-draft" type="button" class="panel-button secondary secondary-button" hidden>
-              Replace other tab’s edits
-            </button>
-          </div>
-            <div class="upload-estimate" role="status" aria-live="polite" aria-atomic="true">
-              <strong id="upload-estimate">Estimating size…</strong>
-              <span id="upload-estimate-note">Full resolution · annotations included</span>
-            </div>
-        </footer>
       </div>
     </section>
 

@@ -167,7 +167,7 @@ try {
     const mapSwitch = mapPage.getByRole('checkbox', { name: 'Standalone Peak Map' });
     await mapSwitch.waitFor();
     assert.equal(await mapSwitch.isChecked(), false);
-    await mapSwitch.locator('xpath=ancestor::label').click();
+    await mapSwitch.click();
     await setup.waitForFunction(async () => {
         const { bpbDeviceSettings } = await chrome.storage.local.get('bpbDeviceSettings') as { bpbDeviceSettings?: { settings?: { experimentalFeatures?: { peakMap?: boolean } } } };
         return bpbDeviceSettings?.settings?.experimentalFeatures?.peakMap === true;

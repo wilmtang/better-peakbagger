@@ -656,7 +656,7 @@ export function installMapLayers(win = window as MapOwnerWindow, { fixedMap = nu
                 if (!touched) { const preferences = Schema.mapOverlayPreferences(data.preferences) as unknown as Record<string, number> & { landTypes: string[] }; for (const id of Schema.MAP_OVERLAY_IDS) state[id].opacity = preferences[id]; landTypes = preferences.landTypes; }
                 const wasAllowed = snotelAllowed; snotelAllowed = data.snotel === true;
                 statuses.snotel.unavailable = !snotelAllowed;
-                if (!snotelAllowed) statuses.snotel.message = 'Enable Show SNOTEL in settings.';
+                if (!snotelAllowed) statuses.snotel.message = 'Turn on SNOTEL snow observations in Settings.';
                 else if (!wasAllowed) statuses.snotel.message = '';
                 if (!snotelAllowed) { cancelReveal(); state.snotel.enabled = false; stations = []; requestId++; }
                 apply(); if (!wasAllowed && state.snotel.enabled) loadStations();

@@ -2642,8 +2642,8 @@ test('GPX analyzer coordinate focus styles use readable light and dark theme tok
     const analysis = dom.window.document.getElementById('bpb-gpx-analysis');
     const css = dom.window.document.getElementById('bpb-gpx-panel-style').textContent;
     assert.equal(analysis.dataset.theme, 'dark');
-    assert.match(css, /--bpb-gpx-accent: #1769aa;/);
-    assert.match(css, /#bpb-gpx-analysis\[data-theme="dark"\][\s\S]*--bpb-gpx-accent: #79b8ff;/);
+    assert.match(css, /--bpb-gpx-accent: #1f5597;/);
+    assert.match(css, /#bpb-gpx-analysis\[data-theme="dark"\][\s\S]*--bpb-gpx-accent: #7ab6ff;/);
     assert.match(css, /\.bpb-gpx-copy-coordinates:focus-visible,[\s\S]*\.bpb-gpx-chart-legend button:focus-visible,[\s\S]*canvas:focus-visible,[\s\S]*outline: 3px solid var\(--bpb-gpx-accent\)/);
     assert.match(css, /#bpb-gpx-units:focus-visible,[\s\S]*outline: 3px solid var\(--bpb-gpx-accent\)/);
     assert.match(css, /#bpb-route-explorer\s*\{[\s\S]*display:\s*flex;[\s\S]*flex-wrap:\s*wrap/);

@@ -245,8 +245,9 @@ table. Follow its existing reconciliation flow for uncertain remote writes.
   `html[data-bpb-theme="dark"]` overrides for isolated page cards. Embedded
   Analyzer panels use their owner's resolved `data-theme`/palette instead of
   introducing an independent OS-theme detector.
-  Reuse the shared header, system font, neutral borders, compact controls and
-  packaged icons. Do not add a framework or remote assets for a card.
+  Follow [the design language](design-language.md): the page font, square
+  corners, one rule under the header, no outline inside a native table cell.
+  Reuse the shared header, compact controls and packaged icons. Do not add a framework or remote assets for a card.
 - Keep the card within its column: `min-width: 0`, bounded selects and tables,
   and container queries for internal layouts. Test both supported columns and
   narrow pages. Do not widen the page to fit a chart or long model name.

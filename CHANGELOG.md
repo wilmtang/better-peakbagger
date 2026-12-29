@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- **A plainer look that belongs on Peakbagger.** Settings, the popup, Photo Topos,
+  cards, maps and the filter bar now use Peakbagger's maroon titles, navy links,
+  ruled rows and page font. Each checkbox in Settings sits beside its own name.
+- **More room in Photo Topos.** The editor fills the window. Title, caption and
+  file options sit beside the photo, and undo and the finish buttons stay in the
+  header. Choose **Fit** from the zoom menu or press `0`.
 - **See avalanche forecast zones on the map.** Turn on **Overlays → Avalanche
   forecasts** in Canada or the US. Zones use the standard danger colors in 2D, 3D
   and on the standalone map, and right-clicking inside one links straight to its

@@ -7,7 +7,7 @@ Sun and Moon azimuth and elevation, level-horizon sunrise and sunset, Moon phase
 and illuminated percentage, and a compass that stays aligned with the visible
 2D or 3D map.
 
-**Settings → General → Show Sun & Moon** hides the section on every supported
+**Settings → General → Sun & Moon** hides the section on every supported
 surface and updates open pages. It is on by default, saved in `storage.sync`,
 and included in settings export/import and GitHub settings backup.
 

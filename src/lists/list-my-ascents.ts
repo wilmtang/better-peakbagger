@@ -35,35 +35,6 @@ const myAscentsUrl = (pageUrl: string, ownCid: string): string | null => {
     return url.href;
 };
 
-const SVG = 'http://www.w3.org/2000/svg';
-
-const drawing = (doc: Document, name: string, viewBox: string, shapes: [string, Record<string, string>][]): SVGSVGElement => {
-    const svg = doc.createElementNS(SVG, 'svg');
-    svg.setAttribute('class', name);
-    svg.setAttribute('viewBox', viewBox);
-    svg.setAttribute('aria-hidden', 'true');
-    for (const [tag, attributes] of shapes) {
-        const shape = doc.createElementNS(SVG, tag);
-        for (const [attribute, value] of Object.entries(attributes)) shape.setAttribute(attribute, value);
-        svg.append(shape);
-    }
-    return svg;
-};
-
-// A sketch of the page the link opens. Only the priority menu and its Update
-// button, in the page's top-left corner, carry the accent colour.
-const illustration = (doc: Document): SVGSVGElement => drawing(doc, 'bpb-list-mine-art', '0 0 72 44', [
-    ['rect', { class: 'page', x: '.5', y: '.5', width: '71', height: '43', rx: '4' }],
-    ['rect', { class: 'menu', x: '6', y: '6', width: '28', height: '14', rx: '3' }],
-    ['path', { class: 'mark', d: 'M23.5 11.6l2.8 2.8 2.8-2.8' }],
-    ['rect', { class: 'update', x: '38', y: '7', width: '19', height: '12', rx: '3' }],
-    ['path', { class: 'faint', d: 'M7 27h30M7 32h24M7 37h27M47 27h17M47 32h17M47 37h17' }],
-]);
-
-const chevron = (doc: Document): SVGSVGElement => drawing(doc, 'bpb-list-mine-go', '0 0 8 14', [
-    ['path', { class: 'mark', d: 'M1.5 2l5 5-5 5' }],
-]);
-
 const buildLink = (doc: Document, href: string): HTMLAnchorElement => {
     const link = doc.createElement('a');
     link.id = LINK_ID;
@@ -78,7 +49,7 @@ const buildLink = (doc: Document, href: string): HTMLAnchorElement => {
     const note = doc.createElement('span');
     note.textContent = 'Your view also lets you update this list’s priority';
     copy.append(title, ' ', note);
-    link.append(illustration(doc), copy, chevron(doc));
+    link.append(copy);
     return link;
 };
 

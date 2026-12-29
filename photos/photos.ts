@@ -125,7 +125,6 @@ const ui = {
     zoomCustom: byId<HTMLOptionElement>('zoom-custom'),
     zoomIn: byId<HTMLButtonElement>('zoom-in'),
     zoomOut: byId<HTMLButtonElement>('zoom-out'),
-    fit: byId<HTMLButtonElement>('fit-photo'),
     pan: byId<HTMLButtonElement>('pan-photo'),
     viewportWidth: byId<HTMLInputElement>('viewport-width'),
     viewportHeight: byId<HTMLInputElement>('viewport-height'),
@@ -368,8 +367,10 @@ const endPan = () => {
     updatePanCursor();
 };
 const applyViewportSize = () => {
-    const sidebars = window.innerWidth > 900 ? 374 : 0;
-    ui.editorWorkspace.style.width = viewportSize.width ? `${viewportSize.width + sidebars + 2}px` : '';
+    // The tool list and the inspector, as photos.css sizes them.
+    const sidebars = window.innerWidth > 900 ? 412 : 0;
+    ui.editorWorkspace.style.width = viewportSize.width ? `${viewportSize.width + sidebars}px` : '';
+    ui.editorWorkspace.classList.toggle('has-chosen-height', !!viewportSize.height);
     if (viewportSize.height) ui.editorWorkspace.style.setProperty('--photo-viewport-height', `${viewportSize.height}px`);
     else ui.editorWorkspace.style.removeProperty('--photo-viewport-height');
     ui.viewportWidth.value = (viewportSize.width ?? '') as string;
@@ -650,7 +651,7 @@ const updateEditorControls = () => {
         || selectedVertex == null || route.geometry.points.length <= 2;
     ui.saveConflictedDraft.disabled = storeReloadRequired || busy || localPhotoReturned
         || replacingOtherTab;
-    for (const control of [ui.zoom, ui.fit, ui.pan]) control.disabled = !project;
+    for (const control of [ui.zoom, ui.pan]) control.disabled = !project;
     ui.zoomIn.disabled = !project || camera.scale >= 8;
     ui.zoomOut.disabled = !project || camera.scale <= 0.01;
     ui.showEditor.disabled = storeReloadRequired || busy;
@@ -696,8 +697,8 @@ const syncUploadControls = () => {
     if (!originalMime && uploadFormat === 'original') uploadFormat = 'jpeg';
     ui.originalFormat.disabled = !originalMime;
     ui.originalFormat.textContent = originalMime
-        ? `Follow original format · ${exportMimeLabel(originalMime)}`
-        : 'Follow original format · unavailable';
+        ? `Original format · ${exportMimeLabel(originalMime)}`
+        : 'Original format · unavailable';
     ui.uploadFormat.value = uploadFormat;
     const settings = resolvedUploadSettings();
     ui.jpegQualityControl.hidden = settings?.mime !== 'image/jpeg';
@@ -718,7 +719,7 @@ const overGithubLimit = () => !!cachedExport && ascentBackupEnabled
     && cachedExport.encoded.bytes > GITHUB_CAMO_PREVIEW_BYTES;
 
 // One line, kept beside the canvas, for the file the finish actions produce:
-// the format control itself can be out of view below the photo.
+// the format control itself can be scrolled out of view in the inspector.
 const renderOutputSummary = (state: 'estimating' | 'ready' | 'unavailable') => {
     const parts = [element('span', 'summary-file', state === 'estimating' ? 'Estimating…'
         : state === 'unavailable' ? 'Size unavailable'
@@ -2375,6 +2376,10 @@ const applyStyle = (patch: Partial<TopoObject['style']>, { coalesce = null, geom
     rememberTool(inspectorType() as string, { style: patch });
 };
 
+// The editor's own actions sit in the page header, outside its section.
+const inEditor = (node: Node) => ui.editorView.contains(node)
+    || !!document.querySelector('.editor-topbar')?.contains(node);
+
 const editorEventContext = (event: Event) => {
     // The upload dialog is modal: nothing typed while it is open may arm a
     // tool or edit the photo behind it, even with focus left on the page.
@@ -2391,10 +2396,10 @@ const editorEventContext = (event: Event) => {
     });
     const target = event.target;
     const editorScoped = !ui.editorView.hidden && (
-        (target instanceof Node && ui.editorView.contains(target))
+        (target instanceof Node && inEditor(target))
         || (([document, document.body, document.documentElement] as unknown[]).includes(target)
             && (!active || active === document.body || active === document.documentElement
-                || ui.editorView.contains(active)))
+                || inEditor(active)))
     );
     return { editing, editorScoped };
 };
@@ -4126,7 +4131,6 @@ const bindEvents = () => {
     });
     ui.zoomIn.addEventListener('click', () => zoomPhoto(camera.scale * 1.25));
     ui.zoomOut.addEventListener('click', () => zoomPhoto(camera.scale / 1.25));
-    ui.fit.addEventListener('click', fitPhoto);
     ui.zoom.addEventListener('change', () => {
         if (ui.zoom.value === 'fit') fitPhoto();
         else if (ui.zoom.value !== 'custom') zoomPhoto(Number(ui.zoom.value));
@@ -4523,7 +4527,7 @@ const paintToolRail = () => {
 const trackHeaderHeight = () => {
     const header = document.querySelector<HTMLElement>('.app-header');
     if (!header || typeof ResizeObserver !== 'function') return;
-    // The sticky top bar parks just under the sticky page header.
+    // The canvas fills what the header leaves, and sticky bars park under it.
     new ResizeObserver(() => {
         document.documentElement.style.setProperty('--photo-header-height', `${header.offsetHeight}px`);
     }).observe(header);

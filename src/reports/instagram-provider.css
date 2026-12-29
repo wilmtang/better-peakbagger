@@ -19,12 +19,12 @@ html[data-bpb-instagram-theme="dark"] :is(.Embed, .PrimaryCTA, .HoverCardRoot, .
 html[data-bpb-instagram-theme="dark"] :is(.Caption, .Username, .UsernameText, .SocialProof, .Timestamp, .CaptionUsername, .HoverCardUser, .HoverCardUserName, .HoverCardStatus) {
     color: #e8e4dd !important;
 }
-html[data-bpb-instagram-theme="dark"] .Location { color: #b5beb5 !important; }
+html[data-bpb-instagram-theme="dark"] .Location { color: #b6b0a6 !important; }
 html[data-bpb-instagram-theme="dark"] :is(.Header, .Footer, .Feedback) {
-    border-color: #4b554d !important;
+    border-color: #3a3f45 !important;
 }
 html[data-bpb-instagram-theme="dark"] :is(.Caption, .Footer, .SocialProof, .PrimaryCTA) a {
-    color: #a2d8b5 !important;
+    color: #7ab6ff !important;
 }
 /* Instagram's monochrome glyphs are sprite <i>s, never media elements. */
 html[data-bpb-instagram-theme="dark"] :is(.Feedback, .Footer) i.img { filter: brightness(0) invert(.9); }
