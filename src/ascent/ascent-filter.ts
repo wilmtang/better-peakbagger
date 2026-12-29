@@ -795,6 +795,12 @@ html[data-bpb-theme="dark"] {
 #pbaf-bar .pbaf-results > .bpb-report-tools[hidden] { display:none; }
 .pbaf-result-utilities { grid-column:1 / -1; }
 #pbaf-bar .pbaf-result-utilities[hidden] { display:none; }
+/* Wide bars put the matching count beside its button, so ignored climbers do not
+   leave a blank second line under every control. */
+@media (min-width: 1500px) {
+    .pbaf-ignore-tools:not([hidden]) { grid-auto-flow: column; align-items: center; }
+    .pbaf-ignored-detail { order: -1; }
+}
 /* Feedback wraps beneath its actions. Its text must not size this right-aligned
    group, or Retry jumps sideways when the message changes or clears. */
 .pbaf-result-utilities > .bpb-list-error { flex:0 0 auto; inline-size:0; min-inline-size:100%; }
