@@ -223,9 +223,11 @@ function paintList() {
         if (list.children[index] !== element) list.insertBefore(element, list.children[index] || null);
     });
     if (focused && !list.contains(document.activeElement) && list.contains(focused)) focused.focus({ preventScroll: true });
-    if (!pending.length && !document.querySelector('#inbox-empty')) {
-        const empty = document.createElement('p'); empty.id = 'inbox-empty'; empty.textContent = current?.configured ? 'No activities need review. Check now to look for activities.' : 'Connect Garmin in Settings to import your activities.'; list.append(empty);
-    } else if (pending.length) document.querySelector('#inbox-empty')?.remove();
+    // Without a key the recovery line offers Connect, and an empty list has nothing to add.
+    const wantsEmpty = !pending.length && !!current?.configured;
+    if (wantsEmpty && !document.querySelector('#inbox-empty')) {
+        const empty = document.createElement('p'); empty.id = 'inbox-empty'; empty.textContent = 'No activities need review. Check now to look for activities.'; list.append(empty);
+    } else if (!wantsEmpty) document.querySelector('#inbox-empty')?.remove();
 }
 async function refresh(initial = false) {
     if (!featureEnabled) return;
@@ -271,9 +273,9 @@ async function refresh(initial = false) {
     if (dismissal) statusUndo.hidden = false;
     if (initial) accepted = new Set(items.keys());
     const arrivals = [...items.keys()].filter(id => !accepted.has(id)); $('#inbox-new').hidden = !arrivals.length;
-    $('#inbox-description').textContent = !current.configured ? 'Connect Garmin to import your activities.' : current.manual ? 'Your Garmin activities, ready when you check.' : 'Your Garmin activities, imported automatically.';
+    $('#inbox-description').textContent = !current.configured ? 'Your Garmin activities.' : current.manual ? 'Your Garmin activities, ready when you check.' : 'Your Garmin activities, imported automatically.';
     const queued = current.queued || 0;
-    $('#inbox-queue').textContent = queued ? `${queued} ${queued === 1 ? 'activity' : 'activities'} waiting for peak checks. Visit Peakbagger to resume.` : 'No activities waiting for peak checks.';
+    $('#inbox-queue').textContent = queued ? `${queued} ${queued === 1 ? 'activity' : 'activities'} waiting for peak checks. Visit Peakbagger to resume.` : current.configured ? 'No activities waiting for peak checks.' : '';
     // With nothing waiting the explanation has no subject; close it, moving focus
     // off the info button before the button is hidden.
     if (!queued) { if (document.activeElement === $('#inbox-why-peakbagger')) $('#inbox-check').focus(); setWhyPeakbagger(false); }
@@ -286,10 +288,12 @@ async function refresh(initial = false) {
         'peakbagger-signed-out': 'Sign in to Peakbagger to resume peak checks.',
         'peakbagger-climber': 'Peakbagger is signed in as a different climber. Sign in as the climber this inbox uses to resume.',
     } as Record<string, string>)[current.peakbaggerBlocked?.code as string] ?? null;
-    if (!statusError) $('#inbox-status').textContent = dismissal?.text || current.error?.message || peakbaggerMessage || (current.checking ? 'Checking Garmin… Your drafts remain ready to review.'
-        : current.lastCheck ? `Last checked ${new Date(current.lastCheck).toLocaleString()}${current.historyIncomplete ? ' · History check in progress' : ''}` : current.enabled ? 'Ready to check Garmin.' : 'Connect Garmin in Settings.');
-    $('#inbox-update-key').hidden = !current.error || !['key-rejected', 'permission'].includes(current.error.code as string);
-    $('#inbox-update-key').textContent = current.error?.code === 'permission' ? 'Allow Garmin access' : 'Update key';
+    if (!statusError) $('#inbox-status').textContent = dismissal?.text || current.error?.message || peakbaggerMessage || (!current.configured ? 'Garmin is not connected.' : current.checking ? 'Checking Garmin… Your drafts remain ready to review.'
+        : current.lastCheck ? `Last checked ${new Date(current.lastCheck).toLocaleString()}${current.historyIncomplete ? ' · History check in progress' : ''}` : current.enabled ? 'Ready to check Garmin.' : 'Garmin is not connected.');
+    const keyLink = $('#inbox-update-key'), needsKey = !current.configured || ['key-rejected', 'permission'].includes(current.error?.code as string);
+    if (!needsKey && document.activeElement === keyLink) $('#inbox-check').focus();
+    keyLink.hidden = !needsKey;
+    keyLink.textContent = !current.configured ? 'Connect Garmin' : current.error?.code === 'permission' ? 'Allow Garmin access' : 'Update key';
     $('#inbox-check').setAttribute('aria-disabled', String(current.checking || !current.enabled || ['key-rejected', 'permission'].includes(current.error?.code as string)));
     paintList();
 }

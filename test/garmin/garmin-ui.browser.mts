@@ -108,6 +108,35 @@ test('Garmin setup finishes on Connect and only offers a second action for revok
         assert.equal(d.querySelector('#garmin-access').hidden, true);
     } finally { dom.window.close(); }
 });
+test('a disconnected inbox asks for Garmin once, with or without drafts, until it connects', async () => {
+    const dom = fixtureDom(inboxHtml, { url: 'https://www.peakbagger.com/options/inbox.html', runScripts: 'outside-only' });
+    const intervals: Callback[] = []; (dom.window as { setInterval: unknown }).setInterval = (fn: Callback) => { intervals.push(fn); return intervals.length; };
+    Object.defineProperty(dom.window.document, 'hidden', { value: false });
+    const draft = { id: '123', phase: 'waiting', saved: [], summary: { date: '2026-10-23', type: 'hiking' }, analysis: null };
+    const state: Reply = { configured: false, enabled: false, pending: 0, cid: null, lastCheck: 1_790_000_000_000, items: [draft] };
+    dom.window.chrome = { runtime: { sendMessage: async () => ({ ok: true, ...structuredClone(state) }) },
+        storage: { local: { get: async () => ({}) }, sync: { get: async () => ({}) }, onChanged: { addListener() {}, removeListener() {} } } };
+    try {
+        dom.window.eval(inboxSource); await tick();
+        const d = dom.window.document, connect = d.querySelector('#inbox-update-key');
+        for (const items of [[draft], []]) {
+            state.items = items; intervals[0](); await tick();
+            assert.equal(connect.hidden, false);
+            assert.equal(connect.getAttribute('href'), 'options.html#capture-garmin');
+            assert.equal(d.querySelector('#inbox-content').textContent.match(/Connect Garmin/g)?.length, 1);
+            assert.equal(d.querySelector('#inbox-status').textContent, 'Garmin is not connected.', 'an earlier check does not hide it');
+            assert.equal(d.querySelector('#inbox-empty'), null);
+        }
+        connect.focus();
+        intervals[0](); await tick();
+        assert.equal(d.activeElement, connect, 'a refresh leaves the link in place');
+        Object.assign(state, { configured: true, enabled: true, cid: '456' });
+        intervals[0](); await tick();
+        assert.equal(connect.hidden, true);
+        assert.equal(d.activeElement, d.querySelector('#inbox-check'), 'focus moves on when the link goes');
+        assert.match(d.querySelector('#inbox-empty').textContent, /No activities need review/);
+    } finally { dom.window.close(); }
+});
 test('inbox keeps drafts visible during a rejected-key state', async () => {
     const dom = fixtureDom(inboxHtml, { url: 'https://www.peakbagger.com/options/inbox.html', runScripts: 'outside-only' });
     dom.window.chrome = { runtime: { sendMessage: async () => ({ ok: true, configured: true, enabled: true, pending: 1,

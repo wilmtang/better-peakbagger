@@ -642,6 +642,8 @@ const updateEditorControls = () => {
     // No photo means nothing to edit: the empty editor shows its tools, inert.
     const locked = editorMutationLocked() || !project;
     for (const control of editorMutationControls()) control.disabled = locked;
+    // Still focusable, so clearing the last mark keeps the keyboard's place.
+    setAvailable(ui.clear, !!project?.objects.length);
     ui.addAtCenter.disabled = locked || ['select', 'drawing'].includes(activeTool) || !project;
     for (const control of ui.annotationList.querySelectorAll<HTMLButtonElement>('button')) control.disabled = locked;
     for (const control of ui.routePointList.querySelectorAll<HTMLButtonElement>('button')) control.disabled = locked;

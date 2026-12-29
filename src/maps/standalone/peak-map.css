@@ -94,7 +94,9 @@ html[data-bpb-theme='dark'] .map-viewport { --map-ground: #2a2c2e; }
 .map-start-source { display: grid; }
 .map-start-source > span { grid-area: 1 / 1; }
 .map-start-source > [aria-hidden] { visibility: hidden; }
-.map-start-card button { justify-self: start; min-block-size: 44px; }
+/* The location area already ends in a reserved status line. */
+.map-start-card:has(.map-start-location) { padding-block-end: 10px; }
+.map-start-card button { justify-self: start; min-inline-size: min(100%, 11rem); min-block-size: 44px; }
 /* Reserved for the button and one status line, so no location change resizes the card. */
 .map-start-location { display: grid; gap: 12px; align-content: start; min-block-size: calc(44px + 12px + 1lh); }
 .map-start-card .map-start-status { min-block-size: 1lh; }
