@@ -8,7 +8,7 @@ import { settingsSchema as Schema } from '../settings/settings-schema.ts';
 import { createStableText } from '../ui/stable-text.ts';
 
 import { createInspectionLayers, inspectionContext, subscribeLayerInspection } from './map-layer-inspection.ts';
-import type { InspectionPoint, InspectableMapLayer } from './map-layer-inspection.ts';
+import type { InspectionPoint, InspectableMapLayer, LayerReading } from './map-layer-inspection.ts';
 import { prepareMapPointReadings, type ElevationReader } from './map-point-readings.ts';
 
 export function readMapPoint(data: unknown): InspectionPoint | null {
@@ -64,13 +64,33 @@ export function createMapLocationMenu({ window: win = window, client = createEle
     note.title = 'Elevation is approximate. Terrain grids can smooth over summits, cliffs and ridges.';
     const action = element('button', 'bpb-map-location-weather', 'Forecast and archive for this location');
     action.type = 'button'; action.hidden = true;
+    // Places a layer can take the user, ahead of every other action.
+    const layerActions = element('div', 'bpb-map-location-actions'); layerActions.hidden = true;
+    const paintActions = (host: HTMLElement, answer: LayerReading | null) => {
+        const items = (answer?.links || []).map(link => {
+            const anchor = element('a', 'bpb-map-location-link'); anchor.href = link.href; anchor.target = '_blank'; anchor.rel = 'noopener noreferrer';
+            anchor.title = `Opens ${new URL(link.href).hostname} in a new tab`;
+            anchor.setAttribute('aria-label', `${link.title}: ${link.name}, ${link.detail.replace(/\.$/, '')}${link.source ? `, ${link.source}` : ''}. Opens in a new tab.`);
+            const title = element('span', 'bpb-map-location-link-title', link.title), arrow = element('span', '', '↗'); arrow.setAttribute('aria-hidden', 'true'); title.append(arrow);
+            const detail = element('span', 'bpb-map-location-link-detail');
+            if (link.color) { const swatch = element('i', ''); swatch.style.backgroundColor = link.color; swatch.setAttribute('aria-hidden', 'true'); detail.append(swatch); }
+            detail.append(element('span', '', link.detail));
+            anchor.append(title, element('span', 'bpb-map-location-link-name', link.name), detail);
+            if (link.source) anchor.append(element('span', 'bpb-map-location-link-source', link.source));
+            return anchor;
+        });
+        // Once a loading answer has reserved its space, a shorter one keeps it.
+        if (!answer) host.dataset.held = '';
+        host.dataset.state = answer ? items.length ? 'links' : 'none' : 'loading';
+        host.replaceChildren(...items.length ? items : [element('p', '', answer ? answer.value : `Loading ${host.dataset.label!.toLowerCase()}…`)]);
+    };
     const layerReadings = element('dl', 'bpb-map-location-layers'); layerReadings.hidden = true;
     const statsButton = element('button', 'bpb-map-location-stats'), statsZoom = element('span', 'bpb-map-location-zoom');
     statsButton.type = 'button'; statsButton.setAttribute('aria-label', 'Stats for nerds');
     statsZoom.id = `bpb-map-location-zoom-${++serial}-${Math.random().toString(36).slice(2)}`;
     statsButton.setAttribute('aria-describedby', statsZoom.id);
     statsButton.append(element('span', '', 'Stats for nerds'), statsZoom);
-    menu.append(reading, coordinates, note, layerReadings, action); if (stats) menu.append(statsButton);
+    menu.append(reading, coordinates, note, layerReadings, layerActions, action); if (stats) menu.append(statsButton);
     doc.body.append(menu);
     let selected: InspectionPoint | null = null, returnFocus: HTMLElement | null = null, controller: AbortController | null = null, meters: number | null = null;
     let preference = Schema.clean({}), state = 'loading', disposed = false;
@@ -80,6 +100,7 @@ export function createMapLocationMenu({ window: win = window, client = createEle
         if (statsZoom.textContent !== zoomLabel) statsZoom.textContent = zoomLabel;
         statsButton.setAttribute('aria-pressed', String(stats.isOpen()));
     };
+    const links = () => [...layerActions.querySelectorAll<HTMLElement>('a')];
     const weatherCard = () => doc.getElementById('bpb-peak-weather');
     const updateWeather = () => {
         const card = weatherCard();
@@ -118,10 +139,18 @@ export function createMapLocationMenu({ window: win = window, client = createEle
         menu.dataset.keyboard = (data as Record<string, unknown>).keyboard === true ? 'true' : 'false';
         coordinates.textContent = `${point.latitude.toFixed(4)}, ${point.longitude.toFixed(4)}`;
         controller = new AbortController();
-        const readings = prepareMapPointReadings(point, inspectionContext(doc, point), layers);
-        layerReadings.replaceChildren(); layerReadings.hidden = readings.applicable.length === 0;
+        const inspected = inspectionContext(doc, point), readings = prepareMapPointReadings(point, inspected, layers);
+        layerReadings.replaceChildren(); layerReadings.hidden = readings.applicable.every(layer => layer.actions);
+        layerActions.replaceChildren(); layerActions.hidden = !readings.applicable.some(layer => layer.actions);
+        const actionHosts = new Map<InspectableMapLayer, HTMLElement>();
         const rows = new Map<InspectableMapLayer, { row: HTMLElement; result: HTMLElement; text: ReturnType<typeof createStableText> }>();
         for (const layer of readings.applicable) {
+            if (layer.actions) {
+                const host = element('div', 'bpb-map-location-action'); host.dataset.pointLayer = layer.id; host.dataset.label = layer.label;
+                host.setAttribute('role', 'status'); host.setAttribute('aria-live', 'polite');
+                paintActions(host, layer.peek?.(point, inspected!) ?? null);
+                layerActions.append(host); actionHosts.set(layer, host); continue;
+            }
             const row = element('div', 'bpb-map-location-layer'); row.dataset.layer = layer.id;
             const name = element('dt', '', layer.label), result = element('dd', '', 'Loading…');
             const text = createStableText(result);
@@ -135,13 +164,21 @@ export function createMapLocationMenu({ window: win = window, client = createEle
         const size = menu.getBoundingClientRect();
         menu.style.left = `${Math.max(8, Math.min(point.x, win.innerWidth - size.width - 8))}px`;
         menu.style.top = `${Math.max(8, Math.min(point.y, win.innerHeight - size.height - 8))}px`;
-        (action.hidden || action.disabled ? menu : action).focus({ preventScroll: true });
+        (links()[0] ?? (action.hidden || action.disabled ? menu : action)).focus({ preventScroll: true });
         stats?.menuChanged();
         readings.start(client, controller.signal, {
             elevation(result) {
                 meters = result.kind === 'ready' ? result.meters : null; state = result.kind; paint();
             },
             layer(layer, result) {
+                const host = actionHosts.get(layer);
+                if (host) {
+                    // An answer shown at opening is the same one; keep its focus.
+                    if (host.dataset.state !== 'loading') return;
+                    paintActions(host, result);
+                    if (doc.activeElement === menu) links()[0]?.focus({ preventScroll: true });
+                    return;
+                }
                 const entry = rows.get(layer)!;
                 entry.text.set(result.value); entry.row.title = result.detail;
                 entry.result.setAttribute('aria-label', `${result.value}. ${result.detail}`);
@@ -153,7 +190,7 @@ export function createMapLocationMenu({ window: win = window, client = createEle
     const keyboard = (event: KeyboardEvent) => {
         if (menu.hidden) return;
         menu.dataset.keyboard = 'true';
-        const buttons = [...action.hidden || action.disabled ? [] : [action], ...stats ? [statsButton] : []];
+        const buttons: HTMLElement[] = [...links(), ...action.hidden || action.disabled ? [] : [action], ...stats ? [statsButton] : []];
         const last = buttons.length - 1, at = buttons.findIndex(button => button === doc.activeElement);
         if (event.key === 'Escape') {
             event.preventDefault(); event.stopPropagation(); close(true);

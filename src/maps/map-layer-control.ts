@@ -11,7 +11,7 @@ import { SENTINEL_MIN_ZOOM } from './sentinel-core.ts';
 import { registerLayerInspection, notifyLayerInspection } from './map-layer-inspection.ts';
 import type { LayerControlModel, LayerLegendEntry } from './map-layer-inspection.ts';
 
-export const MAP_LAYER_LABELS: Record<string, string> = { sentinel: 'Sentinel-2', snow: 'Snow depth', slope: 'Slope angle', land: 'Public lands', snotel: 'SNOTEL stations', wildfire: 'Wildfires' };
+export const MAP_LAYER_LABELS: Record<string, string> = { sentinel: 'Sentinel-2', snow: 'Snow depth', slope: 'Slope angle', land: 'Public lands', snotel: 'SNOTEL stations', wildfire: 'Wildfires', avalanche: 'Avalanche forecasts' };
 export const LAND_GUIDANCE: Record<string, [string, string]> = {
     blm: ['BLM camping rules', 'https://www.blm.gov/programs/recreation/camping'],
     bc: ['BC Crown land rules', 'https://www2.gov.bc.ca/gov/content/industry/crown-land-water/crown-land/crown-land-uses'],
@@ -86,7 +86,7 @@ export function createMapLayerControl({ document: doc, onToggle = () => {}, onOp
         if (!rect || model.blocked || element.hidden || !element.isConnected || point.x + win.scrollX < rect.left
             || point.x + win.scrollX > rect.left + rect.width || point.y + win.scrollY < rect.top || point.y + win.scrollY > rect.bottom) return null;
         return { state: Schema.mapOverlayState(model.state), landTypes: Schema.mapLandTypes(model.landTypes),
-            statuses: model.statuses || {}, zoom: model.zoom ?? 0, coverage: model.coverage || {} };
+            statuses: model.statuses || {}, zoom: model.zoom ?? 0, coverage: model.coverage || {}, avalanche: model.avalanche };
     } });
     let inspectionKey = '';
     for (const key of Schema.MAP_OVERLAY_IDS) {
@@ -98,7 +98,7 @@ export function createMapLayerControl({ document: doc, onToggle = () => {}, onOp
         disclosure.setAttribute('aria-label', `Adjust ${LABELS[key]}`); disclosure.setAttribute('aria-expanded', 'false');
         disclosure.setAttribute('aria-controls', well.id);
         const value = node('span', 'bpb-layers-value'), amount = node('span', 'bpb-layers-value-number');
-        if (!['snotel', 'wildfire'].includes(key)) value.append(node('span', 'bpb-layers-value-label', 'Opacity'));
+        if (!['snotel', 'wildfire'].includes(key)) value.append(node('span', 'bpb-layers-value-label', key === 'avalanche' ? 'Map center' : 'Opacity'));
         value.append(amount);
         const summary = node('span', 'bpb-layers-summary'), spinner = node('span', 'bpb-layers-spinner'); spinner.setAttribute('aria-hidden', 'true');
         const rowStatus = node('span', 'bpb-layers-row-status'); summary.append(spinner, value, rowStatus);
@@ -247,7 +247,7 @@ export function createMapLayerControl({ document: doc, onToggle = () => {}, onOp
         slopeProvider.update(model.slopeSource ?? null, model.slopeSettingsUrl);
         const blocked = model.blocked || '';
         note.textContent = blocked; note.hidden = !blocked;
-        const active = blocked ? [] : Schema.MAP_OVERLAY_IDS.filter(key => state[key].enabled && model.coverage?.[key] !== false);
+        const active = blocked ? [] : Schema.MAP_OVERLAY_IDS.filter(key => state[key].enabled && model.coverage?.[key] !== false && (!model.available || model.available.includes(key)));
         const failed = active.some(key => (key !== 'land' || hasLandTypes) && !needsZoom(key) && (key === 'snotel' || state[key].opacity > 0) && model.statuses?.[key]?.error && !model.statuses[key].permission);
         indicator.dataset.kind = failed ? 'error' : active.length ? 'active' : 'off';
         trigger.setAttribute('aria-label', `Overlays${blocked ? ', unavailable on this basemap' : active.length ? `, ${active.length} active` : ''}${failed ? ', overlay unavailable' : ''}`);
@@ -275,7 +275,8 @@ export function createMapLayerControl({ document: doc, onToggle = () => {}, onOp
             row.row.dataset.selected = String(open && expanded === key);
             row.disclosure.setAttribute('aria-label', `Adjust ${LABELS[key]}${['snotel', 'wildfire'].includes(key) ? '' : ` opacity, ${current.opacity} percent`}${summary ? `: ${summary}` : ''}`);
             row.disclosure.setAttribute('aria-busy', String(kind === 'loading'));
-            row.amount.textContent = ['snotel', 'wildfire'].includes(key) ? current.enabled ? Number.isInteger(status.count) ? `${status.count} in view` : 'On' : 'Off' : `${current.opacity}%`;
+            row.amount.textContent = key === 'avalanche' ? shown ? status.center || 'On' : current.enabled ? `${current.opacity}%` : 'Off' : ['snotel', 'wildfire'].includes(key) ? current.enabled ? Number.isInteger(status.count) ? `${status.count} in view` : 'On' : 'Off' : `${current.opacity}%`;
+            if (key === 'avalanche') (row.value.firstElementChild as HTMLElement).hidden = !shown;
             row.value.hidden = Boolean(kind); row.rowStatus.hidden = !kind; row.rowStatus.textContent = summary;
             row.spinner.hidden = kind !== 'loading'; row.row.dataset.status = kind;
             detail.detail.hidden = !open || expanded !== key || row.row.hidden;
@@ -339,12 +340,13 @@ export function createMapLayerControl({ document: doc, onToggle = () => {}, onOp
                     item.append(swatch, doc.createTextNode(entry.label)); return item;
                 }), ...(key === 'slope' ? [] : [detail.caption]));
                 if (key === 'wildfire') { const link = node('a', '', 'Official NIFC source'); link.href = WILDFIRE_SOURCE; link.target = '_blank'; link.rel = 'noopener noreferrer'; detail.legend.append(link); }
+                if (key === 'avalanche') { const link = node('a', '', 'Avalanche Canada'); link.href = 'https://avalanche.ca/'; link.target = '_blank'; link.rel = 'noopener noreferrer'; detail.legend.append(link); }
             }
             detail.feedback.dataset.kind = recovered ? 'success' : kind;
             const busy = key === 'slope' && model.slopeSource ? `${SLOPE_PROVIDERS[model.slopeSource].name} is busy` : 'Service busy';
             detail.status.textContent = key === 'slope' && model.slopeSettingsFailed ? SLOPE_SETTINGS_FAILED : unavailable ? 'No coverage here.' : held ? '' : !current.enabled ? status.unavailable ? status.message || '' : 'Turn on to show this overlay.'
                 : noTypes ? 'Select a land type.' : !shown ? 'Increase opacity to show this overlay.' : zoomedOut ? `Zoom in for ${key === 'wildfire' ? 'reported fires' : key === 'sentinel' ? 'imagery' : key === 'land' ? 'public lands' : key === 'snow' ? 'snow depth' : 'slope shading'}.`
-                    : cooldown ? `${status.saved ? 'Showing loaded locations. ' : ''}${busy}. Retry after ${new Date(status.retryAt || 0).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}.` : status.message || (recovered ? 'Overlay refreshed.' : '');
+                    : cooldown ? `${status.saved ? `Showing loaded ${key === 'avalanche' ? 'forecasts' : 'locations'}. ` : ''}${busy}. Retry after ${new Date(status.retryAt || 0).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}.` : status.message || (recovered ? 'Overlay refreshed.' : '');
             if (detail.guidance) {
                 const keys = [...new Set((Array.isArray(status.guidanceKeys) ? status.guidanceKeys : ['blm']).slice(0, 3).filter(guide => Object.hasOwn(LAND_GUIDANCE, guide)))];
                 const signature = JSON.stringify(keys);

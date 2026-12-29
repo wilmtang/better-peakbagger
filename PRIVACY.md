@@ -885,6 +885,22 @@ activity metadata, or Peakbagger identity. DEM responses may be reused from a
 bounded local cache. Returning to 2D stops tile activity; the renderer may stay
 parked and idle for a few minutes before release, and the cache is not cleared.
 
+### Avalanche forecast overlay
+
+**Avalanche forecasts** is off by default. Turning it on in a 2D map requests every
+current Canadian forecast area directly from Avalanche Canada at
+`api.avalanche.ca`. The same three requests are made wherever the map is, so they
+do not reveal the viewed area, peak or route. Avalanche Canada receives the IP
+address and ordinary network metadata; requests omit credentials and referrers.
+Enabled, visible maps refresh every 30 minutes. Turning the layer off, switching to
+3D or leaving the page cancels unfinished requests. Results stay in page memory,
+apart from the browser's normal HTTP cache.
+
+Right-clicking the map reads those results and sends nothing. Opening a forecast
+link visits that website. If Canadian forecasts could not be loaded, the fallback
+link to Avalanche Canada's map includes the clicked coordinates. Avalanche.org is
+contacted only if you open its link.
+
 ### Reported wildfire overlay
 
 **Wildfires** is off in unrelated map sessions. Turning it on requests current

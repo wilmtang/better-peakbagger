@@ -4,6 +4,7 @@
     import { onMount } from 'svelte';
     import { settingsSchema as Schema } from '../../settings/settings-schema.ts';
     import { MAP_LAYER_LABELS, mapLayerNeedsZoom } from '../map-layer-control.ts';
+    import { NATIVE_MAP_OVERLAYS } from '../map-overlay-providers.ts';
     import type { PeakOverlayView } from './peak-map-overlays.ts';
     import type { MapControlActions } from './peak-map-state.ts';
     import MapOverlayDetail from './MapOverlayDetail.svelte';
@@ -15,7 +16,7 @@
     let trigger: HTMLButtonElement;
     let expanded = $state<string | null>(null);
     let now = $state(Date.now());
-    const count = $derived(layers ? Object.values(layers.state).filter(layer => layer.enabled).length + layers.customCount : 0);
+    const count = $derived(layers ? Object.entries(layers.state).filter(([id, layer]) => layer.enabled && !NATIVE_MAP_OVERLAYS.includes(id)).length + layers.customCount : 0);
     const failed = $derived(layers && Object.keys(layers.state).some(id => layers?.state[id].enabled && layers.statuses[id].error && !layers.statuses[id].permission && !zoomedOut(id)));
     const unavailable = (id: string) => layers?.coverage[id] === false || id === 'snotel' && !layers?.snotelAllowed;
     const zoomedOut = (id: string) => !!layers && mapLayerNeedsZoom(id, layers.zoom);
@@ -74,7 +75,7 @@
     </button>
     <div class="bpb-layers-panel" id={uid} hidden={!open} data-bpb-map-panel>
         {#if layers}
-            {#each Schema.MAP_OVERLAY_IDS as id (id)}
+            {#each Schema.MAP_OVERLAY_IDS.filter(id => !NATIVE_MAP_OVERLAYS.includes(id)) as id (id)}
                 {@const status = layers.statuses[id]}
                 {@const current = layers.state[id]}
                 <div class="bpb-layers-row" data-layer={id} data-unavailable={unavailable(id)}

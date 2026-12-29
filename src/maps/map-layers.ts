@@ -8,8 +8,12 @@ import { createLeafletOverlays } from './map-overlay-leaflet.ts';
 import { createSentinelSession } from './sentinel-session.ts';
 import { createSnowDepthMetadata, SNOW_DEPTH_LEGEND } from './snow-depth.ts';
 import { WILDFIRE_LEGEND } from './wildfire-core.ts';
+import { createLeafletAvalanche, type AvalancheLeaflet, type AvalancheMap } from './avalanche-leaflet.ts';
+import { DANGER_SCALE } from '../avalanche/forecast-core.ts';
+import { forecastCenter, forecastReading } from '../avalanche/forecast-reading.ts';
+import { createForecastSession } from '../avalanche/forecast-session.ts';
 import { sentinelTarget } from './sentinel-core.ts';
-import { OVERLAY_MIN_ZOOM, SLOPE_BANDS, SLOPE_LEGEND, publicLandInfo, overlayBounds, rasterTileStatus, SLOPE_SETTINGS_FAILED, SLOPE_SOURCE_FAILED, slopeStatusText, viewportStations, mapOverlayCoverage } from './map-overlay-providers.ts';
+import { NATIVE_MAP_OVERLAYS, OVERLAY_MIN_ZOOM, SLOPE_MIN_ZOOM, SLOPE_BANDS, SLOPE_LEGEND, publicLandInfo, overlayBounds, rasterTileStatus, SLOPE_SETTINGS_FAILED, SLOPE_SOURCE_FAILED, slopeStatusText, viewportStations, mapOverlayCoverage } from './map-overlay-providers.ts';
 import { readLayerSnapshot, readLayerStatus, acceptSlopeStatus, mergeLandCooldowns, mergeSlopeCooldowns, readAttributionInset, readTerrainStats, type TerrainStats } from './map-layer-protocol.ts';
 import { readSnotelMapStations, type SnotelMapStation } from '../snow/snotel-map-data.ts';
 import { createSnotelMapReveal } from '../snow/snotel-map-view.ts';
@@ -42,7 +46,7 @@ type MapOwnerWindow = Window & typeof globalThis & {
 };
 interface MapBinding {
     win: MapOwnerWindow; frame: HTMLIFrameElement | null; map: LayerMap; moving: boolean; observer?: ResizeObserver;
-    engine: ReturnType<typeof createLeafletOverlays>; sentinel: ReturnType<typeof createSentinelSession>;
+    engine: ReturnType<typeof createLeafletOverlays>; avalanche: ReturnType<typeof createLeafletAvalanche>; sentinel: ReturnType<typeof createSentinelSession>;
     unbindLocation(): void; moveStarted(): void; unloaded(): void; removed(event: Event): void;
     nativeChange(event: Event): void; nativeObserver?: MutationObserver; basemapTimer?: number; searchBinding?: SearchBinding;
 }
@@ -187,6 +191,7 @@ export function installMapLayers(win = window as MapOwnerWindow, { fixedMap = nu
     const statuses: Record<string, OverlayStatus> = {
         snow: { legend: SNOW_DEPTH_LEGEND },
         wildfire: { legend: WILDFIRE_LEGEND },
+        avalanche: { legend: 'Regional forecast. Read the full bulletin before you go. Credit:', legendEntries: DANGER_SCALE.map(({ label, color }) => ({ label, color })) },
         sentinel: { legend: 'Copernicus Sentinel-2 · Microsoft Planetary Computer. Scene clouds can obscure coverage.' },
         slope: { legend: SLOPE_LEGEND,
             legendEntries: SLOPE_BANDS.map(band => ({ label: band.to === 91 ? '≥45°' : `${band.from}–${band.to}°`, color: `rgb(${band.color.join(',')})` })) },
@@ -205,6 +210,37 @@ export function installMapLayers(win = window as MapOwnerWindow, { fixedMap = nu
         }
         paint();
     } });
+    // One copy per map owner: the zones, the row and the right-click menu must
+    // never describe different forecasts.
+    let forecastPending = false;
+    const forecasts = createForecastSession({ document: doc, fetchImpl: win.fetch.bind(win), onChange() {
+        if (disposed) return;
+        const previous = statuses.avalanche.retryAt || 0, { retryAt, pending } = forecasts.status();
+        statuses.avalanche.retryAt = Math.max(previous, retryAt);
+        paintAvalanche(); paint();
+        if (forecastPending && !pending) control.announce(avalancheStatus().message!);
+        forecastPending = pending;
+        if (retryAt > Date.now() && retryAt !== previous) { relay(); post({ type: 'handoffState', snapshot: snapshot() }); }
+    } });
+    const avalancheShown = () => active && !frameMode && !!binding && !basemapBlock && state.avalanche.enabled && state.avalanche.opacity > 0 && coverage?.avalanche !== false;
+    const slopeCoversZones = () => state.slope.enabled && state.slope.opacity > 0 && coverage?.slope !== false && Math.round(binding?.map.getZoom() ?? 0) >= SLOPE_MIN_ZOOM;
+    const paintAvalanche = () => binding?.avalanche.update({ visible: avalancheShown(), opacity: state.avalanche.opacity, outlineOnly: slopeCoversZones() }, forecasts.zones());
+    const avalancheLookup = {
+        peek: (point: { latitude: number; longitude: number }) => {
+            const reading = forecastReading(forecasts, point);
+            return forecasts.status().pending && !reading.links.length ? null : reading;
+        },
+        async read(point: { latitude: number; longitude: number }, signal: AbortSignal) { await forecasts.ready(signal); return forecastReading(forecasts, point); },
+    };
+    const avalancheStatus = (): OverlayStatus => {
+        const info = forecasts.status(), failed = info.failed.length > 0;
+        if (!avalancheShown()) return { ...statuses.avalanche, pending: false, error: false, saved: false, retry: false, message: '' };
+        const center = binding!.map.getCenter(), longitude = ((center.lng + 180) % 360 + 360) % 360 - 180;
+        const here = forecastCenter(forecasts, { latitude: center.lat, longitude });
+        return { ...statuses.avalanche, pending: info.pending && !info.loaded.length, error: failed, saved: info.saved, retry: failed, center: here.value,
+            message: failed ? info.saved ? 'Couldn’t refresh. Showing loaded forecasts until they expire.' : 'Couldn’t load Canadian forecasts. Try again.'
+                : info.pending && !info.loaded.length ? 'Loading Canadian forecasts…' : `${here.message}${slopeCoversZones() ? ' Outlines only with Slope angle.' : ''}` };
+    };
     const frameLifecycle = createMapFrameLifecycle({ document: doc, MutationObserver: win.MutationObserver, selector: FRAME_SELECTOR } as Parameters<typeof createMapFrameLifecycle>[0]);
     const theme = () => doc.documentElement.dataset.bpbTheme === 'dark' || doc.documentElement.dataset.theme === 'dark' ? 'dark' : 'light';
     const paint = () => {
@@ -219,7 +255,8 @@ export function installMapLayers(win = window as MapOwnerWindow, { fixedMap = nu
             // access is still missing, keep the answer to the last prompt.
             if (statuses.land.permission && bcAnswer) statuses.land.message = bcAnswer;
         }
-        control.render({ state, landTypes, statuses: { ...statuses, snow: { ...statuses.snow, ...snowInfo, pending: statuses.snow.pending === true || snowInfo.metadataPending === true, retry: true } } as unknown as Parameters<typeof control.render>[0]['statuses'], coverage: coverage!, theme: theme(), zoom: frameMode ? terrainView?.zoom : binding?.map.getZoom(),
+        control.render({ state, landTypes, avalanche: avalancheShown() ? avalancheLookup : undefined, available: frameMode ? Schema.MAP_OVERLAY_IDS.filter(id => !NATIVE_MAP_OVERLAYS.includes(id)) : undefined,
+            statuses: { ...statuses, avalanche: avalancheStatus(), snow: { ...statuses.snow, ...snowInfo, pending: statuses.snow.pending === true || snowInfo.metadataPending === true, retry: true } } as unknown as Parameters<typeof control.render>[0]['statuses'], coverage: coverage!, theme: theme(), zoom: frameMode ? terrainView?.zoom : binding?.map.getZoom(),
             blocked: drawable() ? undefined : basemapBlock!, slopeSource, slopeSettingsUrl: mapSettingsUrl, slopeSettingsFailed });
         custom?.refresh(); position(); stats.update(); locationMenu.refreshStats();
     };
@@ -306,12 +343,15 @@ export function installMapLayers(win = window as MapOwnerWindow, { fixedMap = nu
             && ((frameMode ? terrainView?.zoom : binding?.map.getZoom()) ?? -Infinity) >= OVERLAY_MIN_ZOOM);
         if (!frameMode && active && binding) {
             // A blocked basemap keeps the user's choices but draws and fetches nothing.
-            for (const id of opacityId ? [opacityId] : ['sentinel', 'land', 'snow', 'slope', 'wildfire']) binding.engine.set(id, { ...state[id], enabled: state[id].enabled && !basemapBlock, landTypes, retryAt: statuses[id].retryAt, providerCooldowns: statuses[id].providerCooldowns, slopeSource });
+            for (const id of opacityId === 'avalanche' ? [] : opacityId ? [opacityId] : ['sentinel', 'land', 'snow', 'slope', 'wildfire']) binding.engine.set(id, { ...state[id], enabled: state[id].enabled && !basemapBlock, landTypes, retryAt: statuses[id].retryAt, providerCooldowns: statuses[id].providerCooldowns, slopeSource });
             if (!opacityId || opacityId === 'sentinel') {
                 binding.sentinel.cooldown(statuses.sentinel.retryAt);
                 if (state.sentinel.enabled && state.sentinel.opacity > 0 && !basemapBlock) binding.sentinel.activate(capture);
                 else binding.sentinel.deactivate();
             }
+        }
+        if (!opacityId || opacityId === 'avalanche' || opacityId === 'slope') {
+            forecasts.update({ enabled: avalancheShown(), retryAt: statuses.avalanche.retryAt }); paintAvalanche();
         }
         if (!opacityId) sendStations();
         paint();
@@ -361,7 +401,8 @@ export function installMapLayers(win = window as MapOwnerWindow, { fixedMap = nu
                 if (frameMode) terrain('layerAction', { action: 'retry', id });
                 return;
             }
-            if (id === 'snotel') loadStations();
+            if (id === 'avalanche') forecasts.retry();
+            else if (id === 'snotel') loadStations();
             else if (frameMode) {
                 statuses[id] = { ...statuses[id], pending: true, error: false, retry: true,
                     message: id === 'wildfire' ? 'Loading fire reports…' : id === 'sentinel' ? 'Finding captures…' : id === 'land' ? 'Loading public lands' : id === 'snow' ? 'Loading snow depth' : slopeStatusText(slopeSource!, 'loading') };
@@ -421,7 +462,7 @@ export function installMapLayers(win = window as MapOwnerWindow, { fixedMap = nu
         if (current.frame) current.win.document.removeEventListener('keydown', escapeStats);
         search?.detach();
         current.unbindLocation();
-        current.observer?.disconnect(); current.sentinel.dispose(); current.engine.dispose();
+        current.observer?.disconnect(); current.sentinel.dispose(); current.engine.dispose(); current.avalanche.dispose();
         if (current.map.__bpbOverlayOwner === win) delete current.map.__bpbOverlayOwner;
     };
     const reconcileBasemap = () => {
@@ -496,6 +537,7 @@ export function installMapLayers(win = window as MapOwnerWindow, { fixedMap = nu
                     },
                     onCapture: (target: unknown) => { capture = target; revision++; relay(); post({ type: 'handoffState', snapshot: snapshot() }); },
                 } as unknown as Parameters<typeof createSentinelSession>[0]);
+                const avalanche = createLeafletAvalanche({ L: owner.L as unknown as AvalancheLeaflet, map: map as unknown as AvalancheMap });
                 const unbindLocation = bindMapLocationMenu({ ownerWindow: owner, map, frame: candidate.frame, menu: locationMenu });
                 const moveStarted = () => { if (binding?.map === map) binding.moving = true; custom?.cancelTasks(); navigationStarted(); };
                 const unloaded = () => { map.__bpbOverlayRemoved = true; if (secondary) lifecycle.dispose(); else { unbind(); control.element.hidden = true; start(); } };
@@ -510,7 +552,7 @@ export function installMapLayers(win = window as MapOwnerWindow, { fixedMap = nu
                 // Capture on the window: vector-map stops the picker's own listeners.
                 const nativeChange = (event: Event) => { if ((event.target as Element | null)?.id === 'selmap') basemapChanged(); };
                 const searchBinding = { map, L: owner.L, frame: candidate.frame } as unknown as SearchBinding;
-                binding = { ...candidate, map, engine, sentinel, unbindLocation, moveStarted, unloaded, removed, nativeChange, searchBinding, moving: false };
+                binding = { ...candidate, map, engine, avalanche, sentinel, unbindLocation, moveStarted, unloaded, removed, nativeChange, searchBinding, moving: false };
                 owner.addEventListener('bpb-map-removed', removed); owner.addEventListener('change', nativeChange, true);
                 // MapChange restacks #map, #gmap and #bmap whenever Google or Bing
                 // takes over or hands back, including calls no picker event announces.
@@ -715,9 +757,9 @@ export function installMapLayers(win = window as MapOwnerWindow, { fixedMap = nu
     const lifecycle = createPageLifecycle({ ownerWindow: win,
         // Settings may change while this page is cached. Draw nothing until the
         // bridge has read the source again.
-        onSuspend() { active = false; setSlopeSource(null); snowMetadata.update(false); locationMenu.close(); cancelReveal(); stopPolling(); clearTimeout(stationTimer!); post({ type: 'cancel' }); unbind(); },
+        onSuspend() { active = false; forecasts.update({ enabled: false }); setSlopeSource(null); snowMetadata.update(false); locationMenu.close(); cancelReveal(); stopPolling(); clearTimeout(stationTimer!); post({ type: 'cancel' }); unbind(); },
         onResume() { active = true; start(); post({ type: 'preferences' }); },
-        onDispose() { disposed = true; active = false; snowMetadata.dispose(); releaseContainer(); stopPolling(); clearTimeout(stationTimer!); if (relayFrame !== null) win.cancelAnimationFrame(relayFrame);
+        onDispose() { disposed = true; active = false; forecasts.dispose(); snowMetadata.dispose(); releaseContainer(); stopPolling(); clearTimeout(stationTimer!); if (relayFrame !== null) win.cancelAnimationFrame(relayFrame);
             post({ type: 'cancel' }); unbind(); frameLifecycle.dispose(); themeObserver.disconnect(); custom?.dispose(); search?.dispose(); control.dispose(); locationMenu.dispose(); stats.dispose();
             win.removeEventListener('message', handle); win.removeEventListener('scroll', scrolled, true); doc.removeEventListener('keydown', escapeTerrainStats, true); panelObserver?.disconnect(); win.removeEventListener('resize', position); win.removeEventListener('bpb-overlay-yield', yieldMap); win.removeEventListener('bpb-map-owner', activeMap); },
     });

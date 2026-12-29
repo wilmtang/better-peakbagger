@@ -28,6 +28,7 @@ import { verifyPeakCards } from './verify-peak-cards.mts';
 import { airQualityFixture } from '../test/helpers/air-quality-fixture.mts';
 import { wildfireFixture } from '../test/helpers/wildfire-fixture.mts';
 import { verifyWildfires } from './verify-wildfires.mts';
+import { avalancheReply, verifyAvalancheLayer } from './verify-avalanche-layer.mts';
 import { verifyAirQuality } from './verify-air-quality.mts';
 import { verifyPeakWeatherInteractions } from './verify-peak-weather-interactions.mts';
 import { verifyMapLocationCases } from './verify-map-location-cases.mts';
@@ -95,14 +96,15 @@ async function runWeatherVerification() {
     const cardsPlacementMode = process.argv.includes('--cards-placement');
     const cardsMode = process.argv.includes('--cards') || cardsPlacementMode || interactionsMode;
     const wildfireMode = process.argv.includes('--wildfire');
+    const avalancheMode = process.argv.includes('--avalanche');
     const airQualityMode = process.argv.includes('--air-quality');
     const cloudMode = process.argv.includes('--clouds');
     const snowMode = process.argv.includes('--snow') || snowMapMode || cardsMode;
-    const unknown = process.argv.slice(2).filter(arg => !['--firefox', '--live', '--peak', '--snow', '--snow-map', '--cards', '--cards-placement', '--interactions', '--clouds', '--map-location', '--air-quality', '--wildfire'].includes(arg));
-    if (unknown.length || (wildfireMode && process.argv.slice(2).some(arg => !['--wildfire', '--firefox'].includes(arg))) || (airQualityMode && process.argv.slice(2).some(arg => !['--air-quality', '--firefox'].includes(arg))) || (snowMode && live) || (cloudMode && (snowMode || live))
+    const unknown = process.argv.slice(2).filter(arg => !['--firefox', '--live', '--peak', '--snow', '--snow-map', '--cards', '--cards-placement', '--interactions', '--clouds', '--map-location', '--air-quality', '--wildfire', '--avalanche'].includes(arg));
+    if (unknown.length || (avalancheMode && process.argv.slice(2).some(arg => !['--avalanche', '--firefox'].includes(arg))) || (wildfireMode && process.argv.slice(2).some(arg => !['--wildfire', '--firefox'].includes(arg))) || (airQualityMode && process.argv.slice(2).some(arg => !['--air-quality', '--firefox'].includes(arg))) || (snowMode && live) || (cloudMode && (snowMode || live))
     || (cardsPlacementMode && process.argv.slice(2).some(arg => !['--cards-placement', '--firefox'].includes(arg)))
     || (mapLocationMode && (snowMode || cloudMode || live))) throw new Error(`Unsupported weather verification arguments: ${process.argv.slice(2).join(' ')}`);
-    const peakMode = process.argv.includes('--peak') || snowMode || cloudMode || mapLocationMode || airQualityMode || wildfireMode;
+    const peakMode = process.argv.includes('--peak') || snowMode || cloudMode || mapLocationMode || airQualityMode || wildfireMode || avalancheMode;
     const cardId = snowMode ? 'bpb-peak-snow' : peakMode ? 'bpb-peak-weather' : 'bpb-ascent-weather';
     const resources = createResourceStack();
     let primaryError: unknown = null, summary: unknown;
@@ -123,9 +125,10 @@ async function runWeatherVerification() {
             screenshotPage: (file: string) => Promise<unknown>, resize: (width: number, height: number) => Promise<unknown>, setSettings: (values: Settings) => Promise<unknown>,
             readSettings: () => Promise<Settings>, setZoom: (zoom: number) => Promise<unknown>, readLocal: (key: string) => Promise<Record<string, unknown>>,
             writeLocal: (values: Settings) => Promise<unknown>, version: string, withOptions: <T>(run: (driver: OptionsDriver) => Promise<T>) => Promise<T>;
-        const providerPattern = /^https:\/\/(?:(?:api|archive-api|historical-forecast-api|air-quality-api)\.open-meteo\.com|wcc\.sc\.egov\.usda\.gov|services3\.arcgis\.com|tiles\.mapterhorn\.com)\//;
+        const providerPattern = /^https:\/\/(?:(?:api|archive-api|historical-forecast-api|air-quality-api)\.open-meteo\.com|wcc\.sc\.egov\.usda\.gov|services3\.arcgis\.com|tiles\.mapterhorn\.com|api\.avalanche\.(?:ca|org))\//;
         const replyFor = (url: string): Reply => {
             const requested = new URL(url);
+            if (/^api\.avalanche\./.test(requested.hostname)) return avalancheReply(requested.pathname.split('/').at(-1)!, mode);
             if (requested.hostname === 'services3.arcgis.com') {
                 const kind = requested.pathname.includes('Interagency') ? 'perimeters' : 'incidents';
                 return { status: mode === 'fire-error' || mode === 'fire-perimeter-error' && kind === 'perimeters' ? 400 : 200, headers: {}, body: JSON.stringify(wildfireFixture(kind, mode === 'fire-empty' ? 0 : 1)) };
@@ -187,6 +190,7 @@ async function runWeatherVerification() {
         const checkRequest = (url: string, headers: Header[]) => {
             assert.ok(!headers.some(header => ['cookie', 'referer', 'authorization'].includes(header.name.toLowerCase())), 'weather request leaked credentials/referrer');
             assert.ok(!/[?&](?:aid|cid|name|gpx)=/i.test(url));
+            if (/^api\.avalanche\./.test(new URL(url).hostname)) { assert.equal(new URL(url).search, '', 'forecast requests carry no location'); evidence.push({ host: new URL(url).hostname, path: new URL(url).pathname }); return; }
             if (new URL(url).hostname === 'services3.arcgis.com') { evidence.push({ host: 'services3.arcgis.com', path: new URL(url).pathname }); return; }
             if (new URL(url).hostname === 'tiles.mapterhorn.com') { elevationEvidence.push(url); return; }
             if (new URL(url).hostname === 'wcc.sc.egov.usda.gov') {
@@ -263,7 +267,7 @@ async function runWeatherVerification() {
                     const headers = params.request.headers.map(header => ({ name: header.name, value: header.value.value }));
                     checkRequest(url, headers);
                     if (mode === 'fire-live-probe' && new URL(url).hostname === 'services3.arcgis.com') { await send({ method: 'network.continueRequest', params: { request: requestId } }); return; }
-                    if (mode === 'fire-loading' && new URL(url).hostname === 'services3.arcgis.com' || mode === 'metadata-loading' && new URL(url).pathname.startsWith('/data/')
+                    if (mode === 'avalanche-loading' && new URL(url).hostname === 'api.avalanche.ca' || mode === 'fire-loading' && new URL(url).hostname === 'services3.arcgis.com' || mode === 'metadata-loading' && new URL(url).pathname.startsWith('/data/')
                         || mode === 'elevation-loading' && new URL(url).hostname === 'tiles.mapterhorn.com' || mode === 'loading' && (!snowMode || cardsMode || new URL(url).hostname === 'wcc.sc.egov.usda.gov')) await new Promise<void>(resolve => held.push(resolve));
                     const reply = replyFor(url);
                     try {
@@ -288,6 +292,8 @@ async function runWeatherVerification() {
                 { type: 'pattern', protocol: 'https', hostname: 'api.open-meteo.com' },
                 { type: 'pattern', protocol: 'https', hostname: 'air-quality-api.open-meteo.com' },
                 { type: 'pattern', protocol: 'https', hostname: 'services3.arcgis.com' },
+                { type: 'pattern', protocol: 'https', hostname: 'api.avalanche.ca' },
+                { type: 'pattern', protocol: 'https', hostname: 'api.avalanche.org' },
                 { type: 'pattern', protocol: 'https', hostname: 'wcc.sc.egov.usda.gov' },
                 { type: 'pattern', protocol: 'https', hostname: 'tiles.mapterhorn.com' },
             ] } });
@@ -449,7 +455,7 @@ async function runWeatherVerification() {
                         await route.continue();
                         return;
                     }
-                    if (mode === 'fire-loading' && new URL(route.request().url()).hostname === 'services3.arcgis.com' || mode === 'metadata-loading' && new URL(route.request().url()).pathname.startsWith('/data/')
+                    if (mode === 'avalanche-loading' && new URL(route.request().url()).hostname === 'api.avalanche.ca' || mode === 'fire-loading' && new URL(route.request().url()).hostname === 'services3.arcgis.com' || mode === 'metadata-loading' && new URL(route.request().url()).pathname.startsWith('/data/')
                     || mode === 'elevation-loading' && new URL(route.request().url()).hostname === 'tiles.mapterhorn.com' || mode === 'loading' && (!snowMode || cardsMode || new URL(route.request().url()).hostname === 'wcc.sc.egov.usda.gov')) await new Promise<void>(resolve => held.push(resolve));
                     const reply = replyFor(route.request().url());
                     await route.fulfill({ status: reply.status, body: reply.body, headers: { 'content-type': reply.contentType || 'application/json', 'access-control-allow-origin': '*', 'access-control-expose-headers': 'retry-after', ...reply.headers } });
@@ -720,6 +726,9 @@ async function runWeatherVerification() {
         } else if (wildfireMode) {
             summary = { browser: firefoxMode ? 'firefox' : 'chromium', version, hidden: true,
                 ...await verifyWildfires({ origin, evaluate, evaluateTerrain, navigate, click, clickPoint, press, resize, setZoom, setSettings, wait, setMode: (next: string) => { mode = next; }, release: () => held.splice(0).forEach(resolve => resolve()), heldCount: () => held.length, evidence, screenshotPage, firefoxMode }) };
+        } else if (avalancheMode) {
+            summary = { browser: firefoxMode ? 'firefox' : 'chromium', version, hidden: true,
+                ...await verifyAvalancheLayer({ origin, evaluate, navigate, click, clickPoint, press, resize, setZoom, setSettings, wait, setMode: (next: string) => { mode = next; }, release: () => held.splice(0).forEach(resolve => resolve()), heldCount: () => held.length, evidence, networkErrors, screenshotPage, firefoxMode }) };
         } else if (airQualityMode) {
             summary = { browser: firefoxMode ? 'firefox' : 'chromium', version, hidden: true,
                 ...await verifyAirQuality({ origin, evaluate, navigate, click, press, resize, setZoom, setSettings, wait, setMode: (next: string) => { mode = next; }, release: () => held.splice(0).forEach(resolve => resolve()), evidence: evidence as { host: string }[], networkErrors, screenshotPage, firefoxMode }) };

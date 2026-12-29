@@ -6,6 +6,7 @@ import { readBoundedResponseText } from '../net/bounded-text.ts';
 import { cancelResponseBody, rateLimitError } from '../net/rate-limit.ts';
 import { SNOW_DEPTH_SERVICE, SNOW_DEPTH_BOUNDS } from './snow-depth.ts';
 import { landCoverage, AB_LAND_SERVICE } from './canadian-land.ts';
+import type { ForecastReading } from '../avalanche/forecast-reading.ts';
 import { SLOPE_MIN_ZOOM, slopePointCovered, US_LAND_SERVICE } from './map-overlay-providers.ts';
 
 // A point query refused by a known cooldown or rate limit. Readers check the
@@ -23,11 +24,13 @@ export interface LayerStatus {
     unavailable?: boolean; uncovered?: boolean; retry?: boolean; message?: string; count?: number;
     capturePending?: boolean; captureError?: boolean; analysisTime?: number; metadataError?: boolean; metadataPending?: boolean;
     captures?: { id: string; label: string; title?: string }[]; capture?: string;
-    guidanceKeys?: string[]; fires?: unknown[];
+    guidanceKeys?: string[]; fires?: unknown[]; center?: string;
 }
 export interface LayerControlModel {
     state?: unknown; landTypes?: unknown; statuses?: Record<string, LayerStatus>;
     zoom?: number; coverage?: Record<string, boolean>; theme?: string; available?: string[];
+    // The page's own loaded forecasts; absent where zones cannot be drawn.
+    avalanche?: AvalancheLookup;
     // Why no overlay can draw on the current basemap; the user's choices are kept.
     blocked?: string;
     // The confirmed shading provider, null while it is unread.
@@ -35,7 +38,12 @@ export interface LayerControlModel {
 }
 export interface LayerInspectionContext {
     state: ReturnType<typeof Schema.mapOverlayState>; landTypes: string[];
-    statuses: Record<string, LayerStatus>; zoom: number; coverage: Record<string, boolean>;
+    statuses: Record<string, LayerStatus>; zoom: number; coverage: Record<string, boolean>; avalanche?: AvalancheLookup;
+}
+export interface AvalancheLookup {
+    /** Null while the first answer is still loading. */
+    peek(point: InspectionPoint): ForecastReading | null;
+    read(point: InspectionPoint, signal: AbortSignal): Promise<ForecastReading>;
 }
 interface InspectionSource { at(point: InspectionPoint): LayerInspectionContext | null; }
 const sources = new WeakMap<Document, Set<InspectionSource>>();
@@ -59,11 +67,15 @@ export function subscribeLayerInspection(doc: Document, callback: () => void) {
 }
 export function notifyLayerInspection(doc: Document) { subscribers.get(doc)?.forEach(callback => callback()); }
 
-export interface LayerReading { value: string; detail: string; }
+export interface LayerReading { value: string; detail: string; links?: ForecastReading['links']; }
 export interface InspectableMapLayer {
     readonly id: string;
     readonly label: string;
+    /** Set when the answer is places to go, shown as actions instead of a reading. */
+    readonly actions?: boolean;
     applicable(context: LayerInspectionContext, point: InspectionPoint): boolean;
+    /** An answer already in memory, so the menu can open at its final size. */
+    peek?(point: InspectionPoint, context: LayerInspectionContext): LayerReading | null;
     rightClick(point: InspectionPoint, context: LayerInspectionContext, signal: AbortSignal): Promise<LayerReading>;
 }
 type JsonRecord = Record<string, unknown>;
@@ -214,12 +226,29 @@ export class SlopeLayer extends QueryLayer {
             : unavailable('USGS 3DEP · no slope estimate at this point');
     }
 }
+// Reads the forecasts the page already holds, so a click makes no request and
+// always agrees with the zone drawn under it, at any zoom.
+export class AvalancheLayer implements InspectableMapLayer {
+    readonly id = 'avalanche'; readonly label = 'Avalanche forecast'; readonly actions = true;
+    applicable(context: LayerInspectionContext, point: InspectionPoint) {
+        const state = context.state[this.id];
+        return !!context.avalanche && !!state?.enabled && state.opacity > 0 && context.coverage[this.id] !== false && validPoint(point);
+    }
+    private reading({ links, message }: ForecastReading): LayerReading { return { value: message, detail: message, links }; }
+    peek(point: InspectionPoint, context: LayerInspectionContext) {
+        const answer = context.avalanche?.peek(point); return answer ? this.reading(answer) : null;
+    }
+    async rightClick(point: InspectionPoint, context: LayerInspectionContext, signal: AbortSignal) {
+        if (!this.applicable(context, point)) throw new Error('Layer is not applicable');
+        return this.reading(await context.avalanche!.read(point, signal));
+    }
+}
 export const POINT_INSPECTION_DECISIONS = Object.freeze({
-    snow: 'query', land: 'query', slope: 'query',
+    snow: 'query', land: 'query', slope: 'query', avalanche: 'query',
     sentinel: 'Imagery has no scalar point value; capture details are in Overlays.',
     snotel: 'Station markers have their own observation popups.',
     wildfire: 'Incident markers and perimeters have their own reported-data popups.',
 });
 export function createInspectionLayers(fetchImpl: typeof fetch): InspectableMapLayer[] {
-    return [new SnowDepthLayer(fetchImpl), new PublicLandLayer(fetchImpl), new SlopeLayer(fetchImpl)];
+    return [new SnowDepthLayer(fetchImpl), new PublicLandLayer(fetchImpl), new SlopeLayer(fetchImpl), new AvalancheLayer()];
 }

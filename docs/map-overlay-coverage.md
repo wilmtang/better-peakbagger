@@ -1,6 +1,6 @@
 # Map overlay coverage by region
 
-Updated **October 21, 2026**. Applies to the **Overlays** menu in native 2D and
+Updated **December 28, 2026**. Applies to the **Overlays** menu in native 2D and
 supported 3D maps, including peak, ascent and Full Screen pages.
 
 **Available** means the region is eligible for the overlay. **Partial** means
@@ -49,6 +49,15 @@ promise snow data in each pixel. Alaska, Hawaii, overseas territories and
 other world regions are disabled unless a supported area is also in view.
 Views below zoom 8 say **Zoom in**. Clear pixels may have no snow or no data;
 model resolution is about 1 km. [Controls, image and limits](map-layers.md#snow-depth).
+
+## Avalanche forecast availability
+
+**Avalanche forecasts** is offered in Canada and the US, on native 2D maps only.
+Zones are drawn only where Avalanche Canada, Parks Canada and other Canadian
+agencies publish forecasts, mostly in the western mountains. Some zones reach
+slightly across the border. US points get a link to avalanche.org; US zones wait on
+that organization's permission. See
+[Avalanche forecasts](map-layers.md#avalanche-forecasts).
 
 ## Wildfire availability
 

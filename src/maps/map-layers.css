@@ -196,6 +196,21 @@
 }
 #bpb-peak-weather-menu .bpb-map-location-weather:not(:disabled):is(:hover, :focus-visible) { background: #eaf2fc; color: #095ca1; outline: none; }
 #bpb-peak-weather-menu .bpb-map-location-weather:disabled { color: var(--bpb-location-muted); cursor: default; }
+#bpb-peak-weather-menu .bpb-map-location-actions { margin-top: 8px; padding-top: 4px; border-top: 1px solid #8895a333; }
+/* Holds one link with a two-line zone name, so a late forecast moves nothing. */
+#bpb-peak-weather-menu .bpb-map-location-action[data-held] { min-height: 116px; }
+#bpb-peak-weather-menu .bpb-map-location-action p { margin: 0; padding: 8px 0; color: var(--bpb-location-muted); font-size: 12px; line-height: 1.5; }
+#bpb-peak-weather-menu .bpb-map-location-link {
+    display: block; box-sizing: border-box; margin: 0 -8px; padding: 8px; border-radius: 7px;
+    color: inherit; font-size: 12px; line-height: 20px; text-decoration: none; cursor: pointer;
+}
+#bpb-peak-weather-menu .bpb-map-location-link:is(:hover, :focus-visible) { background: var(--bpb-location-hover); outline: none; }
+#bpb-peak-weather-menu .bpb-map-location-link:focus-visible { box-shadow: inset 0 0 0 2px var(--bpb-location-focus); }
+#bpb-peak-weather-menu .bpb-map-location-link-title { display: flex; justify-content: space-between; gap: 8px; color: var(--bpb-location-focus); font-weight: 600; }
+#bpb-peak-weather-menu .bpb-map-location-link-name { color: var(--bpb-location-text); display: -webkit-box; overflow: hidden; -webkit-box-orient: vertical; -webkit-line-clamp: 2; font-weight: 500; overflow-wrap: anywhere; }
+#bpb-peak-weather-menu .bpb-map-location-link-source { display: block; color: var(--bpb-location-muted); overflow-wrap: anywhere; }
+#bpb-peak-weather-menu .bpb-map-location-link-detail { display: flex; align-items: baseline; gap: 6px; color: var(--bpb-location-muted); }
+#bpb-peak-weather-menu .bpb-map-location-link-detail i { flex: none; width: 9px; height: 9px; border: 1px solid #0005; border-radius: 2px; }
 #bpb-peak-weather-menu .bpb-map-location-stats {
     display: flex; flex-wrap: wrap; justify-content: space-between; align-items: baseline; gap: 0 12px;
     box-sizing: border-box; width: calc(100% + 16px); margin: 8px -8px -4px; padding: 9px 8px;
@@ -210,7 +225,7 @@
 #bpb-peak-weather-menu .bpb-map-location-stats[aria-pressed="true"]::before { content: "✓"; margin-inline-end: -6px; }
 #bpb-peak-weather-menu .bpb-map-location-stats > :first-child { flex: 1 1 auto; }
 @media (pointer: coarse) {
-    #bpb-peak-weather-menu :is(.bpb-map-location-stats, .bpb-map-location-weather) { min-height: 44px; }
+    #bpb-peak-weather-menu :is(.bpb-map-location-stats, .bpb-map-location-weather, .bpb-map-location-link) { min-height: 44px; }
 }
 
 /* Stats for nerds. A small panel over one map, below the Overlays menu. */
@@ -257,10 +272,13 @@ html:is([data-bpb-theme="dark"], [data-theme="dark"]) #bpb-peak-weather-menu {
     border-color: #4c5764; box-shadow: 0 8px 30px #0006, 0 2px 6px #0003;
 }
 html:is([data-bpb-theme="dark"], [data-theme="dark"]) #bpb-peak-weather-menu .bpb-map-location-weather:not(:disabled):is(:hover, :focus-visible) { background: #34485f; color: #c2deff; }
+html:is([data-bpb-theme="dark"], [data-theme="dark"]) #bpb-peak-weather-menu .bpb-map-location-link-detail i { border-color: #ffffff8c; }
 html:is([data-bpb-theme="dark"], [data-theme="dark"]) #bpb-peak-weather-menu:focus-visible { outline-color: #83bbff; }
 @media (forced-colors: active) {
     #bpb-peak-weather-menu { border-color: CanvasText; }
     #bpb-peak-weather-menu .bpb-map-location-weather:focus-visible { outline: 2px solid Highlight; }
+    #bpb-peak-weather-menu .bpb-map-location-link:focus-visible { outline: 2px solid Highlight; }
+    #bpb-peak-weather-menu .bpb-map-location-link-detail i, .bpb-layers-detail[data-overlay='avalanche'] .bpb-layers-legend-item i { forced-color-adjust: none; }
 }
 
 /* Inserting incidents below Refresh must not scroll the panel to follow the legend. */
@@ -309,8 +327,10 @@ html:is([data-bpb-theme="dark"], [data-theme="dark"]) #bpb-peak-weather-menu:foc
 
 /* Short angle ranges use the same compact swatch treatment as land types. */
 .bpb-layers-detail[data-overlay='slope'] .bpb-layers-legend { grid-template-columns: minmax(0, 1fr); gap: 5px; }
-.bpb-layers-detail[data-overlay='slope'] .bpb-layers-legend-item { flex-direction: row; align-items: center; gap: 7px; white-space: nowrap; }
-.bpb-layers-detail[data-overlay='slope'] .bpb-layers-legend-item i { width: 9px; height: 9px; flex: 0 0 9px; border-color: var(--bpb-layer-border); }
+.bpb-layers-detail:is([data-overlay='slope'], [data-overlay='avalanche']) .bpb-layers-legend-item { flex-direction: row; align-items: center; gap: 7px; white-space: nowrap; }
+.bpb-layers-detail:is([data-overlay='slope'], [data-overlay='avalanche']) .bpb-layers-legend-item i { width: 9px; height: 9px; flex: 0 0 9px; border-color: var(--bpb-layer-border); }
+/* Extreme is near black, so a dark panel needs a light edge around it. */
+.bpb-map-layers[data-theme='dark'] .bpb-layers-detail[data-overlay='avalanche'] .bpb-layers-legend-item i { border-color: #ffffff8c; }
 
 /* Status and Retry use the space beside the short angle list. Its rows set
    the height, so feedback neither leaves a gap below nor moves the panel. */

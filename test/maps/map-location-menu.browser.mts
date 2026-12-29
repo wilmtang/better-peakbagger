@@ -7,6 +7,9 @@ import { FixtureDom, browserWindow } from '../helpers/fixture-dom.mts';
 import { rect } from '../helpers/page-types.mts';
 import { createMapLocationMenu, readMapPoint } from '../../src/maps/map-location-menu.ts';
 import { bindMapLocationMenu } from '../../src/maps/peak-weather-map.ts';
+import { registerLayerInspection, type AvalancheLookup } from '../../src/maps/map-layer-inspection.ts';
+import type { ForecastReading } from '../../src/avalanche/forecast-reading.ts';
+import { settingsSchema as Schema } from '../../src/settings/settings-schema.ts';
 
 const flush = () => new Promise(resolve => setImmediate(resolve));
 function setup() {
@@ -140,4 +143,46 @@ test('native map binding scopes trusted projection, normalizes longitude, preser
         handlers.get('keydown')!({ ...event, key: 'F10', shiftKey: true });
         assert.equal(shown!.keyboard, true); assert.equal(shown!.latitude, 40);
     } finally { unbind(); env.close(); }
+});
+
+const zoneLink = (name: string, detail = '3 Considerable · until 6 PM', source = 'Avalanche Canada') => ({ title: 'Avalanche forecast', name, detail, source, color: '#ff9933', href: `https://avalanche.ca/en/forecasts/${name.toLowerCase()}` });
+
+function forecastMenu(env: ReturnType<typeof setup>, peek: AvalancheLookup['peek'], read: AvalancheLookup['read'] = () => new Promise(() => {})) {
+    const doc = env.win.document, state = Schema.mapOverlayState({ avalanche: { enabled: true } });
+    const unregister = registerLayerInspection(doc as unknown as Document, { at: () => ({ state, landTypes: [], statuses: {}, zoom: 5, coverage: {}, avalanche: { peek, read } }) });
+    env.show({ keyboard: true });
+    return { doc, state, unregister, links: () => [...env.node.querySelectorAll<HTMLAnchorElement>('.bpb-map-location-link')],
+        press: (key: string, extra = {}) => env.node.dispatchEvent(new env.win.KeyboardEvent('keydown', { key, bubbles: true, cancelable: true, ...extra })) };
+}
+test('a loaded forecast is the first, focused action and opens the issuer safely, at any zoom', () => {
+    const env = setup(), menu = forecastMenu(env, () => ({ links: [zoneLink('Garibaldi'), zoneLink('Chilkat', 'No rating', 'Alaska Avalanche Center')], message: '' }));
+    try {
+        const [first, second] = menu.links();
+        assert.equal(menu.doc.activeElement, first); assert.equal(first.href, 'https://avalanche.ca/en/forecasts/garibaldi');
+        assert.equal(first.target, '_blank'); assert.equal(first.rel, 'noopener noreferrer');
+        assert.equal(first.getAttribute('aria-label'), 'Avalanche forecast: Garibaldi, 3 Considerable · until 6 PM, Avalanche Canada. Opens in a new tab.');
+        assert.match(second.textContent!, /Chilkat.*No rating/, 'overlapping zones are both offered');
+        assert.equal(env.node.querySelector('.bpb-map-location-layers')!.hidden, true, 'no empty reading list');
+        menu.press('ArrowDown'); assert.equal(menu.doc.activeElement, second); menu.press('Home'); assert.equal(menu.doc.activeElement, first);
+        menu.press('Tab'); menu.press('Tab'); assert.equal(env.node.hidden, true, 'Tab leaves after the last action');
+    } finally { menu.unregister(); env.close(); }
+});
+test('a forecast still loading holds its space, then takes focus only if the menu still has it', async () => {
+    const env = setup(); let answer: (value: ForecastReading) => void = () => {};
+    const menu = forecastMenu(env, () => null, () => new Promise(resolve => { answer = resolve; }));
+    try {
+        assert.match(env.node.textContent!, /Loading avalanche forecast…/); assert.equal(menu.links().length, 0);
+        await flush(); answer({ links: [zoneLink('Garibaldi')], message: '' }); await flush();
+        assert.equal(menu.doc.activeElement, menu.links()[0]);
+        const stale = answer; env.menu.close(); env.show(); await flush(); stale({ links: [zoneLink('Old')], message: '' }); await flush();
+        assert.equal(menu.links().length, 0, 'an answer for a closed menu is dropped');
+    } finally { menu.unregister(); env.close(); }
+});
+test('outside every zone the menu says so without a link, and an off layer adds nothing', () => {
+    const env = setup(), menu = forecastMenu(env, () => ({ links: [], message: 'No avalanche forecast zone here' }));
+    try {
+        assert.match(env.node.textContent!, /No avalanche forecast zone here/); assert.equal(menu.links().length, 0);
+        menu.state.avalanche.enabled = false; env.show();
+        assert.equal(env.node.querySelector('.bpb-map-location-actions')!.hidden, true); assert.doesNotMatch(env.node.textContent!, /avalanche/i);
+    } finally { menu.unregister(); env.close(); }
 });

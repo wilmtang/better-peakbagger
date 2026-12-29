@@ -162,6 +162,8 @@ independent of the existing targets.
 
 - [verify-wildfires.mts](verify-wildfires.mts) — real Leaflet and hardware MapLibre wildfire rendering and recovery through the weather fixture harness.
 
+- [verify-avalanche-layer.mts](verify-avalanche-layer.mts) — Canadian forecast zones, right-click links, slope outlines, failure recovery and the 3D hand-back on real Leaflet through the weather fixture harness; run `node scripts/verify-ascent-weather.mts --avalanche [--firefox]`.
+
 - [verify-air-quality.mts](verify-air-quality.mts) — lazy AQI requests and refresh stability through the weather browser harness.
 
 - [verify-ascent-weather.mts](verify-ascent-weather.mts)

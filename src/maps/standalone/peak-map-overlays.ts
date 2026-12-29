@@ -65,6 +65,7 @@ export function createPeakMapOverlays({ renderer, customHost, client, hasSubject
         land: { providerCooldowns: readLandCooldowns(previous?.statuses.land?.providerCooldowns) },
         snotel: { legend: 'NRCS active stations in the visible map. Station observations may differ from route conditions.' },
         wildfire: { legend: WILDFIRE_LEGEND },
+        avalanche: {}, // Not drawn here yet; the handoff still carries the choice.
     };
     for (const id of Schema.MAP_OVERLAY_IDS) {
         if (id === 'slope') continue; // Its deadline follows the confirmed source.

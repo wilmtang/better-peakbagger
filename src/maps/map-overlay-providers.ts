@@ -6,6 +6,11 @@ import { SENTINEL_LATITUDES } from './sentinel-core.ts';
 import { settingsSchema as Schema, type SlopeProvider } from '../settings/settings-schema.ts';
 
 export const OVERLAY_MIN_ZOOM = 8;
+// Drawn only on Peakbagger's own 2D maps for now. 3D and Full Screen leave the
+// row out instead of offering a switch that shows nothing.
+export const NATIVE_MAP_OVERLAYS: readonly string[] = Object.freeze(['avalanche']);
+// Canada's forecast areas, plus the US outlines whose points get a US link.
+const CANADA_BOUNDS = [-141.1, 41.6, -52.5, 70.1];
 export const SLOPE_MIN_ZOOM = 11;
 export const OVERLAY_MAX_TILE_ZOOM = 15; // Slope and public lands. Closer views enlarge these tiles.
 export const SLOPE_LEGEND = 'Clear areas may be below 20°, missing data or still loading. Neither source predicts avalanches.';
@@ -48,6 +53,7 @@ export function mapOverlayCoverage(value: unknown) {
     const longitudePadding = 0.55 / Math.max(0.08, Math.cos(Math.max(Math.abs(bounds[1]), Math.abs(bounds[3])) * Math.PI / 180));
     return {
         wildfire: regionCoverage(bounds, US_REGIONS),
+        avalanche: intersectsWrapped(bounds, [CANADA_BOUNDS]) || regionCoverage(bounds, US_REGIONS),
         sentinel: bounds[3] >= SENTINEL_LATITUDES[0] && bounds[1] <= SENTINEL_LATITUDES[1],
         snow: intersectsWrapped(bounds, [SNOW_DEPTH_BOUNDS]),
         slope: intersectsWrapped(bounds, SLOPE_BOUNDS),

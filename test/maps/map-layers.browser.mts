@@ -7,6 +7,8 @@ import { fixtureDom } from '../helpers/fixture-dom.mts';
 import { waitFor } from '../helpers/fixture-page.mts';
 import { rect } from '../helpers/page-types.mts';
 import { installMapLayers } from '../../src/maps/map-layers.ts';
+import { inspectionContext } from '../../src/maps/map-layer-inspection.ts';
+import { canadianFixture } from '../helpers/avalanche-fixture.mts';
 
 type OwnerWindow = NonNullable<Parameters<typeof installMapLayers>[0]>;
 // A message the layer owner posted, as the assertions read it.
@@ -19,7 +21,7 @@ type MapHandler = (event: { target: object }) => void;
 
 const station = { id: '679:WA:SNTL', name: 'Paradise', latitude: 46.78266, longitude: -121.74767, elevation: 1570 };
 const bounds = [-121.77, 46.84, -121.75, 46.86];
-function setup(terrain = false, { preferences = true } = {}) {
+function setup(terrain = false, { preferences = true, fetchImpl = (async () => { throw new Error('Unexpected provider request'); }) as typeof fetch } = {}) {
     const dom = fixtureDom('<body><div id="map"></div></body>', { url: 'https://www.peakbagger.com/Peak.aspx?pid=2296' });
     const win = dom.window, messages: Posted[] = [], moves: unknown[] = [], removed: unknown[] = [], popups: HTMLElement[] = [], rasterPaints: [string, number][] = [], events = new Map<string, Set<MapHandler>>(); let currentBounds = bounds;
     const container = win.document.getElementById('map')!;
@@ -33,7 +35,7 @@ function setup(terrain = false, { preferences = true } = {}) {
     if (terrain) { const frame = win.document.createElement('div'); frame.id = 'bpb-terrain-frame'; frame.getBoundingClientRect = container.getBoundingClientRect; win.document.body.append(frame); }
     // Leaflet page globals; the stubs implement only what the owner calls.
     const leafletPage = win as unknown as { mapsPlaceholder?: unknown; L?: unknown };
-    leafletPage.mapsPlaceholder = map; win.fetch = async () => { throw new Error('Unexpected provider request'); };
+    leafletPage.mapsPlaceholder = map; win.fetch = fetchImpl;
     const rasterLayers: { id: string; createTile(coordinates: object, done: () => void): unknown }[] = [];
     leafletPage.L = ({ GridLayer: { extend: (prototype: { createTile(coordinates: object, done: () => void): unknown }) => class {
         declare id: string; createTile = prototype.createTile;
@@ -557,5 +559,65 @@ test('a late full-screen slope deadline blocks the mounted grid without replacin
             if (error?.retryAt === retryAt) resolve();
             else reject(new Error('Mounted slope layer ignored deadline'));
         }));
+    } finally { env.close(); }
+});
+
+async function avalancheOwner(view = [-124, 49.5, -122, 50.5]) {
+    const now = Date.now(), requests: string[] = [], drawn: { features: unknown[] }[] = [];
+    const data = canadianFixture([{ id: 'coast', title: 'Garibaldi', box: [-124, 49, -122, 51] }], now);
+    let fail = false;
+    // The owner binds the page's fetch when it installs.
+    const env = setup(false, { fetchImpl: (async (input: string) => {
+        requests.push(String(input)); if (fail) return new Response('{}', { status: 503 });
+        return new Response(JSON.stringify(data[String(input).split('/').at(-1) as 'areas']), { headers: { 'content-type': 'application/json' } });
+    }) as typeof fetch }), doc = env.win.document;
+    const page = env.win as unknown as { mapsPlaceholder: Record<string, unknown>; L: Record<string, unknown> };
+    page.L.geoJSON = (collection: { features: unknown[] }) => { drawn.push(collection); return { on() {}, setStyle() {}, addTo() {} }; };
+    page.mapsPlaceholder.getZoom = () => 9; page.mapsPlaceholder.getCenter = () => ({ lat: (view[1] + view[3]) / 2, lng: (view[0] + view[2]) / 2 });
+    env.view(view);
+    const row = doc.querySelector('[data-layer="avalanche"]')!, input = row.querySelector<HTMLInputElement>('input')!;
+    return { ...env, doc, requests, drawn, row, input, fail(value: boolean) { fail = value; }, detail: () => doc.querySelector('[data-overlay="avalanche"]')!,
+        inspect: (longitude: number, latitude: number) => inspectionContext(doc as unknown as Document, { longitude, latitude, x: 100, y: 100 })?.avalanche?.peek({ longitude, latitude, x: 100, y: 100 }) };
+}
+test('avalanche zones load only when turned on, and the row, drawing and point lookup agree', async () => {
+    const env = await avalancheOwner();
+    try {
+        assert.equal(env.requests.length, 0); assert.equal(env.row.querySelector('.bpb-layers-value-number')!.textContent, 'Off');
+        env.input.click(); assert.match(env.row.textContent!, /Loading/); assert.equal(env.inspect(-123, 50), null, 'the menu waits for the first answer');
+        await waitFor({ window: env.win }, () => env.drawn.length === 1);
+        assert.equal(env.requests.length, 3); assert.ok(env.requests.every(url => url.startsWith('https://api.avalanche.ca/')));
+        assert.equal(env.row.querySelector('.bpb-layers-value-number')!.textContent, '3 Considerable');
+        assert.match(env.detail().textContent!, /Map center: Garibaldi, 3 Considerable\./);
+        assert.equal(env.inspect(-123, 50)!.links[0].name, 'Garibaldi'); assert.equal(env.inspect(-110, 52)!.message, 'No avalanche forecast zone here');
+        env.input.click(); assert.equal(env.inspect(-123, 50), undefined, 'an off layer answers nothing'); assert.equal(env.requests.length, 3);
+    } finally { env.close(); }
+});
+test('a US view explains itself and still offers the national forecast site', async () => {
+    const env = await avalancheOwner([-122, 46.5, -121, 47]);
+    try {
+        env.input.click(); await waitFor({ window: env.win }, () => env.drawn.length === 1);
+        assert.equal(env.row.querySelector('.bpb-layers-value-number')!.textContent, 'Canada only');
+        assert.equal(env.inspect(-121.7, 46.8)!.links[0].href, 'https://avalanche.org/');
+        assert.ok(env.requests.every(url => !url.includes('avalanche.org')), 'the US feed is never contacted');
+    } finally { env.close(); }
+});
+test('a failed avalanche load offers Retry, which recovers', async () => {
+    const env = await avalancheOwner();
+    try {
+        env.fail(true); env.input.click(); await waitFor({ window: env.win }, () => /Couldn’t load/.test(env.row.textContent!));
+        env.doc.querySelector<HTMLButtonElement>('.bpb-layers-trigger')!.click();
+        const retry = env.detail().querySelector<HTMLButtonElement>('.bpb-layers-retry')!; assert.equal(retry.hidden, false);
+        env.fail(false); retry.click(); await waitFor({ window: env.win }, () => env.drawn.length === 1); assert.match(env.row.textContent!, /3 Considerable/);
+    } finally { env.close(); }
+});
+test('3D leaves the avalanche row out, stops its answers and keeps the choice for 2D', async () => {
+    const env = await avalancheOwner();
+    try {
+        env.input.click(); await waitFor({ window: env.win }, () => env.drawn.length === 1);
+        const terrain = (type: string, dir = 'toPage') => env.win.dispatchEvent(new env.win.MessageEvent('message', { source: env.win as unknown as Window, origin: env.win.location.origin, data: { __bpbTerrain: true, dir, type } }));
+        terrain('init', 'toCS'); terrain('loaded');
+        assert.equal((env.row as HTMLElement).hidden, true); assert.doesNotMatch(env.doc.querySelector('.bpb-layers-trigger')!.getAttribute('aria-label')!, /active/);
+        terrain('destroyed'); await waitFor({ window: env.win }, () => !(env.row as HTMLElement).hidden && env.drawn.length === 2);
+        assert.equal(env.input.checked, true); assert.equal(env.requests.length, 3, 'returning to 2D reuses the forecasts');
     } finally { env.close(); }
 });

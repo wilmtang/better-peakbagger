@@ -480,6 +480,39 @@ territories currently have no coverage. The detail links to
 and [Alberta camping rules](https://www.alberta.ca/camping-on-public-land).
 These ownership records do not establish whether dispersed camping is allowed.
 
+## Avalanche forecasts
+
+**Avalanche forecasts** draws Canada's regional forecast zones in the standard
+danger colors. It is off by default and works on native 2D maps. 3D and the
+standalone map leave the row out until they can draw the zones; the choice is
+kept for the return to 2D.
+
+- **Right-click inside a zone** and the first item opens that zone's forecast on
+  avalanche.ca. It shows the zone, danger rating, when the rating ends and the
+  issuing agency. Overlapping zones each get an item. **No avalanche forecast zone
+  here** means only that no zone covers the point, never that there is no danger.
+- **The row names the rating at the map center**, because a peak map often opens
+  inside one zone. Its settings name the zone and hold opacity and the legend.
+- **The color is the highest of the three elevation bands** for the current
+  period. **No rating** and expired forecasts are gray, never Low.
+- **Fill fades between zooms 8 and 11**, since a regional rating says nothing about
+  one slope. Where **Slope angle** draws, zones become colored outlines so the two
+  color scales never mix.
+- **US zones are built but off.** Avalanche.org asks projects to get permission
+  before using its feed. Until then US points link to avalanche.org, and its feed
+  is never contacted. `FORECAST_SOURCES` in
+  [forecast-core.ts](../src/avalanche/forecast-core.ts) holds the switch.
+
+Each map loads all Canadian zones once, then again every 30 minutes while visible.
+Ratings change and expire on time without a request. A failed refresh keeps loaded
+forecasts until their own expiry. If the three Canadian responses disagree, the set
+is read once more and then reported as a failure, not drawn with zones missing.
+
+Focused browser coverage: `node scripts/verify-ascent-weather.mts --avalanche`
+and the same command with `--firefox`. `BPB_VERIFY_AVALANCHE_SCREENSHOT_DIR` sets
+the screenshot folder. Provider replies are controlled fixtures. Sources, terms and
+remaining work: [avalanche plan](plans/avalanche-forecast-layer.md).
+
 ## Wildfires
 
 **Wildfires** shows current NIFC/WFIGS US wildfire incident locations and mapped
@@ -1032,6 +1065,8 @@ the row's tooltip and accessible reading; no extra action or disclosure is added
   USGS shading, validates 0–90 degrees, and labels it an estimate. The clicked
   point must fall inside a service coverage area even if the viewport
   overlaps that area. Both representations of the date line agree.
+- **Avalanche forecasts** answers from the zones already loaded, at any zoom and
+  without a request. Its result is links, shown before the menu's other actions.
 - **Sentinel-2** has no scalar point value; its capture details stay in Overlays.
   **SNOTEL** and **Wildfires** retain their station/incident popups.
 
