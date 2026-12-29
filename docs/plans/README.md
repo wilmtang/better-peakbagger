@@ -52,6 +52,9 @@
 - [Avalanche forecast links and regional layer](avalanche-forecast-links-and-layer.md)
   — source links implemented; exact zone links and regional overlays remain proposed.
 
+- [Avalanche forecast layer and right-click links](avalanche-forecast-layer.md)
+  — proposed for Canada and the US; US zones wait on Avalanche.org permission.
+
 - [Owned activity export from Garmin and Strava feeds](activity-feed-export.md)
   — proposed; implementation has not started.
 

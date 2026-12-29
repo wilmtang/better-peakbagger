@@ -173,6 +173,9 @@ there is no reliable Nation row for the clicked coordinate.
 
 ## Later official regional forecast layer
 
+For Canada and the US, the [avalanche forecast layer plan](avalanche-forecast-layer.md)
+replaces this section. The notes below remain for other countries.
+
 The control should be **Avalanche forecasts**, independent of the basemap and
 off until selected. Start on peak-page 2D/3D maps; expand to BigMap and ascent
 pages only after lifecycle and time-context tests. On historical ascent pages,
