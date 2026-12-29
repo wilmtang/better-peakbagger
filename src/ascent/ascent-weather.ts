@@ -1,6 +1,7 @@
 // Copyright (C) 2026 wilmtang <wilm.tang@outlook.com>
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
+import { insetSelectArrow } from '../ui/select-arrow.ts';
 import { dom } from '../ui/dom.ts';
 import { createStableText } from '../ui/stable-text.ts';
 import { createWeatherIcon } from '../weather/weather-icon.ts';
@@ -121,6 +122,7 @@ export function mountAscentWeather(): { card: HTMLElement; lifecycle: PageLifecy
         metrics.append(element('div', {}, [element('dt', { text: label }), value, detail]));
     }
     const select = element('select', { id: `${ID}-model`, 'aria-label': 'Weather model' }, [element('option', { value: ARCHIVE_BEST_MATCH.id, text: 'Best Match (Open-Meteo)' })]);
+    insetSelectArrow(select);
     const modelName = element('span', { hidden: '' }), modelType = element('span', { class: 'bpb-weather-sub' });
     const modelRow = element('div', { class: 'bpb-weather-model' }, [
         element('div', {}, [element('label', { for: select.id, text: 'Weather model' }), select]),

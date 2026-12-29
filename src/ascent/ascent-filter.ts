@@ -8,6 +8,7 @@
 // needed. Buddy
 // and peak-list pages reuse only the sorter; they have no beta filter surface.
 
+import { insetSelectArrow } from '../ui/select-arrow.ts';
 import { settings as S } from '../settings/settings.ts';
 import { settingsSchema as Schema } from '../settings/settings-schema.ts';
 import { favoriteClimbers as F } from '../favorites/favorite-climbers.ts';
@@ -764,16 +765,15 @@ html[data-bpb-theme="dark"] {
 .pbaf-month-grip:is(:hover, [aria-expanded="true"]) { background: var(--pbaf-chip-border); color: var(--pbaf-bar-text); }
 .pbaf-month-grip:focus-visible { outline: 2px solid var(--pbaf-focus); outline-offset: 1px; }
 .pbaf-month { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 4px 6px; color: var(--pbaf-muted); }
-.pbaf-month select { font: inherit; cursor: pointer; padding: 3px 6px; min-height: 26px; border-radius: 3px;
+.pbaf-month select { font: inherit; cursor: pointer; padding: 3px var(--bpb-select-inset, 8px); min-height: 26px; border-radius: 3px;
     border: 1px solid var(--pbaf-chip-border); background: var(--pbaf-chip-bg); color: var(--pbaf-input-text); }
 .pbaf-month select:hover { border-color: var(--pbaf-hover-border); }
 .pbaf-month select:focus-visible { outline: 2px solid var(--pbaf-focus); outline-offset: 2px; }
-.pbaf-month select[data-active] { background: var(--pbaf-chip-on-bg); color: var(--pbaf-chip-on-text); border-color: var(--pbaf-chip-on-border); }
+.pbaf-month select[data-active] { --bpb-select-chevron: var(--bpb-select-chevron-light); background: var(--pbaf-chip-on-bg); color: var(--pbaf-chip-on-text); border-color: var(--pbaf-chip-on-border); }
 .pbaf-month option, .pbaf-month optgroup { background: var(--pbaf-chip-bg); color: var(--pbaf-input-text); }
-.pbaf-month-group select { padding-inline: 3px; }
 @media (max-width: 300px) {
     .pbaf-month-group .pbaf-month { font-size: 12px; }
-    .pbaf-month-group select { padding-inline: 2px; }
+    .pbaf-month select { --bpb-select-inset: 4px; }
 }
 .pbaf-spacer { flex: 1 1 auto; }
 .pbaf-status { color: var(--pbaf-muted); white-space: nowrap; }
@@ -863,6 +863,7 @@ const buildMonthFilter = (state: FilterState, onChange: () => void) => {
         ...MONTH_RANGES.map(option),
         dom.element('optgroup', { label: 'Single month' }, MONTHS.map(option)),
     ]);
+    insetSelectArrow(select);
     const label = dom.element('label', { class: 'pbaf-month', text: 'Ascent month' }, select);
     select.addEventListener('change', () => {
         state.month = monthChoice(select.value)?.value ?? '';

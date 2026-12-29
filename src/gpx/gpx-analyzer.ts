@@ -12,6 +12,7 @@
 // isolated-world bridge (src/settings/bridge.js) over window.postMessage. Affected map
 // and chart surfaces update live when settings change.
 
+import { insetSelectArrow } from '../ui/select-arrow.ts';
 import { gpxParse as GpxParse, type ParsedQualityTrackPoint } from './gpx-parse.ts';
 import {
     gpxMetrics as GpxMetrics,
@@ -417,10 +418,11 @@ const run = async () => {
         });
 
         const unitSelect = document.createElement('select');
+        insetSelectArrow(unitSelect);
         unitSelect.id = 'bpb-gpx-units';
         unitSelect.setAttribute('aria-label', 'Distance and elevation');
         unitSelect.title = 'Distance & elevation';
-        Object.assign(unitSelect.style, { padding: '2px 6px', borderRadius: '3px', borderWidth: '1px', borderStyle: 'solid', cursor: 'pointer' });
+        Object.assign(unitSelect.style, { paddingBlock: '2px', paddingLeft: '8px', borderRadius: '3px', borderWidth: '1px', borderStyle: 'solid', cursor: 'pointer' });
         const unitOption = (value: string, label: string) => {
             const option = document.createElement('option');
             option.value = value;

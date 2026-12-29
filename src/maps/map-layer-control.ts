@@ -1,6 +1,7 @@
 // Copyright (C) 2026 wilmtang <wilm.tang@outlook.com>
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
+import { insetSelectArrow } from '../ui/select-arrow.ts';
 import { opensIn } from './map-point-actions.ts';
 import { settingsSchema as Schema } from '../settings/settings-schema.ts';
 import { createSlopeSourceRow, mountSlopeAccuracy } from './slope-accuracy.ts';
@@ -134,7 +135,7 @@ export function createMapLayerControl({ document: doc, onToggle = () => {}, onOp
             slider.addEventListener('change', () => onCommit());
         }
         if (key === 'sentinel') {
-            capture = node('select'); capture.setAttribute('aria-label', 'Sentinel-2 capture');
+            capture = node('select'); insetSelectArrow(capture); capture.setAttribute('aria-label', 'Sentinel-2 capture');
             capture.addEventListener('change', () => {
                 capture!.title = capture!.selectedOptions[0]?.title || '';
                 onCapture(capture!.value);

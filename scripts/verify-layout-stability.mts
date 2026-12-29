@@ -112,6 +112,20 @@ async function assertActionFocus(page: Page, selector: string, label: string) {
 async function capture(page: Page, label: string, reference = false) {
     if (output && captureRequested(reference)) await page.screenshot({ path: path.join(output, `${label}.png`) });
 }
+// A native arrow sits against the border of any select with its own colors.
+// Map pickers keep the browser's own size and have their own theme check.
+async function assertInsetSelectArrows(page: Page, surface: string) {
+    for (const frame of page.frames()) {
+        const cramped = await frame.evaluate(() => [...document.querySelectorAll('select')].filter(select => {
+            if (select.matches('#selmap, .bpb-terrain-picker') || !select.checkVisibility() || select.multiple || select.size > 1) return false;
+            const owned = select.closest('[id^="bpb-"], [class*="bpb-"], [id^="pbaf-"], [data-bpb-card]') || location.pathname.startsWith('/dist/');
+            const style = getComputedStyle(select), position = style.backgroundPositionX.match(/([\d.]+)px/);
+            return owned && (style.appearance !== 'none' || style.backgroundImage === 'none'
+                || !position || Number(position[1]) < 4 || parseFloat(style.paddingRight) < Number(position[1]) + 12);
+        }).map(select => select.id || select.className || select.getAttribute('aria-label')));
+        assert.deepEqual(cramped, [], `${surface}: dropdown arrows need space from the border and the text`);
+    }
+}
 async function load(page: Page, origin: string, file: string, initialize: (context: { theme: string }) => unknown, argument: { theme: string }) {
     await page.addInitScript(initialize, argument);
     await page.goto(`${origin}/dist/${file}`);
@@ -1577,6 +1591,7 @@ try {
                     const pageErrors: string[] = [];
                     page.on('pageerror', (error: Error) => pageErrors.push(error.message));
                     await check(page, origin, variant);
+                    await assertInsetSelectArrows(page, surface);
                     // Exercise disposal while the page can still provide
                     // evidence; context.close() otherwise hides cleanup errors.
                     await page.evaluate(() => window.dispatchEvent(new Event('pagehide')));

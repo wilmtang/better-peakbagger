@@ -1,6 +1,7 @@
 // Copyright (C) 2026 wilmtang <wilm.tang@outlook.com>
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
+import { insetSelectArrow } from '../ui/select-arrow.ts';
 import { dom } from '../ui/dom.ts';
 import { createStableText } from '../ui/stable-text.ts';
 import { units } from '../ui/units.ts';
@@ -109,6 +110,7 @@ export function mountPeakWeather(embedded?: WeatherHost) {
     const sourceText = element('p', { class: 'bpb-week-models' });
     const sourceLocation = element('p', { class: 'bpb-week-source-location' });
     const select = element('select', { id: `${ID}-model` });
+    insetSelectArrow(select);
     const modelControl = element('div', { class: 'bpb-week-model-control' }, [element('label', { for: select.id, text: 'Weather model' }), select]);
     const updatesBody = element('tbody');
     const updates = element('div', { class: 'bpb-week-updates', tabindex: '0', role: 'region', 'aria-label': 'Model update times' }, [

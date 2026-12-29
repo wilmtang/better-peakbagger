@@ -38,6 +38,15 @@ injected into Peakbagger cannot load that file, so they repeat its values.
 8. **No ornament.** No contour art, hero icons, dashed drop frames, tinted
    callouts with a colored side stripe, or logo tiles beside a title.
 
+## Dropdowns
+
+Chrome pins its native arrow to the border of any recolored `<select>`, whatever
+the padding. `src/theme/panel.css` draws an inset arrow on extension pages. Every
+other dropdown calls `insetSelectArrow()` from
+[`src/ui/select-arrow.ts`](../src/ui/select-arrow.ts). The arrow's inset equals
+the text's. Map pickers are the exception. They keep the browser's look in light
+and draw an arrow at the same control size in dark, so a theme change moves nothing.
+
 ## Palette
 
 | Token | Light | Dark | Use |

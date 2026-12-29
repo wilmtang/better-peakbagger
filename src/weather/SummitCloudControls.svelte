@@ -1,6 +1,8 @@
 <!-- Copyright (C) 2026 wilmtang <wilm.tang@outlook.com> -->
 <!-- SPDX-License-Identifier: AGPL-3.0-or-later -->
 <script lang="ts">
+    import { insetSelectArrow } from '../ui/select-arrow.ts';
+
     interface ModelOption {
         readonly id: string;
         readonly label: string;
@@ -88,6 +90,7 @@
 <label class="bpb-cloud-control" for="bpb-summit-cloud-model">
     <span>Model</span>
     <select
+        {@attach insetSelectArrow}
         id="bpb-summit-cloud-model"
         form=""
         aria-disabled={blocked}
@@ -107,6 +110,7 @@
 <label class="bpb-cloud-control" for="bpb-summit-cloud-date">
     <span>Date</span>
     <select
+        {@attach insetSelectArrow}
         id="bpb-summit-cloud-date"
         form=""
         aria-disabled={blocked}

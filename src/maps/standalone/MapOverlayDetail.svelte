@@ -4,6 +4,7 @@
     import { createSlopeSourceRow, mountSlopeAccuracy } from '../slope-accuracy.ts';
     import { SLOPE_SETTINGS_FAILED } from '../map-overlay-providers.ts';
     import { LAND_GUIDANCE, MAP_LAYER_LABELS } from '../map-layer-control.ts';
+    import { insetSelectArrow } from '../../ui/select-arrow.ts';
     import { opensIn } from '../map-point-actions.ts';
     import { createWildfireList, type WildfireList } from '../wildfire-details.ts';
     import type { PeakOverlayView } from './peak-map-overlays.ts';
@@ -113,7 +114,7 @@
             oninput={event => actions.opacity(id, event.currentTarget.valueAsNumber)} onchange={actions.saveLayers}>
     {/if}
     {#if id === 'sentinel'}
-        <select aria-label="Sentinel-2 capture" value={status.capture || 'latest'} disabled={!eligible || !!(status.capturePending ?? status.pending)}
+        <select {@attach insetSelectArrow} aria-label="Sentinel-2 capture" value={status.capture || 'latest'} disabled={!eligible || !!(status.capturePending ?? status.pending)}
             onchange={event => actions.capture(event.currentTarget.value)}>
             {#each status.captures ?? [{ id: 'latest', label: 'Latest capture' }] as choice (choice.id)}
                 <option value={choice.id} title={choice.title ?? choice.label}>{choice.label}</option>

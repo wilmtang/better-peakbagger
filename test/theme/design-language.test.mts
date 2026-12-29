@@ -50,6 +50,22 @@ test('every shipped stylesheet follows the design language', async () => {
     assert.deepEqual(failures, [], 'see docs/design-language.md');
 });
 
+test('every dropdown added to a Peakbagger page insets its arrow', async () => {
+    // These two match the browser's own map picker or load panel.css.
+    const exceptions = new Set(['src/terrain/terrain-frame-runtime.ts', 'src/maps/standalone/MapControls.svelte']);
+    const creates = /<select[\s>]|(?:createElement|element|node|el(?:<\w+>)?)\('select'/;
+    const found: string[] = [], missing: string[] = [];
+    for await (const file of glob('src/**/*.{ts,svelte}', { cwd: root })) {
+        const source = await readFile(path.join(root, file), 'utf8');
+        const code = source.replace(/^\s*\/\/.*$/gm, '');
+        if (!creates.test(code) || exceptions.has(file)) continue;
+        found.push(file);
+        if (!/insetSelectArrow(?:\(|\})/.test(code)) missing.push(file);
+    }
+    assert.ok(found.length >= 10, `expected every injected dropdown, found ${found.length}`);
+    assert.deepEqual(missing, [], 'call insetSelectArrow() from src/ui/select-arrow.ts');
+});
+
 /** Light focus rings with no dark partner. #1f5597 on a dark surface is under 2.4:1. */
 const unpairedRings = (css: string): string[] => {
     const rules = [...css.replace(/\/\*[\s\S]*?\*\//g, '').matchAll(/([^{};]+)\{([^{}]*)\}/g)]

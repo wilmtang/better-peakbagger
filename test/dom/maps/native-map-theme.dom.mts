@@ -50,12 +50,13 @@ const themeCase = (width: number, zoom: number): DomCase => ({
             const look = await picker.evaluate(element => {
                 const style = getComputedStyle(element), box = getComputedStyle(element.parentElement!);
                 return { background: style.backgroundColor, color: style.color, scheme: style.colorScheme, outline: `${style.outlineStyle} ${style.outlineWidth}`,
-                    option: getComputedStyle((element as HTMLSelectElement).options[0]!).backgroundColor,
+                    arrow: style.appearance === 'none' && style.backgroundImage !== 'none', option: getComputedStyle((element as HTMLSelectElement).options[0]!).backgroundColor,
                     box: box.backgroundColor, border: box.borderTopWidth, borderColor: box.borderTopColor,
                     map: getComputedStyle(document.getElementById('map')!).backgroundColor };
             });
             if (theme === 'dark') {
                 assert.equal(look.background, 'rgb(27, 28, 30)', 'the picker uses the dark input color');
+                assert.equal(look.arrow, true, 'a drawn arrow replaces the one Chrome pins to the border');
                 assert.equal(look.box, 'rgb(38, 40, 42)', 'its white box turns dark');
                 assert.equal(look.option, look.background, 'the option list has a dark fallback');
                 assert.equal(look.borderColor, 'rgb(64, 67, 70)', 'its black border follows the dark controls');

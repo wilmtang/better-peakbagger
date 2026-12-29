@@ -102,7 +102,8 @@
     height: 24px;
     max-width: 112px;
     margin-right: 3px;
-    padding: 0 22px 0 7px;
+    --bpb-select-inset: 7px;
+    padding: 0 0 0 7px;
     border: 1px solid #b9b9b9;
     border-radius: 3px;
     background: #fff;
