@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 // Locally reviewed navigation destinations, not forecast coverage polygons.
-// Source evidence and deliberate omissions: docs/plans/avalanche-forecast-links-and-layer.md.
+// Source evidence and deliberate omissions: docs/plans/avalanche-forecast-layer.md.
 // Reviewed October 12, 2026. No remote registry, forecast fetch, or zone inference.
 
 export type AvalancheProviderKind = 'aggregator' | 'professional' | 'government';

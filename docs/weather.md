@@ -697,7 +697,7 @@ Source baseline `1902c9f2` was point-in-time evidence, not installed/store parit
 These are research options, not approved implementation promises. Sun & Moon is
 astronomy; Nearby snow is observed station depth/SWE; neither validates slope
 illumination or snow supportability. [Snow](nearby-snow.md), [Sun](sun-position.md),
-[map layers](map-layers.md) and [avalanche planning](plans/avalanche-forecast-links-and-layer.md)
+[map layers](map-layers.md) and [avalanche planning](plans/avalanche-forecast-layer.md#peak-page-links)
 retain those separate domains.
 
 Reference limitations remain material: one displayed ECMWF series had 168 null
