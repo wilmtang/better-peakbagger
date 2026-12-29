@@ -266,6 +266,15 @@ test('3D terrain waits for the extension frame handshake before sending route co
     dispatchPage({ type: 'layerAction', action: 'retry', id: 'arbitrary' });
     assert.equal(frameMessages.length, afterFireRetry, 'wildfires expose retry only; unknown layers remain blocked');
 
+    for (const id of ['land', 'strava']) {
+        dispatchPage({ type: 'layerAction', action: 'granted', id, url: 'https://untrusted.example' });
+        const { action, id: sent, url } = frameMessages.at(-1)! as Record<string, unknown>;
+        assert.deepEqual([action, sent, url], ['granted', id, undefined], `${id} access granted in 3D restarts its tiles`);
+    }
+    const afterGrants = frameMessages.length;
+    dispatchPage({ type: 'layerAction', action: 'granted', id: 'slope' });
+    assert.equal(frameMessages.length, afterGrants, 'layers without a permission have nothing to grant');
+
     const zone = { level: 3, polygons: [[[[-122, 46], [-121, 46], [-121, 47], [-122, 46]]]] }, view = { visible: true, opacity: 40, outlineOnly: false };
     const beforeZones = frameMessages.length;
     dispatchPage({ type: 'avalanche', view, shapes: [{ ...zone, level: 9 }] }); dispatchPage({ type: 'avalanche', view: { visible: true, opacity: 400 } });

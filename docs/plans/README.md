@@ -54,8 +54,8 @@
   implemented; not yet released. No Avalanche.org permission is on record.
 
 - [Strava Global Heatmap overlay](strava-heatmap.md)
-  — proposed. Embedded tiles need authorized access from Strava. The plan
-  also covers opening the current map view on Strava.
+  — implemented on its branch, not released. Strava's terms prohibit it, and
+  the owner still has to check it with a signed-in Strava account.
 
 - [Owned activity export from Garmin and Strava feeds](activity-feed-export.md)
   — proposed; implementation has not started.

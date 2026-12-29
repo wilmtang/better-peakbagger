@@ -69,7 +69,7 @@
         <span role="status">{said}</span>
         <span class="bpb-layers-recovery">
             <button type="button" class="bpb-layers-retry" hidden={!showRetry} aria-disabled={busy}
-                aria-label={status.permission ? 'Allow BC land maps' : actionLabel}
+                aria-label={status.permission ? id === 'strava' ? 'Allow Strava access' : 'Allow BC land maps' : actionLabel}
                 onfocus={event => { recovery = event.currentTarget; }} onblur={() => { recovery = null; }}
                 onclick={event => { if (!busy) actions.retryLayer(id, event); }}>{actionLabel}</button>
         </span>

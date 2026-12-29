@@ -12,7 +12,7 @@ import { SENTINEL_MIN_ZOOM } from './sentinel-core.ts';
 import { registerLayerInspection, notifyLayerInspection } from './map-layer-inspection.ts';
 import type { LayerControlModel, LayerLegendEntry } from './map-layer-inspection.ts';
 
-export const MAP_LAYER_LABELS: Record<string, string> = { sentinel: 'Sentinel-2', snow: 'Snow depth', slope: 'Slope angle', land: 'Public lands', snotel: 'SNOTEL stations', wildfire: 'Wildfires', avalanche: 'Avalanche forecasts' };
+export const MAP_LAYER_LABELS: Record<string, string> = { sentinel: 'Sentinel-2', snow: 'Snow depth', slope: 'Slope angle', land: 'Public lands', snotel: 'SNOTEL stations', wildfire: 'Wildfires', avalanche: 'Avalanche forecasts', strava: 'Strava heatmap' };
 export const LAND_GUIDANCE: Record<string, [string, string]> = {
     blm: ['BLM camping rules', 'https://www.blm.gov/programs/recreation/camping'],
     bc: ['BC Crown land rules', 'https://www2.gov.bc.ca/gov/content/industry/crown-land-water/crown-land/crown-land-uses'],
@@ -21,7 +21,7 @@ export const LAND_GUIDANCE: Record<string, [string, string]> = {
 const LABELS = MAP_LAYER_LABELS;
 export const mapLayerNeedsZoom = (id: string, zoom: number) => id === 'sentinel' ? zoom < SENTINEL_MIN_ZOOM
     : id === 'snow' ? zoom < OVERLAY_MIN_ZOOM : id === 'wildfire' ? Math.round(zoom) < WILDFIRE_MIN_ZOOM
-        : id === 'slope' ? Math.round(zoom) < SLOPE_MIN_ZOOM : id === 'land' && Math.round(zoom) < OVERLAY_MIN_ZOOM;
+        : id === 'slope' ? Math.round(zoom) < SLOPE_MIN_ZOOM : ['land', 'strava'].includes(id) && Math.round(zoom) < OVERLAY_MIN_ZOOM;
 
 interface ControlOptions {
     document: Document; onToggle?: (id: string, enabled: boolean) => void; onOpacity?: (id: string, opacity: number) => void;
@@ -350,7 +350,7 @@ export function createMapLayerControl({ document: doc, onToggle = () => {}, onOp
             detail.feedback.dataset.kind = recovered ? 'success' : kind;
             const busy = key === 'slope' && model.slopeSource ? `${SLOPE_PROVIDERS[model.slopeSource].name} is busy` : 'Service busy';
             detail.status.textContent = key === 'slope' && model.slopeSettingsFailed ? SLOPE_SETTINGS_FAILED : unavailable ? 'No coverage here.' : held ? '' : !current.enabled ? status.unavailable ? status.message || '' : 'Turn on to show this overlay.'
-                : noTypes ? 'Select a land type.' : !shown ? 'Increase opacity to show this overlay.' : zoomedOut ? `Zoom in for ${key === 'wildfire' ? 'reported fires' : key === 'sentinel' ? 'imagery' : key === 'land' ? 'public lands' : key === 'snow' ? 'snow depth' : 'slope shading'}.`
+                : noTypes ? 'Select a land type.' : !shown ? 'Increase opacity to show this overlay.' : zoomedOut ? `Zoom in for ${key === 'wildfire' ? 'reported fires' : key === 'sentinel' ? 'imagery' : key === 'land' ? 'public lands' : key === 'snow' ? 'snow depth' : key === 'strava' ? 'Strava activity' : 'slope shading'}.`
                     // Avalanche messages name each busy provider themselves.
                     : cooldown && key !== 'avalanche' ? `${status.saved ? 'Showing loaded locations. ' : ''}${busy}. Retry after ${new Date(status.retryAt || 0).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}.` : status.message || (recovered ? 'Overlay refreshed.' : '');
             if (detail.place) {
@@ -397,7 +397,8 @@ export function createMapLayerControl({ document: doc, onToggle = () => {}, onOp
             if (key === 'avalanche') detail.feedback.toggleAttribute('data-empty', !showRetry && !detail.status.textContent);
             detail.retry.textContent = ['wildfire', 'snow'].includes(key) ? status.error ? 'Retry' : 'Refresh' : status.permission ? 'Allow' : status.error ? 'Retry' : (heldRecovery && !status.pending || detail.reloading) ? 'Reload' : 'Retry';
             detail.retry.dataset.bpbBcPermission = String(key === 'land' && status.permission === true);
-            detail.retry.setAttribute('aria-label', status.permission ? 'Allow BC land maps' : detail.retry.textContent);
+            detail.retry.dataset.bpbStravaPermission = String(key === 'strava' && status.permission === true);
+            detail.retry.setAttribute('aria-label', status.permission ? key === 'strava' ? 'Allow Strava access' : 'Allow BC land maps' : detail.retry.textContent);
             detail.retry.setAttribute('aria-disabled', String(status.pending === true || (status.retryAt || 0) > Date.now()));
             detail.retry.title = (status.retryAt || 0) > Date.now() ? `Try again after ${new Date(status.retryAt || 0).toLocaleTimeString()}` : '';
         }

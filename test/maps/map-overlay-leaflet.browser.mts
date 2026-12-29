@@ -46,6 +46,21 @@ const TERRAIN_PNG = Uint8Array.from(atob('iVBORw0KGgoAAAANSUhEUgAAAQAAAAEACAYAAA
     + 'YQYAYQYAYQYAYQYAYQYAYQYAYQYAYQYAYQYAYQYAYQYAYQYAYQYAYQYAYQYAYQYAYQYAYQYAYQYAYQYAYQYAYQYAYQYAYQYAYQYAYQYAYQYAYQYAYQYAYQYAYQYAYQYAYQYAYQYAYQYAYQYAYQYAYQ'
     + 'YAYQYAYQYAYQYAYQYAYQYAYQYAYQYAYQYAYQYAYQYAYQYAYQYAYQYAYQYAYQ9QmxZywEi7rgAAAABJRU5ErkJggg=='), character => character.charCodeAt(0));
 const imageResponse = () => new Response(TERRAIN_PNG, { headers: { 'content-type': 'image/png' } });
+// Strava tiles go through the page bridge. This one answers them from `fetchImpl`.
+const stravaBridge = (fetchImpl: (url: string, options: { signal: AbortSignal }) => Promise<Response>) => {
+    const listeners: ((event: object) => void)[] = [], jobs = new Map<string, AbortController>(), location = { origin: 'https://www.peakbagger.com' };
+    const win = { location, addEventListener: (_name: string, listener: (event: object) => void) => listeners.push(listener), removeEventListener() {},
+        async postMessage({ type, message: { type: action, requestId } }: { type: string; message: { type: string; requestId: string } }) {
+            if (type !== 'stravaTile') return;
+            if (action === 'STRAVA_TILE_CANCEL') { jobs.get(requestId)?.abort(); return; }
+            const job = new AbortController(); jobs.set(requestId, job);
+            const response = await fetchImpl('', { signal: job.signal }).catch(() => null);
+            const reply = response?.ok ? { ok: true, image: btoa(String.fromCharCode(...new Uint8Array(await response.arrayBuffer()))) }
+                : response?.status === 429 ? { ok: false, code: 'rate-limit', retryAt: Date.now() + Number(response.headers.get('retry-after')) * 1000 } : { ok: false };
+            for (const listener of listeners) listener({ source: win, origin: location.origin, data: { __bpbMapLayers: true, dir: 'toPage', type: 'stravaTileReply', requestId, reply } });
+        } };
+    return win as unknown as Window;
+};
 const pixelAccess = { getImageData: () => ({ data: new Uint8ClampedArray(256 * 256 * 4) }), putImageData() {} };
 
 test('scene refresh retains native canvases and stale or failed replacements cannot erase painted imagery', async t => {
@@ -106,7 +121,7 @@ test('scene refresh retains native canvases and stale or failed replacements can
     } finally { owner.dispose(); }
 });
 
-for (const id of ['slope', 'land', 'snow']) for (const toggled of [false, true]) test(`${id} retry mounts a cooldown-blocked layer${toggled ? ' after off/on' : ' from a handoff'} at its saved opacity`, async t => {
+for (const id of ['slope', 'land', 'snow', 'strava']) for (const toggled of [false, true]) test(`${id} retry mounts a cooldown-blocked layer${toggled ? ' after off/on' : ' from a handoff'} at its saved opacity`, async t => {
     let now = Date.now(), requests = 0;
     t.mock.method(Date, 'now', () => now);
     stubImageBitmap(t, async () => ({ width: 256, height: 256, close() {} }));
@@ -120,7 +135,7 @@ for (const id of ['slope', 'land', 'snow']) for (const toggled of [false, true])
         on() {} setOpacity(value: number) { opacities.push(value); }
         addTo() { this.createTile({ z: 14, x: 2666, y: 5796 }, () => {}); }
     }) } };
-    const owner = createLeafletOverlays({ slopeSource: 'aws', win: overlayWindow(win), map: overlayMap(map), onActivity: (_id, value) => { activity.push(value); } });
+    const owner = createLeafletOverlays({ slopeSource: 'aws', win: overlayWindow(win), map: overlayMap(map), ...(id === 'strava' ? { bridgeWindow: stravaBridge(win.fetch) } : {}), onActivity: (_id, value) => { activity.push(value); } });
     const state = { enabled: true, opacity: 37, retryAt: now + 120000 };
     try {
         owner.set(id, state);
@@ -165,7 +180,7 @@ test('native station membership updates preserve the open popup, marker and focu
     } finally { owner.dispose(); win.close(); }
 });
 
-for (const id of ['slope', 'land', 'snow', 'sentinel']) test(`${id} retry fills missing tiles while leaving successful native canvases in place`, async t => {
+for (const id of ['slope', 'land', 'snow', 'sentinel', 'strava']) test(`${id} retry fills missing tiles while leaving successful native canvases in place`, async t => {
     stubImageBitmap(t, async () => ({ width: 256, height: 256, close() {} }));
     let now = Date.now(), calls = 0, limited = 0;
     const held: (((response: Response) => void) | null)[] = [], canvases: FakeCanvas[] = [], done = new Map<FakeCanvas, string>();
@@ -194,7 +209,7 @@ for (const id of ['slope', 'land', 'snow', 'sentinel']) test(`${id} retry fills 
             held.push(resolve); signal.addEventListener('abort', () => reject(new DOMException('Cancelled.', 'AbortError')), { once: true });
         });
     }, L: { GridLayer: gridLayer(Grid) } };
-    const owner = createLeafletOverlays({ slopeSource: 'aws', win: overlayWindow(win), map: overlayMap(map),
+    const owner = createLeafletOverlays({ slopeSource: 'aws', win: overlayWindow(win), map: overlayMap(map), ...(id === 'strava' ? { bridgeWindow: stravaBridge(win.fetch) } : {}),
         onError: (_id, error: OverlayTileError) => { limited = error.retryAt ?? 0; } });
     try {
         if (id === 'sentinel') owner.scenes([{ id: 'scene_new', bounds: [-122, 46, -121, 47] }], 60);
@@ -203,7 +218,7 @@ for (const id of ['slope', 'land', 'snow', 'sentinel']) test(`${id} retry fills 
         const painted = canvases[1]!.painted; assert.ok(Number(painted) > 0);
         held[1]!(new Response('', { status: 429, headers: { 'retry-after': '120' } }));
         await waitUntil(() => done.has(canvases[0]!) && done.has(canvases[2]!) && limited > 0);
-        assert.equal(done.get(canvases[0]!), id === 'land' ? 'Error' : 'AbortError'); assert.equal(done.get(canvases[2]!), 'RateLimitError');
+        assert.equal(done.get(canvases[0]!), id === 'land' ? 'Error' : 'AbortError'); assert.equal(done.get(canvases[2]!), id === 'strava' ? 'Error' : 'RateLimitError');
         owner.retry(id); await nextTurn(); assert.equal(calls, 3, 'the provider cooldown cannot be bypassed');
         now = limited + 1; owner.retry(id);
         await waitUntil(() => canvases.every(canvas => done.get(canvas) === 'loaded'));

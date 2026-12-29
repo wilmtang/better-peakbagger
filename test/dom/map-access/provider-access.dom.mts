@@ -80,17 +80,22 @@ async function openPackagedAccess({ page, open, route, built }: DomContext, prov
     return { button, status, state, finish };
 }
 
-const bcLandAccess: DomCase = {
-    name: 'BC parcel maps guards duplicate activation and notifies only the source tab',
+const tileProviders = [
+    { id: 'bc-land', name: 'BC parcel maps', origin: 'https://maps.gov.bc.ca/*', granted: 'BC_LAND_PERMISSION_GRANTED' },
+    { id: 'strava-heatmap', name: 'Strava heatmap', origin: 'https://content-a.strava.com/*', granted: 'STRAVA_PERMISSION_GRANTED' },
+];
+
+const tileAccess = ({ id, name, origin, granted: type }: typeof tileProviders[number]): DomCase => ({
+    name: `${name} guards duplicate activation and notifies only the source tab`,
     viewport: { width: 390, height: 760 },
     async run(context) {
         const { page } = context;
-        const { button, status, state, finish } = await openPackagedAccess(context, 'bc-land', '?tab=7');
-        assert.equal((await state()).requests.length, 0, 'opening BC access must leave permissions untouched');
+        const { button, status, state, finish } = await openPackagedAccess(context, id, '?tab=7');
+        assert.equal((await state()).requests.length, 0, 'opening the page must leave permissions untouched');
         assert.deepEqual((await state()).notifications, []);
         await button.focus();
         await button.evaluate((element: HTMLButtonElement) => element.click());
-        assert.equal((await state()).requests.length, 0, 'synthetic BC access must leave permissions untouched');
+        assert.equal((await state()).requests.length, 0, 'synthetic input must leave permissions untouched');
 
         await page.keyboard.press('Enter');
         await status.filter({ hasText: 'Waiting for the browser' }).waitFor();
@@ -99,13 +104,13 @@ const bcLandAccess: DomCase = {
         assert.ok(await button.evaluate(element => document.activeElement === element));
         await page.keyboard.press('Enter');
         const pending = await state();
-        assert.deepEqual(pending.requests, [{ permission: { origins: ['https://maps.gov.bc.ca/*'] }, active: true }]);
+        assert.deepEqual(pending.requests, [{ permission: { origins: [origin] }, active: true }]);
         assert.deepEqual(pending.clickRequestCounts, [1, 1], 'both trusted clicks reach the busy guard');
         assert.deepEqual(pending.notifications, []);
 
         await finish('denied');
         await status.filter({ hasText: 'Access not granted. Try again.' }).waitFor();
-        await page.locator('#allow-bc-land[aria-disabled="false"]').waitFor();
+        await page.locator(`#allow-${id}[aria-disabled="false"]`).waitFor();
         assert.equal(await button.textContent(), 'Allow access');
         assert.deepEqual((await state()).notifications, []);
 
@@ -113,12 +118,12 @@ const bcLandAccess: DomCase = {
         await status.filter({ hasText: 'Waiting for the browser' }).waitFor();
         await finish('granted');
         await status.filter({ hasText: 'Access enabled.' }).waitFor();
-        await page.locator('#allow-bc-land[aria-disabled="false"]').waitFor();
+        await page.locator(`#allow-${id}[aria-disabled="false"]`).waitFor();
         assert.equal(await button.textContent(), 'Return to map');
         assert.ok(await button.evaluate(element => document.activeElement === element));
         const granted = await state();
         assert.deepEqual(granted.requests, [pending.requests[0], pending.requests[0]]);
-        assert.deepEqual(granted.notifications, [[7, { type: 'BC_LAND_PERMISSION_GRANTED' }]]);
+        assert.deepEqual(granted.notifications, [[7, { type }]]);
         assert.equal(granted.closes, 0);
 
         await button.evaluate((element: HTMLButtonElement) => element.click());
@@ -129,17 +134,17 @@ const bcLandAccess: DomCase = {
         assert.deepEqual(returned.requests, granted.requests);
         assert.deepEqual(returned.notifications, granted.notifications);
     },
-};
+});
 
-const bcLandLayout = (width: number, theme: 'light' | 'dark'): DomCase => ({
-    name: `BC parcel maps setup keeps its place through permission decisions at ${width}px ${theme}`,
+const tileAccessLayout = ({ id, name }: typeof tileProviders[number], width: number, theme: 'light' | 'dark'): DomCase => ({
+    name: `${name} setup keeps its place through permission decisions at ${width}px ${theme}`,
     viewport: { width, height: 800 },
     stub: { settings: { theme: 'system' } },
     async run(context) {
         const { page } = context;
         await page.emulateMedia({ colorScheme: theme });
         for (const scale of [1, 2]) {
-            const { button, status, finish } = await openPackagedAccess(context, 'bc-land', '?tab=7');
+            const { button, status, finish } = await openPackagedAccess(context, id, '?tab=7');
             await page.locator('h1,p,button').evaluateAll((elements, factor) => {
                 const sizes = elements.map(element => parseFloat(getComputedStyle(element).fontSize));
                 elements.forEach((element, index) => { (element as HTMLElement).style.fontSize = `${sizes[index]! * factor}px`; });
@@ -224,6 +229,6 @@ export default defineDomSuite({
             await close.click();
             assert.equal((await state()).closes, 1);
         },
-    })), bcLandAccess,
-    ...[736, 320].flatMap(width => (['light', 'dark'] as const).map(theme => bcLandLayout(width, theme)))],
+    })), ...tileProviders.map(tileAccess),
+    ...tileProviders.flatMap(provider => [736, 320].flatMap(width => (['light', 'dark'] as const).map(theme => tileAccessLayout(provider, width, theme))))],
 });

@@ -26,6 +26,7 @@ interface FixtureMap {
     panBy(offset: number[], options?: object): void; setView(center: number[], zoom?: number, options?: object): void; setZoom(zoom: number, options?: object): void;
 }
 interface BCPermissionHost { __bpbBCPermission: { allowed: boolean; requests: number; setup?: boolean; finish?: (allowed: boolean) => void } }
+interface StravaPermissionHost { __bpbStrava: { allowed: boolean; requests: chrome.permissions.Permissions[]; finish?: (allowed: boolean) => void } }
 interface PageItem { [member: string]: unknown }
 declare global {
     var mapsPlaceholder: FixtureMap;
@@ -226,6 +227,20 @@ try {
             { attributes: { objectid: 2, crownclass: 'Municipal' }, geometry: { rings: [ring(.65,0,.85,1)] } },
             { attributes: { objectid: 3, crownclass: 'Private' }, geometry: { rings: [ring(.85,0,1,1)] } },
         ] }) });
+    });
+    // Half full heat, half no activity. The first answer after consent is the
+    // refusal Strava gives a browser without a signed-in session.
+    let stravaSignedIn = false; const stravaRequests: string[] = [];
+    const stravaTile = Buffer.from(await page.evaluate(() => {
+        const canvas = document.createElement('canvas'); canvas.width = canvas.height = 512;
+        const context = canvas.getContext('2d')!; context.fillStyle = '#000'; context.fillRect(0, 0, 512, 512);
+        context.fillStyle = '#fff'; context.fillRect(0, 0, 256, 512);
+        return canvas.toDataURL().split(',')[1];
+    }), 'base64');
+    await context.route('https://content-a.strava.com/**', route => {
+        stravaRequests.push(route.request().url());
+        return stravaSignedIn ? route.fulfill({ contentType: 'image/png', body: stravaTile })
+            : route.fulfill({ status: 403, contentType: 'application/xml', body: '<Error><Code>MissingKey</Code></Error>' });
     });
     let snotelCatalogAttempts = 0;
     await context.route('https://wcc.sc.egov.usda.gov/**', route => {
@@ -786,6 +801,57 @@ try {
     await worker.evaluate(() => (globalThis as unknown as BCPermissionHost).__bpbBCPermission.finish!(true));
     await wait(() => document.querySelector<PageElement>('[data-layer="land"] .bpb-layers-value')?.hidden === false, 'boundary provider access recovers missing coverage');
     cases.push('partial land at the US/BC boundary preserves US coverage and explicit BC access');
+    await page.getByRole('checkbox', { name: 'Public lands', exact: true }).uncheck();
+    // The Strava heatmap uses the same relay. Its tiles need consent first,
+    // then the user's own Strava session.
+    await worker.evaluate(() => {
+        const strava: StravaPermissionHost['__bpbStrava'] = { allowed: false, requests: [] };
+        (globalThis as unknown as StravaPermissionHost).__bpbStrava = strava;
+        const contains = chrome.permissions.contains.bind(chrome.permissions);
+        chrome.permissions.contains = permission => permission.origins?.includes('https://content-a.strava.com/*') ? Promise.resolve(strava.allowed) : contains(permission);
+        chrome.permissions.request = permission => {
+            strava.requests.push(permission);
+            return new Promise(resolve => { strava.finish = allowed => { strava.allowed = allowed; resolve(allowed); }; });
+        };
+    });
+    await page.getByRole('checkbox', { name: 'Strava heatmap', exact: true }).check();
+    const allowStrava = page.getByRole('button', { name: 'Allow Strava access', exact: true });
+    await allowStrava.waitFor();
+    assert.deepEqual(stravaRequests, [], 'no Strava traffic before consent');
+    // Clicking scrolls to the action once, so measure from there.
+    await allowStrava.scrollIntoViewIfNeeded();
+    const allowBox = await allowStrava.boundingBox();
+    for (const allowed of [false, true]) {
+        await allowStrava.click();
+        await waitForCondition(() => worker.evaluate(() => typeof (globalThis as unknown as StravaPermissionHost).__bpbStrava.finish === 'function'), { description: 'trusted Strava Allow reaches the worker' });
+        assert.deepEqual(await allowStrava.boundingBox(), allowBox, 'Strava Allow stays anchored while pending');
+        await worker.evaluate(answer => { const { __bpbStrava: strava } = globalThis as unknown as StravaPermissionHost; strava.finish!(answer); delete strava.finish; }, allowed);
+        if (!allowed) {
+            await wait(() => document.querySelector('.bpb-layers-detail:not([hidden])')?.textContent.includes('Strava access not granted.'), 'Strava denial feedback');
+            assert.deepEqual(stravaRequests, [], 'a refusal sends nothing');
+        }
+    }
+    assert.deepEqual(await worker.evaluate(() => (globalThis as unknown as StravaPermissionHost).__bpbStrava.requests),
+        [{ origins: ['https://content-a.strava.com/*'] }, { origins: ['https://content-a.strava.com/*'] }]);
+    await wait(() => document.querySelector('.bpb-layers-detail:not([hidden])')?.textContent.includes('Sign in on Strava’s heatmap page'), 'Strava sign-in guidance');
+    if (output) await page.screenshot({ path: path.join(output, 'strava-sign-in.png') });
+    stravaSignedIn = true;
+    const stravaOpacity = page.getByRole('slider', { name: 'Strava heatmap opacity' });
+    await stravaOpacity.fill('100'); await stravaOpacity.dispatchEvent('input');
+    const heatPixels = () => page.locator('iframe#if').screenshot().then(png => countImageColors(png, [[253, 224, 71]]));
+    assert.ok((await heatPixels())[0] < 1000);
+    // One refusal pauses requests briefly, so press Retry until it lapses.
+    await waitForCondition(async () => {
+        const retry = page.locator('.bpb-layers-detail:not([hidden]) .bpb-layers-retry');
+        if (await retry.isVisible() && await retry.getAttribute('aria-disabled') !== 'true') await retry.click();
+        return heatPixels();
+    }, { description: 'Strava heat painted on the native map', timeoutMs: 30000, intervalMs: 500, isReady: values => values[0] > 1000 });
+    assert.ok(stravaRequests.every(url => /^https:\/\/content-a\.strava\.com\/identified\/globalheat\/run\/grayscale\/\d+\/\d+\/\d+\.png\?v=20&missing=empty$/.test(url)), 'only heatmap tiles are requested');
+    if (output) await page.screenshot({ path: path.join(output, 'strava-native.png') });
+    await stravaOpacity.fill('0'); await stravaOpacity.dispatchEvent('input');
+    await waitForCondition(heatPixels, { description: 'zero Strava opacity', isReady: values => values[0] < 1000 });
+    await page.getByRole('checkbox', { name: 'Strava heatmap', exact: true }).uncheck();
+    cases.push('Strava heatmap stays silent until allowed, explains a missing sign-in and paints on the native map');
     const dem = Buffer.from('UklGRoIAAABXRUJQVlA4THYAAAAv/8F/AD8gFkzyR94dhICgyHPTY/6zQwZFtW1TKqigggoqqKCC/rM/wx3R/wkI/M//A+P38h+YpefnP1DLz8t/4Fauz38gV4/Pf2DXtuc/0OvT+Y//+I/41uc/wDsv/wHdffkP4N6T/4DtvfkP0P6T/4CM/8Ef', 'base64');
     await context.route('https://tiles.mapterhorn.com/**', route => route.fulfill({contentType:'image/webp',headers:{'access-control-allow-origin':'*'},body:dem}));
     // Full Screen uses the viewport, rather than an unstyled iframe's 300x150
@@ -880,6 +946,13 @@ try {
     await toggle.click();await page.waitForFunction(()=>document.getElementById('bpb-terrain-toggle')!.getAttribute('aria-pressed')==='true');
     assert.equal(await page.locator('[data-layer="sentinel"] input').isChecked(),false,'2D off wins over the parked renderer snapshot');
     await terrain.locator('canvas.maplibregl-canvas').screenshot();
+    await page.getByRole('checkbox', { name: 'Strava heatmap', exact: true }).check();
+    await stravaOpacity.fill('100'); await stravaOpacity.dispatchEvent('input');
+    const heat = await waitForCondition(() => coloredPixels('gold'), { description: 'Strava heat over hardware terrain', timeoutMs: 30000, isReady: count => count > 1000 });
+    if (output) await page.screenshot({ path: path.join(output, '3d-strava.png') });
+    await page.getByRole('checkbox', { name: 'Strava heatmap', exact: true }).uncheck();
+    await waitForCondition(() => coloredPixels('gold'), { description: 'terrain clears the Strava heatmap', timeoutMs: 30000, isReady: count => count < heat / 5 });
+    cases.push('Strava heatmap paints and clears on hardware terrain');
     await page.getByRole('checkbox', { name: 'Public lands', exact: true }).check();
     assert.equal(await page.getByRole('slider', { name: 'Public lands opacity' }).isVisible(), true, 'terrain layer activation selects its own opacity detail');
     await page.getByRole('checkbox', { name: 'All land types', exact: true }).check();

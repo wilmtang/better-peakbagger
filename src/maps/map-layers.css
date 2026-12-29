@@ -335,6 +335,7 @@ html:is([data-bpb-theme="dark"], [data-theme="dark"]) #bpb-peak-weather-menu:foc
 
 /* Short angle ranges use the same compact swatch treatment as land types. */
 .bpb-layers-detail[data-overlay='slope'] .bpb-layers-legend { grid-template-columns: minmax(0, 1fr); gap: 5px; }
+.bpb-layers-detail[data-overlay='strava'] .bpb-layers-legend { grid-template-columns: repeat(3, minmax(0, 1fr)); }
 .bpb-layers-detail:is([data-overlay='slope'], [data-overlay='avalanche']) .bpb-layers-legend-item { flex-direction: row; align-items: center; gap: 7px; white-space: nowrap; }
 .bpb-layers-detail:is([data-overlay='slope'], [data-overlay='avalanche']) .bpb-layers-legend-item i { width: 9px; height: 9px; flex: 0 0 9px; border-color: var(--bpb-layer-border); }
 /* Extreme is near black, so a dark panel needs a light edge around it. */

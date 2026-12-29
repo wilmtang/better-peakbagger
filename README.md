@@ -63,6 +63,7 @@ gaps may still obscure the terrain.
 The compact **Overlays** menu at the upper-left combines Sentinel imagery,
 slope angle, public lands, SNOTEL and current US wildfires, with independent raster opacity.
 It also shows Canadian and US avalanche forecast zones; right-click one to open its forecast.
+Strava heatmap shows where people run, walk and hike, once you allow access and sign in to Strava.
 Slope shading uses AWS Terrain Tiles or, if you choose it in Settings, USGS 3DEP.
 Wildfires adds reported locations, mapped perimeters and separately dated source details.
 Public lands includes individual land-type checkboxes and quick **Only** actions.

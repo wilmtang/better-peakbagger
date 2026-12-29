@@ -1,0 +1,22 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Strava heatmap — Better Peakbagger</title>
+  <script src="access-head.js"></script>
+  <link rel="stylesheet" href="../css/panel.css">
+  <link rel="stylesheet" href="../css/gaia-access.css">
+  <link rel="stylesheet" href="../css/bc-land-access.css">
+</head>
+<body>
+  <main class="access-card">
+    <h1>Strava heatmap</h1>
+    <p class="explanation">Allow access to <strong>content-a.strava.com</strong> to show where people run, walk and hike on your map.</p>
+    <p class="boundary">Uses your Strava sign-in, so Strava can see the areas you view. Your GPX and Peakbagger account are never sent.</p>
+    <button id="allow-strava-heatmap" type="button" aria-disabled="false">Allow access</button>
+    <p id="strava-heatmap-access-status" class="status" role="status" aria-live="polite"></p>
+  </main>
+  <script src="access.js"></script>
+</body>
+</html>

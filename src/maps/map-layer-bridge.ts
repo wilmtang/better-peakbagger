@@ -11,11 +11,25 @@ import { overlayBounds, viewportStations } from './map-overlay-providers.ts';
 import { createPageLifecycle } from '../ui/page-lifecycle.ts';
 import { readLayerSnapshot } from './map-layer-protocol.ts';
 import { readBCTileCoordinates } from './bc-land-client.ts';
+import { readStravaCoordinates } from './strava-heatmap.ts';
 import { watchSlopeSource } from './slope-source.ts';
 import { installSettingsLink } from '../ui/settings-link.ts';
 import { trustedActions } from '../background/trusted-actions.ts';
 
 export const OVERLAY_PREFERENCES_KEY = 'bpbMapOverlayOpacityV1';
+
+// Each permissioned tile source, as the page and the worker name it. The page
+// chooses among these rows and supplies coordinates; it never names a URL.
+const TILE_BROKERS = [
+    { tile: 'bcTile', get: 'BC_LAND_TILE_GET', cancel: 'BC_LAND_TILE_CANCEL', coordinates: readBCTileCoordinates,
+        fields: (message: { landTypes?: unknown }) => ({ landTypes: Schema.mapLandTypes(message.landTypes) }),
+        permission: 'bcPermission', selector: '[data-bpb-bc-permission="true"]', request: 'BC_LAND_PERMISSION_REQUEST',
+        granted: 'BC_LAND_PERMISSION_GRANTED', page: 'bc-land/access.html' },
+    { tile: 'stravaTile', get: 'STRAVA_TILE_GET', cancel: 'STRAVA_TILE_CANCEL', coordinates: readStravaCoordinates,
+        fields: () => ({}),
+        permission: 'stravaPermission', selector: '[data-bpb-strava-permission="true"]', request: 'STRAVA_PERMISSION_REQUEST',
+        granted: 'STRAVA_PERMISSION_GRANTED', page: 'strava-heatmap/access.html' },
+];
 
 export interface MapLayerBridgeOptions {
     ownerWindow?: Window & typeof globalThis;
@@ -35,10 +49,10 @@ export function installMapLayerBridge({ ownerWindow = window, storage = chrome.s
     let handoff: ReturnType<typeof readLayerSnapshot> = null, settingsReady = false, preferencesReady = false, preferencesRevision = 0;
     let unitSettings: SettingsData = Schema.clean({});
     let slopeSource: SlopeProvider | null = null, slopeSourceFailed = false;
-    const bcRequests = new Set<string>();
-    const cancelBC = () => {
-        for (const requestId of bcRequests) void chrome.runtime.sendMessage({ type: 'BC_LAND_TILE_CANCEL', requestId }).catch(() => {});
-        bcRequests.clear();
+    const tileRequests = new Map<string, string>(); // Request ID to its broker's cancel message.
+    const cancelTiles = () => {
+        for (const [requestId, type] of tileRequests) void chrome.runtime.sendMessage({ type, requestId }).catch(() => {});
+        tileRequests.clear();
     };
     const cancel = () => { revision++; controller?.abort(); controller = null; };
     // Unknown settings are not an opt-out: clearing a handoff here loses the
@@ -57,20 +71,20 @@ export function installMapLayerBridge({ ownerWindow = window, storage = chrome.s
         if (data.type === 'preferences') { announce(); return; }
         // The page can ask for another read, never for a particular source.
         if (data.type === 'slopeSource') { slopeReader.refresh(); return; }
-        if (data.type === 'bcTile') {
+        const broker = TILE_BROKERS.find(item => item.tile === data.type);
+        if (broker) {
             const message = data.message as { type?: unknown; requestId?: unknown; coordinates?: unknown; landTypes?: unknown } | null | undefined;
-            if (!message || typeof message.type !== 'string' || !['BC_LAND_TILE_GET', 'BC_LAND_TILE_CANCEL'].includes(message.type)
+            if (!message || message.type !== broker.get && message.type !== broker.cancel
                 || typeof message.requestId !== 'string' || !/^[a-z0-9-]{1,80}$/i.test(message.requestId)) return;
-            const coordinates = readBCTileCoordinates(message.coordinates);
-            if (message.type === 'BC_LAND_TILE_GET' && !coordinates) return;
-            if (message.type === 'BC_LAND_TILE_GET') bcRequests.add(message.requestId); else bcRequests.delete(message.requestId);
+            const { requestId } = message, get = message.type === broker.get, reply = `${broker.tile}Reply`;
+            const coordinates = broker.coordinates(message.coordinates);
+            if (get && !coordinates) return;
+            if (get) tileRequests.set(requestId, broker.cancel); else tileRequests.delete(requestId);
             try {
-                const reply: unknown = await chrome.runtime.sendMessage({
-                    type: message.type, requestId: message.requestId, coordinates, landTypes: Schema.mapLandTypes(message.landTypes),
-                });
-                if (active && message.type === 'BC_LAND_TILE_GET') post({ type: 'bcTileReply', requestId: message.requestId, reply });
-            } catch { if (active) post({ type: 'bcTileReply', requestId: message.requestId, reply: { ok: false } }); }
-            finally { bcRequests.delete(message.requestId); }
+                const answer: unknown = await chrome.runtime.sendMessage({ type: message.type, requestId, coordinates, ...broker.fields(message) });
+                if (active && get) post({ type: reply, requestId, reply: answer });
+            } catch { if (active) post({ type: reply, requestId, reply: { ok: false } }); }
+            finally { tileRequests.delete(requestId); }
             return;
         }
         if (data.type === 'handoffState') { handoff = readLayerSnapshot(data.snapshot); return; }
@@ -117,22 +131,25 @@ export function installMapLayerBridge({ ownerWindow = window, storage = chrome.s
         action: trustedActions.ACTIONS.MAP_SETTINGS, type: 'OPEN_MAP_SETTINGS', onResult: ok => post({ type: 'mapSettings', ok }) });
     ownerWindow.addEventListener('message', handler);
     let permissionPending = false;
-    const allowBC = (event: MouseEvent) => {
+    const allowTiles = (event: MouseEvent) => {
         const target = event.target as { closest?: (selector: string) => Element | null } | null;
-        if (!event.isTrusted || !active || permissionPending || !target?.closest?.('[data-bpb-bc-permission="true"]')) return;
-        permissionPending = true; post({ type: 'bcPermission', pending: true });
+        const broker = TILE_BROKERS.find(item => target?.closest?.(item.selector));
+        if (!event.isTrusted || !active || permissionPending || !broker) return;
+        const type = broker.permission;
+        permissionPending = true; post({ type, pending: true });
         // Call synchronously from the trusted DOM click, not a postMessage task.
-        void chrome.runtime.sendMessage({ type: 'BC_LAND_PERMISSION_REQUEST' }).then((reply: { ok?: unknown; code?: unknown } | undefined) => {
-            if (active) post({ type: 'bcPermission', ok: reply?.ok === true, setup: reply?.code === 'permission-setup-opened' });
-        }, () => { if (active) post({ type: 'bcPermission', ok: false }); }).finally(() => { permissionPending = false; });
+        void chrome.runtime.sendMessage({ type: broker.request }).then((reply: { ok?: unknown; code?: unknown } | undefined) => {
+            if (active) post({ type, ok: reply?.ok === true, setup: reply?.code === 'permission-setup-opened' });
+        }, () => { if (active) post({ type, ok: false }); }).finally(() => { permissionPending = false; });
     };
-    ownerWindow.document.addEventListener('click', allowBC, true);
+    ownerWindow.document.addEventListener('click', allowTiles, true);
     const permissionGranted = (message: unknown, sender: chrome.runtime.MessageSender) => {
         const payload = message as { type?: unknown } | null | undefined;
-        if (!active || payload?.type !== 'BC_LAND_PERMISSION_GRANTED' || sender.id !== chrome.runtime.id || !sender.url) return;
+        const broker = TILE_BROKERS.find(item => item.granted === payload?.type);
+        if (!active || !broker || sender.id !== chrome.runtime.id || !sender.url) return;
         try {
-            const source = new URL(sender.url), expected = new URL(chrome.runtime.getURL('bc-land/access.html'));
-            if (source.protocol === expected.protocol && source.host === expected.host && source.pathname === expected.pathname) post({ type: 'bcPermission', ok: true });
+            const source = new URL(sender.url), expected = new URL(chrome.runtime.getURL(broker.page));
+            if (source.protocol === expected.protocol && source.host === expected.host && source.pathname === expected.pathname) post({ type: broker.permission, ok: true });
         } catch { /* A web page cannot acknowledge a permission decision. */ }
     };
     chrome.runtime?.onMessage?.addListener(permissionGranted);
@@ -167,14 +184,14 @@ export function installMapLayerBridge({ ownerWindow = window, storage = chrome.s
         if (preferencesRevision === 0) preferences = Schema.mapOverlayPreferences((next as Record<string, unknown>)[OVERLAY_PREFERENCES_KEY]);
     }, () => {}).finally(() => { preferencesReady = true; announce(); });
     const lifecycle = createPageLifecycle({ ownerWindow,
-        onSuspend: () => { active = false; cancel(); cancelBC(); },
+        onSuspend: () => { active = false; cancel(); cancelTiles(); },
         // A cached page heard no settings changes, so read the source again.
         onResume: () => { active = true; slopeReader.refresh(); },
         onDispose: () => {
-            active = false; cancel(); cancelBC(); unsubscribe(); slopeReader.dispose(); removeSettingsLink(); client.clear();
+            active = false; cancel(); cancelTiles(); unsubscribe(); slopeReader.dispose(); removeSettingsLink(); client.clear();
             ownerWindow.removeEventListener('message', handler);
             ownerWindow.document.removeEventListener('click', navigation, true);
-            ownerWindow.document.removeEventListener('click', allowBC, true);
+            ownerWindow.document.removeEventListener('click', allowTiles, true);
             chrome.runtime?.onMessage?.removeListener(permissionGranted);
         },
     });

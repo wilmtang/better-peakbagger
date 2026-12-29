@@ -253,6 +253,7 @@ export const POINT_INSPECTION_DECISIONS = Object.freeze({
     sentinel: 'Imagery has no scalar point value; capture details are in Overlays.',
     snotel: 'Station markers have their own observation popups.',
     wildfire: 'Incident markers and perimeters have their own reported-data popups.',
+    strava: 'Heat is relative to its surroundings, so one point has no value to report.',
 });
 export function createInspectionLayers(fetchImpl: typeof fetch): InspectableMapLayer[] {
     return [new SnowDepthLayer(fetchImpl), new PublicLandLayer(fetchImpl), new SlopeLayer(fetchImpl), new AvalancheLayer()];

@@ -12,6 +12,10 @@
   forecasts** in Canada or the US. Zones use the standard danger colors in 2D, 3D
   and on the standalone map, and right-clicking inside one links straight to its
   forecast.
+- **See where people run, walk and hike.** Turn on **Overlays → Strava heatmap**
+  and choose **Allow**. It uses your own Strava sign-in, so Strava can see the
+  areas you view. It is off until you turn it on, and unavailable in private
+  windows.
 - **Open a summit's page from its name on the map.** On the standalone map, the
   name above the selected summit now links to its Peakbagger page.
 - **Choose where slope shading comes from.** **Settings → Map & GPX chart → Map

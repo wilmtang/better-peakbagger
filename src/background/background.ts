@@ -49,6 +49,7 @@ import { PEAK_MAP_PAGE } from '../maps/standalone/peak-map-path.ts';
 import { terrainActivation as TerrainActivation } from './terrain-activation.ts';
 import { createMapLayerHandoff } from './map-layer-handoff.ts';
 import { createBCLandRoutes } from './bc-land-routes.ts';
+import { createStravaHeatmapRoutes } from './strava-heatmap-routes.ts';
 import { createCustomOverlayStore } from './custom-overlay-store.ts';
 import { createCustomPrivateStore } from './custom-private-store.ts';
 import { createCustomLayerRelay } from './custom-layer-relay.ts';
@@ -3768,14 +3769,16 @@ type DraftMap = Record<string, DraftRecord>;
     const customOverlays = createCustomOverlayStore({ storage: ext.storage.local,
         canRead: (sender: Sender) => isCustomMapSender(sender) || customReader(sender), canEdit: customEditor,
         privateStore: customPrivate, canReadPrivate: privateEditor } as unknown as Parameters<typeof createCustomOverlayStore>[0]);
-    const bcLandRoutes = createBCLandRoutes({ ext, isPeakbaggerSender, isStandaloneSender: isPeakMapSender,
+    const tileSenders = { ext, isPeakbaggerSender, isStandaloneSender: isPeakMapSender,
         isTerrainSender: (sender: Sender) => {
             if (sender.id !== ext.runtime.id || !Number.isInteger(sender.frameId) || (sender.frameId as number) < 1 || !isPeakbaggerSenderUrl(sender.tab?.url)) return false;
             try {
                 const actual = new URL(sender.url as string), expected = new URL(ext.runtime.getURL('terrain/terrain.html'));
                 return actual.protocol === expected.protocol && actual.host === expected.host && actual.pathname === expected.pathname && !actual.username && !actual.password;
             } catch { return false; }
-        } } as unknown as Parameters<typeof createBCLandRoutes>[0]);
+        } } as unknown as Parameters<typeof createBCLandRoutes>[0];
+    const bcLandRoutes = createBCLandRoutes(tileSenders), stravaRoutes = createStravaHeatmapRoutes(tileSenders);
+    const tileHandlers = { ...bcLandRoutes.handlers, ...stravaRoutes.handlers } as unknown as Record<string, RouteHandler>;
     const captureControlTypes = new Set([
         'CAPTURE_START', 'CAPTURE_STATUS', 'CAPTURE_CANCEL', 'CAPTURE_CLEAR',
         'CAPTURE_SELECTION', 'CAPTURE_OPEN_DRAFTS', 'CAPTURE_FOCUS_RECOVERY',
@@ -4084,8 +4087,7 @@ type DraftMap = Record<string, DraftRecord>;
             if (typeof type === 'string' && type.startsWith('CUSTOM_PRIVATE_')) return customRelay.handle(message, sender);
             if (typeof type === 'string' && type.startsWith('CUSTOM_OVERLAYS_')) return customOverlays.handle(message, sender);
             if (typeof type === 'string' && type.startsWith('GARMIN_')) return garminImports.handle(message as unknown as Parameters<typeof garminImports.handle>[0], sender);
-            const bcLandHandler = Object.hasOwn(bcLandRoutes.handlers, type) ? (bcLandRoutes.handlers as unknown as Record<string, RouteHandler>)[type] : null;
-            if (bcLandHandler) return bcLandHandler(message, sender);
+            if (Object.hasOwn(tileHandlers, type)) return tileHandlers[type](message, sender);
             if (captureControlTypes.has(type) && !isPopupPage(sender)) {
                 return { ok: false, error: { code: 'forbidden' } };
             }
@@ -4269,6 +4271,7 @@ type DraftMap = Record<string, DraftRecord>;
         runDetachedCleanup('Instagram tab cleanup', () => instagramFrames.forgetTab(tabId));
         customRelay.forgetTab(tabId);
         bcLandRoutes.cancelTab(tabId);
+        stravaRoutes.cancelTab(tabId);
         recentHelperActivations.delete(tabId);
         recentHelperNavigations.delete(tabId);
         terrainActivation.forgetTab(tabId);
@@ -4347,6 +4350,7 @@ type DraftMap = Record<string, DraftRecord>;
     // Gives keys saved before the flag existed one; see imgbb-auth.ts.
     runDetachedCleanup('ImgBB key flag', () => ImgbbAuth.keyStore.syncFlag());
     ext.permissions?.onRemoved?.addListener(() => {
+        runDetachedCleanup('Strava heatmap access change', stravaRoutes.accessChanged);
         if (globalThis.indexedDB) runDetachedCleanup('Garmin permission change', garminImports.accessChanged);
     });
     runDetachedCleanup('capture payload recovery', reconcileCapturePayloads);

@@ -17,10 +17,11 @@ import { watchSlopeSource } from '../slope-source.ts';
 import { installSettingsLink } from '../../ui/settings-link.ts';
 import { trustedActions } from '../../background/trusted-actions.ts';
 import { registerLayerInspection, notifyLayerInspection, type LayerStatus } from '../map-layer-inspection.ts';
-import { overlayBounds, mapOverlayCoverage, OVERLAY_MIN_ZOOM, publicLandInfo, SLOPE_BANDS, SLOPE_LEGEND, viewportStations } from '../map-overlay-providers.ts';
+import { overlayBounds, mapOverlayCoverage, OVERLAY_MIN_ZOOM, publicLandInfo, rasterLoadingText, SLOPE_BANDS, SLOPE_LEGEND, viewportStations } from '../map-overlay-providers.ts';
 import { sentinelTarget } from '../sentinel-core.ts';
 import { createSnowDepthMetadata, SNOW_DEPTH_LEGEND } from '../snow-depth.ts';
 import { WILDFIRE_LEGEND } from '../wildfire-core.ts';
+import { STRAVA_LEGEND, STRAVA_LEGEND_ENTRIES, STRAVA_LINKS, STRAVA_PERMISSION } from '../strava-heatmap.ts';
 import { slopeOwnsFill } from '../avalanche-style.ts';
 import type { SummitPoint } from '../map-summit.ts';
 import { createForecastLayer } from '../../avalanche/forecast-layer.ts';
@@ -41,6 +42,12 @@ export interface PeakOverlayView {
     slopeSettingsFailed: boolean;
     customCredits: readonly { id: string; text: string; url?: string | null }[];
 }
+
+// The layers whose tiles need the user's permission, and what each prompt is for.
+const ACCESS: Record<string, { permission: { origins: string[] }; name: string }> = {
+    land: { permission: BC_LAND_PERMISSION, name: 'BC' },
+    strava: { permission: STRAVA_PERMISSION, name: 'Strava' },
+};
 
 type Renderer = ReturnType<typeof createPeakMapRenderer>;
 interface Options {
@@ -70,13 +77,15 @@ export function createPeakMapOverlays({ renderer, customHost, client, subject, o
         snotel: { legend: 'NRCS active stations in the visible map. Station observations may differ from route conditions.' },
         wildfire: { legend: WILDFIRE_LEGEND },
         avalanche: {}, // The forecast layer owns its own row.
+        strava: { legend: STRAVA_LEGEND, legendEntries: STRAVA_LEGEND_ENTRIES, legendLinks: STRAVA_LINKS },
     };
     for (const id of Schema.MAP_OVERLAY_IDS) {
         if (id === 'slope' || id === 'avalanche') continue; // Their deadlines follow their providers.
         const retryAt = previous?.statuses[id]?.retryAt;
         if (retryAt && retryAt > Date.now()) statuses[id] = { ...statuses[id], retryAt, retry: true, error: true, message: 'Map service is busy. Try again later.' };
     }
-    let active = true, permissionPending = false, landDenied = false, snotelAllowed = false, menuOpen = false, touched = !!previous;
+    const access: Record<string, 'pending' | 'denied' | undefined> = {};
+    let active = true, snotelAllowed = false, menuOpen = false, touched = !!previous;
     let revision = 0, capture: ReturnType<typeof sentinelTarget> = null, inspectionKey = '';
     let stationTimer: ReturnType<typeof setTimeout> | undefined, stationOwner: AbortController | null = null;
     let stations: SnotelMapStation[] = [], stationViewKey = '', nearbyId: number | null = null, nearbyReady = false, cardAvailable = false;
@@ -111,20 +120,22 @@ export function createPeakMapOverlays({ renderer, customHost, client, subject, o
         },
         onChange() { if (active) announce(); } });
     forecasts.adopt(readForecastCooldowns(previous?.statuses.avalanche?.providerCooldowns));
-    const landVisible = () => state.land.enabled && state.land.opacity > 0 && landTypes.length > 0;
+    const drawn = (id: string) => state[id].enabled && state[id].opacity > 0 && (id !== 'land' || landTypes.length > 0);
     const announce = () => {
         // Opening the menu or changing opacity can replay the last tile error
         // while the browser still owns the permission prompt.
         const visible: Record<string, OverlayStatus> = { ...statuses, avalanche: forecasts.status() };
-        if (!landVisible()) {
-            // With no raster source there can be no completion or retry.
-            // Keep provider cooldowns intact for the next visible load.
-            visible.land = { ...visible.land, permission: false, pending: false, retry: false, error: false, message: '' };
-        } else if (permissionPending) {
-            visible.land = { ...visible.land, permission: true, pending: true, retry: true, error: false, message: 'Waiting for BC access…' };
-        } else if (landDenied && visible.land.permission) {
-            // The same replay must not erase the answer to the last prompt.
-            visible.land = { ...visible.land, message: 'BC access not granted.' };
+        for (const [id, { name }] of Object.entries(ACCESS)) {
+            if (!drawn(id)) {
+                // With no raster source there can be no completion or retry.
+                // Keep provider cooldowns intact for the next visible load.
+                visible[id] = { ...visible[id], permission: false, pending: false, retry: false, error: false, message: '' };
+            } else if (access[id] === 'pending') {
+                visible[id] = { ...visible[id], permission: true, pending: true, retry: true, error: false, message: `Waiting for ${name} access…` };
+            } else if (access[id] === 'denied' && visible[id].permission) {
+                // The same replay must not erase the answer to the last prompt.
+                visible[id] = { ...visible[id], message: `${name} access not granted.` };
+            }
         }
         forecasts.draw(engine.avalanche);
         onView({ state: Schema.mapOverlayState(state), landTypes: [...landTypes], statuses: visible,
@@ -304,7 +315,7 @@ export function createPeakMapOverlays({ renderer, customHost, client, subject, o
         select(id: string, enabled: boolean) {
             if (!active || !state[id] || coverage[id] === false || id === 'snotel' && !snotelAllowed) return;
             state[id].enabled = enabled; touched = true;
-            if (id === 'land') landDenied = false;
+            if (access[id] === 'denied') access[id] = undefined;
             if (!enabled) {
                 if (id === 'snotel') { cancelStations(); clearNearby(); stations = []; sendStations(); }
                 updateStatus(id, { pending: false, error: false, retry: false, message: '' });
@@ -319,7 +330,7 @@ export function createPeakMapOverlays({ renderer, customHost, client, subject, o
         save,
         landTypes(value: string[]) {
             if (!active) return;
-            landTypes = Schema.mapLandTypes(value); touched = true; landDenied = false;
+            landTypes = Schema.mapLandTypes(value); touched = true; if (access.land === 'denied') access.land = undefined;
             updateStatus('land', { pending: false, error: false, partial: false, permission: false, message: '', retry: false, retryAt: 0 });
             apply(); save();
         },
@@ -327,16 +338,16 @@ export function createPeakMapOverlays({ renderer, customHost, client, subject, o
         retry(id: string, event: MouseEvent) {
             const status = id === 'avalanche' ? forecasts.status() : statuses[id];
             if (!event.isTrusted || !active || !state[id]?.enabled || status.pending || (status.retryAt ?? 0) > Date.now()) return;
-            if (id === 'land' && (!landVisible() || permissionPending)) return;
-            if (id === 'land' && status.permission) {
-                const permission = (globalThis.browser || chrome).permissions.request(BC_LAND_PERMISSION);
-                permissionPending = true; landDenied = false;
+            const gate = ACCESS[id];
+            if (gate && (!drawn(id) || access[id] === 'pending')) return;
+            if (gate && status.permission) {
+                const permission = (globalThis.browser || chrome).permissions.request(gate.permission);
+                access[id] = 'pending';
                 announce();
                 void permission.catch(() => false).then(ok => {
-                    permissionPending = false;
-                    if (!active || !landVisible()) return;
-                    landDenied = !ok;
-                    updateStatus(id, { pending: false, permission: !ok, error: !ok, retry: true, message: ok ? 'Loading public lands' : 'BC access not granted.' });
+                    access[id] = ok ? undefined : 'denied';
+                    if (!active || !drawn(id)) return;
+                    updateStatus(id, { pending: false, permission: !ok, error: !ok, retry: true, message: ok ? rasterLoadingText(id, null) : `${gate.name} access not granted.` });
                     if (ok) engine.action({ id, action: 'granted' });
                 });
             } else if (id === 'avalanche') forecasts.retry();

@@ -74,6 +74,7 @@ and available perimeters have independent reporting and mapping dates. See
 | Sentinel-2 imagery | Microsoft Planetary Computer Sentinel-2 L2A. Routine mission coverage includes continental land from 56° S to 82.8° N, coastal waters and qualifying islands. The extension uses a conservative 60° S–84° N eligibility envelope. | Only captures from the past 30 days; clouds, missing passes and incomplete scene footprints can leave gaps. The broad latitude envelope is not a promise of imagery. |
 | Slope angle | Shading comes from the source chosen in Settings: AWS Terrain Tiles for [local estimates](map-layers.md#slope-accuracy), or USGS 3DEP. Point readings always use USGS 3DEP. All use the existing regional limits. | A conservative North American/island envelope avoids disabling uncertain service edges. Resolution and completeness vary. Slopes below 20° and missing data are both clear. This is not an avalanche forecast. |
 | Public lands | USGS PAD-US 4.1 fee ownership in the US; ParcelMap BC ownership classifications; the southwestern Alberta regional ownership service. | BC and Alberta are partial. Alberta's approximate envelope is 49.14–53.65° N, 117.85–113.58° W; its provider excludes Calgary. A coarse extent cannot detect every internal gap. Unclassified/private/unknown records stay clear. Ownership does not establish access or camping permission. |
+| Strava heatmap | Strava's Global Heatmap for foot sports, worldwide. | Needs the user's permission and Strava sign-in. A clear area means no public activity was recorded there, not missing coverage or a closed path. |
 | SNOTEL stations | Active NRCS SNOTEL stations in the 13 states above. Map filtering happens locally. | Being in a covered state does not mean a station is near the peak. Activation can frame the nearest station within 50 km, while keeping the prior map center in view. More than 50 visible stations requires a closer zoom. Conditions actions require membership in the peak's Nearby snow card. |
 
 Sources: [Copernicus mission coverage](https://sentiwiki.copernicus.eu/web/s2-mission),
@@ -93,7 +94,7 @@ Sources: [Copernicus mission coverage](https://sentiwiki.copernicus.eu/web/s2-mi
 | The map returns to coverage | Makes the toggle available again. It stays off until explicitly enabled; opacity preferences are retained. |
 | The viewport is not known yet | Waits for a valid map region; it does not infer absence from missing bounds. |
 | The region is supported but the map is too far out | Shows **Zoom in**. The overlay remains an available choice. |
-| BC access is missing, a service fails, or a request is rate limited | Keeps the existing permission/recovery feedback. These are not treated as geographic absence. |
+| BC or Strava access is missing, a service fails, or a request is rate limited | Keeps the existing permission/recovery feedback. These are not treated as geographic absence. |
 
 Availability is computed offline from packaged outlines and provider envelopes.
 It adds no coverage-query requests, permissions or settings. Native and terrain

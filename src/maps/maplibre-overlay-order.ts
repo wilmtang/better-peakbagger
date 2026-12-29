@@ -5,14 +5,14 @@
 // directly below the vector anchor (labels, route, peaks). These ranks mirror
 // the Leaflet pane z-indexes, so a layer's position never depends on the order
 // the user toggled overlays in or on which basemap is showing.
-export const OVERLAY_RANKS = { sentinel: 250, avalanche: 255, land: 260, snow: 265, slope: 270, custom: 280, wildfire: 350 } as const;
+export const OVERLAY_RANKS = { sentinel: 250, avalanche: 255, land: 260, snow: 265, slope: 270, strava: 275, custom: 280, wildfire: 350 } as const;
 export type OverlayKind = keyof typeof OVERLAY_RANKS;
 
 // Layer ids are owned by terrain-overlays (bpb-overlay-<kind>-<n>),
 // custom-overlay-render (bpb-custom-…), terrain-avalanche (bpb-avalanche-…)
 // and terrain-wildfires (bpb-fire-…).
 export function overlayRank(id: string): number | undefined {
-    const raster = /^bpb-overlay-(sentinel|land|snow|slope)-/.exec(id);
+    const raster = /^bpb-overlay-(sentinel|land|snow|slope|strava)-/.exec(id);
     if (raster) return OVERLAY_RANKS[raster[1] as OverlayKind];
     if (id.startsWith('bpb-custom-')) return OVERLAY_RANKS.custom;
     if (id.startsWith('bpb-avalanche-')) return OVERLAY_RANKS.avalanche;

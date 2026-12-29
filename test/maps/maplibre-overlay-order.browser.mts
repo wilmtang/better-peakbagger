@@ -10,13 +10,13 @@ import { createTerrainOverlays } from '../../src/terrain/terrain-overlays.ts';
 
 // Both MapLibre surfaces — the standalone peak map and the 3D terrain frame —
 // draw overlays through createTerrainOverlays. The stack must match Leaflet's
-// panes (sentinel 250 < avalanche 255 < land 260 < snow 265 < slope 270 < custom 280 <
-// wildfire 350) whatever order the user toggles in and across basemap swaps.
+// panes (sentinel 250 < avalanche 255 < land 260 < snow 265 < slope 270 < strava 275 <
+// custom 280 < wildfire 350) whatever order the user toggles in and across basemap swaps.
 const createOverlays = (options: object) => (createTerrainOverlays as unknown as (options: object) => ReturnType<typeof createTerrainOverlays>)({ slopeSource: 'aws', ...options });
-type Kind = 'sentinel' | 'avalanche' | 'land' | 'snow' | 'slope' | 'custom' | 'wildfire';
-const STACK: Kind[] = ['sentinel', 'avalanche', 'land', 'snow', 'slope', 'custom', 'wildfire'];
+type Kind = 'sentinel' | 'avalanche' | 'land' | 'snow' | 'slope' | 'strava' | 'custom' | 'wildfire';
+const STACK: Kind[] = ['sentinel', 'avalanche', 'land', 'snow', 'slope', 'strava', 'custom', 'wildfire'];
 const kindOf = (id: string): Kind | null => {
-    const raster = /^bpb-overlay-(sentinel|land|snow|slope)-/.exec(id);
+    const raster = /^bpb-overlay-(sentinel|land|snow|slope|strava)-/.exec(id);
     return raster ? raster[1] as Kind : id.startsWith('bpb-custom-') ? 'custom' : id.startsWith('bpb-avalanche-') ? 'avalanche' : id.startsWith('bpb-fire-') ? 'wildfire' : null;
 };
 interface StyleLayer { id: string; type?: string; source?: string }
@@ -126,9 +126,9 @@ function assertStack(ids: string[], anchor: string, context: string) {
 }
 
 const TOGGLE_ORDERS: Kind[][] = [
-    ['wildfire', 'custom', 'slope', 'snow', 'land', 'avalanche', 'sentinel'],
-    ['avalanche', 'sentinel', 'wildfire', 'land', 'custom', 'snow', 'slope'],
-    ['custom', 'sentinel', 'slope', 'wildfire', 'land', 'snow', 'avalanche'],
+    ['wildfire', 'custom', 'strava', 'slope', 'snow', 'land', 'avalanche', 'sentinel'],
+    ['avalanche', 'strava', 'sentinel', 'wildfire', 'land', 'custom', 'snow', 'slope'],
+    ['custom', 'sentinel', 'slope', 'wildfire', 'land', 'snow', 'avalanche', 'strava'],
 ];
 
 // The 3D terrain frame has no beforeLayer; vector labels go above the route.

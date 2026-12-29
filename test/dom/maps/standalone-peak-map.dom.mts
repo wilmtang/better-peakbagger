@@ -31,6 +31,7 @@ declare global {
         bpbReleaseMapFrames(): void;
         bpbReleaseMapSettings(): void;
         bpbLandFixture(action: 'permission' | 'tile'): Promise<unknown>;
+        bpbStravaFixture(action: 'permission' | 'tile', detail?: unknown): Promise<unknown>;
     }
 }
 
@@ -1926,7 +1927,7 @@ export const standaloneGpuSuite = defineDomSuite({
             const overlays = page.locator('.bpb-layers-trigger');
             await overlays.click();
             assert.deepEqual(await page.locator('.bpb-layers-row:not([hidden])').evaluateAll(rows =>
-                rows.map(row => (row as HTMLElement).dataset.layer)), ['sentinel', 'snow', 'slope', 'land', 'snotel', 'wildfire', 'avalanche']);
+                rows.map(row => (row as HTMLElement).dataset.layer)), ['sentinel', 'snow', 'slope', 'land', 'snotel', 'wildfire', 'avalanche', 'strava']);
             await page.getByRole('link', { name: 'Add custom layer…' }).waitFor();
             const slope = page.getByRole('checkbox', { name: 'Slope angle', exact: true });
             await slope.check();
@@ -2800,6 +2801,65 @@ export const standaloneGpuSuite = defineDomSuite({
             const focus = size === 'narrow' ? opacity : row.getByRole('button');
             assert.ok(await focus.evaluate(node => node === document.activeElement));
             assert.deepEqual(await geometry(), panel);
+        },
+    })), ...(['light', 'dark'] as const).map((theme): DomCase => ({
+        name: 'the Strava heatmap asks for its one origin, explains a sign-in and loads in ' + theme,
+        viewport: theme === 'light' ? { width: 1280, height: 875 } : { width: 390, height: 844 },
+        stub: { settings: { theme } },
+        async run(context) {
+            const { page } = context;
+            await prepare(context);
+            const image = (await readFile(new URL('../../../scripts/showcase/terrain-basemap-tile.png', import.meta.url))).toString('base64');
+            const permissions: unknown[] = [], tiles: Record<string, unknown>[] = [];
+            let answer = false, granted = false, signedIn = false;
+            await page.exposeBinding('bpbStravaFixture', async (_source, action: string, detail: unknown) => {
+                if (action === 'permission') { permissions.push(detail); return granted = answer; }
+                tiles.push(detail as Record<string, unknown>);
+                return !granted ? { ok: false, code: 'strava-permission-required' }
+                    : signedIn ? { ok: true, image } : { ok: false, code: 'strava-sign-in-required' };
+            });
+            await context.open('/dist/map/peak-map.html');
+            await page.evaluate(() => {
+                const api = chrome.runtime, send = api.sendMessage.bind(api);
+                api.sendMessage = ((message: { type?: string }) => message.type === 'STRAVA_TILE_GET'
+                    ? window.bpbStravaFixture('tile', message) : send(message)) as typeof api.sendMessage;
+                Object.assign(chrome.permissions, { request: (detail: unknown) => window.bpbStravaFixture('permission', detail) });
+            });
+            await page.getByRole('button', { name: 'Load map' }).click();
+            await page.locator('[data-basemap=L_AG]').waitFor();
+            await page.getByRole('button', { name: 'Overlays' }).click();
+            assert.equal(tiles.length, 0, 'the heatmap is off until chosen');
+            await page.getByRole('checkbox', { name: 'Strava heatmap', exact: true }).check();
+            const shot = async (state: string) => {
+                const directory = process.env.BPB_VERIFY_ARTIFACTS;
+                if (directory) await page.screenshot({ path: join(directory, `${context.engine}-strava-${theme}-${state}.png`) });
+            };
+            const allow = page.getByRole('button', { name: 'Allow Strava access' });
+            await allow.waitFor();
+            assert.equal(permissions.length, 0, 'choosing the overlay prompts for nothing');
+            await allow.scrollIntoViewIfNeeded();
+            await shot('permission');
+            const before = (await allow.boundingBox())!;
+            assert.ok(before.width >= 44 && before.height >= 44, 'Allow target ' + JSON.stringify(before));
+            await allow.press('Enter');
+            await page.getByText('Strava access not granted.').waitFor();
+            assert.deepEqual(permissions, [{ origins: ['https://content-a.strava.com/*'] }]);
+            assert.deepEqual(await allow.boundingBox(), before, 'a refusal keeps the action in place');
+            answer = true;
+            await allow.press('Enter');
+            await page.getByText('Sign in on Strava’s heatmap page, then retry.').waitFor();
+            const link = page.getByRole('link', { name: 'Open Strava’s heatmap' });
+            assert.equal(await link.getAttribute('href'), 'https://www.strava.com/maps/global-heatmap');
+            assert.equal(await allow.count(), 0, 'granted access is not asked for again');
+            await shot('sign-in');
+            signedIn = true;
+            await page.locator('.bpb-layers-retry').press('Enter');
+            const row = page.locator('.bpb-layers-row[data-layer=strava]');
+            await row.getByText('60%', { exact: true }).waitFor();
+            await page.getByRole('link', { name: 'Strava Global Heatmap' }).first().waitFor();
+            await shot('loaded');
+            assert.ok(tiles.every(tile => !Object.hasOwn(tile, 'url')), 'the page never names an address');
+            assert.equal(permissions.length, 2);
         },
     })), {
         name: 'graphics recovery retains public-land backoff after a partial load',

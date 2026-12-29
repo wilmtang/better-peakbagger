@@ -70,7 +70,7 @@ test('opacity announcements wait for saved preferences as well as settings', asy
         finish({ bpbMapOverlayOpacityV1: { sentinel: 31, slope: 42, land: 73 } }); await tick();
         const announcements = env.messages.filter(message => message.type === 'preferences');
         assert.equal(announcements.length, 1);
-        assert.deepEqual(JSON.parse(JSON.stringify(announcements[0].preferences)), { sentinel: 31, snow: 60, slope: 42, land: 73, snotel: 100, wildfire: 100, avalanche: 40, landTypes: [...Schema.MAP_LAND_TYPE_IDS] });
+        assert.deepEqual(JSON.parse(JSON.stringify(announcements[0].preferences)), { sentinel: 31, snow: 60, slope: 42, land: 73, snotel: 100, wildfire: 100, avalanche: 40, strava: 60, landTypes: [...Schema.MAP_LAND_TYPE_IDS] });
         assert.equal(announcements[0].snotel, true);
     } finally { env.close(); }
 });
@@ -145,7 +145,7 @@ test('the isolated map service persists bounded preferences only and rejects for
     try {
         await tick(); env.send({ type: 'preferences' }); await tick(); assert.equal(env.requests.length, 0);
         env.send({ type: 'save', preferences: { sentinel: 150, slope: -5, land: 33.8, snotel: 5, enabled: true, url: 'https://example.com' } }); await tick();
-        assert.deepEqual(JSON.parse(JSON.stringify(env.local.bpbMapOverlayOpacityV1)), { sentinel: 100, snow: 60, slope: 0, land: 34, snotel: 100, wildfire: 100, avalanche: 40, landTypes: [...Schema.MAP_LAND_TYPE_IDS] });
+        assert.deepEqual(JSON.parse(JSON.stringify(env.local.bpbMapOverlayOpacityV1)), { sentinel: 100, snow: 60, slope: 0, land: 34, snotel: 100, wildfire: 100, avalanche: 40, strava: 60, landTypes: [...Schema.MAP_LAND_TYPE_IDS] });
         const request = { type: 'stations', requestId: 1, bounds: [-122, 46, -121, 47] };
         env.send(request, 'https://example.com'); env.send(request, env.win.location.origin, null); env.send({ ...request, bounds: [-122, -200, -121, 47] });
         await tick(); assert.equal(env.requests.length, 0);
@@ -167,18 +167,37 @@ test('the BC relay narrows coordinate requests, rejects foreign senders and neve
         assert.ok(!calls.some(call => call.type === 'BC_LAND_PERMISSION_REQUEST'));
     } finally { env.close(); }
 });
-test('only the packaged BC setup page can acknowledge granted access', async () => {
+test('the Strava relay forwards coordinates alone and never prompts on scripted clicks', async () => {
+    const env = setup(), calls: Record<string, unknown>[] = [];
+    env.win.chrome.runtime = { sendMessage: async (message: Record<string, unknown>) => { calls.push(message); return { ok: false, code: 'strava-permission-required' }; } };
+    try {
+        const message = { type: 'STRAVA_TILE_GET', requestId: 'one', coordinates: { z: 12, x: 637, y: 1315 }, url: 'https://evil.example/', landTypes: ['CROWN'], sport: 'all' };
+        env.send({ type: 'stravaTile', message }, 'https://evil.example/');
+        env.send({ type: 'stravaTile', message: { ...message, coordinates: { z: 16, x: 0, y: 0 } } });
+        env.send({ type: 'stravaTile', message: { ...message, type: 'BC_LAND_TILE_GET' } });
+        env.send({ type: 'stravaTile', message: { ...message, type: 'STRAVA_PERMISSION_REQUEST' } });
+        env.send({ type: 'stravaTile', message }); await tick();
+        assert.deepEqual(JSON.parse(JSON.stringify(calls)), [{ type: 'STRAVA_TILE_GET', requestId: 'one', coordinates: { z: 12, x: 637, y: 1315 } }]);
+        assert.ok(env.messages.some(reply => reply.type === 'stravaTileReply' && reply.reply?.code === 'strava-permission-required'));
+        const button = env.win.document.createElement('button'); button.dataset.bpbStravaPermission = 'true'; env.win.document.body.append(button); button.click(); await tick();
+        assert.equal(calls.length, 1, 'a scripted click asks for nothing');
+    } finally { env.close(); }
+});
+for (const { name, granted, page, other, reply } of [
+    { name: 'BC', granted: 'BC_LAND_PERMISSION_GRANTED', page: 'bc-land/access.html', other: 'strava-heatmap/access.html', reply: 'bcPermission' },
+    { name: 'Strava', granted: 'STRAVA_PERMISSION_GRANTED', page: 'strava-heatmap/access.html', other: 'bc-land/access.html', reply: 'stravaPermission' },
+]) test(`only the packaged ${name} setup page can acknowledge granted access`, async () => {
     const listeners: ((message: unknown, sender: unknown) => void)[] = [];
     const runtime = { id: 'self', getURL: (path: string) => `moz-extension://self/${path}`,
         onMessage: { addListener: (listener: (message: unknown, sender: unknown) => void) => listeners.push(listener), removeListener: (listener: (message: unknown, sender: unknown) => void) => listeners.splice(listeners.indexOf(listener), 1) } };
     const env = setup({ runtime });
     try {
-        const message = { type: 'BC_LAND_PERMISSION_GRANTED' }, handler = listeners[0];
-        for (const sender of [{ id: 'other', url: runtime.getURL('bc-land/access.html') }, { id: 'self', url: 'moz-extension://foreign/bc-land/access.html' },
-            { id: 'self', url: 'https://www.peakbagger.com/bc-land/access.html' }]) handler(message, sender);
-        assert.equal(env.messages.filter(reply => reply.type === 'bcPermission').length, 0);
-        handler(message, { id: 'self', url: runtime.getURL('bc-land/access.html?tab=1') });
-        assert.equal(env.messages.find(reply => reply.type === 'bcPermission')?.ok, true);
+        const message = { type: granted }, handler = listeners[0];
+        for (const sender of [{ id: 'other', url: runtime.getURL(page) }, { id: 'self', url: `moz-extension://foreign/${page}` },
+            { id: 'self', url: runtime.getURL(other) }, { id: 'self', url: `https://www.peakbagger.com/${page}` }]) handler(message, sender);
+        assert.equal(env.messages.filter(item => item.type === reply).length, 0);
+        handler(message, { id: 'self', url: runtime.getURL(`${page}?tab=1`) });
+        assert.equal(env.messages.find(item => item.type === reply)?.ok, true);
     } finally { env.close(); }
     assert.equal(listeners.length, 0);
 });

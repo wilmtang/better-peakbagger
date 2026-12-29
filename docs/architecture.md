@@ -452,7 +452,9 @@ flowchart LR
 
 ### 1. On-demand provider access and ownership
 
-There are intentionally no persistent Garmin or Strava host permissions. The
+Capture intentionally has no persistent Garmin or Strava host permission. (The
+optional [Strava heatmap](map-layers.md#strava-heatmap) origin serves map tiles
+only and cannot reach an activity.) The
 toolbar click grants `activeTab` access to one activity, and the worker injects
 the provider adapter into that page's MAIN world.
 

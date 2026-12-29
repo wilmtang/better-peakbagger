@@ -84,7 +84,7 @@ test('terrain scene changes reload the existing raster source and leave other la
     } finally { owner.dispose(); }
 });
 
-for (const id of ['slope', 'land', 'snow']) test(`terrain ${id} retry publishes loading and keeps its painted source`, async t => {
+for (const id of ['slope', 'land', 'snow', 'strava']) test(`terrain ${id} retry publishes loading and keeps its painted source`, async t => {
     // Native PNG from slopePng(Buffer.alloc(256 * 256 * 4)). Browser suites have no Node zlib.
     const blank = Uint8Array.from(atob('iVBORw0KGgoAAAANSUhEUgAAAQAAAAEACAYAAABccqhmAAABFUlEQVR4nO3BMQEAAADCoPVP7WsIoAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAeAMBPAABPO1TCQAAAABJRU5ErkJggg=='), c => c.charCodeAt(0));
     const held: ((response: Response) => void)[] = [], posts: Post[] = [], sources = new Map<string, StubSource>(), layers = new Map<string, StyleLayer>(); let protocol!: Protocol, reloads = 0;
@@ -92,6 +92,17 @@ for (const id of ['slope', 'land', 'snow']) test(`terrain ${id} retry publishes 
     (globalThis as Extension).createImageBitmap = async () => ({ width: 256, height: 256, close() {} });
     t.after(() => { if (previous === undefined) delete (globalThis as Extension).createImageBitmap; else (globalThis as Extension).createImageBitmap = previous; });
     t.mock.method(globalThis, 'fetch', () => new Promise(resolve => held.push(resolve)));
+    if (id === 'strava') {
+        // Strava tiles come from the worker, so answer as it would.
+        const scope = globalThis as unknown as { chrome?: unknown; browser?: unknown }, { chrome, browser } = scope;
+        const sendMessage = async (message: { type: string }) => {
+            if (message.type !== 'STRAVA_TILE_GET') return undefined;
+            const response = await new Promise<Response>(resolve => held.push(resolve));
+            return response.ok ? { ok: true, image: btoa(String.fromCharCode(...new Uint8Array(await response.arrayBuffer()))) } : { ok: false };
+        };
+        scope.chrome = { runtime: { sendMessage } }; scope.browser = undefined;
+        t.after(() => { scope.chrome = chrome; scope.browser = browser; });
+    }
     const map = { getStyle: () => ({ layers: [...layers.values()] }), getLayersOrder: () => [...layers.keys()], getLayer: (name: string) => layers.get(name), getSource: (name: string) => sources.get(name),
         addLayer: (layer: StyleLayer) => layers.set(layer.id, layer), addSource: (name: string, source: StubSource) => sources.set(name, { ...source, setTiles(tiles: string[]) { this.tiles = tiles; reloads++; } }),
         removeLayer: (name: string) => layers.delete(name), removeSource: (name: string) => sources.delete(name), setPaintProperty() {}, moveLayer() {} };
@@ -110,7 +121,7 @@ for (const id of ['slope', 'land', 'snow']) test(`terrain ${id} retry publishes 
         const retrySource = [...sources.keys()][0]; owner.action({ id, action: 'retry' });
         assert.equal([...sources.keys()][0], retrySource, 'repeated actions cannot restart a pending source');
         const before = reloads; owner.action({ id, action: 'granted' });
-        assert.equal(reloads - before, id === 'land' ? 1 : 0, 'new BC access restarts a land load that began without it');
+        assert.equal(reloads - before, ['land', 'strava'].includes(id) ? 1 : 0, 'new access restarts a load that began without it');
         const next = draw(); await tick();
         owner.update({ revision: 2, state: { [id]: { enabled: true, opacity: 50 } } });
         assert.equal(latest()!.revision, 2); assert.equal(latest()!.pending, true, 'opacity updates reattach current loading to the accepted revision');
@@ -118,6 +129,12 @@ for (const id of ['slope', 'land', 'snow']) test(`terrain ${id} retry publishes 
         assert.equal(latest()!.pending, false); assert.equal(latest()!.error, false); assert.equal(latest()!.retry, false);
         const count = posts.length; owner.tileError([...sources.keys()][0], new DOMException('Cancelled.', 'AbortError') as Error);
         assert.equal(posts.length, count, 'cancelled renderer work is not a user-visible failure');
+        if (id === 'strava') {
+            const deadline = Date.now() + 120000, state = { strava: { enabled: true, opacity: 50 } };
+            owner.update({ revision: 3, state, cooldowns: { strava: deadline } });
+            await assert.rejects(draw(), { retryAt: deadline }); assert.equal(held.length, 0, 'a limit reached in 2D holds in 3D');
+            owner.update({ revision: 4, state }); assert.equal(latest()!.retryAt, deadline, 'a snapshot without the limit cannot lift it');
+        }
         if (id === 'slope') {
             const deadline = Date.now()+120000;
             owner.update({revision:3,state:{slope:{enabled:true,opacity:50}},slopeCooldowns:{aws:deadline,usgs:Date.now()+500000}});

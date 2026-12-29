@@ -8,13 +8,14 @@ import { createLeafletOverlays } from './map-overlay-leaflet.ts';
 import { createSentinelSession } from './sentinel-session.ts';
 import { createSnowDepthMetadata, SNOW_DEPTH_LEGEND } from './snow-depth.ts';
 import { WILDFIRE_LEGEND } from './wildfire-core.ts';
+import { STRAVA_LEGEND, STRAVA_LEGEND_ENTRIES, STRAVA_LINKS } from './strava-heatmap.ts';
 import { createLeafletAvalanche, type AvalancheLeaflet, type AvalancheMap } from './avalanche-leaflet.ts';
 import { slopeOwnsFill, type AvalancheView } from './avalanche-style.ts';
 import { createMapSummit } from './map-summit.ts';
 import { createForecastLayer } from '../avalanche/forecast-layer.ts';
 import type { ForecastShape } from '../avalanche/forecast-shapes.ts';
 import { sentinelTarget } from './sentinel-core.ts';
-import { OVERLAY_MIN_ZOOM, SLOPE_BANDS, SLOPE_LEGEND, publicLandInfo, overlayBounds, rasterTileStatus, SLOPE_SETTINGS_FAILED, SLOPE_SOURCE_FAILED, slopeStatusText, viewportStations, mapOverlayCoverage } from './map-overlay-providers.ts';
+import { OVERLAY_MIN_ZOOM, SLOPE_BANDS, SLOPE_LEGEND, publicLandInfo, overlayBounds, rasterLoadingText, rasterTileStatus, SLOPE_SETTINGS_FAILED, SLOPE_SOURCE_FAILED, slopeStatusText, viewportStations, mapOverlayCoverage, offersRetry } from './map-overlay-providers.ts';
 import { readLayerSnapshot, readLayerStatus, acceptSlopeStatus, mergeLandCooldowns, mergeSlopeCooldowns, readAttributionInset, readMapCenter, readTerrainStats, type TerrainStats } from './map-layer-protocol.ts';
 import { readSnotelMapStations, type SnotelMapStation } from '../snow/snotel-map-data.ts';
 import { createSnotelMapReveal } from '../snow/snotel-map-view.ts';
@@ -91,7 +92,9 @@ export function installMapLayers(win = window as MapOwnerWindow, { fixedMap = nu
     // Null until the isolated bridge confirms the user's choice. Nothing here
     // may assume a provider in the meantime.
     let slopeSource: SlopeProvider | null = null, mapSettingsUrl = '', slopeSettingsFailed = false;
-    let landViewKey = '', landInfo: OverlayStatus | null = null, bcAnswer = '';
+    let landViewKey = '', landInfo: OverlayStatus | null = null;
+    // How the last access prompt ended, for each layer that needs one.
+    const accessAnswer: Record<string, string> = { land: '', strava: '' };
     const revealOcclusions = () => {
         const target = frameMode ? doc.getElementById('bpb-terrain-frame') : binding?.frame || binding?.map.getContainer?.();
         const bounds = target?.getBoundingClientRect();
@@ -197,6 +200,7 @@ export function installMapLayers(win = window as MapOwnerWindow, { fixedMap = nu
         slope: { legend: SLOPE_LEGEND,
             legendEntries: SLOPE_BANDS.map(band => ({ label: band.to === 91 ? '≥45°' : `${band.from}–${band.to}°`, color: `rgb(${band.color.join(',')})` })) },
         land: publicLandInfo(null),
+        strava: { legend: STRAVA_LEGEND, legendEntries: STRAVA_LEGEND_ENTRIES, legendLinks: STRAVA_LINKS },
         snotel: { legend: 'NRCS active stations in the visible map. Station observations may differ from route conditions.' },
     };
     const post = (detail: { type: string; [field: string]: unknown }) => { if (detail.type !== 'handoffState' || handoffActive) win.postMessage({ __bpbMapLayers: true, dir: 'toCS', ...detail }, win.location.origin); };
@@ -243,10 +247,10 @@ export function installMapLayers(win = window as MapOwnerWindow, { fixedMap = nu
             const info = landInfo;
             if (statuses.land.permission && !info!.guidanceKeys!.includes('bc')) statuses.land = { ...statuses.land, permission: false, pending: false, error: false, retry: false, message: '' };
             statuses.land = { ...statuses.land, ...info };
-            // A view or opacity change can replay the last tile error. While
-            // access is still missing, keep the answer to the last prompt.
-            if (statuses.land.permission && bcAnswer) statuses.land.message = bcAnswer;
         }
+        // A view or opacity change can replay the last tile error. While
+        // access is still missing, keep the answer to the last prompt.
+        for (const [id, answer] of Object.entries(accessAnswer)) if (statuses[id].permission && answer) statuses[id].message = answer;
         forecasts.draw(drawZones);
         control.render({ state, landTypes, avalanche: forecasts.lookup(),
             statuses: { ...statuses, avalanche: forecasts.status(), snow: { ...statuses.snow, ...snowInfo, pending: statuses.snow.pending === true || snowInfo.metadataPending === true, retry: true } } as unknown as Parameters<typeof control.render>[0]['statuses'], coverage: coverage!, theme: theme(), zoom: frameMode ? terrainView?.zoom : binding?.map.getZoom(),
@@ -336,7 +340,7 @@ export function installMapLayers(win = window as MapOwnerWindow, { fixedMap = nu
             && ((frameMode ? terrainView?.zoom : binding?.map.getZoom()) ?? -Infinity) >= OVERLAY_MIN_ZOOM);
         if (!frameMode && active && binding) {
             // A blocked basemap keeps the user's choices but draws and fetches nothing.
-            for (const id of opacityId === 'avalanche' ? [] : opacityId ? [opacityId] : ['sentinel', 'land', 'snow', 'slope', 'wildfire']) binding.engine.set(id, { ...state[id], enabled: state[id].enabled && !basemapBlock, landTypes, retryAt: statuses[id].retryAt, providerCooldowns: statuses[id].providerCooldowns, slopeSource });
+            for (const id of opacityId === 'avalanche' ? [] : opacityId ? [opacityId] : ['sentinel', 'land', 'snow', 'slope', 'strava', 'wildfire']) binding.engine.set(id, { ...state[id], enabled: state[id].enabled && !basemapBlock, landTypes, retryAt: statuses[id].retryAt, providerCooldowns: statuses[id].providerCooldowns, slopeSource });
             if (!opacityId || opacityId === 'sentinel') {
                 binding.sentinel.cooldown(statuses.sentinel.retryAt);
                 if (state.sentinel.enabled && state.sentinel.opacity > 0 && !basemapBlock) binding.sentinel.activate(capture);
@@ -361,7 +365,7 @@ export function installMapLayers(win = window as MapOwnerWindow, { fixedMap = nu
         onToggle(id: string, enabled: boolean) {
             if (coverage?.[id] === false) { paint(); return; }
             state[id].enabled = enabled;
-            if (id === 'land') bcAnswer = '';
+            if (id in accessAnswer) accessAnswer[id] = '';
             if (id === 'snotel') {
                 cancelReveal(); revealPending = enabled && !(frameMode ? terrainMoving : binding?.moving);
                 requestId++; post({ type: 'cancel' }); stations = [];
@@ -374,7 +378,7 @@ export function installMapLayers(win = window as MapOwnerWindow, { fixedMap = nu
         onLandTypes(value: string[]) {
             const selected = Schema.mapLandTypes(value);
             if (JSON.stringify(selected) === JSON.stringify(landTypes)) return;
-            landTypes = selected; bcAnswer = '';
+            landTypes = selected; accessAnswer.land = '';
             statuses.land = { ...statuses.land, pending: false, error: false, retry: false, partial: false, permission: false, message: '', retryAt: 0 };
             changed('land'); save();
         },
@@ -396,12 +400,12 @@ export function installMapLayers(win = window as MapOwnerWindow, { fixedMap = nu
             else if (id === 'snotel') loadStations();
             else if (frameMode) {
                 statuses[id] = { ...statuses[id], pending: true, error: false, retry: true,
-                    message: id === 'wildfire' ? 'Loading fire reports…' : id === 'sentinel' ? 'Finding captures…' : id === 'land' ? 'Loading public lands' : id === 'snow' ? 'Loading snow depth' : slopeStatusText(slopeSource!, 'loading') };
+                    message: id === 'wildfire' ? 'Loading fire reports…' : id === 'sentinel' ? 'Finding captures…' : rasterLoadingText(id, slopeSource) };
                 paint(); terrain('layerAction', { action: 'retry', id });
             }
             else if (id === 'sentinel') binding?.sentinel.retry();
             else { statuses[id] = { ...statuses[id], pending: true, error: false, permission: false, retry: true,
-                message: id === 'wildfire' ? 'Loading fire reports…' : id === 'land' ? 'Loading public lands' : id === 'snow' ? 'Loading snow depth' : slopeStatusText(slopeSource!, 'loading') }; binding?.engine.retry(id); paint(); }
+                message: id === 'wildfire' ? 'Loading fire reports…' : rasterLoadingText(id, slopeSource) }; binding?.engine.retry(id); paint(); }
         },
         onOpen() { slopeSettingsFailed = false; relay(); },
     });
@@ -493,7 +497,7 @@ export function installMapLayers(win = window as MapOwnerWindow, { fixedMap = nu
                     if (status.retryAt! > Date.now() && status.retryAt !== previous) { relay(); post({ type: 'handoffState', snapshot: snapshot() }); }
                 }, onError(id: string, error: { code?: string; retryAt?: number; slopeSource?: SlopeProvider } | null | undefined) {
                     if (id === 'sentinel') binding?.sentinel.tileError(error);
-                    else if (id === 'land') return; // Complete provider outcomes supply land feedback below.
+                    else if (id === 'land' || id === 'strava' && error?.code !== 'rate-limit') return; // Complete provider outcomes supply land feedback below.
                     else if (id === 'slope') {
                         const previous = JSON.stringify(statuses.slope.providerCooldowns);
                         const limited = slopeLimit(error?.slopeSource ? { [error.slopeSource]: error.retryAt } : {});
@@ -507,14 +511,15 @@ export function installMapLayers(win = window as MapOwnerWindow, { fixedMap = nu
                     else { statuses[id] = { ...statuses[id], pending: false, error: true, retry: true, permission: error?.code === 'bc-permission-required', retryAt: Math.max(statuses[id].retryAt || 0, error?.retryAt || 0),
                         message: error?.code === 'bc-permission-required' ? 'Allow BC parcel maps.' : 'Some map tiles are unavailable. Retry.' }; paint();
                     if ((error?.retryAt ?? 0) > Date.now()) { relay(); post({ type: 'handoffState', snapshot: snapshot() }); } }
-                }, onActivity(id: string, activity: { error?: boolean; pending?: boolean }) {
+                }, onActivity(id: string, activity: Parameters<typeof offersRetry>[0]) {
                     if (!active || frameMode || !state[id].enabled || state[id].opacity === 0) return;
                     if (id === 'sentinel') binding?.sentinel.tileActivity(activity);
                     else {
-                        if (['slope', 'snow'].includes(id) && statuses[id].retryAt! > Date.now()) return;
+                        // Removing a held layer reports it idle. That must not lift a limit.
+                        if (['slope', 'snow', 'strava'].includes(id) && statuses[id].retryAt! > Date.now()) return;
                         const previous = JSON.stringify(statuses.land.providerCooldowns);
                         statuses[id] = { ...statuses[id], ...rasterTileStatus(id, activity, slopeSource), ...(id === 'slope' ? { retryAt: statuses.slope.retryAt } : {}),
-                            retry: activity.error || activity.pending && statuses[id].retry === true };
+                            retry: offersRetry(activity, statuses[id].retry) };
                         paint();
                         if (id === 'land' && previous !== JSON.stringify(statuses.land.providerCooldowns)) { relay(); post({ type: 'handoffState', snapshot: snapshot() }); }
                     }
@@ -612,15 +617,15 @@ export function installMapLayers(win = window as MapOwnerWindow, { fixedMap = nu
             }
         }
         if (data.__bpbMapLayers === true && data.dir === 'toPage') {
-            if (data.type === 'bcPermission') {
-                statuses.land.pending = data.pending === true; bcAnswer = '';
-                if (!statuses.land.pending) {
-                    statuses.land.permission = data.ok !== true; statuses.land.error = data.ok !== true;
-                    statuses.land.retry = data.ok !== true;
-                    bcAnswer = data.ok ? '' : data.setup === true ? 'Allow BC maps in opened tab.' : 'BC access not granted.';
-                    statuses.land.message = bcAnswer;
-                    if (data.ok && state.land.enabled) {
-                        if (frameMode) terrain('layerAction', { action: 'granted', id: 'land' }); else binding?.engine.retry('land');
+            const accessId = data.type === 'bcPermission' ? 'land' : data.type === 'stravaPermission' ? 'strava' : null;
+            if (accessId) {
+                const status = statuses[accessId], name = accessId === 'land' ? 'BC' : 'Strava';
+                status.pending = data.pending === true; accessAnswer[accessId] = '';
+                if (!status.pending) {
+                    status.permission = status.error = status.retry = data.ok !== true;
+                    status.message = accessAnswer[accessId] = data.ok ? '' : data.setup === true ? `Allow ${name} maps in opened tab.` : `${name} access not granted.`;
+                    if (data.ok && state[accessId].enabled) {
+                        if (frameMode) terrain('layerAction', { action: 'granted', id: accessId }); else binding?.engine.retry(accessId);
                     }
                 }
                 paint(); return;

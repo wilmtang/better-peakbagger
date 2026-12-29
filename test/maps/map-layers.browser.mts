@@ -89,27 +89,30 @@ for (const id of ['slope', 'sentinel']) test(`3D ${id} status updates cannot sho
     } finally { env.close(); }
 });
 
-test('the answer to the BC access prompt survives replayed tile errors until a retry or a load', () => {
-    const env = setup(true), doc = env.win.document;
+for (const { id, name, permission, prompt } of [
+    { id: 'land', name: 'BC', permission: 'bcPermission', prompt: 'Allow BC parcel maps.' },
+    { id: 'strava', name: 'Strava', permission: 'stravaPermission', prompt: 'Allow access to Strava’s map tiles.' },
+]) test(`the answer to the ${name} access prompt survives replayed tile errors until a retry or a load`, () => {
+    const env = setup(true), doc = env.win.document, denied = `${name} access not granted`;
     try {
         env.view([-123.12, 49.37, -123.08, 49.39]);
-        doc.querySelector('[data-layer="land"] input')!.click();
+        doc.querySelector(`[data-layer="${id}"] input`)!.click();
         const revision = () => env.messages.filter(message => message.type === 'handoffState').at(-1)!.snapshot.revision;
-        const tiles = (patch: object) => env.send({ type: 'layerStatus', revision: revision(), id: 'land', retryAt: 0, ...patch }, '__bpbTerrain');
-        const blocked = { pending: false, error: true, permission: true, retry: true, message: 'Allow BC parcel maps.' };
+        const tiles = (patch: object) => env.send({ type: 'layerStatus', revision: revision(), id, retryAt: 0, ...patch }, '__bpbTerrain');
+        const blocked = { pending: false, error: true, permission: true, retry: true, message: prompt };
         const shown = () => doc.querySelector('.bpb-layers-panel')!.textContent;
         tiles(blocked);
-        assert.match(shown(), /Allow BC parcel maps/);
-        env.send({ type: 'bcPermission', pending: true });
-        env.send({ type: 'bcPermission', ok: false });
-        assert.match(shown(), /BC access not granted/);
+        assert.ok(shown().includes(prompt));
+        env.send({ type: permission, pending: true });
+        env.send({ type: permission, ok: false });
+        assert.ok(shown().includes(denied));
         tiles(blocked);
-        assert.match(shown(), /BC access not granted/, 'a replayed tile error keeps the answer');
+        assert.ok(shown().includes(denied), 'a replayed tile error keeps the answer');
         tiles({ ...blocked, pending: true });
-        assert.match(shown(), /BC access not granted/, 'so does one reported while other tiles load');
-        env.send({ type: 'bcPermission', pending: true });
+        assert.ok(shown().includes(denied), 'so does one reported while other tiles load');
+        env.send({ type: permission, pending: true });
         tiles(blocked);
-        assert.doesNotMatch(shown(), /BC access not granted/, 'asking again retires the last answer');
+        assert.ok(!shown().includes(denied), 'asking again retires the last answer');
     } finally { env.close(); }
 });
 
@@ -458,6 +461,39 @@ for (const how of ['picker', 'restack'] as const) test(`Google or Bing basemaps 
         assert.equal(note.hidden, true);
         assert.deepEqual([...new Set(env.rasterPaints.slice(painted).map(([id]) => id))].sort(), ['land', 'slope'], 'overlays resume on the Leaflet basemap');
         assert.deepEqual(rows(doc).map(row => [row.id, row.checked, row.disabled]), [['slope', true, false], ['sentinel', false, false], ['snotel', true, false]]);
+    } finally { env.close(); }
+});
+
+// Turns Strava on in 2D and answers its first tile as the worker would.
+const answerStrava = async (env: ReturnType<typeof setup>, reply: object) => {
+    env.win.document.querySelector<HTMLInputElement>('[data-layer="strava"] input')!.click();
+    env.rasterLayers.find(layer => layer.id === 'strava')!.createTile({ x: 5250, y: 11500, z: 15 }, () => {});
+    const request = () => env.messages.find(message => message.type === 'stravaTile') as unknown as { message: { requestId: string } } | undefined;
+    await waitFor({ window: env.win }, request);
+    env.send({ type: 'stravaTileReply', requestId: request()!.message.requestId, reply });
+};
+test('a Strava limit outlives a basemap that hides the overlay', async () => {
+    const env = setup(), page = env.win as unknown as NativePage, retryAt = Date.now() + 600000;
+    page.maptype = 'LL';
+    try {
+        await answerStrava(env, { ok: false, code: 'rate-limit', retryAt });
+        const panel = () => env.win.document.querySelector('.bpb-layers-panel')!.textContent!;
+        await waitFor({ window: env.win }, () => /Retry after/.test(panel()));
+        nativeSwitch(env, 'GG', 'picker'); await nativeSettled(env);
+        nativeSwitch(env, 'LL', 'picker'); await nativeSettled(env);
+        assert.match(panel(), /Retry after/, 'the pause is still shown');
+        assert.equal(env.messages.filter(message => message.type === 'handoffState').at(-1)!.snapshot.cooldowns.strava, retryAt);
+    } finally { env.close(); }
+});
+
+for (const { code, message, retry } of [{ code: 'strava-private-window', message: 'Not available in private windows.', retry: false },
+    { code: 'strava-sign-in-required', message: 'Sign in on Strava’s heatmap page, then retry.', retry: true }]) test(`Strava says “${message}” and ${retry ? 'offers' : 'does not offer'} Retry`, async () => {
+    const env = setup();
+    try {
+        await answerStrava(env, { ok: false, code });
+        const detail = () => [...env.win.document.querySelectorAll('.bpb-layers-panel [class~="bpb-layers-feedback"]')].find(node => node.textContent!.includes(message));
+        await waitFor({ window: env.win }, detail);
+        assert.equal(detail()!.querySelector<HTMLElement>('.bpb-layers-retry')!.hidden, !retry);
     } finally { env.close(); }
 });
 
