@@ -368,16 +368,18 @@ try {
         const landOpacity = page.getByRole('slider', { name: 'Public lands opacity' });
         const setLandOpacity = async (value: number) => { await landOpacity.fill(String(value)); await landOpacity.dispatchEvent('input'); };
         const palette = [[230, 159, 0], [0, 114, 178], [145, 145, 145]];
+        // The open menu's anti-aliased text matches about 200 of the gray pixels.
+        const landClear = 500;
         const landPixels = async (colors: number[][]) => countImageColors(await (pathname.includes('MasterMap') ? page.locator('#map') : page.locator('iframe#if')).screenshot(), colors);
         await setLandOpacity(100);
         await waitForCondition(() => landPixels(palette), { description: `BLM, USFS and other federal colors on ${pathname}`, isReady: counts => counts.every(count => count > 1000) });
         await page.getByRole('button', { name: 'Show only BLM land', exact: true }).click();
-        await waitForCondition(() => landPixels(palette), { description: `Only BLM removes USFS and other federal pixels on ${pathname}`, isReady: counts => counts[0] > 1000 && counts[1] < 100 && counts[2] < 100 });
+        await waitForCondition(() => landPixels(palette), { description: `Only BLM removes USFS and other federal pixels on ${pathname}`, isReady: counts => counts[0] > 1000 && counts[1] < landClear && counts[2] < landClear });
         await page.getByRole('checkbox', { name: 'USFS land', exact: true }).check();
-        await waitForCondition(() => landPixels(palette), { description: 'independent agency selection colors both requested types', isReady: counts => counts[0] > 1000 && counts[1] > 1000 && counts[2] < 100 });
+        await waitForCondition(() => landPixels(palette), { description: 'independent agency selection colors both requested types', isReady: counts => counts[0] > 1000 && counts[1] > 1000 && counts[2] < landClear });
         const allTypes = page.getByRole('checkbox', { name: 'All land types', exact: true });
         await allTypes.check(); await allTypes.uncheck();
-        await waitForCondition(() => landPixels(palette), { description: 'empty filter clears every public-land color', isReady: counts => counts.every(count => count < 100) });
+        await waitForCondition(() => landPixels(palette), { description: 'empty filter clears every public-land color', isReady: counts => counts.every(count => count < landClear) });
         await allTypes.check();
         await waitForCondition(() => landPixels(palette), { description: 'all types restores all public-land colors', isReady: counts => counts.every(count => count > 1000) });
         await setLandOpacity(0);
@@ -815,7 +817,9 @@ try {
         return page.evaluate(async ({data,color}) => {const image = new Image();image.src='data:image/png;base64,'+data;await image.decode();const canvas=document.createElement('canvas');canvas.width=image.width;canvas.height=image.height;const ctx=canvas.getContext('2d');ctx!.drawImage(image,0,0);const pixels=ctx!.getImageData(0,0,canvas.width,canvas.height).data;let count=0;for(let i=0;i<pixels.length;i+=4)if(color==='slope'?pixels[i+2]>pixels[i]*1.15&&pixels[i]>pixels[i+1]*1.12:color==='blue'?pixels[i+2]>pixels[i+1]*1.3&&pixels[i+2]>pixels[i]*1.5:color==='usfs'?pixels[i+2]>pixels[i]*1.3&&pixels[i+2]>pixels[i+1]*.9:color==='gold'?pixels[i]>pixels[i+1]*1.1&&pixels[i+1]>pixels[i+2]*1.7:pixels[i+1]>pixels[i+2]*1.15&&pixels[i+1]>pixels[i]*1.4)count++;return count;},{data:png.toString('base64'),color});
     };
     const bluePixels=()=>coloredPixels('blue');
-    await waitForCondition(bluePixels,{description:'painted pinned capture in hardware 3D',timeoutMs:30000,isReady:count=>count>1000});
+    // The open menu's blue controls alone reach a few thousand pixels. Imagery fills the canvas.
+    const imagery = 20000;
+    await waitForCondition(bluePixels,{description:'painted pinned capture in hardware 3D',timeoutMs:30000,isReady:count=>count>imagery});
     assert.equal(await capturePicker.inputValue(),older,'pinned pass survives engine handoff');
     const beforeTerrainPan = await bluePixels(), originalOldCapture = catalog[1];
     catalog[1] = { ...originalOldCapture, id: 'scene_pan_old' }; imageryMode = 'pan-hold';
@@ -836,7 +840,7 @@ try {
     imageryMode = 'partial'; missingImageryUrl = null;
     await page.getByRole('checkbox', { name: 'Sentinel-2', exact: true }).check();
     await wait(() => document.querySelector('[data-layer="sentinel"] .bpb-layers-row-status')?.textContent === 'Partly loaded', 'terrain imagery explains partial coverage');
-    const availableImagery = await waitForCondition(bluePixels, { description: 'available pinned imagery is visible', isReady: count => count > 1000 });
+    const availableImagery = await waitForCondition(bluePixels, { description: 'available pinned imagery is visible', isReady: count => count > imagery });
     const terrainImagerySearches = searches; imageryMode = 'hold';
     await page.getByRole('button', { name: /^(Retry|Reload)$/ }).click();
     await waitForCondition(() => heldImagery.length, { description: 'terrain imagery retries its missing tile', isReady: count => count === 1 });
@@ -849,9 +853,9 @@ try {
     await waitForCondition(()=>coloredPixels('green'),{description:'explicit latest capture painted in 3D',timeoutMs:30000,isReady:count=>count>1000});
     await page.locator('[data-layer="sentinel"] button').click();await page.locator('[data-layer="sentinel"] button').click();
     assert.equal(await capturePicker.inputValue(),'latest','frame acknowledgement preserves its matching capture status');
-    await capturePicker.selectOption(older);await waitForCondition(bluePixels,{description:'explicit pinned capture repainted in 3D',timeoutMs:30000,isReady:count=>count>1000});
+    await capturePicker.selectOption(older);await waitForCondition(bluePixels,{description:'explicit pinned capture repainted in 3D',timeoutMs:30000,isReady:count=>count>imagery});
     await terrain.getByRole('combobox',{name:'Base map',exact:true}).selectOption('terrain');
-    await waitForCondition(bluePixels,{description:'Sentinel remains painted over terrain-only base',timeoutMs:30000,isReady:count=>count>1000});
+    await waitForCondition(bluePixels,{description:'Sentinel remains painted over terrain-only base',timeoutMs:30000,isReady:count=>count>imagery});
     assert.equal(await page.getByRole('checkbox',{name:'Sentinel-2',exact:true}).isChecked(),true);
     await terrain.getByRole('combobox',{name:'Base map',exact:true}).click(); await page.keyboard.press('Escape');
     assert.equal(await page.locator('.bpb-layers-panel').isVisible(),true,'3D basemap interaction preserves the expanded menu');
@@ -865,7 +869,7 @@ try {
     assert.equal(await page.locator('[aria-label="Sentinel-2 capture"]').inputValue(),older);
     await toggle.click();
     await page.waitForFunction(() => document.getElementById('bpb-terrain-toggle')?.getAttribute('aria-pressed') === 'true');
-    await waitForCondition(bluePixels,{description:'parked renderer resumes selected overlay',timeoutMs:30000,isReady:count=>count>1000});
+    await waitForCondition(bluePixels,{description:'parked renderer resumes selected overlay',timeoutMs:30000,isReady:count=>count>imagery});
     assert.equal(await terrain.locator('.bpb-sentinel').count(),0,'overlay settings remain in the outer menu');
     assert.equal(await terrain.getByRole('combobox',{name:'Base map',exact:true}).inputValue(),'terrain','resuming preserves the independent basemap selector');
     assert.ok(await terrain.locator('[aria-label="Base map"] option').count()>=2);
