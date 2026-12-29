@@ -63,6 +63,8 @@ export const climberProfileFeedback = (doc: Document = document): ClimberProfile
 #bpb-climber-membership-note { flex-basis:100%; min-width:0; overflow-wrap:anywhere; }
 .bpb-profile-feedback-actions { display:flex; flex-wrap:wrap; align-items:center; gap:4px 12px; }
 #bpb-climber-profile-feedback button, #bpb-climber-profile-feedback summary { box-sizing:border-box; min-height:2em; border:0; background:none; color:#000080; margin:0; padding:0; font:inherit; cursor:pointer; }
+/* A button centers its label in that height; a summary has to be told. */
+#bpb-climber-profile-feedback summary { line-height:2; }
 #bpb-climber-profile-feedback button:is(:disabled,[aria-disabled="true"]) { opacity:.5; cursor:not-allowed; }
 #bpb-climber-profile-feedback button[aria-busy="true"] { cursor:wait; }
 #bpb-climber-profile-feedback .bpb-profile-feedback-dismiss { position:absolute; top:8px; right:8px; display:grid; place-items:center; width:24px; height:24px; min-height:24px; font-size:20px; line-height:1; color:inherit; }

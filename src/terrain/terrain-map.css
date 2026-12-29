@@ -413,6 +413,7 @@
 
 .bpb-terrain-consent-primary {
     display: grid;
+    align-content: center;
     background: #1f5597;
     color: #ffffff;
 }

@@ -65,6 +65,9 @@
 .bpb-map-handoff-button[hidden] { display: none !important; }
 
 .bpb-map-handoff-feedback { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 6px; align-items: start; }
+/* The inset of the Open button beside it. Baseline alignment would move the panel
+   when an empty status gets its first message. */
+.bpb-map-handoff-feedback > .bpb-map-handoff-status { padding-top: 3px; }
 .bpb-onx-open-slot { display: grid; }
 .bpb-onx-open-slot > * { grid-area: 1 / 1; }
 .bpb-onx-open-sizing { visibility: hidden; pointer-events: none; padding: 2px 5px; border: 1px solid transparent; }

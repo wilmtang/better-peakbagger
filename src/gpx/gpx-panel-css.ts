@@ -293,7 +293,7 @@ export const gpxPanelCss: string = `
     display: flex;
     flex-wrap: wrap;
     justify-content: flex-start;
-    align-items: flex-start;
+    align-items: baseline;
     align-content: flex-start;
     gap: 5px 8px;
     margin: 0 0 8px;
