@@ -761,6 +761,8 @@ html[data-bpb-theme="dark"] {
     background-image: radial-gradient(circle, currentColor 1.2px, transparent 1.5px); background-size: 5px 5px; }
 @media (forced-colors: active) {
     .pbaf-month-grip::before { forced-color-adjust: preserve-parent-color; }
+    /* The active fill is gone here, so the grey arrow is the visible one. */
+    #pbaf-bar .pbaf-month select[data-active] { --bpb-select-chevron: initial; }
 }
 .pbaf-month-grip:is(:hover, [aria-expanded="true"]) { background: var(--pbaf-chip-border); color: var(--pbaf-bar-text); }
 .pbaf-month-grip:focus-visible { outline: 2px solid var(--pbaf-focus); outline-offset: 1px; }
@@ -795,11 +797,25 @@ html[data-bpb-theme="dark"] {
 #pbaf-bar .pbaf-results > .bpb-report-tools[hidden] { display:none; }
 .pbaf-result-utilities { grid-column:1 / -1; }
 #pbaf-bar .pbaf-result-utilities[hidden] { display:none; }
-/* Wide bars put the matching count beside its button, so ignored climbers do not
-   leave a blank second line under every control. */
-@media (min-width: 1500px) {
-    .pbaf-ignore-tools:not([hidden]) { grid-auto-flow: column; align-items: center; }
-    .pbaf-ignored-detail { order: -1; }
+/* Wide bars put the ignored detail before the count, where its reserved space
+   joins the spacer, so ignored climbers leave no blank second line. The width
+   also fits the open trip-report input: opening it must not wrap this group. */
+@media (min-width: 1760px) {
+    .pbaf-results { grid-template-columns:auto minmax(0,1fr) auto; }
+    #pbaf-bar .pbaf-results > .pbaf-ignore-tools:not([hidden]) { display:contents; }
+    .pbaf-results > .pbaf-status-slot { grid-area:1 / 2; }
+    .pbaf-results .pbaf-ignored-detail { grid-area:1 / 1; align-self:center; margin-inline-end:8px; }
+    .pbaf-results .pbaf-ignored-detail > span::before { content:"Ignored: "; }
+    .pbaf-results .bpb-report-reveal { grid-area:1 / 3; }
+}
+/* A short list has only the month filter. Its controls share the same line, and
+   the ignored detail ends it. */
+#pbaf-bar > .pbaf-month { align-self:flex-start; margin-block:3px; }
+#pbaf-bar > .bpb-report-tools { align-self:flex-start; margin:0; }
+#pbaf-bar > .pbaf-note { align-self:flex-start; margin-block:7px; }
+#pbaf-bar > .bpb-report-tools > .pbaf-status { line-height:32px; }
+@media (min-width: 1600px) {
+    #pbaf-bar > .bpb-report-tools > .pbaf-ignore-tools:not([hidden]) { grid-auto-flow:column; align-items:baseline; gap:0 8px; }
 }
 /* Feedback wraps beneath its actions. Its text must not size this right-aligned
    group, or Retry jumps sideways when the message changes or clears. */

@@ -197,6 +197,19 @@ export async function verifyAscentFilters(
             await stable(wide, `wide favorite ${pressed}`);
             await capture(page, `${variant.name}-ascent-filters-wide-${pressed}`);
         }
+        // Opening the word input deliberately moves the later filters. It must not
+        // push the count onto a new line and drop the table.
+        for (const width of [1512, 1760, 2048]) {
+            await page.setViewportSize({ width, height: 900 });
+            const closed = await snapshot();
+            for (const pressed of ['true', 'false']) {
+                await page.locator('.pbaf-chip[data-filter-key="tr"]').evaluate((button: HTMLElement) => button.click());
+                await page.waitForFunction((open: boolean) => document.querySelector<HTMLElement>('.pbaf-words')!.hidden !== open, pressed === 'true');
+                const current = await snapshot();
+                assert.ok(Math.abs(current.bar.height - closed.bar.height) <= 1 && Math.abs(current.table.y - closed.table.y) <= 1,
+                    `${width}px, trip reports ${pressed}: toolbar height went from ${closed.bar.height}px to ${current.bar.height}px`);
+            }
+        }
         await page.setViewportSize({ width: variant.width, height: 900 });
     }
     await page.evaluate(() => (globalThis as FilterProbeGlobal).__clearIgnores!());

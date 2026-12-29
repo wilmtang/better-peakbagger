@@ -67,6 +67,10 @@ html[data-bpb-theme="dark"] #selmap {
 @supports (-moz-appearance: none) {
     html[data-bpb-theme="dark"] #selmap { padding-right: 22px; background-position-x: right 5px !important; }
 }
+/* The palette replaces the dark fill but not the arrow. This grey suits both. */
+@media (forced-colors: active) {
+    html[data-bpb-theme="dark"] #selmap { background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 12'%3E%3Cpath d='m3 4.5 3 3 3-3' fill='none' stroke='%23808080' stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E") !important; }
+}
 html[data-bpb-theme="dark"] #selmap:focus-visible {
     outline: 2px solid #7ab6ff;
     outline-offset: -2px;
