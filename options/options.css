@@ -72,6 +72,8 @@ body.standalone-page .content { height: 100%; }
     border-top: 1px solid var(--border);
 }
 .row:first-child { border-top: none; }
+/* Groups that share a card are divided by one rule, like its rows. */
+.card > div + div > .row:first-child { border-top: 1px solid var(--border); }
 /* The box hangs left of its title, and the title is its label. */
 .row.check-row { display: grid; grid-template-columns: 16px minmax(0, 1fr); gap: 0 8px; align-items: start; }
 .check-row > input[type="checkbox"] { width: 14px; height: 14px; margin: 3px 0 0 1px; }
@@ -79,7 +81,7 @@ body.standalone-page .content { height: 100%; }
 .check-row .label { align-items: flex-start; }
 /* Only visible feedback changes the row layout. Reorder announcements are
  * visually hidden and must not turn the stacked editor into two columns. */
-.row:has(> [role="status"]:not(.order-settings-sr)):not(.check-row), .climber-list-backup .row { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: start; }
+.row:has(> [role="status"]:not(.order-settings-sr)):not(.check-row), .climber-list-backup .row { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: start; row-gap: 6px; }
 .row > [role="status"]:not(.order-settings-sr) { grid-column: 1 / -1; max-width: none; overflow-wrap: anywhere; }
 .row:has(.api-key-control) { align-items: flex-start; }
 .viewport-setting-row { align-items: flex-start; }
@@ -196,9 +198,9 @@ button.secondary, a.secondary { align-self: flex-end; }
 .backup-controls { display: flex; flex-direction: column; align-items: flex-end; gap: 10px; max-width: min(100%, 40ch); }
 .backup-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 7px; }
 .backup-actions > .panel-button { align-self: auto; }
-/* Two lines cover normal progress and completion copy without moving the
-   automatic option below it; longer actionable details can still expand. */
-.backup-status { min-block-size: 2lh; overflow-wrap: anywhere; }
+/* Normal progress and completion copy fits one line here, so nothing below it
+   moves; narrow cards reserve a second. Longer details can still expand. */
+.backup-status { min-block-size: 1lh; overflow-wrap: anywhere; }
 .backup-automatic { align-items: flex-start; flex-direction: column; gap: 8px; }
 .backup-automatic .desc { margin: 0; max-width: 62ch; }
 .backup-controls[hidden], .backup-automatic[hidden] { display: none; }
@@ -236,6 +238,8 @@ button.secondary, a.secondary { align-self: flex-end; }
 
 .beta-signals { display: flex; flex-direction: column; gap: 9px; }
 .check { display: flex; align-items: center; gap: 7px; cursor: pointer; white-space: normal; }
+.check.settings-export-credentials { align-items: flex-start; }
+.settings-export-credentials input[type="checkbox"] { margin-top: 2px; }
 .check input[type="checkbox"] { width: 15px; height: 15px; margin: 0; flex: 0 0 auto; }
 .beta-tr-signal { cursor: default; }
 .beta-tr-signal > label { cursor: pointer; }
@@ -244,11 +248,12 @@ input[type="number"].mini { min-width: 0; width: 72px; padding: 4px 8px; }
 .check input[type="number"]:disabled { opacity: .45; }
 
 /* Favorite climbers manager. */
-.climber-file-transfer { margin-top: 16px; padding-top: 16px; border-top: 1px solid var(--border); }
+/* Feedback sits beside the actions, so its reserved lines leave no gap below. */
+.climber-file-transfer { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 10px 14px; align-items: center; margin-top: 16px; padding-top: 16px; border-top: 1px solid var(--border); }
 .climber-file-actions { display: flex; flex-wrap: wrap; gap: 8px; }
 .climber-file-actions button.secondary { align-self: auto; }
-.climber-file-transfer > .desc { margin: 8px 0; }
-.climber-file-preview { padding: 10px 12px; background: var(--danger-bg); border: 1px solid var(--danger-border); }
+.climber-file-transfer > .desc { margin: 0; max-width: none; }
+.climber-file-preview { grid-column: 1 / -1; padding: 10px 12px; background: var(--danger-bg); border: 1px solid var(--danger-border); }
 .climber-file-preview[hidden], .climber-file-transfer input[hidden] { display: none; }
 .climber-file-preview p { margin: 0 0 12px; }
 .favorites-source { display: flex; flex-direction: column; gap: 9px; border: 0; margin: 0; padding: 0; }
@@ -256,7 +261,7 @@ input[type="number"].mini { min-width: 0; width: 72px; padding: 4px 8px; }
 .favorites-source input { width: 15px; height: 15px; margin: 0; }
 .favorites-panel { padding: 10px 0; border-top: 1px solid var(--border); }
 .favorites-panel[hidden] { display: none; }
-.favorites-summary { display: flex; align-items: flex-start; justify-content: space-between; gap: 14px; }
+.favorites-summary { display: flex; align-items: baseline; justify-content: space-between; gap: 14px; }
 .favorites-status, .favorites-hint, .favorites-empty { margin: 0; color: var(--sub); font-size: 12px; }
 .favorites-status { display: flex; flex-wrap: wrap; align-items: center; gap: 5px; color: var(--text); }
 .favorites-status a { color: var(--link); }
@@ -353,11 +358,19 @@ button.secondary.favorites-mirror-trigger:focus-visible { outline-color: var(--d
 .favorites-filter-count { font-variant-numeric: tabular-nums; }
 .favorites-empty { margin-top: 18px; }
 .favorites-list { list-style: none; margin: 12px 0 0; padding: 0; border-top: 1px solid var(--border); }
-.climber-tabs { display: flex; gap: 20px; margin: 0 0 12px; border-bottom: 1px solid var(--border); }
+.favorites-list:empty { display: none; }
+/* The file section draws the rule that ends the list. */
+.favorites-list > :last-child { border-bottom: 0; }
+.favorites-list:not([hidden], :empty) + .climber-file-transfer { margin-top: 0; }
+.climber-tabs { display: flex; gap: 20px; margin: 0 0 4px; border-bottom: 1px solid var(--border); }
 .climber-tabs button { min-height: 32px; margin: 0 0 -1px; padding: 5px 0; border: 0; border-bottom: 2px solid transparent; background: none; color: var(--link); font: inherit; cursor: pointer; }
 .climber-tabs button[aria-selected="true"] { border-bottom-color: var(--focus); color: var(--text); }
 .climber-tabs button:focus-visible { outline:2px solid var(--focus); outline-offset:2px; }
+/* The tab strip already rules off the list below it. */
+:is(#favorites-workspace, #ignored-workspace) > .card { border-top: 0; }
 #ignored-workspace .card { padding: 12px 0; }
+#ignored-workspace h2 { margin: 0 0 6px; }
+#ignored-add-form { margin-top: 14px; }
 #ignored-workspace .favorite-name { overflow-wrap:anywhere; }
 #ignored-workspace .favorite-remove { flex-shrink:0; }
 .favorite-item {
@@ -446,14 +459,15 @@ button.github-repo:focus-visible { outline: 2px solid var(--focus); outline-offs
 
 /* Reserve one compact action slot after success; the hidden button itself is
    neither painted nor focusable. Status sizing content is noninteractive. */
-.connection-disconnect-slot { display: inline-grid; flex-shrink: 0; min-inline-size: 108px; min-block-size: 40px; align-items: start; }
+.connection-disconnect-slot { display: inline-grid; flex-shrink: 0; min-inline-size: 108px; min-block-size: 32px; align-items: start; }
+.connection-disconnect-slot > button.secondary { align-self: start; }
 .connection-disconnect-slot > [hidden] { display: none !important; }
 .connection-feedback { display: grid; overflow-wrap: anywhere; }
 .connection-feedback > span { grid-area: 1 / 1; }
 .connection-feedback > [aria-hidden="true"] { visibility: hidden; pointer-events: none; user-select: none; }
 .connection-help { font-size: 12px; color: var(--sub); margin: 0; max-width: 44ch; }
-.connection-removal { display: flex; align-items: start; justify-content: space-between; gap: 16px; margin-bottom: 16px; font-size: 13px; line-height: 1.5; }
-.connection-removal > .connection-feedback { flex: 1; min-width: 0; }
+.connection-removal { display: flex; align-items: start; justify-content: space-between; gap: 16px; font-size: 13px; line-height: 1.5; }
+.connection-removal > .connection-feedback { flex: 1; min-width: 0; padding-top: 6px; }
 #github-disconnect-status.is-error { color: var(--danger); }
 .api-key-state .connection-feedback { flex: 1; min-width: 0; font-size: 12px; line-height: 1.5; }
 #capture-photos .api-key-entry { max-width: 100%; }
@@ -631,7 +645,7 @@ button.github-repo:focus-visible { outline: 2px solid var(--focus); outline-offs
     .unit-custom-count { float: none; display: block; margin: 4px 0 0 17px; }
     .unit-example dl { grid-template-columns: 1fr; }
     .unit-example dd + dt { margin-top: 6px; }
-    .row:not(.check-row) { flex-direction: column; align-items: stretch; }
+    .row:not(.check-row) { flex-direction: column; align-items: stretch; gap: 10px; }
     .row .desc { max-width: none; }
     .control { width: 100%; }
     select, input[type="number"] { width: 100%; }
@@ -646,6 +660,7 @@ button.github-repo:focus-visible { outline: 2px solid var(--focus); outline-offs
     .draft-item { align-items: stretch; flex-direction: column; gap: 11px; }
     .draft-actions { justify-content: flex-start; }
     .draft-actions .secondary { flex: 1 1 auto; }
+    .climber-file-transfer { grid-template-columns: minmax(0, 1fr); }
     .favorites-add { align-items: stretch; flex-direction: column; gap: 10px; }
     .favorites-add-controls { align-items: stretch; }
     .favorites-add input[type="text"] { min-width: 0; width: 100%; }
@@ -679,9 +694,9 @@ button.github-repo:focus-visible { outline: 2px solid var(--focus); outline-offs
 .order-settings[data-reordering] .order-grip { cursor: grabbing; }
 .order-settings-sr { position: absolute; width: 1px; height: 1px; margin: -1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 
-#ignored-github, #climber-lists-sync { margin-top: 12px; }
-#climber-lists-sync-status { min-block-size: 2lh; overflow-wrap: anywhere; }
-.climber-sync-privacy { margin: 10px 2px 0; max-width: 70ch; }
+#climber-lists-sync-status { min-block-size: 1lh; overflow-wrap: anywhere; }
+.climber-sync-privacy { margin: 10px 0 0; max-width: 70ch; }
+.card + .sub { margin-top: 10px; }
 .climber-review-content { min-width: 0; flex: 1; }
 .climber-review-content select { max-width: 100%; }
 .climber-review-conflict { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin: 8px 0; overflow-wrap: anywhere; }
@@ -691,8 +706,11 @@ button.github-repo:focus-visible { outline: 2px solid var(--focus); outline-offs
 .backup-confirmation.is-review .backup-confirmation-title { color: var(--text); }
 .climber-review-content label[hidden] { display: none; }
 .climber-list-backup .backup-confirmation .backup-actions { justify-content: flex-end; }
-/* Undo occupies the existing feedback line. Expiry leaves the following cards in place. */
-.climber-list-feedback { grid-column: 1 / -1; max-width: none; align-content: start; }
+/* The list name has no description, so its feedback sits under it, beside the
+   actions. Undo occupies the same line; expiry leaves the next row in place. */
+.climber-list-backup .row { grid-template-rows: auto 1fr; row-gap: 3px; }
+.climber-list-backup .backup-controls { grid-area: 1 / 2 / span 2; }
+.climber-list-feedback { max-width: none; align-content: start; }
 .climber-list-feedback .panel-button { margin-inline-start: 4px; }
 .climber-review-conflict-version { flex-basis: 100%; }
 
@@ -700,14 +718,17 @@ button.github-repo:focus-visible { outline: 2px solid var(--focus); outline-offs
  * space and browser zoom can make a card narrow in a wide window. */
 .settings-section .card { container-type: inline-size; }
 @container (max-width: 560px) {
-    .row:not(.check-row) { flex-direction: column; align-items: stretch; }
-    .row:has(> [role="status"]:not(.order-settings-sr)):not(.check-row), .climber-list-backup .row { grid-template-columns: minmax(0, 1fr); }
+    .row:not(.check-row) { flex-direction: column; align-items: stretch; gap: 10px; }
+    .row:has(> [role="status"]:not(.order-settings-sr)):not(.check-row), .climber-list-backup .row { grid-template-columns: minmax(0, 1fr); row-gap: 10px; }
+    .climber-list-backup .row { grid-template-rows: none; }
+    .climber-list-backup .backup-controls { grid-area: auto; }
     .row .desc { max-width: none; }
     .control { width: 100%; }
     select, input[type="number"], #general-units select { min-width: 0; width: 100%; }
     .backup-controls { align-items: flex-start; }
     .backup-controls > .backup-actions { justify-content: flex-start; }
     .backup-confirmation { align-items: stretch; flex-direction: column; gap: 10px; }
+    .backup-status, #climber-lists-sync-status { min-block-size: 2lh; }
 }
 @container (max-width: 220px) {
     .route-style-row { grid-template-columns: 34px minmax(0, 1fr) 18px; }

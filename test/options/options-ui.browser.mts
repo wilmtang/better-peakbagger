@@ -474,7 +474,8 @@ test('settings are grouped by the surface they affect', async () => {
     const group = el(dom, 'github-favorites-backup');
     assert.equal(group.querySelectorAll('input[type="checkbox"]').length, 1);
     const toggle = el(dom, 'climber-lists-sync-enable');
-    assert.equal(toggle.closest('.card')?.id, 'climber-lists-sync');
+    assert.ok(toggle.closest('#climber-lists-sync'));
+    assert.equal(group.querySelectorAll('.card').length, 1, 'the two lists and their shared switch are rows of one card');
     assert.match(toggle.closest('label')!.textContent, /Sync climber lists from this device/);
     for (const cardId of ['favorites-github', 'ignored-github']) {
         assert.equal(el(dom, cardId).querySelector('button[id$="-restore"]').textContent, 'Restore…');

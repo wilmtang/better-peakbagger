@@ -215,6 +215,7 @@ export const gpxPanelCss: string = `
     text-align: left;
 }
 #bpb-gpx-analysis .bpb-gpx-clock-notice[hidden] { display: none; }
+#bpb-gpx-analysis .bpb-gpx-clock-notice:not([hidden]) + .bpb-sun-calculator { margin-top: 0; border-top: 0; }
 #bpb-gpx-analysis .bpb-gpx-clock-notice > p { flex: 1 1 18em; min-width: 0; margin: 0; }
 #bpb-gpx-analysis .bpb-gpx-clock-notice strong { display: block; color: var(--bpb-gpx-text); }
 #bpb-gpx-analysis .bpb-gpx-clock-choice {
