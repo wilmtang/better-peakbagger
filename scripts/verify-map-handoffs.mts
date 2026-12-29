@@ -247,7 +247,19 @@ try {
     const caltopoGrip = providerList.getByRole('button', { name: 'Reorder CalTopo', exact: true });
     // A grip barely inside the scrollport will auto-scroll during the drag.
     // Center the whole list before measuring the drop point and capturing it.
-    await providerList.evaluate(list => list.scrollIntoView({ block: 'center', behavior: 'instant' }));
+    // Focusing the grip above starts a smooth scroll, which can outlive one
+    // instant scroll, so recenter until the list holds its place.
+    const centerProviders = () => providerList.evaluate(async list => {
+        const frame = () => new Promise(resolve => requestAnimationFrame(resolve));
+        for (let still = 0, attempts = 0; still < 10; attempts++) {
+            if (attempts > 600) throw new Error('The provider list never stopped scrolling.');
+            list.scrollIntoView({ block: 'center', behavior: 'instant' });
+            const { top } = list.getBoundingClientRect();
+            await frame();
+            still = Math.abs(list.getBoundingClientRect().top - top) < 1 ? still + 1 : 0;
+        }
+    });
+    await centerProviders();
     await options.waitForFunction(() => [...document.querySelectorAll('#map-provider-order .order-grip')]
         .every(grip => grip.getAttribute('aria-disabled') === 'false' && !grip.parentElement!.getAnimations().length));
     const gripBox = (await caltopoGrip.boundingBox())!;
@@ -310,12 +322,13 @@ try {
     assert.ok(fits, 'provider settings fit at 430px');
     // Touch uses the same grip, with reduced motion and no checkbox side effect.
     await options.emulateMedia({ reducedMotion: 'reduce' });
-    await providerList.scrollIntoViewIfNeeded();
-    const touchGrip = (await providerList.getByRole('button', { name: 'Reorder CalTopo', exact: true }).boundingBox())!;
-    const firstRow = (await providerList.locator('[data-order-item="gaia"]').boundingBox())!;
     const touchSession = await context.newCDPSession(options);
     try {
         await touchSession.send('Emulation.setTouchEmulationEnabled', { enabled: true });
+        // A touch screen gets taller rows, so measure only after the switch.
+        await centerProviders();
+        const touchGrip = (await providerList.getByRole('button', { name: 'Reorder CalTopo', exact: true }).boundingBox())!;
+        const firstRow = (await providerList.locator('[data-order-item="gaia"]').boundingBox())!;
         const touchX = touchGrip.x + touchGrip.width / 2;
         await touchSession.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x: touchX, y: touchGrip.y + touchGrip.height / 2 }] });
         await touchSession.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [{ x: touchX, y: firstRow.y + firstRow.height / 2 - 8 }] });

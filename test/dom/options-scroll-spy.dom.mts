@@ -98,44 +98,50 @@ export default defineDomSuite({
         {
             name: 'a trusted sidebar click keeps its link current through the smooth scroll and after it settles',
             async run(context) {
-                await openOptions(context);
                 const { page } = context;
-                // Start from a scroll position whose target lies inside the
-                // smooth-scroll limit (two viewports or 1200px) with sections
-                // in between, so the spy would sweep through them if the click
-                // did not lock the highlight.
-                const plan = await page.evaluate(() => {
-                    const content = document.querySelector<HTMLElement>('.content')!;
-                    const limit = Math.min(content.clientHeight * 2, 1200) - 40;
-                    const links = [...document.querySelectorAll<HTMLAnchorElement>('.side-nav a.nav-item, .side-nav a.nav-subitem')]
-                        .filter(link => !link.closest('[hidden]'));
-                    const distance = (link: HTMLAnchorElement) => document.getElementById(link.hash.slice(1))!.getBoundingClientRect().top
-                        - content.getBoundingClientRect().top;
-                    for (const start of links) {
-                        content.scrollTo({ top: content.scrollTop + distance(start), behavior: 'instant' });
-                        if (Math.abs(distance(start)) > 1) continue;
-                        const candidates = links.filter(link => distance(link) > 200 && distance(link) < limit);
-                        for (const target of candidates.reverse()) {
-                            const passed = links.filter(link => distance(link) > 40 && distance(link) < distance(target)).length;
-                            if (passed >= 2) return { start: start.hash, hash: target.hash, passed };
+                // A starved renderer can finish the browser's own animation in a
+                // single frame, which proves nothing about the sweep; start over.
+                const attempt = async () => {
+                    await openOptions(context);
+                    // Start from a scroll position whose target lies inside the
+                    // smooth-scroll limit (two viewports or 1200px) with sections
+                    // in between, so the spy would sweep through them if the click
+                    // did not lock the highlight.
+                    const plan = await page.evaluate(() => {
+                        const content = document.querySelector<HTMLElement>('.content')!;
+                        const limit = Math.min(content.clientHeight * 2, 1200) - 40;
+                        const links = [...document.querySelectorAll<HTMLAnchorElement>('.side-nav a.nav-item, .side-nav a.nav-subitem')]
+                            .filter(link => !link.closest('[hidden]'));
+                        const distance = (link: HTMLAnchorElement) => document.getElementById(link.hash.slice(1))!.getBoundingClientRect().top
+                            - content.getBoundingClientRect().top;
+                        for (const start of links) {
+                            content.scrollTo({ top: content.scrollTop + distance(start), behavior: 'instant' });
+                            if (Math.abs(distance(start)) > 1) continue;
+                            const candidates = links.filter(link => distance(link) > 200 && distance(link) < limit);
+                            for (const target of candidates.reverse()) {
+                                const passed = links.filter(link => distance(link) > 40 && distance(link) < distance(target)).length;
+                                if (passed >= 2) return { start: start.hash, hash: target.hash, passed };
+                            }
                         }
-                    }
-                    return null;
-                });
-                assert.ok(plan, 'expected a smooth-scroll target with sections in between');
-                await waitForActive(page, await expectedActive(page, MARKER), 'the starting position settles');
-                await page.evaluate(() => {
-                    const record: ScrollRecord = { seen: [], ended: false };
-                    const content = document.querySelector('.content')!;
-                    const read = () => (document.querySelector('.side-nav [aria-current="true"]') as HTMLAnchorElement | null)?.hash ?? null;
-                    content.addEventListener('scroll', () => record.seen.push(read()));
-                    content.addEventListener('scrollend', () => { record.seen.push(read()); record.ended = true; });
-                    Object.defineProperty(globalThis, '__scrollRecord', { value: record });
-                });
-                const record = () => page.evaluate(() => (globalThis as unknown as { __scrollRecord: ScrollRecord }).__scrollRecord);
-                await page.locator(`.side-nav a[href="${plan.hash}"]`).click();
-                await page.waitForFunction(() => (globalThis as unknown as { __scrollRecord: ScrollRecord }).__scrollRecord.ended, null, { timeout: 5000 });
-                const { seen } = await record();
+                        return null;
+                    });
+                    assert.ok(plan, 'expected a smooth-scroll target with sections in between');
+                    await waitForActive(page, await expectedActive(page, MARKER), 'the starting position settles');
+                    await page.evaluate(() => {
+                        const record: ScrollRecord = { seen: [], ended: false };
+                        const content = document.querySelector('.content')!;
+                        const read = () => (document.querySelector('.side-nav [aria-current="true"]') as HTMLAnchorElement | null)?.hash ?? null;
+                        content.addEventListener('scroll', () => record.seen.push(read()));
+                        content.addEventListener('scrollend', () => { record.seen.push(read()); record.ended = true; });
+                        Object.defineProperty(globalThis, '__scrollRecord', { value: record });
+                    });
+                    const record = () => page.evaluate(() => (globalThis as unknown as { __scrollRecord: ScrollRecord }).__scrollRecord);
+                    await page.locator(`.side-nav a[href="${plan.hash}"]`).click();
+                    await page.waitForFunction(() => (globalThis as unknown as { __scrollRecord: ScrollRecord }).__scrollRecord.ended, null, { timeout: 5000 });
+                    return { plan, seen: (await record()).seen };
+                };
+                let { plan, seen } = await attempt();
+                for (let retry = 0; retry < 4 && seen.length < 3; retry++) ({ plan, seen } = await attempt());
                 assert.ok(seen.length >= 3, `the click must animate through several scroll events, saw ${seen.length}`);
                 assert.deepEqual([...new Set(seen)], [plan.hash], 'the highlight never sweeps through intermediate sections');
                 const aligned = await page.evaluate(hash => {
