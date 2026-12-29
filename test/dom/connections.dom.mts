@@ -15,10 +15,10 @@ import { settingsSchema } from '../../src/settings/settings-schema.ts';
 interface Service { name: 'garmin' | 'imgbb' | 'github'; section: string; action: string; status: string; following: string }
 const SERVICES: Service[] = [
     { name: 'garmin', section: '#capture-garmin', action: '#garmin-disconnect', status: '#garmin-key-status', following: '#capture-gpx' },
-    { name: 'imgbb', section: '#capture-photos', action: '#imgbb-key-remove', status: '#imgbb-key-status', following: '#capture-report' },
+    { name: 'imgbb', section: '#capture-photos', action: '#imgbb-key-remove', status: '#imgbb-key-status', following: '#map-chart' },
     { name: 'github', section: '#github-connection', action: '#github-disconnect', status: '#github-disconnect-status', following: '#github-backup' },
 ];
-const [GARMIN, , GITHUB] = SERVICES as [Service, Service, Service];
+const [GARMIN, IMGBB, GITHUB] = SERVICES as [Service, Service, Service];
 
 interface Fixture {
     /** Disconnect requests received, and the one still waiting for an answer. */
@@ -26,7 +26,7 @@ interface Fixture {
     answer: ((removed: boolean) => void) | null;
     permissionRequests: number;
     holdPermission: boolean;
-    grantPermission: (() => void) | null;
+    grantPermission: ((allow?: boolean) => void) | null;
     authReads: number;
     githubBegins: number;
     garminStatusFails: boolean;
@@ -44,7 +44,7 @@ function installServices({ defaults, theme, enabled }: { defaults: Record<string
     const owner = 'fixture-account-with-long-login-name', name = 'a-long-backup-repository-name-for-mountain-trip-reports';
     const listeners: Listener[] = [];
     const announce: Listener = (changes, area) => { for (const listener of listeners) listener(changes, area); };
-    let githubGranted = enabled;
+    let githubGranted = enabled, imgbbGranted = enabled;
     const fixture: Fixture = {
         disconnects: 0, answer: null, permissionRequests: 0, holdPermission: false, grantPermission: null,
         authReads: 0, githubBegins: 0, garminStatusFails: false, focused: null,
@@ -72,7 +72,7 @@ function installServices({ defaults, theme, enabled }: { defaults: Record<string
         case 'GARMIN_CONNECTION_STATUS': return { ok: true, configured: connected.garmin };
         case 'GARMIN_SUMMARY': return fixture.garminStatusFails ? { ok: false, error: { message: 'Local draft status could not be read.' } }
             : { ok: true, configured: connected.garmin, enabled: connected.garmin, connectedDate: '2026-10-31', pending: 25, items: [] };
-        case 'PHOTO_IMGBB_STATUS': return { ok: true, configured: connected.imgbb, permissionGranted: enabled };
+        case 'PHOTO_IMGBB_STATUS': return { ok: true, configured: connected.imgbb, permissionGranted: imgbbGranted };
         case 'GITHUB_AUTH_STATUS':
             fixture.authReads++;
             return { connected: connected.github, hasToken: connected.github, repo: { owner, name, fullName: `${owner}/${name}` }, account: { login: owner } };
@@ -86,12 +86,20 @@ function installServices({ defaults, theme, enabled }: { defaults: Record<string
     const api = {
         storage: { sync: area, local: area, session: area, onChanged: { addListener: (listener: Listener) => listeners.push(listener), removeListener() {} } },
         permissions: {
-            contains: async ({ origins }: { origins: string[] }) => origins.some(origin => origin.includes('github.com')) ? githubGranted : enabled,
-            async request() {
+            contains: async ({ origins }: { origins: string[] }) => {
+                if (origins.includes('https://api.imgbb.com/*')) return imgbbGranted;
+                return origins.some(origin => origin.includes('github.com')) ? githubGranted : enabled;
+            },
+            async request({ origins }: { origins: string[] }) {
                 fixture.permissionRequests++;
                 if (!fixture.holdPermission) return false;
                 return new Promise(resolve => {
-                    fixture.grantPermission = () => { fixture.grantPermission = null; githubGranted = true; resolve(true); };
+                    fixture.grantPermission = (allow = true) => {
+                        fixture.grantPermission = null;
+                        if (origins.includes('https://api.imgbb.com/*')) imgbbGranted = allow;
+                        else githubGranted = allow;
+                        resolve(allow);
+                    };
                 });
             },
             onAdded: { addListener() {} }, onRemoved: { addListener() {} },
@@ -140,6 +148,49 @@ const assertStill = (before: Geometry, after: Geometry, label: string, { backupR
             assert.ok(Math.abs(from[key] - to[key]) <= 1, `${label} moved ${part} ${key}: ${JSON.stringify({ before, after })}`);
         }
     }
+};
+
+const imgbbPermissionCase = async (context: DomContext, layout: Layout) => {
+    const { page, engine } = context;
+    await openSettings(context, layout, false, IMGBB);
+    const grant = page.getByRole('button', { name: 'Grant permission', exact: true });
+    const status = page.locator(IMGBB.status);
+    await page.locator(IMGBB.action).scrollIntoViewIfNeeded();
+    const capture = async (state: string) => {
+        const directory = process.env.BPB_VERIFY_ARTIFACTS;
+        if (directory) await page.screenshot({ path: `${directory}/imgbb-${engine}-${layout.width}-${layout.zoom}-${layout.theme}-${state}.png` });
+    };
+    await capture('idle');
+    assert.ok(await grant.isVisible(), 'a saved key without upload access needs a way to grant permission without re-entering the key');
+    await page.evaluate(() => { (window as unknown as FixtureWindow).fixture.holdPermission = true; });
+    await grant.focus();
+    const before = await readGeometry(page, IMGBB);
+    const button = await grant.boundingBox();
+    const check = async (state: string) => {
+        assertStill(before, await readGeometry(page, IMGBB), state);
+        if (state !== 'success') {
+            assert.deepEqual(await grant.boundingBox(), button, state);
+            assert.ok(await grant.evaluate(element => document.activeElement === element), state);
+        }
+        await capture(state);
+    };
+    for (const allow of [false, true]) {
+        await grant.press('Enter');
+        await waitForHeld(page, 'grantPermission');
+        await grant.press('Space');
+        await grant.evaluate(element => (element as HTMLElement).click());
+        await page.locator(IMGBB.action).evaluate(element => (element as HTMLElement).click());
+        assert.equal(await read(page, 'permissionRequests'), allow ? 2 : 1);
+        assert.equal(await read(page, 'disconnects'), 0);
+        assert.equal(await grant.getAttribute('aria-disabled'), 'true');
+        await check(allow ? 'retry' : 'pending');
+        await page.evaluate(value => (window as unknown as FixtureWindow).fixture.grantPermission!(value), allow);
+        await status.filter({ hasText: allow ? /configured on this device/ : /still need access/ }).waitFor();
+        await check(allow ? 'success' : 'declined');
+    }
+    assert.equal(await grant.isVisible(), false);
+    assert.ok(await isFocused(page, IMGBB.status));
+    assert.ok(await page.locator('.content').evaluate(element => element.scrollWidth <= element.clientWidth + 1));
 };
 
 /** Another tab reconnects Garmin: its action returns without taking focus. */
@@ -310,6 +361,7 @@ const removedElsewhereCase = async (context: DomContext, layout: Layout) => {
 };
 
 const SCENARIOS: [string, (context: DomContext, layout: Layout) => Promise<void>][] = [
+    ['ImgBB permission can be granted without re-entering the key', imgbbPermissionCase],
     ...SERVICES.flatMap(service => [true, false].map((enabled): typeof SCENARIOS[number] =>
         [`${service.name} disconnects, fails and recovers in place with its feature ${enabled ? 'on' : 'off'}`, disconnectCase(service, enabled)])),
     ['Garmin drafts cannot be deleted while their count is unknown', unknownDraftsCase],

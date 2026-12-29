@@ -523,7 +523,8 @@ test('a saved ImgBB key without upload access reports the gap instead of looking
     const dom = await load;
     await waitFor(dom, () =>
         el(dom, 'imgbb-key-status').textContent ===
-            'ImgBB is configured, but upload permission is not granted.');
+            'Key saved. Uploads need access to api.imgbb.com.');
+    assert.equal(el(dom, 'imgbb-grant').hidden, false);
     assert.ok(el(dom, 'imgbb-key-status').classList.contains('is-error'));
     assert.equal(el(dom, 'imgbb-key-remove').hidden, false);
 });

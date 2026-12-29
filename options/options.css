@@ -484,6 +484,17 @@ button.github-repo:focus-visible { outline: 2px solid var(--accent); outline-off
 .connection-removal > .connection-feedback { flex: 1; min-width: 0; }
 #github-disconnect-status.is-error { color: var(--danger); }
 .api-key-state .connection-feedback { max-width: 28ch; font-size: 12.5px; line-height: 1.5; text-align: right; }
+#capture-photos .api-key-entry { max-width: 100%; }
+#capture-photos .api-key-entry input { min-width: 0; }
+/* Keep the permission action below the wrapped status, including during a
+   short pending message. Once granted, center the confirmation in its place. */
+.imgbb-feedback { row-gap: 4px; }
+#imgbb-key-status { align-self: center; }
+.imgbb-feedback:has(#imgbb-grant[hidden]) > #imgbb-key-status { grid-row: 1 / 3; }
+.imgbb-feedback > .grant-size, #imgbb-grant {
+    grid-area: 2 / 1; place-self: end; min-height: 24px; font-weight: 600;
+}
+#imgbb-grant { text-decoration: underline; text-underline-offset: 2px; }
 
 .drafts-card { padding: 16px 18px; }
 .drafts-intro { margin: 0; color: var(--sub); font-size: 12.5px; }
@@ -665,6 +676,7 @@ button.github-repo:focus-visible { outline: 2px solid var(--accent); outline-off
     .api-key-entry button.secondary { flex: 0 0 auto; }
     .api-key-state { justify-content: space-between; }
     .api-key-status { max-width: none; text-align: left; }
+    #imgbb-grant { justify-self: start; }
     .draft-item { align-items: stretch; flex-direction: column; gap: 11px; }
     .draft-actions { justify-content: flex-start; }
     .draft-actions .secondary { flex: 1 1 auto; }

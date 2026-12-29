@@ -345,7 +345,13 @@
                                 <button id="imgbb-key-save" class="panel-button secondary" type="button">Save key</button>
                             </div>
                             <div class="api-key-state">
-                                <div class="connection-feedback"><span aria-hidden="true">ImgBB is configured, but upload permission is not granted.</span><span class="api-key-status" id="imgbb-key-status" role="status" aria-atomic="true">Checking this device…</span></div>
+                                <div class="connection-feedback imgbb-feedback">
+                                    <span aria-hidden="true">Key saved. Uploads need access to api.imgbb.com.</span>
+                                    <span aria-hidden="true">The key could not be removed. Try Disconnect again.</span>
+                                    <span class="grant-size" aria-hidden="true">Grant permission</span>
+                                    <span class="api-key-status" id="imgbb-key-status" role="status" aria-atomic="true" tabindex="-1">Checking this device…</span>
+                                    <button id="imgbb-grant" class="panel-button link" type="button" aria-describedby="imgbb-key-status" hidden>Grant permission</button>
+                                </div>
                                 <span class="connection-disconnect-slot"><button id="imgbb-key-remove" class="panel-button secondary" type="button" aria-describedby="imgbb-disconnect-help" hidden>Disconnect</button></span>
                             </div>
                             <p class="connection-help" id="imgbb-disconnect-help">Disconnect removes the saved key. Your uploaded photos and projects stay.</p>

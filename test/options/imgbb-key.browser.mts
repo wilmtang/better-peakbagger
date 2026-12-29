@@ -38,7 +38,7 @@ const page = async ({ local = {}, permission = true, unreadableStorage = false }
     // Waits until the first check has finished, whatever it shows, so a wrong
     // result fails on the assertion rather than as a timeout.
     await waitFor(dom, () => !/Checking this device/.test(status.textContent ?? ''));
-    return { dom, chrome: dom.chrome, status, remove };
+    return { dom, chrome: dom.chrome, status, remove, grant: doc.getElementById('imgbb-grant')! };
 };
 
 test('an unanswered ImgBB status check without a saved key reads as no key, not an error', async () => {
@@ -46,15 +46,18 @@ test('an unanswered ImgBB status check without a saved key reads as no key, not 
     assert.equal(p.status.textContent, 'No key saved on this device.');
     assert.equal(p.status.classList.contains('is-error'), false);
     assert.equal(p.remove.hidden, true, 'no key, so nothing to remove');
+    assert.equal(p.grant.hidden, true);
 });
 
 test('an unanswered ImgBB status check with a saved key reports it and its permission', async () => {
     const ready = await page({ local: { bpbImgbbKeyed: true } });
     assert.equal(ready.status.textContent, 'ImgBB is configured on this device.');
     assert.equal(ready.remove.hidden, false);
+    assert.equal(ready.grant.hidden, true);
     const blocked = await page({ local: { bpbImgbbKeyed: true }, permission: false });
-    assert.equal(blocked.status.textContent, 'ImgBB is configured, but upload permission is not granted.');
+    assert.equal(blocked.status.textContent, 'Key saved. Uploads need access to api.imgbb.com.');
     assert.equal(blocked.remove.hidden, false);
+    assert.equal(blocked.grant.hidden, false);
 });
 
 test('an ImgBB key state nothing has recorded, or storage cannot read, stays an error with Remove', async () => {
@@ -63,6 +66,7 @@ test('an ImgBB key state nothing has recorded, or storage cannot read, stays an 
         assert.equal(p.status.textContent, ERROR);
         assert.equal(p.status.classList.contains('is-error'), true);
         assert.equal(p.remove.hidden, false);
+        assert.equal(p.grant.hidden, true);
     }
 });
 
