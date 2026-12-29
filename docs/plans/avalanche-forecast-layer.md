@@ -125,8 +125,8 @@ countries use one local table, so the border does not change colors.
 ### Overlays row
 
 A peak map often opens inside a single zone, where color alone says little. The
-row therefore says **Map center** and its rating, such as **3 Considerable**. Its
-detail adds when the rating ends, a link to that zone's forecast for people who
+row therefore says **Summit** and its rating, such as **3 Considerable**, wherever the
+map has been moved. A map without a summit says **Map center**. Its detail adds when the rating ends, a link to that zone's forecast for people who
 cannot right-click, opacity, a six-swatch legend, both sources and this line:
 **Regional rating, not for a specific slope. Right-click a zone for its full
 bulletin.**
@@ -244,8 +244,8 @@ Requests are for whole countries, so neither provider learns the viewed area, pe
 or route. They receive the IP address and ordinary network metadata. Requests omit
 credentials and referrers. The extension keeps results in page memory only; the browser may
 keep its normal HTTP cache. The fallback link to
-Canada's map includes the clicked coordinates, or the map center's when opened from
-Overlays, as the shipped peak link already does with the summit's. Update `PRIVACY.md`, `README.md`, `docs/map-layers.md` and
+Canada's map includes the clicked coordinates, or the rated place's when
+opened from Overlays, as the shipped peak link already does with the summit's. Update `PRIVACY.md`, `README.md`, `docs/map-layers.md` and
 `docs/map-overlay-coverage.md` with the feature.
 
 ## Delivery

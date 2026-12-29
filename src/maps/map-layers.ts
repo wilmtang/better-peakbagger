@@ -10,6 +10,7 @@ import { createSnowDepthMetadata, SNOW_DEPTH_LEGEND } from './snow-depth.ts';
 import { WILDFIRE_LEGEND } from './wildfire-core.ts';
 import { createLeafletAvalanche, type AvalancheLeaflet, type AvalancheMap } from './avalanche-leaflet.ts';
 import { slopeOwnsFill, type AvalancheView } from './avalanche-style.ts';
+import { createMapSummit } from './map-summit.ts';
 import { createForecastLayer } from '../avalanche/forecast-layer.ts';
 import type { ForecastShape } from '../avalanche/forecast-shapes.ts';
 import { sentinelTarget } from './sentinel-core.ts';
@@ -210,13 +211,14 @@ export function installMapLayers(win = window as MapOwnerWindow, { fixedMap = nu
         }
         paint();
     } });
+    const summit = createMapSummit({ document: doc, href: win.location.href, fetchImpl: win.fetch.bind(win), onChange() { if (!disposed) forecasts.changed(); } });
     const forecasts = createForecastLayer({ document: doc, fetchImpl: win.fetch.bind(win), inspect: 'Right-click',
         read() {
             const { enabled, opacity } = state.avalanche;
             if (!active || !drawable() || !frameMode && !binding || !enabled || opacity <= 0 || coverage?.avalanche === false) return null;
             const bounds = stationView(), center = frameMode ? terrainView?.center : binding!.map.getCenter();
             const zoom = (frameMode ? terrainView?.zoom : binding!.map.getZoom()) ?? 0;
-            return { opacity, area: bounds && center ? { center, bounds } : null,
+            return { opacity, area: bounds && center ? { center, bounds } : null, summit: summit.read(),
                 outlineOnly: slopeOwnsFill(state.slope, coverage?.slope, zoom) };
         },
         onChange() { if (!disposed) paint(); },
@@ -341,7 +343,7 @@ export function installMapLayers(win = window as MapOwnerWindow, { fixedMap = nu
                 else binding.sentinel.deactivate();
             }
         }
-        forecasts.update();
+        summit.update(forecasts.lookup() !== undefined); forecasts.update();
         if (!opacityId) sendStations();
         paint();
         post({ type: 'handoffState', snapshot: snapshot() });
@@ -749,14 +751,14 @@ export function installMapLayers(win = window as MapOwnerWindow, { fixedMap = nu
     const lifecycle = createPageLifecycle({ ownerWindow: win,
         // Settings may change while this page is cached. Draw nothing until the
         // bridge has read the source again.
-        onSuspend() { active = false; forecasts.suspend(); setSlopeSource(null); snowMetadata.update(false); locationMenu.close(); cancelReveal(); stopPolling(); clearTimeout(stationTimer!); post({ type: 'cancel' }); unbind(); },
+        onSuspend() { active = false; summit.cancel(); forecasts.suspend(); setSlopeSource(null); snowMetadata.update(false); locationMenu.close(); cancelReveal(); stopPolling(); clearTimeout(stationTimer!); post({ type: 'cancel' }); unbind(); },
         onResume() {
             active = true; start();
             // A restored 3D frame repaints its last zones; send what holds now.
             if (frameMode) paint();
             post({ type: 'preferences' });
         },
-        onDispose() { disposed = true; active = false; forecasts.dispose(); snowMetadata.dispose(); releaseContainer(); stopPolling(); clearTimeout(stationTimer!); if (relayFrame !== null) win.cancelAnimationFrame(relayFrame);
+        onDispose() { disposed = true; active = false; summit.cancel(); forecasts.dispose(); snowMetadata.dispose(); releaseContainer(); stopPolling(); clearTimeout(stationTimer!); if (relayFrame !== null) win.cancelAnimationFrame(relayFrame);
             post({ type: 'cancel' }); unbind(); frameLifecycle.dispose(); themeObserver.disconnect(); custom?.dispose(); search?.dispose(); control.dispose(); locationMenu.dispose(); stats.dispose();
             win.removeEventListener('message', handle); win.removeEventListener('scroll', scrolled, true); doc.removeEventListener('keydown', escapeTerrainStats, true); panelObserver?.disconnect(); win.removeEventListener('resize', position); win.removeEventListener('bpb-overlay-yield', yieldMap); win.removeEventListener('bpb-map-owner', activeMap); },
     });

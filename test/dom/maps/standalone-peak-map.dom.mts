@@ -1885,7 +1885,14 @@ const avalancheZones = (narrow: boolean): DomCase => ({
         await waitForCondition(yellow, { description: 'turning off removes the pixels', timeoutMs: 10000, isReady: share => share < before + .05 });
         await page.getByRole('button', { name: 'Switch to 2D' }).click(); await page.getByRole('button', { name: 'Show 3D terrain' }).waitFor();
         // An open readout must not keep a rating the map has already dropped.
-        await overlays.click(); await box.check(); await overlays.click(); await inspect();
+        await overlays.click(); await box.check(); await overlays.click();
+        if (!narrow) {
+            // A selected peak is rated instead of the map center.
+            const dot = (await page.locator('.map-peak-dot[data-peak-id="2296"]').boundingBox())!;
+            await page.mouse.click(dot.x + dot.width / 2, dot.y + dot.height / 2); await page.locator('.summit-name').waitFor();
+            await overlays.click(); await row.getByText('Summit:').waitFor(); assert.match(await row.innerText(), /Summit:\s+2 Moderate/); await overlays.click();
+        }
+        await inspect();
         await page.waitForFunction(() => document.activeElement?.tagName === 'H2'); await link.focus();
         assert.equal(requests, 8, `one load, one Retry and no request for 3D: ${JSON.stringify({ before, flat, draped })}`);
         mode = 'avalanche-error';

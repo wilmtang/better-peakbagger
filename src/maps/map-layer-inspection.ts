@@ -25,9 +25,10 @@ export interface LayerStatus {
     capturePending?: boolean; captureError?: boolean; analysisTime?: number; metadataError?: boolean; metadataPending?: boolean;
     captures?: { id: string; label: string; title?: string }[]; capture?: string;
     guidanceKeys?: string[]; fires?: unknown[];
-    /** Avalanche forecasts: the row's rating, the sentence and links above the
-     *  slider, whether a zone was found there, and a remark when nothing is wrong. */
-    center?: string; centerText?: string; centerLinks?: { label: string; href: string }[]; rated?: boolean; note?: string;
+    /** Avalanche forecasts: the rated place ("Summit"), the row's rating, the
+     *  sentence and links above the slider, whether a zone was found there, and a
+     *  remark when nothing is wrong. */
+    placeLabel?: string; rating?: string; placeText?: string; placeLinks?: { label: string; href: string }[]; rated?: boolean; note?: string;
     legendLinks?: { label: string; href: string }[];
 }
 export interface LayerControlModel {

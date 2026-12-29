@@ -23,7 +23,7 @@
     function rating(id: string) {
         const status = layers?.statuses[id];
         if (id !== 'avalanche' || !status || unavailable(id) || !layers?.state[id].enabled || !layers.state[id].opacity) return '';
-        return status.rated || !status.pending && !status.error ? status.center || 'On' : '';
+        return status.rated || !status.pending && !status.error ? status.rating || 'On' : '';
     }
     function summary(id: string) {
         if (!layers) return '';
@@ -94,14 +94,14 @@
                             <span class="bpb-layers-summary">
                                 {#if current.enabled && status.pending}<span class="bpb-layers-spinner" aria-hidden="true"></span>{/if}
                                 {#if rating(id)}
-                                    <span class="bpb-layers-value"><span class="bpb-layers-value-label">Map center:</span> {rating(id)}</span>
+                                    <span class="bpb-layers-value">{#if status.rating}<span class="bpb-layers-value-label">{status.placeLabel}:</span>{/if} {rating(id)}</span>
                                 {/if}
                                 {#if summary(id)}<span class="bpb-layers-row-status">{summary(id)}</span>{/if}
                             </span>
                         </span>
                     </label>
                     <button type="button" class="bpb-layers-disclosure" aria-expanded={expanded === id} aria-controls={uid + '-details'}
-                        aria-label={'Adjust ' + MAP_LAYER_LABELS[id] + (rating(id) ? '. Map center: ' + rating(id) : '')} onclick={() => { expanded = expanded === id ? null : id; }}>
+                        aria-label={'Adjust ' + MAP_LAYER_LABELS[id] + (rating(id) && status.rating ? '. ' + status.placeLabel + ': ' + rating(id) : '')} onclick={() => { expanded = expanded === id ? null : id; }}>
                         <svg class="bpb-layers-chevron" viewBox="0 0 12 12" aria-hidden="true"><path d="m2 4 4 4 4-4" fill="none" stroke="currentColor" stroke-width="1.5"/></svg>
                     </button>
                 </div>

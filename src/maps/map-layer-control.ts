@@ -35,7 +35,7 @@ interface Row {
 interface Detail {
     fireList: ReturnType<typeof createWildfireList> | null; analysis: HTMLParagraphElement | null; detail: HTMLElement;
     slider: HTMLInputElement | null; output: HTMLOutputElement | null; capture: HTMLSelectElement | null;
-    legend: HTMLDivElement; caption: HTMLDivElement; guidance: HTMLDivElement | null; center: { element: HTMLElement; text: HTMLElement; links: HTMLElement } | null; centerKey: string; types: HTMLDivElement | null;
+    legend: HTMLDivElement; caption: HTMLDivElement; guidance: HTMLDivElement | null; place: { element: HTMLElement; text: HTMLElement; links: HTMLElement } | null; placeKey: string; types: HTMLDivElement | null;
     allTypes: HTMLInputElement | null; typeCount: HTMLSpanElement | null;
     typeRows: Map<string, {checkbox: HTMLInputElement; only: HTMLButtonElement}>;
     feedback: HTMLDivElement; status: HTMLSpanElement; retry: HTMLButtonElement;
@@ -99,7 +99,7 @@ export function createMapLayerControl({ document: doc, onToggle = () => {}, onOp
         disclosure.setAttribute('aria-label', `Adjust ${LABELS[key]}`); disclosure.setAttribute('aria-expanded', 'false');
         disclosure.setAttribute('aria-controls', well.id);
         const value = node('span', 'bpb-layers-value'), amount = node('span', 'bpb-layers-value-number');
-        if (!['snotel', 'wildfire'].includes(key)) value.append(node('span', 'bpb-layers-value-label', key === 'avalanche' ? 'Map center:' : 'Opacity'));
+        if (!['snotel', 'wildfire'].includes(key)) value.append(node('span', 'bpb-layers-value-label', key === 'avalanche' ? '' : 'Opacity'));
         value.append(amount);
         const summary = node('span', 'bpb-layers-summary'), spinner = node('span', 'bpb-layers-spinner'); spinner.setAttribute('aria-hidden', 'true');
         const rowStatus = node('span', 'bpb-layers-row-status'); summary.append(spinner, value, rowStatus);
@@ -117,8 +117,8 @@ export function createMapLayerControl({ document: doc, onToggle = () => {}, onOp
             if (key === 'slope') detail.append(slopeProvider.element);
         }
         // The answer and its link come before the controls that only style it.
-        const center = key === 'avalanche' ? { element: node('div', 'bpb-layers-center'), text: node('p'), links: node('div', 'bpb-layers-center-links') } : null;
-        if (center) { center.element.append(center.text, center.links); detail.append(center.element); }
+        const place = key === 'avalanche' ? { element: node('div', 'bpb-layers-place'), text: node('p'), links: node('div', 'bpb-layers-place-links') } : null;
+        if (place) { place.element.append(place.text, place.links); detail.append(place.element); }
         let slider: HTMLInputElement | null = null, output: HTMLOutputElement | null = null, capture: HTMLSelectElement | null = null;
         if (!['snotel', 'wildfire'].includes(key)) {
             const caption = node('label', 'bpb-layers-opacity'); caption.append(node('span', '', 'Opacity'));
@@ -202,7 +202,7 @@ export function createMapLayerControl({ document: doc, onToggle = () => {}, onOp
             paint();
         });
         rows.set(key, { row, checkbox, disclosure, value, amount, spinner, rowStatus });
-        details.set(key, { fireList, analysis, detail, slider, output, capture, legend, caption, guidance, center, centerKey: '', types, allTypes, typeCount, typeRows, feedback, status, retry, captureKey: '', guidanceKey: '', legendKey: '', typesKey: '' });
+        details.set(key, { fireList, analysis, detail, slider, output, capture, legend, caption, guidance, place, placeKey: '', types, allTypes, typeCount, typeRows, feedback, status, retry, captureKey: '', guidanceKey: '', legendKey: '', typesKey: '' });
     }
     panel.append(well); element.append(trigger, panel, live);
     const position = () => {
@@ -276,10 +276,10 @@ export function createMapLayerControl({ document: doc, onToggle = () => {}, onOp
             if (held) row.checkbox.setAttribute('aria-describedby', note.id); else row.checkbox.removeAttribute('aria-describedby');
             row.disclosure.setAttribute('aria-expanded', String(open && expanded === key));
             row.row.dataset.selected = String(open && expanded === key);
-            row.disclosure.setAttribute('aria-label', `Adjust ${LABELS[key]}${['snotel', 'wildfire'].includes(key) ? '' : ` opacity, ${current.opacity} percent`}${summary ? `: ${summary}` : ''}${key === 'avalanche' && shown && status.center && (!kind || status.rated) ? `. Map center: ${status.center}` : ''}`);
+            row.disclosure.setAttribute('aria-label', `Adjust ${LABELS[key]}${['snotel', 'wildfire'].includes(key) ? '' : ` opacity, ${current.opacity} percent`}${summary ? `: ${summary}` : ''}${key === 'avalanche' && shown && status.rating && (!kind || status.rated) ? `. ${status.placeLabel}: ${status.rating}` : ''}`);
             row.disclosure.setAttribute('aria-busy', String(kind === 'loading'));
-            row.amount.textContent = key === 'avalanche' ? shown ? status.center || 'On' : current.enabled ? `${current.opacity}%` : 'Off' : ['snotel', 'wildfire'].includes(key) ? current.enabled ? Number.isInteger(status.count) ? `${status.count} in view` : 'On' : 'Off' : `${current.opacity}%`;
-            if (key === 'avalanche') (row.value.firstElementChild as HTMLElement).hidden = !shown;
+            row.amount.textContent = key === 'avalanche' ? shown ? status.rating || 'On' : current.enabled ? `${current.opacity}%` : 'Off' : ['snotel', 'wildfire'].includes(key) ? current.enabled ? Number.isInteger(status.count) ? `${status.count} in view` : 'On' : 'Off' : `${current.opacity}%`;
+            if (key === 'avalanche') { const label = row.value.firstElementChild as HTMLElement; label.hidden = !shown || !status.rating; label.textContent = `${status.placeLabel}:`; }
             // Trouble with one provider does not withdraw the other's rating.
             const rated = shown && status.rated === true, remark = !kind && shown && status.note || '';
             row.value.hidden = Boolean(kind) && !rated; row.rowStatus.hidden = !kind && !remark; row.rowStatus.textContent = summary || remark;
@@ -353,15 +353,15 @@ export function createMapLayerControl({ document: doc, onToggle = () => {}, onOp
                 : noTypes ? 'Select a land type.' : !shown ? 'Increase opacity to show this overlay.' : zoomedOut ? `Zoom in for ${key === 'wildfire' ? 'reported fires' : key === 'sentinel' ? 'imagery' : key === 'land' ? 'public lands' : key === 'snow' ? 'snow depth' : 'slope shading'}.`
                     // Avalanche messages name each busy provider themselves.
                     : cooldown && key !== 'avalanche' ? `${status.saved ? 'Showing loaded locations. ' : ''}${busy}. Retry after ${new Date(status.retryAt || 0).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}.` : status.message || (recovered ? 'Overlay refreshed.' : '');
-            if (detail.center) {
+            if (detail.place) {
                 // Clear keeps the space, so the slider stays under the pointer at 0%.
-                detail.center.element.hidden = unavailable || held || !current.enabled; detail.center.element.style.visibility = shown ? '' : 'hidden';
-                if (shown) detail.center.text.textContent = status.centerText || '';
-                const links = shown ? status.centerLinks || [] : null, signature = JSON.stringify(links);
-                if (links && signature !== detail.centerKey) {
-                    detail.centerKey = signature;
-                    if (detail.center.links.contains(doc.activeElement)) row.disclosure.focus({ preventScroll: true });
-                    detail.center.links.replaceChildren(...links.map(({ label, href }) => {
+                detail.place.element.hidden = unavailable || held || !current.enabled; detail.place.element.style.visibility = shown ? '' : 'hidden';
+                if (shown) detail.place.text.textContent = status.placeText || '';
+                const links = shown ? status.placeLinks || [] : null, signature = JSON.stringify(links);
+                if (links && signature !== detail.placeKey) {
+                    detail.placeKey = signature;
+                    if (detail.place.links.contains(doc.activeElement)) row.disclosure.focus({ preventScroll: true });
+                    detail.place.links.replaceChildren(...links.map(({ label, href }) => {
                         const link = node('a', '', label); link.href = href; link.target = '_blank'; link.rel = 'noopener noreferrer';
                         link.title = opensIn(href); link.setAttribute('aria-label', `${label}. Opens in a new tab.`); return link;
                     }));
@@ -392,6 +392,9 @@ export function createMapLayerControl({ document: doc, onToggle = () => {}, onOp
             const showRetry = shown && !zoomedOut && (status.retry === true || heldRecovery);
             if (!showRetry && doc.activeElement === detail.retry) row.disclosure.focus({ preventScroll: true });
             detail.retry.hidden = !showRetry;
+            // The avalanche rating has its own place above, so this shows only trouble.
+            // It stays rendered while empty, or a screen reader could miss the first message.
+            if (key === 'avalanche') detail.feedback.toggleAttribute('data-empty', !showRetry && !detail.status.textContent);
             detail.retry.textContent = ['wildfire', 'snow'].includes(key) ? status.error ? 'Retry' : 'Refresh' : status.permission ? 'Allow' : status.error ? 'Retry' : (heldRecovery && !status.pending || detail.reloading) ? 'Reload' : 'Retry';
             detail.retry.dataset.bpbBcPermission = String(key === 'land' && status.permission === true);
             detail.retry.setAttribute('aria-label', status.permission ? 'Allow BC land maps' : detail.retry.textContent);

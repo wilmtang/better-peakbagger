@@ -358,18 +358,20 @@ html:is([data-bpb-theme="dark"], [data-theme="dark"]) #bpb-peak-weather-menu:foc
 .bpb-layers-detail[data-overlay='avalanche'] .bpb-layers-legend > a { grid-column: auto; }
 .bpb-layers-detail[data-overlay='avalanche'] .bpb-layers-legend-item { white-space: normal; }
 /* Holds two lines and the usual single link, so a first answer moves nothing below. */
-.bpb-layers-center { min-height: calc(4.2em + 4px); margin-bottom: 9px; line-height: 1.4; overflow-wrap: anywhere; }
-.bpb-layers-center p { margin: 0; }
-.bpb-layers-center-links { display: grid; gap: 4px; margin-top: 4px; }
+.bpb-layers-place { min-height: calc(4.2em + 4px); margin-bottom: 9px; line-height: 1.4; overflow-wrap: anywhere; }
+.bpb-layers-place p { margin: 0; }
+.bpb-layers-place-links { display: grid; gap: 4px; margin-top: 4px; }
 /* Long zone names stop at two lines; the accessible name keeps them whole. */
-.bpb-map-layers .bpb-layers-center-links > a { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; }
+.bpb-map-layers .bpb-layers-place-links > a { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; }
 /* The rating has its own place above, so two lines of status are enough. */
 .bpb-layers-detail[data-overlay='avalanche'] .bpb-layers-feedback { min-height: 2.8em; }
-.bpb-map-layers :is(.bpb-layers-center-links, .bpb-layers-detail[data-overlay='avalanche'] .bpb-layers-legend) > a { justify-self: start; color: var(--bpb-layer-accent); text-decoration: underline; overflow-wrap: anywhere; }
+.bpb-layers-detail[data-overlay='avalanche'] .bpb-layers-feedback[data-empty] { min-height: 0; margin-top: 0; }
+.bpb-layers-feedback[data-empty] .bpb-layers-recovery { display: none; }
+.bpb-map-layers :is(.bpb-layers-place-links, .bpb-layers-detail[data-overlay='avalanche'] .bpb-layers-legend) > a { justify-self: start; color: var(--bpb-layer-accent); text-decoration: underline; overflow-wrap: anywhere; }
 @media (pointer: coarse) {
-    .bpb-layers-center { min-height: calc(4.2em + 4px + 26px); }
+    .bpb-layers-place { min-height: calc(4.2em + 4px + 26px); }
     /* A border, not padding: the clamp would show its hidden third line in padding. */
-    .bpb-map-layers .bpb-layers-center-links > a { border-block: 13px solid transparent; }
+    .bpb-map-layers .bpb-layers-place-links > a { border-block: 13px solid transparent; }
     .bpb-map-layers .bpb-layers-detail[data-overlay='avalanche'] :is(.bpb-layers-legend, .map-layer-links) > a { display: inline-flex; align-items: center; min-height: 44px; }
 }
 #bpb-peak-weather-menu .bpb-map-location-layers { margin: 8px 0 0; padding: 6px 0 0; border-top: 1px solid #8895a333; }

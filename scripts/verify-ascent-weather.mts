@@ -113,7 +113,7 @@ async function runWeatherVerification() {
         const temporaryRoot = await createVerificationRoot(resources, 'bpb-ascent-weather-verify-', 'weather verification profile');
         const nativeMap = snowMapMode || mapLocationMode || peakMode ? await snowMapDocument() : null;
         // Preserve the required helper option despite its incomplete JS-inferred signature.
-        const fixture = await createBrowserFixtureServer({ temporaryRoot, ...(nativeMap ? { peakMapDocument: nativeMap, ...(mapLocationMode || wildfireMode ? { masterMapDocument: nativeMap } : {}) } : {}) } as never);
+        const fixture = await createBrowserFixtureServer({ temporaryRoot, ...(nativeMap ? { peakMapDocument: nativeMap, ...(mapLocationMode || wildfireMode || avalancheMode ? { masterMapDocument: nativeMap } : {}) } : {}) } as never);
         resources.defer('weather HTTPS fixtures', () => fixture.close());
         const origin = `https://www.peakbagger.com:${fixture.port}`;
         failureEvidence.fixtureOrigin = origin;

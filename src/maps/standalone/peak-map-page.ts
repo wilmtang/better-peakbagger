@@ -379,7 +379,7 @@ function startMap(takeFocus = true) {
                 if (!overlays) {
                     customBridge ??= installCustomOverlayBridge(window, { packagedPage: true });
                     overlays = createPeakMapOverlays({ renderer, customHost, client: cards.stationClient,
-                        hasSubject: () => state.selected !== null, previous: state.layers, previousCustom,
+                        subject: () => state.selected, previous: state.layers, previousCustom,
                         onView(next) { state.layers = next; refreshPointActions(); render(); stats.update(); },
                     });
                     if (state.settings) overlays.preferences(state.settings);

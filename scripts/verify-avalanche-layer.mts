@@ -72,7 +72,7 @@ export async function verifyAvalancheLayer({ origin, evaluate, navigate, click, 
             return warm;
         }, { encoded: (await readFile(file)).toString('base64'), red: bright, spread: contrast });
     };
-    const box = '[data-layer="avalanche"] input', said = () => evaluate(() => ['.bpb-layers-center p', '.bpb-layers-feedback > span'].map(part => document.querySelector(`[data-overlay="avalanche"] ${part}`)!.textContent).filter(Boolean).join(' '));
+    const box = '[data-layer="avalanche"] input', said = () => evaluate(() => ['.bpb-layers-place p', '.bpb-layers-feedback > span'].map(part => document.querySelector(`[data-overlay="avalanche"] ${part}`)!.textContent).filter(Boolean).join(' '));
 
     await settings('light'); await resize(1440, 1100);
     await navigate(`${origin}/peak.aspx?pid=2296&week-weather=map-first`);
@@ -91,7 +91,7 @@ export async function verifyAvalancheLayer({ origin, evaluate, navigate, click, 
     await rightClick([49.85, -122.3]); const loaded = await menu();
     assert.equal(loaded.links[0].href, 'https://avalanche.ca/en/forecasts/east-report_east'); assert.match(loaded.links[0].text!, /Duffey4\sHigh · until .+Avalanche Canada$/); await escape();
 
-    assert.equal(requests(), 4); assert.equal(await amount(), '3 Considerable, 4 High');
+    assert.equal(requests(), 4); assert.equal(await amount(), '2 Moderate', 'the peak is rated while the map shows Garibaldi');
     const drawn = await waitForCondition(paths, { description: 'both countries drawn', timeoutMs: 10000, isReady: value => value.length === 5 });
     assert.deepEqual(drawn.map(zone => zone.fill), ['#ff9933', '#ed1c24', '#888888', '#f4e500', '#888888']);
     assert.equal(await evaluate(() => {
@@ -125,24 +125,24 @@ export async function verifyAvalancheLayer({ origin, evaluate, navigate, click, 
     if (!await evaluate(selector => document.querySelector<HTMLInputElement>(selector)!.checked, box)) await click(box);
     await settled('error'); await detail();
     const place = () => evaluate(() => { const rect = (selector: string) => { const r = document.querySelector(selector)!.getBoundingClientRect(); return [r.x, r.y, r.width, r.height].map(Math.round); }; return { row: rect('[data-layer="avalanche"]'), next: rect('[data-overlay="avalanche"] .bpb-layers-legend'), slider: rect('[data-overlay="avalanche"] input'), panel: rect('.bpb-layers-panel') }; });
-    const failed = await place(); assert.match(await said(), /^Map center: forecast unavailable\. Couldn’t load Canadian forecasts\.$/); assert.match(await evaluate(() => document.querySelector<HTMLAnchorElement>('.bpb-layers-center-links a')!.href), /^https:\/\/avalanche\.ca\/map\?lat=/); await panel(false); await rightClick([49.85, -122.3]); assert.match((await menu()).text, /Couldn’t check Canadian forecasts/); assert.match((await menu()).links[0].href, /^https:\/\/avalanche\.ca\/map\?lat=/); await escape();
-    await detail(); setMode('complete'); await click('[data-overlay="avalanche"] .bpb-layers-retry'); await settled(); assert.deepEqual(await place(), failed, 'recovery moves no control'); assert.equal(await amount(), '4 High');
-    assert.match(await said(), /^Map center: 4\sHigh until /); assert.equal(await evaluate(() => document.querySelector<HTMLAnchorElement>('.bpb-layers-center-links a')!.href), 'https://avalanche.ca/en/forecasts/east-report_east');
+    const failed = await place(); assert.match(await said(), /^Summit: forecast unavailable\. Couldn’t load Canadian and US forecasts\.$/); assert.match(await evaluate(() => document.querySelector<HTMLAnchorElement>('.bpb-layers-place-links a')!.href), /^https:\/\/avalanche\.org\/$/); await panel(false); await rightClick([49.85, -122.3]); assert.match((await menu()).text, /Couldn’t check Canadian forecasts/); assert.match((await menu()).links[0].href, /^https:\/\/avalanche\.ca\/map\?lat=/); await escape();
+    await detail(); setMode('complete'); await click('[data-overlay="avalanche"] .bpb-layers-retry'); await settled();
+    // Trouble is the last thing in the panel, so only its end may move.
+    const controls = async () => ({ ...await place(), panel: null });
+    assert.deepEqual(await controls(), { ...failed, panel: null }, 'recovery moves no control'); assert.equal(await amount(), '2 Moderate');
+    assert.match(await said(), /^Summit: 2\sModerate until /); assert.equal(await evaluate(() => document.querySelector<HTMLAnchorElement>('.bpb-layers-place-links a')!.href), 'https://nwac.us/forecasts/avalanche/stevens-pass');
 
     // The slider must stay under the pointer when the zones reach 0%.
     const opacity = (value: string) => evaluate(next => { const slider = document.querySelector<HTMLInputElement>('[data-overlay="avalanche"] input[type="range"]')!; slider.value = next; slider.dispatchEvent(new Event('input', { bubbles: true })); }, value);
-    const steady = await place(); await opacity('0'); assert.equal((await paths()).length, 0); assert.deepEqual((await place()).slider, steady.slider, 'the slider stays put at 0%'); await opacity('40'); assert.deepEqual(await place(), steady);
+    const steady = await controls(); await opacity('0'); assert.equal((await paths()).length, 0); assert.deepEqual((await place()).slider, steady.slider, 'the slider stays put at 0%'); await opacity('40'); assert.deepEqual(await controls(), steady);
 
-    // A US failure is shown over the US, and Canada carries on.
+    // A US failure is shown for a US peak wherever the map is, and Canada's zones carry on.
     await click(box); setMode('avalanche-us-error'); await navigate(`${origin}/peak.aspx?pid=2296&week-weather=map-first`);
     await wait(() => !!document.querySelector('[data-layer="avalanche"] input') && !document.querySelector<HTMLElement>('.bpb-map-layers')!.hidden, 'avalanche control after a second reload');
     await center(); await view([46.85, -121.76], 10); await panel(true);
     if (!await evaluate(selector => document.querySelector<HTMLInputElement>(selector)!.checked, box)) await click(box);
     await settled('error'); await detail(); await screenshotPage(path.join(output, `${engine}-us-error.png`));
-    // Across the border the loaded rating stays beside the trouble, on one line.
-    await view([49.4, -122.3], 8); await settled('error'); assert.equal(await amount(), '4 High'); assert.match(await said(), /^Map center: 4\sHigh until .+ Couldn’t load US forecasts\.$/);
-    assert.equal(await evaluate(() => document.querySelector<HTMLElement>('[data-layer="avalanche"] .bpb-layers-value')!.offsetHeight > 0), true); await screenshotPage(path.join(output, `${engine}-border-error.png`));
-    await view([49.85, -122.3], 8); await settled(); assert.equal(await amount(), '4 High');
+    await view([49.85, -122.3], 8); await settled('error'); assert.match(await said(), /^Summit: forecast unavailable\. Couldn’t load US forecasts\.$/); assert.equal((await paths()).length, 3);
     await view([46.85, -121.76], 10); await settled('error'); setMode('complete'); await click('[data-overlay="avalanche"] .bpb-layers-retry'); await settled(); assert.equal(await amount(), '2 Moderate');
 
     const cases = [];
@@ -176,6 +176,15 @@ export async function verifyAvalancheLayer({ origin, evaluate, navigate, click, 
     await panel(true); await click(box); await panel(false); await waitForCondition(() => orange('terrain-again', ...relief), { description: '3D zones return', timeoutMs: 10000, isReady: count => count > draped / 2 });
     await click('#bpb-terrain-toggle'); await waitForCondition(paths, { description: 'zones return with 2D', timeoutMs: 10000, isReady: value => value.length === 5 });
     assert.equal(requests(), loads, '3D asks for nothing');
+
+    // These pages name only a peak; the native peak page says where that is.
+    for (const [kind, page] of [['ascent', '/climber/ascent.aspx?aid=7654321&weather=gpx'], ['undated ascent', '/climber/ascent.aspx?aid=7654321&weather=invalid'], ['full screen', '/map/BigMap.aspx?t=G&d=2296&gt=rc']]) {
+        await navigate(origin + page);
+        await wait(() => !!document.querySelector('[data-layer="avalanche"] input') && !document.querySelector<HTMLElement>('.bpb-map-layers')!.hidden, `${kind} map`);
+        await evaluate(() => document.querySelector('iframe[src*="MasterMap"]')!.scrollIntoView({ block: 'center', behavior: 'instant' })); await panel(true);
+        if (!await evaluate(selector => document.querySelector<HTMLInputElement>(selector)!.checked, box)) await click(box);
+        await settled(); await detail(); assert.match(await said(), /^Summit: 2\sModerate until /); await screenshotPage(path.join(output, `${engine}-${kind.replace(' ', '-')}.png`));
+    }
     assert.deepEqual(networkErrors, []);
     return { cases, pixels: { unpainted, painted, off, draped, bare }, requests: requests(), screenshots: output };
 }

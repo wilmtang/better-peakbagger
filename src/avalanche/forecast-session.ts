@@ -106,7 +106,7 @@ export function createForecastSession({ document: doc, fetchImpl, onChange, now 
         // Validity can have lapsed while the tab was hidden or frozen.
         if (running()) { onChange(); check(); } else { clearTimeout(timer!); timer = null; }
     };
-    const covering = (bounds?: readonly number[]) => parts.filter(part => !bounds || part.provider.covers(bounds));
+    const covering = (areas: readonly (readonly number[])[]) => parts.filter(part => !areas.length || areas.some(area => part.provider.covers(area)));
     // Automatic retries stay quiet: a known failure remains the answer.
     const unanswered = (part: Part) => part.at === null && !part.error;
     doc.addEventListener('visibilitychange', visibility);
@@ -116,11 +116,11 @@ export function createForecastSession({ document: doc, fetchImpl, onChange, now 
             enabled = next.enabled;
             if (enabled) check(); else cancel();
         },
-        /** Retry where this view shows trouble, for every failed provider;
-         *  otherwise Reload, for the providers this view needs. */
-        retry(bounds?: readonly number[]) {
+        /** Retry where these areas show trouble, for every failed provider;
+         *  otherwise Reload, for the providers they need. */
+        retry(...areas: (readonly number[])[]) {
             if (!running()) return;
-            const near = covering(bounds), wanted = near.some(part => part.error) ? parts.filter(part => part.error) : near;
+            const near = covering(areas), wanted = near.some(part => part.error) ? parts.filter(part => part.error) : near;
             for (const part of wanted) if (part.retryAt <= now()) {
                 part.asked = true;
                 if (part.at === null) part.error = null;
@@ -129,10 +129,10 @@ export function createForecastSession({ document: doc, fetchImpl, onChange, now 
             check(); onChange();
         },
         zones,
-        /** Only providers that could cover the bounds count, so a US failure is
+        /** Only providers that could cover one of the areas count, so a US failure is
          *  never reported over British Columbia. */
-        status(bounds?: readonly number[]) {
-            const relevant = covering(bounds), failed = relevant.filter(part => part.error), missing = failed.filter(part => part.at === null);
+        status(...areas: (readonly number[])[]) {
+            const relevant = covering(areas), failed = relevant.filter(part => part.error), missing = failed.filter(part => part.at === null);
             const waits = failed.map(part => part.retryAt > now() ? part.retryAt : 0);
             return { pending: relevant.some(unanswered), retrying: relevant.some(part => part.asked && part.request !== null),
                 failed: failed.map(part => part.provider), missing: missing.map(part => part.provider),
@@ -154,7 +154,7 @@ export function createForecastSession({ document: doc, fetchImpl, onChange, now 
          *  A refresh never blocks it. */
         async ready(signal: AbortSignal, bounds?: readonly number[]): Promise<void> {
             const closed = new Promise<void>(resolve => signal.addEventListener('abort', () => resolve(), { once: true }));
-            if (!signal.aborted) await Promise.race([closed, Promise.all(covering(bounds).filter(unanswered).map(part => part.request))]);
+            if (!signal.aborted) await Promise.race([closed, Promise.all(covering(bounds ? [bounds] : []).filter(unanswered).map(part => part.request))]);
         },
         dispose() { disposed = true; enabled = false; cancel(); doc.removeEventListener('visibilitychange', visibility); },
     };

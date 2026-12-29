@@ -3,6 +3,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { readFile } from 'node:fs/promises';
 import { fixtureDom } from '../helpers/fixture-dom.mts';
 import { waitFor } from '../helpers/fixture-page.mts';
 import { rect } from '../helpers/page-types.mts';
@@ -21,8 +22,9 @@ type MapHandler = (event: { target: object }) => void;
 
 const station = { id: '679:WA:SNTL', name: 'Paradise', latitude: 46.78266, longitude: -121.74767, elevation: 1570 };
 const bounds = [-121.77, 46.84, -121.75, 46.86];
-function setup(terrain = false, { preferences = true, fetchImpl = (async () => { throw new Error('Unexpected provider request'); }) as typeof fetch } = {}) {
-    const dom = fixtureDom('<body><div id="map"></div></body>', { url: 'https://www.peakbagger.com/Peak.aspx?pid=2296' });
+function setup(terrain = false, { preferences = true, fetchImpl = (async () => { throw new Error('Unexpected provider request'); }) as typeof fetch,
+    body = '<div id="map"></div>', url = 'https://www.peakbagger.com/Peak.aspx?pid=2296' } = {}) {
+    const dom = fixtureDom(`<body>${body}</body>`, { url });
     const win = dom.window, messages: Posted[] = [], moves: unknown[] = [], removed: unknown[] = [], popups: HTMLElement[] = [], rasterPaints: [string, number][] = [], events = new Map<string, Set<MapHandler>>(); let currentBounds = bounds;
     const container = win.document.getElementById('map')!;
     container.getBoundingClientRect = () => rect({ left: 20, top: 40, right: 820, bottom: 440, width: 800, height: 400 });
@@ -562,14 +564,16 @@ test('a late full-screen slope deadline blocks the mounted grid without replacin
     } finally { env.close(); }
 });
 
-async function avalancheOwner(view = [-124, 49.5, -122, 50.5]) {
+const PEAK_BODY = '<iframe id="Gmap"></iframe><a href="/map/BigMap.aspx?t=P&d=2296&cy=46.851731&cx=-121.760395&z=14">Full Screen Map</a><div id="map"></div>';
+async function avalancheOwner(view = [-124, 49.5, -122, 50.5], place = {}, native = async () => new Response('', { status: 503 })) {
     const now = Date.now(), requests: string[] = [], drawn: { features: unknown[] }[] = [];
     const data = canadianFixture([{ id: 'coast', title: 'Garibaldi', box: [-124, 49, -122, 51] }], now);
     const us = usCollection(currentUSFixture({ name: 'West Slopes South' }, 1, zoneBox(-122.2, 46.4, -121.2, 47.2)));
     let fail = ''; // part of a provider's host
     // The owner binds the page's fetch when it installs.
-    const env = setup(false, { fetchImpl: (async (input: string) => {
+    const env = setup(false, { ...place, fetchImpl: (async (input: string) => {
         requests.push(String(input)); const url = new URL(input);
+        if (url.host === 'www.peakbagger.com') return native();
         if (fail && url.host.endsWith(fail)) return new Response('{}', { status: fail === '.org' ? 429 : 503, headers: { 'retry-after': '600' } });
         return new Response(JSON.stringify(url.host.endsWith('.org') ? us : data[url.pathname.split('/').at(-1) as 'areas']), { headers: { 'content-type': 'application/json' } });
     }) as typeof fetch }), doc = env.win.document;
@@ -590,11 +594,47 @@ test('avalanche zones load only when turned on, and the row, drawing and point l
         assert.equal(env.requests.length, 4); assert.ok(env.requests.every(url => !new URL(url).search), 'no request carries the view');
         assert.equal(env.row.querySelector('.bpb-layers-value-number')!.textContent, '3 Considerable');
         assert.match(env.detail().textContent!, /Map center: 3\sConsiderable until .+\./);
-        const link = env.detail().querySelector<HTMLAnchorElement>('.bpb-layers-center-links a')!; assert.equal(link.textContent, 'Garibaldi forecast'); assert.match(link.href, /^https:\/\/avalanche\.ca\/en\/forecasts\//);
+        const link = env.detail().querySelector<HTMLAnchorElement>('.bpb-layers-place-links a')!; assert.equal(link.textContent, 'Garibaldi forecast'); assert.match(link.href, /^https:\/\/avalanche\.ca\/en\/forecasts\//);
         assert.match(env.row.querySelector('.bpb-layers-disclosure')!.getAttribute('aria-label')!, /40 percent\. Map center: 3 Considerable$/);
         assert.equal(env.inspect(-123, 50)!.links[0].name, 'Garibaldi'); assert.equal(env.inspect(-110, 52)!.message, 'No avalanche forecast zone here');
         env.input.click(); assert.equal(env.inspect(-123, 50), undefined, 'an off layer answers nothing'); assert.equal(env.requests.length, 4);
     } finally { env.close(); }
+});
+test('a Peak page rates its summit wherever the map has moved', async () => {
+    const env = await avalancheOwner([-124, 49.5, -122, 50.5], { body: PEAK_BODY });
+    try {
+        env.input.click(); await waitFor({ window: env.win }, () => env.drawn.at(-1)?.features.length === 2);
+        assert.equal(env.row.querySelector('.bpb-layers-value')!.textContent, 'Summit:3 Considerable'); assert.equal(env.detail().querySelector('.bpb-layers-place-links a')!.textContent, 'West Slopes South forecast');
+        assert.match(env.row.querySelector('.bpb-layers-disclosure')!.getAttribute('aria-label')!, /\. Summit: 3 Considerable$/);
+        env.view([-124, 53, -122, 54]); assert.equal(env.row.querySelector('.bpb-layers-value')!.textContent, 'Summit:3 Considerable', 'panning does not change the rated place');
+        assert.ok(env.detail().querySelector('.bpb-layers-feedback[data-empty]'), 'nothing to report takes no space'); assert.equal(env.requests.length, 4);
+    } finally { env.close(); }
+});
+test('an ascent and a Full Screen map look up their summit when the layer is turned on', async () => {
+    const [ascent, peak] = await Promise.all(['climber-ascent', 'peak-rainier'].map(name => readFile(new URL(`../fixtures/pages/${name}.html`, import.meta.url), 'utf8')));
+    for (const [url, body] of [['https://www.peakbagger.com/climber/ascent.aspx?aid=7654321', ascent.match(/<body[^>]*>([\s\S]*)<\/body>/)![1]], ['https://www.peakbagger.com/map/BigMap.aspx?t=P&d=2296', '']]) {
+        let release = () => {}; const held = new Promise<void>(resolve => { release = resolve; });
+        const env = await avalancheOwner([-124, 49.5, -122, 50.5], { url, body: `${body}<div id="map"></div>` }, async () => { await held; return new Response(peak, { headers: { 'content-type': 'text/html' } }); });
+        const value = () => env.row.querySelector('.bpb-layers-value')!.textContent, place = () => env.detail().querySelector('.bpb-layers-place p')!.textContent;
+        const native = () => env.requests.filter(request => request.includes('peakbagger.com'));
+        try {
+            assert.deepEqual(native(), []); env.input.click(); await waitFor({ window: env.win }, () => env.drawn.at(-1)?.features.length === 2);
+            assert.equal(place(), 'Summit: loading…'); assert.equal((env.row as HTMLElement).dataset.status, 'loading');
+            release(); await waitFor({ window: env.win }, () => /^Summit: 3/.test(place() ?? '')); assert.equal(value(), 'Summit:3 Considerable');
+            env.view([-124, 53, -122, 54]); env.input.click(); env.input.click(); assert.equal(value(), 'Summit:3 Considerable');
+            assert.deepEqual(native(), ['https://www.peakbagger.com/peak.aspx?pid=2296'], 'one native read');
+        } finally { release(); env.close(); }
+    }
+});
+test('Retry asks for the summit’s forecast while the map shows another country', async () => {
+    const down = await avalancheOwner([-124, 53, -122, 54], { body: PEAK_BODY });
+    try {
+        down.fail('avalanche.org'); down.input.click(); await waitFor({ window: down.win }, () => /Partly loaded/.test(down.row.textContent!));
+        assert.match(down.detail().textContent!, /Summit: forecast unavailable\..+Couldn’t load US forecasts\./);
+        down.doc.querySelector<HTMLButtonElement>('.bpb-layers-trigger')!.click(); down.fail('');
+        down.detail().querySelector<HTMLButtonElement>('.bpb-layers-retry')!.click(); await waitFor({ window: down.win }, () => /Summit:3 Considerable/.test(down.row.textContent!));
+        assert.equal(down.requests.length, 5, 'only the provider that failed is asked again');
+    } finally { down.close(); }
 });
 test('US zones work like Canadian ones, and a busy US feed leaves Canada alone', async () => {
     const env = await avalancheOwner([-122, 46.5, -121, 47]);

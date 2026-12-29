@@ -30,7 +30,7 @@
     const actionLabel = $derived(status.permission ? 'Allow' : ['wildfire', 'snow'].includes(id) && !status.error ? 'Refresh' : 'Retry');
     // Clear keeps the last answer's space, so the slider stays under the pointer at 0%.
     let answered = { text: '', links: [] as { label: string; href: string }[] };
-    const center = $derived(current.opacity > 0 ? answered = { text: status.centerText ?? '', links: status.centerLinks ?? [] } : answered);
+    const place = $derived(current.opacity > 0 ? answered = { text: status.placeText ?? '', links: status.placeLinks ?? [] } : answered);
     let recovery = $state<HTMLButtonElement | null>(null);
     const showRetry = $derived(eligible && (status.retry || status.pending && recovery !== null));
     // Hand keyboard focus back before hiding a completed recovery action.
@@ -39,6 +39,8 @@
             recovery.closest('.bpb-layers-panel')?.querySelector<HTMLButtonElement>('.bpb-layers-disclosure[aria-expanded=true]')?.focus();
         }
     });
+    const said = $derived(id === 'slope' && layers.slopeSettingsFailed ? SLOPE_SETTINGS_FAILED : unavailable ? id === 'snotel' && !layers.snotelAllowed ? 'Enable Show SNOTEL in settings.' : 'Outside coverage'
+        : zoomedOut && current.enabled ? 'Zoom in to see this layer.' : status.message ?? '');
     const busy = $derived(!!retryBlocked || !status.retry);
     let fireList = $state.raw<WildfireList | null>(null);
     $effect(() => { fireList?.update(status.fires ?? []); });
@@ -61,9 +63,10 @@
 </script>
 
 {#snippet feedback()}
-    <div class="bpb-layers-feedback" data-kind={status.error ? 'error' : undefined}>
-        <span role="status">{id === 'slope' && layers.slopeSettingsFailed ? SLOPE_SETTINGS_FAILED : unavailable ? id === 'snotel' && !layers.snotelAllowed ? 'Enable Show SNOTEL in settings.' : 'Outside coverage'
-            : zoomedOut && current.enabled ? 'Zoom in to see this layer.' : status.message ?? ''}</span>
+    <!-- The avalanche rating has its own place above, so this shows only trouble.
+         It stays rendered while empty, or a screen reader could miss the first message. -->
+    <div class="bpb-layers-feedback" data-empty={id === 'avalanche' && !said && !showRetry || undefined} data-kind={status.error ? 'error' : undefined}>
+        <span role="status">{said}</span>
         <span class="bpb-layers-recovery">
             <button type="button" class="bpb-layers-retry" hidden={!showRetry} aria-disabled={busy}
                 aria-label={status.permission ? 'Allow BC land maps' : actionLabel}
@@ -94,10 +97,10 @@
     {#if id === 'avalanche'}
         <!-- The answer and its link come before the controls that only style it. -->
         {#if eligible}
-            <div class="bpb-layers-center" style:visibility={current.opacity > 0 ? undefined : 'hidden'}>
-                <p role="status">{center.text}</p>
-                <div class="bpb-layers-center-links">
-                    {#each center.links as link, index (index)}<a href={link.href} target="_blank" rel="noopener noreferrer"
+            <div class="bpb-layers-place" style:visibility={current.opacity > 0 ? undefined : 'hidden'}>
+                <p role="status">{place.text}</p>
+                <div class="bpb-layers-place-links">
+                    {#each place.links as link, index (index)}<a href={link.href} target="_blank" rel="noopener noreferrer"
                         title={opensIn(link.href)} aria-label={link.label + '. Opens in a new tab.'}>{link.label}</a>{/each}
                 </div>
             </div>

@@ -37,39 +37,52 @@ const peakIdentity = (link: Element, base: URL): Required<WeatherPeak> | null =>
     } catch { return null; }
 };
 
+const ascentAddress = (pageUrl: string): URL | null => {
+    let url;
+    try { url = new URL(pageUrl); } catch { return null; }
+    return isPeakbaggerUrl(url.href) && /^\/climber\/ascent\.aspx$/i.test(url.pathname)
+        && url.searchParams.getAll('aid').length === 1 && /^[1-9]\d*$/.test(url.searchParams.get('aid') || '') ? url : null;
+};
+const nativeRows = (doc: Document) => [...doc.querySelectorAll('tr')].filter(row => row.cells.length === 2 && !row.closest('#reportcell, .bpb-re-rendered'));
+// Every link in the heading and the given Peak rows must name one peak.
+const namedPeak = (doc: Document, url: URL, rows: HTMLTableRowElement[]): Required<WeatherPeak> | null => {
+    const peakRows = rows.filter(row => /^(peak|mountain)$/.test(label(row)));
+    const links = [...doc.querySelectorAll('h1 a[href]'), ...peakRows.flatMap(row => [...row.cells[1].querySelectorAll('a[href]')])];
+    const identities = links.map(link => peakIdentity(link, url)).filter(peak => peak !== null);
+    return identities.length && new Set(identities.map(peak => peak.id)).size === 1 && identities[0].name ? identities[0] : null;
+};
+
+/** The one peak a saved ascent names, whether or not its date is complete. */
+export function readAscentPeak(doc: Document, pageUrl: string): Required<WeatherPeak> | null {
+    const url = ascentAddress(pageUrl);
+    return url && namedPeak(doc, url, nativeRows(doc));
+}
+
 // Unlike backup's best-effort reader, this never scans arbitrary report text
 // for dates or chooses the first peak link in the document.
 export function readWeatherSubject(doc: Document, pageUrl: string): WeatherSubject {
     const unavailable = (reason: string) => ({ reason });
-    let url;
-    try { url = new URL(pageUrl); } catch { return unavailable('The saved ascent could not be identified.'); }
-    if (!isPeakbaggerUrl(url.href) || !/^\/climber\/ascent\.aspx$/i.test(url.pathname)
-        || url.searchParams.getAll('aid').length !== 1 || !/^[1-9]\d*$/.test(url.searchParams.get('aid') || '')) {
-        return unavailable('The saved ascent could not be identified.');
-    }
-    const rows = [...doc.querySelectorAll('tr')].filter(row => row.cells.length === 2
-        && /^(ascent )?date$/.test(label(row)) && !row.closest('#reportcell, .bpb-re-rendered'));
+    const url = ascentAddress(pageUrl);
+    if (!url) return unavailable('The saved ascent could not be identified.');
+    const rows = nativeRows(doc).filter(row => /^(ascent )?date$/.test(label(row)));
     if (rows.length !== 1) return unavailable('A complete, unambiguous ascent date is needed for weather.');
     const [dateRow] = rows;
     const date = strictWeatherDate(dateRow.cells[1].textContent);
     if (!date) return unavailable('A complete, valid ascent date is needed for weather.');
     const table = dateRow.closest('table')!;
-    const peakRows = ownRows(table).filter(row => /^(peak|mountain)$/.test(label(row)));
-    const links = [...doc.querySelectorAll('h1 a[href]'), ...peakRows.flatMap(row => [...row.cells[1].querySelectorAll('a[href]')])];
-    const identities = links.map(link => peakIdentity(link, url)).filter(peak => peak !== null);
-    if (!identities.length || new Set(identities.map(peak => peak.id)).size !== 1 || !identities[0].name) {
-        return unavailable('The ascent’s summit could not be identified safely.');
-    }
-    return { date, peak: identities[0], table, dateText: clean(dateRow.cells[1].textContent) };
+    const peak = namedPeak(doc, url, ownRows(table).filter(row => row.cells.length > 1));
+    if (!peak) return unavailable('The ascent’s summit could not be identified safely.');
+    return { date, peak, table, dateText: clean(dateRow.cells[1].textContent) };
 }
 
-export function readWeatherSummit(doc: Document, subject: { peak: WeatherPeak }, responseUrl: string): WeatherSummit {
+/** A map that knows only the peak's ID has no name to compare. */
+export function readWeatherSummit(doc: Document, subject: { peak: Pick<WeatherPeak, 'id'> & Partial<WeatherPeak> }, responseUrl: string): WeatherSummit {
     const url = new URL(responseUrl);
     if (!isPeakbaggerUrl(url.href) || !/^\/peak\.aspx$/i.test(url.pathname)
         || Number(url.searchParams.get('pid')) !== subject.peak.id) throw new Error('The summit page did not match this ascent.');
     const heading = clean(doc.querySelector('h1')?.textContent);
-    const expected = subject.peak.name.toLowerCase();
-    if (heading.toLowerCase() !== expected && !heading.toLowerCase().startsWith(`${expected},`)) {
+    const expected = subject.peak.name?.toLowerCase();
+    if (expected !== undefined && heading.toLowerCase() !== expected && !heading.toLowerCase().startsWith(`${expected},`)) {
         throw new Error('The summit page did not match this ascent.');
     }
     const rows = [...doc.querySelectorAll('tr')].filter(row => row.cells.length === 2 && label(row) === PEAK_COORDINATE_LABEL);

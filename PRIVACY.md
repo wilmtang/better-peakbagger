@@ -901,8 +901,14 @@ browser's normal HTTP cache.
 
 Right-clicking the map reads those results and sends nothing. Opening a forecast
 link visits that website. If Canadian forecasts could not be loaded, the fallback
-link to Avalanche Canada's map includes the clicked coordinates, or the map center's
-when opened from **Overlays**.
+link to Avalanche Canada's map includes the clicked coordinates. From **Overlays**, it
+includes the summit's, or the map center's on a map without one.
+
+The layer rates the mountain itself. A Peak page already states its coordinates. On an
+ascent page or a native Full Screen map, turning the layer on reads the matching
+Peakbagger peak page once, or again after a failed or interrupted read, without a
+referrer. A single-ascent map first reads that ascent's page to find the peak. The
+summit's position is not sent anywhere unless you open that link.
 
 ### Reported wildfire overlay
 

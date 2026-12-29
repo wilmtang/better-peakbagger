@@ -129,6 +129,9 @@ html[data-bpb-theme='dark'] .map-viewport { --map-ground: #354b3e; }
 .map-tools .bpb-layers-detail[data-overlay='avalanche'] .bpb-layers-feedback > * { align-self: baseline; }
 .map-tools .bpb-layers-detail[data-overlay='avalanche'] .bpb-layers-recovery { justify-self: end; }
 .map-tools .bpb-layers-recovery, .map-tools .bpb-layers-retry { min-height: 44px; }
+/* This panel is wide enough to keep the rating on one line above its link. */
+.map-tools .bpb-layers-place { min-height: calc(2.8em + 4px); }
+@media (pointer: coarse) { .map-tools .bpb-layers-place { min-height: calc(2.8em + 4px + 26px); } }
 .map-tools .bpb-layers-retry { display: block; text-align: center; }
 #peak-map .map-tools .bpb-layers-retry:focus-visible { outline-offset: -2px; }
 .map-layer-source { color: var(--sub); }

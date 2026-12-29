@@ -490,8 +490,9 @@ native 2D maps, in 3D and on the standalone map.
   issuer's site. It shows the zone, danger rating, when the rating ends and the
   issuing center. Overlapping zones each get an item. **No avalanche forecast zone
   here** means only that no zone covers the point, never that there is no danger.
-- **The row names the rating at the map center**, because a peak map often opens
-  inside one zone. Its settings lead with when the rating ends and a link to that zone's
+- **The row names the rating at the summit** on peak and ascent pages, the Full
+  Screen maps opened from them, and the standalone map while a peak is selected. Panning does
+  not change it. Any other map rates its center. The settings lead with when the rating ends and a link to that zone's
   forecast, which touch and keyboard users can reach. If that forecast could not load,
   the link opens the provider's own map.
 - **Canada's color is the highest of three elevation bands** for the current period;

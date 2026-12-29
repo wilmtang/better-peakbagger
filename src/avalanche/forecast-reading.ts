@@ -41,20 +41,27 @@ export function forecastReading(forecasts: Forecasts, point: ForecastPoint, now 
     return { links, message: links.length ? '' : 'No avalanche forecast zone here' };
 }
 
-/** The overlay row and settings: what is known at the map's center, and apart
- *  from it, trouble with any provider that could cover the view. */
-export function forecastStatus(forecasts: Forecasts, view: { center: ForecastPoint; bounds: readonly number[] }, now = Date.now()) {
-    const { pending: first, retrying, failed, missing, partial, retryAt } = forecasts.status(view.bounds), pending = first || retrying, error = failed.length > 0;
-    const zones = forecastZonesAt(forecasts.zones(), view.center.longitude, view.center.latitude), at = forecasts.status(pointBounds(view.center));
+/** What the overlay row and settings describe: the rated place, null while a
+ *  summit is still being looked up, and the view, null before it is known. */
+export interface ForecastPlace { place: 'Summit' | 'Map center'; point: ForecastPoint | null; bounds: readonly number[] | null; }
+/** Separate areas: a box around both could reach a country neither touches. */
+export const placeAreas = ({ point, bounds }: ForecastPlace) => [...bounds ? [bounds] : [], ...point ? [pointBounds(point)] : []];
+
+/** What is known at the rated place, and apart from it, trouble with any
+ *  provider that could cover it or the view. */
+export function forecastStatus(forecasts: Forecasts, view: ForecastPlace, now = Date.now()) {
+    const { place, point } = view, { pending, retrying, failed, missing, partial, retryAt } = forecasts.status(...placeAreas(view)), error = failed.length > 0;
+    const zones = point ? forecastZonesAt(forecasts.zones(), point.longitude, point.latitude) : [], at = point && forecasts.status(pointBounds(point));
     const saved = failed.filter(provider => !missing.includes(provider)), deadlines = forecasts.cooldowns();
-    const rated = zones.length > 0, centerText = zones.length === 1 ? `Map center: ${ratingText(zones[0], now, ' ')}.` : rated ? `Map center: ${zones.map(zone => `${zone.name}, ${ratingText(zone, now, ' ')}`).join('; ')}.`
-        : at.pending ? 'Map center: loading…' : at.missing.length ? 'Map center: forecast unavailable.' : 'No forecast zone at the map center.';
-    return { pending, error, saved: error && !missing.length, partial, retry: error, retryAt,
-        rated, centerText, center: rated ? [...new Set(zones.map(zone => forecastRating(zone, now).label))].join(', ') : 'No zone here',
-        centerLinks: rated ? zones.map(zone => ({ label: `${zone.name} forecast`, href: zone.url }))
-            : at.unloaded.map(provider => ({ label: `Check ${provider.name}`, href: provider.mapUrl(view.center) })),
-        message: sentence(...pending ? ['Loading avalanche forecasts…'] : [
+    const rated = zones.length > 0, placeText = zones.length === 1 ? `${place}: ${ratingText(zones[0], now, ' ')}.` : rated ? `${place}: ${zones.map(zone => `${zone.name}, ${ratingText(zone, now, ' ')}`).join('; ')}.`
+        : !at || at.pending && !at.retrying ? `${place}: loading…` : at.unloaded.length ? `${place}: forecast unavailable.` : `No forecast zone at the ${place.toLowerCase()}.`;
+    return { pending: pending || retrying || !point, error, saved: error && !missing.length, partial, retry: error, retryAt,
+        placeLabel: place, rated, placeText, rating: rated ? [...new Set(zones.map(zone => forecastRating(zone, now).label))].join(', ') : 'No zone here',
+        placeLinks: rated ? zones.map(zone => ({ label: `${zone.name} forecast`, href: zone.url }))
+            : at?.unloaded.map(provider => ({ label: `Check ${provider.name}`, href: provider.mapUrl(point!) })) ?? [],
+        // The place already says that a first load is under way.
+        message: retrying ? 'Loading avalanche forecasts…' : sentence(
             missing.length > 0 && `Couldn’t load ${adjectives(missing)} forecasts.`,
             saved.length > 0 && `Couldn’t refresh ${adjectives(saved)} forecasts. Showing loaded ones until they expire.`,
-            ...failed.map(({ id, name }) => (deadlines[id] ?? 0) > now && `${name} is busy ${untilText(deadlines[id]!, now)}.`)]) };
+            ...failed.map(({ id, name }) => (deadlines[id] ?? 0) > now && `${name} is busy ${untilText(deadlines[id]!, now)}.`)) };
 }
