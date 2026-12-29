@@ -53,6 +53,10 @@
   — worldwide peak links and Canadian and US zones in 2D, 3D and Full Screen are
   implemented; not yet released. No Avalanche.org permission is on record.
 
+- [Strava Global Heatmap overlay](strava-heatmap.md)
+  — proposed. Embedded tiles need authorized access from Strava. The plan
+  also covers opening the current map view on Strava.
+
 - [Owned activity export from Garmin and Strava feeds](activity-feed-export.md)
   — proposed; implementation has not started.
 
