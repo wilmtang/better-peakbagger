@@ -55,10 +55,6 @@
 - [Owned activity export from Garmin and Strava feeds](activity-feed-export.md)
   — proposed; implementation has not started.
 
-- [Default image service and Imgur uploads](imgur-media-hosting.md)
-  — proposed choice of ImgBB or Imgur for new images, with per-photo overrides
-  and a separate MP4 flow. Implementation has not started.
-
 The [FCC tooling pointer](experiments/fcc-browser-coverage/README.md) records that
 executable experiments and their evidence moved to map-server.
 
@@ -76,6 +72,10 @@ execution records, never the source of truth for shipped code.
 Historical weather records are consolidated in the
 [weather closure ledger](../weather.md#audit-closure-ledger).
 
+- [Default image service and Imgur uploads, 2026-12-28](https://github.com/wilmtang/better-peakbagger/blob/4852455cddce549f9880cd4b7a2438a72c4558c0/docs/plans/imgur-media-hosting.md)
+  — **Archived — No longer pursued.** We found no working registration path
+  for new Client IDs. Imgur's terms also leave permission for a reusable
+  report photo library unclear. [ImgBB uploads](../photo-topo-editor.md) remain unchanged.
 - [Live USGS slope timing and reuse audit, 2026-12-24](https://github.com/wilmtang/better-peakbagger/blob/cc75842098ee7005edbef8ea0820aca52616d956/docs/plans/usgs-live-latency.md)
   — added a [repeatable trace](../map-layers.md#usgs-slope-timing). Retained
   single exports and recorded [remaining provider checks](follow-ups.md#usgs-slope-shading).
