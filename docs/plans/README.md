@@ -55,8 +55,9 @@
 - [Owned activity export from Garmin and Strava feeds](activity-feed-export.md)
   — proposed; implementation has not started.
 
-- [Imgur uploads and media-host selection](imgur-media-hosting.md)
-  — proposed; implementation has not started.
+- [Default image service and Imgur uploads](imgur-media-hosting.md)
+  — proposed choice of ImgBB or Imgur for new images, with per-photo overrides
+  and a separate MP4 flow. Implementation has not started.
 
 The [FCC tooling pointer](experiments/fcc-browser-coverage/README.md) records that
 executable experiments and their evidence moved to map-server.
