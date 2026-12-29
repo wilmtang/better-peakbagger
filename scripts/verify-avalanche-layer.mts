@@ -61,18 +61,18 @@ export async function verifyAvalancheLayer({ origin, evaluate, navigate, click, 
             fits: node.scrollWidth <= node.clientWidth, links: [...node.querySelectorAll<HTMLAnchorElement>('.bpb-map-location-link')].map(link => ({ href: link.href, target: link.target, rel: link.rel, text: link.textContent, focused: document.activeElement === link, height: link.getBoundingClientRect().height })) };
     });
     const escape = () => press(firefoxMode ? '\uE00C' : 'Escape');
-    const orange = async (label: string) => {
+    const orange = async (label: string, bright = 200, contrast = 45) => {
         const file = path.join(output, `${engine}-${label}.png`); await screenshotPage(file);
-        return evaluate(async encoded => {
+        return evaluate(async ({ encoded, red, spread }) => {
             const img = new Image(); img.src = `data:image/png;base64,${encoded}`; await img.decode();
             const canvas = document.createElement('canvas'); canvas.width = img.width; canvas.height = img.height; const c = canvas.getContext('2d')!; c.drawImage(img, 0, 0);
             const { data } = c.getImageData(0, 0, img.width, img.height); let warm = 0;
             // The fixture map is a flat gray-green; only a warm rating makes red lead blue by this much.
-            for (let i = 0; i < data.length; i += 4) if (data[i] - data[i + 2] > 45 && data[i] > 200) warm++;
+            for (let i = 0; i < data.length; i += 4) if (data[i] - data[i + 2] > spread && data[i] > red) warm++;
             return warm;
-        }, (await readFile(file)).toString('base64'));
+        }, { encoded: (await readFile(file)).toString('base64'), red: bright, spread: contrast });
     };
-    const box = '[data-layer="avalanche"] input', said = () => evaluate(() => document.querySelector('[data-overlay="avalanche"] .bpb-layers-feedback > span')!.textContent!);
+    const box = '[data-layer="avalanche"] input', said = () => evaluate(() => ['.bpb-layers-center p', '.bpb-layers-feedback > span'].map(part => document.querySelector(`[data-overlay="avalanche"] ${part}`)!.textContent).filter(Boolean).join(' '));
 
     await settings('light'); await resize(1440, 1100);
     await navigate(`${origin}/peak.aspx?pid=2296&week-weather=map-first`);
@@ -91,7 +91,7 @@ export async function verifyAvalancheLayer({ origin, evaluate, navigate, click, 
     await rightClick([49.85, -122.3]); const loaded = await menu();
     assert.equal(loaded.links[0].href, 'https://avalanche.ca/en/forecasts/east-report_east'); assert.match(loaded.links[0].text!, /Duffey4\sHigh · until .+Avalanche Canada$/); await escape();
 
-    assert.equal(requests(), 4); assert.equal(await amount(), '2 zones');
+    assert.equal(requests(), 4); assert.equal(await amount(), '3 Considerable, 4 High');
     const drawn = await waitForCondition(paths, { description: 'both countries drawn', timeoutMs: 10000, isReady: value => value.length === 5 });
     assert.deepEqual(drawn.map(zone => zone.fill), ['#ff9933', '#ed1c24', '#888888', '#f4e500', '#888888']);
     assert.equal(await evaluate(() => {
@@ -124,10 +124,14 @@ export async function verifyAvalancheLayer({ origin, evaluate, navigate, click, 
     await center(); await view([49.85, -122.3], 8); await panel(true);
     if (!await evaluate(selector => document.querySelector<HTMLInputElement>(selector)!.checked, box)) await click(box);
     await settled('error'); await detail();
-    const place = () => evaluate(() => { const rect = (selector: string) => { const r = document.querySelector(selector)!.getBoundingClientRect(); return [r.x, r.y, r.width, r.height].map(Math.round); }; return { row: rect('[data-layer="avalanche"]'), next: rect('[data-overlay="avalanche"] .bpb-layers-legend'), panel: rect('.bpb-layers-panel') }; });
-    const failed = await place(); assert.match(await said(), /^Couldn’t load Canadian forecasts\.$/); await panel(false); await rightClick([49.85, -122.3]); assert.match((await menu()).text, /Couldn’t check Canadian forecasts/); assert.match((await menu()).links[0].href, /^https:\/\/avalanche\.ca\/map\?lat=/); await escape();
+    const place = () => evaluate(() => { const rect = (selector: string) => { const r = document.querySelector(selector)!.getBoundingClientRect(); return [r.x, r.y, r.width, r.height].map(Math.round); }; return { row: rect('[data-layer="avalanche"]'), next: rect('[data-overlay="avalanche"] .bpb-layers-legend'), slider: rect('[data-overlay="avalanche"] input'), panel: rect('.bpb-layers-panel') }; });
+    const failed = await place(); assert.match(await said(), /^Map center: forecast unavailable\. Couldn’t load Canadian forecasts\.$/); assert.match(await evaluate(() => document.querySelector<HTMLAnchorElement>('.bpb-layers-center-links a')!.href), /^https:\/\/avalanche\.ca\/map\?lat=/); await panel(false); await rightClick([49.85, -122.3]); assert.match((await menu()).text, /Couldn’t check Canadian forecasts/); assert.match((await menu()).links[0].href, /^https:\/\/avalanche\.ca\/map\?lat=/); await escape();
     await detail(); setMode('complete'); await click('[data-overlay="avalanche"] .bpb-layers-retry'); await settled(); assert.deepEqual(await place(), failed, 'recovery moves no control'); assert.equal(await amount(), '4 High');
     assert.match(await said(), /^Map center: 4\sHigh until /); assert.equal(await evaluate(() => document.querySelector<HTMLAnchorElement>('.bpb-layers-center-links a')!.href), 'https://avalanche.ca/en/forecasts/east-report_east');
+
+    // The slider must stay under the pointer when the zones reach 0%.
+    const opacity = (value: string) => evaluate(next => { const slider = document.querySelector<HTMLInputElement>('[data-overlay="avalanche"] input[type="range"]')!; slider.value = next; slider.dispatchEvent(new Event('input', { bubbles: true })); }, value);
+    const steady = await place(); await opacity('0'); assert.equal((await paths()).length, 0); assert.deepEqual((await place()).slider, steady.slider, 'the slider stays put at 0%'); await opacity('40'); assert.deepEqual(await place(), steady);
 
     // A US failure is shown over the US, and Canada carries on.
     await click(box); setMode('avalanche-us-error'); await navigate(`${origin}/peak.aspx?pid=2296&week-weather=map-first`);
@@ -152,13 +156,26 @@ export async function verifyAvalancheLayer({ origin, evaluate, navigate, click, 
         await screenshotPage(path.join(output, `${label}-menu.png`)); await escape(); cases.push(label);
     }
 
-    // 3D does not draw zones yet, so it must not offer them.
-    await setZoom(1); await resize(1440, 1100); await settings('light'); await center();
+    // 3D drapes the same zones from the same load.
+    await setZoom(1); await resize(1440, 1100); await settings('light'); await center(); await view([46.85, -121.76], 10); await settled(); await panel(false);
+    const loads = requests();
     await wait(() => (document.getElementById('bpb-terrain-toggle') as HTMLButtonElement | null)?.disabled === false, '3D available');
-    await click('#bpb-terrain-toggle'); await wait(() => document.querySelector<HTMLElement>('[data-layer="avalanche"]')!.hidden, 'no avalanche row in 3D');
-    await wait(() => document.getElementById('bpb-terrain-toggle')!.getAttribute('aria-pressed') === 'true', '3D renderer');
-    await click('#bpb-terrain-toggle'); await wait(() => !document.querySelector<HTMLElement>('[data-layer="avalanche"]')!.hidden, 'the row returns with 2D');
-    await waitForCondition(paths, { description: 'zones return with 2D', timeoutMs: 10000, isReady: value => value.length === 5 });
+    await click('#bpb-terrain-toggle'); await wait(() => document.getElementById('bpb-terrain-toggle')!.getAttribute('aria-pressed') === 'true', '3D renderer');
+    await waitForCondition(amount, { description: 'the rating at the 3D center', timeoutMs: 10000, isReady: value => value === '2 Moderate' });
+    const relief = [140, 75] as const; // shaded terrain is darker and tan by itself
+    const draped = await waitForCondition(() => orange('terrain', ...relief), { description: '3D zone pixels', timeoutMs: 20000, isReady: count => count > 30000 });
+    const inspectTerrain = async () => {
+        const at = await evaluate(() => { const r = document.getElementById('bpb-terrain-frame')!.getBoundingClientRect(); return { x: r.x + r.width / 2 + 40, y: r.y + r.height / 2 + 40 }; });
+        await clickPoint(at.x, at.y, 'right'); await wait(() => !document.getElementById('bpb-peak-weather-menu')!.hidden, '3D location menu');
+        const shown = await menu(); await screenshotPage(path.join(output, `${engine}-terrain-menu.png`)); await escape(); return shown;
+    };
+    const inTerrain = await inspectTerrain(); assert.equal(inTerrain.links[0]?.href, 'https://nwac.us/forecasts/avalanche/stevens-pass'); assert.equal(inTerrain.links[0].focused, true); assert.equal(inTerrain.inside, true);
+    await panel(true); await click(box); await panel(false);
+    const bare = await waitForCondition(() => orange('terrain-off', ...relief), { description: 'turning off removes 3D pixels', timeoutMs: 10000, isReady: count => count < draped / 4 });
+    assert.equal((await inspectTerrain()).links.length, 0, 'an off layer offers no forecast in 3D');
+    await panel(true); await click(box); await panel(false); await waitForCondition(() => orange('terrain-again', ...relief), { description: '3D zones return', timeoutMs: 10000, isReady: count => count > draped / 2 });
+    await click('#bpb-terrain-toggle'); await waitForCondition(paths, { description: 'zones return with 2D', timeoutMs: 10000, isReady: value => value.length === 5 });
+    assert.equal(requests(), loads, '3D asks for nothing');
     assert.deepEqual(networkErrors, []);
-    return { cases, pixels: { unpainted, painted, off }, requests: requests(), screenshots: output };
+    return { cases, pixels: { unpainted, painted, off, draped, bare }, requests: requests(), screenshots: output };
 }

@@ -4,7 +4,6 @@
     import { onMount } from 'svelte';
     import { settingsSchema as Schema } from '../../settings/settings-schema.ts';
     import { MAP_LAYER_LABELS, mapLayerNeedsZoom } from '../map-layer-control.ts';
-    import { NATIVE_MAP_OVERLAYS } from '../map-overlay-providers.ts';
     import type { PeakOverlayView } from './peak-map-overlays.ts';
     import type { MapControlActions } from './peak-map-state.ts';
     import MapOverlayDetail from './MapOverlayDetail.svelte';
@@ -16,10 +15,16 @@
     let trigger: HTMLButtonElement;
     let expanded = $state<string | null>(null);
     let now = $state(Date.now());
-    const count = $derived(layers ? Object.entries(layers.state).filter(([id, layer]) => layer.enabled && !NATIVE_MAP_OVERLAYS.includes(id)).length + layers.customCount : 0);
+    const count = $derived(layers ? Object.values(layers.state).filter(layer => layer.enabled).length + layers.customCount : 0);
     const failed = $derived(layers && Object.keys(layers.state).some(id => layers?.state[id].enabled && layers.statuses[id].error && !layers.statuses[id].permission && !zoomedOut(id)));
     const unavailable = (id: string) => layers?.coverage[id] === false || id === 'snotel' && !layers?.snotelAllowed;
     const zoomedOut = (id: string) => !!layers && mapLayerNeedsZoom(id, layers.zoom);
+    // Trouble with one provider does not withdraw the other's rating.
+    function rating(id: string) {
+        const status = layers?.statuses[id];
+        if (id !== 'avalanche' || !status || unavailable(id) || !layers?.state[id].enabled || !layers.state[id].opacity) return '';
+        return status.rated || !status.pending && !status.error ? status.center || 'On' : '';
+    }
     function summary(id: string) {
         if (!layers) return '';
         const layer = layers.state[id], status = layers.statuses[id];
@@ -31,6 +36,7 @@
         if (status.saved) return 'Refresh failed';
         if (status.permission) return status.partial ? 'Partly loaded' : 'Needs access';
         if (status.error) return (status.retryAt ?? 0) > now ? 'Service busy' : status.partial ? 'Partly loaded' : 'Couldn’t load';
+        if (id === 'avalanche' && layer.opacity) return status.note ?? '';
         if (id === 'snotel' || id === 'wildfire') return status.count == null ? 'On' : status.count + ' in view';
         return layer.opacity + '%';
     }
@@ -75,11 +81,11 @@
     </button>
     <div class="bpb-layers-panel" id={uid} hidden={!open} data-bpb-map-panel>
         {#if layers}
-            {#each Schema.MAP_OVERLAY_IDS.filter(id => !NATIVE_MAP_OVERLAYS.includes(id)) as id (id)}
+            {#each Schema.MAP_OVERLAY_IDS as id (id)}
                 {@const status = layers.statuses[id]}
                 {@const current = layers.state[id]}
                 <div class="bpb-layers-row" data-layer={id} data-unavailable={unavailable(id)}
-                    data-selected={id === expanded} data-status={status.error ? 'error' : undefined}>
+                    data-selected={id === expanded} data-status={status.error ? 'error' : id === 'avalanche' ? status.pending ? 'loading' : status.note ? 'remark' : '' : undefined}>
                     <label class="bpb-layers-choice">
                         <input type="checkbox" checked={current.enabled} disabled={unavailable(id)} aria-label={MAP_LAYER_LABELS[id]}
                             onchange={event => { actions.layer(id, event.currentTarget.checked); expanded = id; }}>
@@ -87,12 +93,15 @@
                             <span class="bpb-layers-row-name">{MAP_LAYER_LABELS[id]}</span>
                             <span class="bpb-layers-summary">
                                 {#if current.enabled && status.pending}<span class="bpb-layers-spinner" aria-hidden="true"></span>{/if}
-                                {summary(id)}
+                                {#if rating(id)}
+                                    <span class="bpb-layers-value"><span class="bpb-layers-value-label">Map center:</span> {rating(id)}</span>
+                                {/if}
+                                {#if summary(id)}<span class="bpb-layers-row-status">{summary(id)}</span>{/if}
                             </span>
                         </span>
                     </label>
                     <button type="button" class="bpb-layers-disclosure" aria-expanded={expanded === id} aria-controls={uid + '-details'}
-                        aria-label={'Adjust ' + MAP_LAYER_LABELS[id]} onclick={() => { expanded = expanded === id ? null : id; }}>
+                        aria-label={'Adjust ' + MAP_LAYER_LABELS[id] + (rating(id) ? '. Map center: ' + rating(id) : '')} onclick={() => { expanded = expanded === id ? null : id; }}>
                         <svg class="bpb-layers-chevron" viewBox="0 0 12 12" aria-hidden="true"><path d="m2 4 4 4 4-4" fill="none" stroke="currentColor" stroke-width="1.5"/></svg>
                     </button>
                 </div>

@@ -116,9 +116,12 @@ export function createForecastSession({ document: doc, fetchImpl, onChange, now 
             enabled = next.enabled;
             if (enabled) check(); else cancel();
         },
-        retry() {
+        /** Retry where this view shows trouble, for every failed provider;
+         *  otherwise Reload, for the providers this view needs. */
+        retry(bounds?: readonly number[]) {
             if (!running()) return;
-            for (const part of parts) if (part.error && part.retryAt <= now()) {
+            const near = covering(bounds), wanted = near.some(part => part.error) ? parts.filter(part => part.error) : near;
+            for (const part of wanted) if (part.retryAt <= now()) {
                 part.asked = true;
                 if (part.at === null) part.error = null;
                 if (!part.request) part.attemptedAt = null;
@@ -133,6 +136,8 @@ export function createForecastSession({ document: doc, fetchImpl, onChange, now 
             const waits = failed.map(part => part.retryAt > now() ? part.retryAt : 0);
             return { pending: relevant.some(unanswered), retrying: relevant.some(part => part.asked && part.request !== null),
                 failed: failed.map(part => part.provider), missing: missing.map(part => part.provider),
+                /** Missing, also while Retry asks for them again. */
+                unloaded: relevant.filter(part => part.at === null && (part.error || part.asked)).map(part => part.provider),
                 partial: missing.length > 0 && relevant.some(part => part.at !== null),
                 /** When Retry could next help; zero while any failed provider would answer it now. */
                 retryAt: waits.length ? Math.min(...waits) : 0 };

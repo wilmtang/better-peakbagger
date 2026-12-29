@@ -159,7 +159,7 @@ test('map weather menu fetches only on activation, uses terrain elevation and re
         openLocationMenu(env);
         const menu = env.doc.querySelector('#bpb-peak-weather-menu');
         assert.equal(menu.hidden, false); assert.equal(env.doc.activeElement, menu.querySelector('button'));
-        assert.equal(menu.querySelector('button').textContent, 'Forecast and archive for this location');
+        assert.equal(menu.querySelector('button').textContent, 'Weather forecast and archive');
         assert.equal(env.requests.length, 1);
         menu.querySelector('button').click();
         await waitFor(() => env.requests.length === 2 && env.doc.querySelector('#bpb-peak-weather').getAttribute('aria-busy') === 'false');

@@ -212,8 +212,8 @@ usable weather; last known clocks may remain labelled through a failed recheck.
 
 ### Selected map locations
 
-Right-click the peak's 2D/3D map and activate **Forecast and archive for this
-location**. Opening the menu makes no Open-Meteo request. The shared
+Right-click the peak's 2D/3D map and activate **Weather forecast and
+archive**. Opening the menu makes no Open-Meteo request. The shared
 [map location menu](map-layers.md#location-menu) can separately read approximate
 terrain elevation from Mapterhorn even when weather is off. Escape/Tab/Shift+Tab
 return focus to the map without moving the page; wheel/scroll/outside controls

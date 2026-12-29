@@ -62,7 +62,7 @@ cloud cover. Microsoft Planetary Computer supplies the imagery; clouds and
 gaps may still obscure the terrain.
 The compact **Overlays** menu at the upper-left combines Sentinel imagery,
 slope angle, public lands, SNOTEL and current US wildfires, with independent raster opacity.
-On 2D maps it also shows Canadian and US avalanche forecast zones; right-click one to open its forecast.
+It also shows Canadian and US avalanche forecast zones; right-click one to open its forecast.
 Slope shading uses AWS Terrain Tiles or, if you choose it in Settings, USGS 3DEP.
 Wildfires adds reported locations, mapped perimeters and separately dated source details.
 Public lands includes individual land-type checkboxes and quick **Only** actions.

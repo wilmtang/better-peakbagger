@@ -8,7 +8,8 @@ import { settingsSchema as Schema } from '../settings/settings-schema.ts';
 import { createStableText } from '../ui/stable-text.ts';
 
 import { createInspectionLayers, inspectionContext, subscribeLayerInspection } from './map-layer-inspection.ts';
-import type { InspectionPoint, InspectableMapLayer, LayerReading } from './map-layer-inspection.ts';
+import type { InspectionPoint, InspectableMapLayer } from './map-layer-inspection.ts';
+import { paintPointActions } from './map-point-actions.ts';
 import { prepareMapPointReadings, type ElevationReader } from './map-point-readings.ts';
 
 export function readMapPoint(data: unknown): InspectionPoint | null {
@@ -62,28 +63,10 @@ export function createMapLocationMenu({ window: win = window, client = createEle
     const coordinates = element('div', 'bpb-weather-menu-coordinates'); coordinates.setAttribute('aria-label', 'Coordinates');
     const note = element('div', 'bpb-map-location-source', 'Terrain estimate · Mapterhorn');
     note.title = 'Elevation is approximate. Terrain grids can smooth over summits, cliffs and ridges.';
-    const action = element('button', 'bpb-map-location-weather', 'Forecast and archive for this location');
+    const action = element('button', 'bpb-map-location-weather', 'Weather forecast and archive');
     action.type = 'button'; action.hidden = true;
     // Places a layer can take the user, ahead of every other action.
     const layerActions = element('div', 'bpb-map-location-actions'); layerActions.hidden = true;
-    const paintActions = (host: HTMLElement, answer: LayerReading | null) => {
-        const items = (answer?.links || []).map(link => {
-            const anchor = element('a', 'bpb-map-location-link'); anchor.href = link.href; anchor.target = '_blank'; anchor.rel = 'noopener noreferrer';
-            anchor.title = `Opens ${new URL(link.href).hostname} in a new tab`;
-            anchor.setAttribute('aria-label', `${link.title}: ${link.name}, ${link.detail.replace(/\.$/, '')}${link.source ? `, ${link.source}` : ''}. Opens in a new tab.`);
-            const title = element('span', 'bpb-map-location-link-title', link.title), arrow = element('span', '', '↗'); arrow.setAttribute('aria-hidden', 'true'); title.append(arrow);
-            const detail = element('span', 'bpb-map-location-link-detail');
-            if (link.color) { const swatch = element('i', ''); swatch.style.backgroundColor = link.color; swatch.setAttribute('aria-hidden', 'true'); detail.append(swatch); }
-            detail.append(element('span', '', link.detail));
-            anchor.append(title, element('span', 'bpb-map-location-link-name', link.name), detail);
-            if (link.source) anchor.append(element('span', 'bpb-map-location-link-source', link.source));
-            return anchor;
-        });
-        // Once a loading answer has reserved its space, a shorter one keeps it.
-        if (!answer) host.dataset.held = '';
-        host.dataset.state = answer ? items.length ? 'links' : 'none' : 'loading';
-        host.replaceChildren(...items.length ? items : [element('p', '', answer ? answer.value : `Loading ${host.dataset.label!.toLowerCase()}…`)]);
-    };
     const layerReadings = element('dl', 'bpb-map-location-layers'); layerReadings.hidden = true;
     const statsButton = element('button', 'bpb-map-location-stats'), statsZoom = element('span', 'bpb-map-location-zoom');
     statsButton.type = 'button'; statsButton.setAttribute('aria-label', 'Stats for nerds');
@@ -146,9 +129,9 @@ export function createMapLocationMenu({ window: win = window, client = createEle
         const rows = new Map<InspectableMapLayer, { row: HTMLElement; result: HTMLElement; text: ReturnType<typeof createStableText> }>();
         for (const layer of readings.applicable) {
             if (layer.actions) {
-                const host = element('div', 'bpb-map-location-action'); host.dataset.pointLayer = layer.id; host.dataset.label = layer.label;
+                const host = element('div', 'bpb-map-location-action'); host.dataset.pointLayer = layer.id;
                 host.setAttribute('role', 'status'); host.setAttribute('aria-live', 'polite');
-                paintActions(host, layer.peek?.(point, inspected!) ?? null);
+                paintPointActions(host, layer.label, layer.peek?.(point, inspected!) ?? null);
                 layerActions.append(host); actionHosts.set(layer, host); continue;
             }
             const row = element('div', 'bpb-map-location-layer'); row.dataset.layer = layer.id;
@@ -175,7 +158,7 @@ export function createMapLocationMenu({ window: win = window, client = createEle
                 if (host) {
                     // An answer shown at opening is the same one; keep its focus.
                     if (host.dataset.state !== 'loading') return;
-                    paintActions(host, result);
+                    paintPointActions(host, layer.label, result);
                     if (doc.activeElement === menu) links()[0]?.focus({ preventScroll: true });
                     return;
                 }

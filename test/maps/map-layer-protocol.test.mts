@@ -2,11 +2,16 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { readLayerSnapshot, readLayerStatus, readAttributionInset } from '../../src/maps/map-layer-protocol.ts';
+import { readLayerSnapshot, readLayerStatus, readAttributionInset, readMapCenter } from '../../src/maps/map-layer-protocol.ts';
 
 test('attribution clearance crossing worlds is a bounded viewport fraction', () => {
     assert.equal(readAttributionInset(0.25), 0.25);
     for (const value of [-1, 1.1, Infinity, NaN, '0.25', null]) assert.equal(readAttributionInset(value), 0);
+});
+
+test('a 3D map center is a real place or nothing', () => {
+    assert.deepEqual(readMapCenter({ lat: 46.8, lng: -121.7, zoom: 9 }), { lat: 46.8, lng: -121.7 });
+    for (const value of [null, {}, { lat: 91, lng: 0 }, { lat: '46', lng: 0 }, { lat: NaN, lng: 0 }]) assert.equal(readMapCenter(value), null);
 });
 
 test('provider cooldowns crossing the frame or handoff boundary are named, finite and short-lived', () => {

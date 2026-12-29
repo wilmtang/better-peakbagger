@@ -4,6 +4,7 @@
     import { createSlopeSourceRow, mountSlopeAccuracy } from '../slope-accuracy.ts';
     import { SLOPE_SETTINGS_FAILED } from '../map-overlay-providers.ts';
     import { LAND_GUIDANCE, MAP_LAYER_LABELS } from '../map-layer-control.ts';
+    import { opensIn } from '../map-point-actions.ts';
     import { createWildfireList, type WildfireList } from '../wildfire-details.ts';
     import type { PeakOverlayView } from './peak-map-overlays.ts';
     import type { MapControlActions } from './peak-map-state.ts';
@@ -27,6 +28,9 @@
     const eligible = $derived(current.enabled && !unavailable && !zoomedOut);
     const retryBlocked = $derived(status.pending || (status.retryAt ?? 0) > now);
     const actionLabel = $derived(status.permission ? 'Allow' : ['wildfire', 'snow'].includes(id) && !status.error ? 'Refresh' : 'Retry');
+    // Clear keeps the last answer's space, so the slider stays under the pointer at 0%.
+    let answered = { text: '', links: [] as { label: string; href: string }[] };
+    const center = $derived(current.opacity > 0 ? answered = { text: status.centerText ?? '', links: status.centerLinks ?? [] } : answered);
     let recovery = $state<HTMLButtonElement | null>(null);
     const showRetry = $derived(eligible && (status.retry || status.pending && recovery !== null));
     // Hand keyboard focus back before hiding a completed recovery action.
@@ -87,7 +91,18 @@
     {:else if id !== 'land'}
         <div class="bpb-layers-detail-title">{MAP_LAYER_LABELS[id]}</div>
     {/if}
-    {#if id !== 'slope'}{@render feedback()}{/if}
+    {#if id === 'avalanche'}
+        <!-- The answer and its link come before the controls that only style it. -->
+        {#if eligible}
+            <div class="bpb-layers-center" style:visibility={current.opacity > 0 ? undefined : 'hidden'}>
+                <p role="status">{center.text}</p>
+                <div class="bpb-layers-center-links">
+                    {#each center.links as link, index (index)}<a href={link.href} target="_blank" rel="noopener noreferrer"
+                        title={opensIn(link.href)} aria-label={link.label + '. Opens in a new tab.'}>{link.label}</a>{/each}
+                </div>
+            </div>
+        {/if}
+    {:else if id !== 'slope'}{@render feedback()}{/if}
     {#if showOpacity}
         <label class="bpb-layers-opacity" for={uid}>Opacity <output for={uid}>{current.opacity}%</output></label>
         <input id={uid} type="range" min="0" max="100" step="1" value={current.opacity} disabled={!eligible}
@@ -132,8 +147,14 @@
         </div>
     {:else}
         <p class="map-layer-source">{status.legend}</p>
+        {#if status.legendLinks}
+            <div class="map-layer-links">
+                {#each status.legendLinks as link (link.href)}<a href={link.href} target="_blank" rel="noopener noreferrer">{link.label}</a>{/each}
+            </div>
+        {/if}
         {#if id === 'slope'}
             <div class="bpb-slope-key">{@render legend()}{@render feedback()}</div>
         {:else}{@render legend()}{/if}
+        {#if id === 'avalanche'}{@render feedback()}{/if}
     {/if}
 </section>

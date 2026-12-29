@@ -10,6 +10,7 @@ import { fromGeojsonVt } from '@maplibre/vt-pbf';
 import type { Locator } from 'playwright';
 import { defineDomSuite, type DomCase, type DomContext } from '../../../scripts/dom-tier.mts';
 import { terrainCache } from '../../../src/terrain/terrain-cache.ts';
+import { avalancheReply } from '../../../scripts/verify-avalanche-layer.mts';
 import { slopePng, steepTerrain } from '../../helpers/slope-png.mts';
 import { syntheticDemWebp } from '../../../scripts/terrain-dem-fixture.mts';
 import { fixtureContentType, waitForCondition } from '../../../scripts/browser-verification-fixtures.mts';
@@ -101,7 +102,7 @@ const pointForecast = (fixture: boolean): DomCase => ({
         }
         const canvas = page.locator('canvas.maplibregl-canvas');
         const inspect = (x: number) => canvas.click({ button: 'right', position: { x, y: 150 } });
-        const forecast = page.getByRole('button', { name: 'Forecast and archive for this location' });
+        const forecast = page.getByRole('button', { name: 'Weather forecast and archive' });
         try {
             await inspect(150);
             await forecast.waitFor();
@@ -1800,9 +1801,103 @@ const reselectUnavailableMap = (limited: boolean): DomCase => ({
     },
 });
 
+const avalancheZones = (narrow: boolean): DomCase => ({
+    name: 'avalanche zones, ratings and forecast links work in 2D and 3D from one load' + (narrow ? ' at 200% text' : ''),
+    viewport: narrow ? { width: 390, height: 844 } : { width: 1280, height: 800 },
+    stub: { settings: { enable3dMap: true, theme: narrow ? 'dark' : 'light' } },
+    async run(context) {
+        const { page } = context;
+        await prepare(context);
+        const cors = { 'access-control-allow-origin': '*' };
+        await page.route('https://s3.amazonaws.com/elevation-tiles-prod/terrarium/**', route => route.fulfill({ headers: cors, contentType: 'image/png', body: slopePng(steepTerrain()) }));
+        await page.route('https://tiles.mapterhorn.com/**', route => {
+            const tile = /\/(\d+)\/(\d+)\/(\d+)\.webp$/.exec(new URL(route.request().url()).pathname);
+            return tile ? route.fulfill({ headers: cors, contentType: 'image/webp', body: syntheticDemWebp(+tile[1], +tile[2], +tile[3]) }) : route.fulfill({ status: 404, body: '' });
+        });
+        let mode = 'avalanche-error', requests = 0, release = () => {}, held: Promise<void> | null = null;
+        await page.route(/^https:\/\/api\.avalanche\.(?:ca|org)\//, async route => {
+            const url = new URL(route.request().url()); requests++; assert.equal(url.search, '', 'a forecast request carries no location');
+            await held;
+            const reply = avalancheReply(url.pathname.split('/').at(-1)!, mode);
+            await route.fulfill({ status: reply.status, headers: cors, contentType: 'application/json', body: reply.body }).catch(() => {});
+        });
+        await context.open('/dist/map/peak-map.html');
+        if (narrow) await page.evaluate(() => { document.documentElement.style.fontSize = '200%'; });
+        await page.getByRole('button', { name: 'Load map' }).click();
+        await page.locator('[data-basemap=L_AG]').waitFor();
+        const canvas = page.locator('canvas.maplibregl-canvas'), row = page.locator('.bpb-layers-row[data-layer=avalanche]'), overlays = page.locator('.bpb-layers-trigger');
+        const shot = async (label: string) => { if (process.env.BPB_VERIFY_ARTIFACTS) await page.screenshot({ path: join(process.env.BPB_VERIFY_ARTIFACTS, `${context.engine}-avalanche-${narrow ? 'narrow' : 'wide'}-${label}.png`) }); };
+        // Canvas pixels as the browser composites them, without the page's own chrome.
+        const yellow = async () => {
+            const encoded = (await canvas.screenshot()).toString('base64');
+            return page.evaluate(async data => {
+                const image = new Image(); image.src = 'data:image/png;base64,' + data; await image.decode();
+                const surface = new OffscreenCanvas(image.width, image.height), draw = surface.getContext('2d')!; draw.drawImage(image, 0, 0);
+                const pixels = draw.getImageData(0, 0, image.width, image.height).data; let count = 0;
+                for (let i = 0; i < pixels.length; i += 4) if (pixels[i] > 150 && pixels[i + 1] > 140 && pixels[i] - pixels[i + 2] > 60) count++;
+                return count / (pixels.length / 4);
+            }, encoded);
+        };
+        const before = await yellow(); assert.equal(requests, 0, 'an off layer requests nothing');
+        await overlays.click();
+        const box = page.getByRole('checkbox', { name: 'Avalanche forecasts', exact: true }), detail = page.getByRole('region', { name: 'Avalanche forecasts settings' });
+        await box.check(); await row.getByText('Couldn’t load').waitFor(); assert.equal(requests, 4);
+        const retry = detail.getByRole('button', { name: 'Retry' }), legend = detail.locator('.bpb-layers-legend'), slider = detail.getByRole('slider');
+        const places = (...parts: Locator[]) => Promise.all(parts.map(async part => { const area = (await part.boundingBox())!; return [area.x, area.y, area.width, area.height]; }));
+        // Whole pixels: enlarged text lands on fractions that settle either way.
+        const unmoved = (now: number[][], then: number[][], what: string) => assert.ok(now.every((area, i) => area.every((value, j) => Math.abs(value - then[i][j]) <= 1)), `${what}: ${JSON.stringify({ now, then })}`);
+        await retry.scrollIntoViewIfNeeded(); const failed = await places(row, slider, legend, retry); await shot('error');
+        // Held open, so the readout's reserved space can be measured.
+        mode = 'complete'; held = new Promise(resolve => { release = resolve; });
+        await retry.click(); await detail.getByText('Loading avalanche forecasts…').waitFor(); unmoved(await places(row, slider, legend, retry), failed, 'loading moves no control');
+        await overlays.click();
+        const point = page.getByRole('dialog', { name: 'Map location' }), at = await canvas.boundingBox(), spot = { x: at!.width / 2 + 24, y: at!.height / 2 + 60 };
+        const inspect = async () => { await canvas.click({ button: 'right', position: spot }); await point.waitFor(); };
+        await inspect(); await point.getByText('Loading avalanche forecast…').waitFor(); await point.locator('.elevation-values strong', { hasText: '≈' }).waitFor();
+        const waiting = await point.boundingBox(); release(); held = null;
+        const link = point.getByRole('link', { name: /^Avalanche forecast: West Slopes South, 2\sModerate · until .+ Opens in a new tab\.$/ }); await link.waitFor();
+        assert.deepEqual(await point.boundingBox(), waiting, 'a late forecast fills the space held for it');
+        assert.deepEqual(await link.evaluate(node => { const a = node as HTMLAnchorElement; return [a.href, a.target, a.rel, a.getBoundingClientRect().height >= 44, a.scrollWidth <= a.clientWidth]; }), ['https://nwac.us/forecasts/avalanche/stevens-pass', '_blank', 'noopener noreferrer', true, true]);
+        await shot('readout');
+        // Enlarged text must not push the rating under the actions below it. Its
+        // expiry can wrap, depending on the time of day.
+        assert.equal(await link.locator('.bpb-map-location-link-detail').evaluate(node => { const range = document.createRange(); range.selectNodeContents(node.querySelector('span')!); const line = range.getClientRects()[0]; return line.bottom <= innerHeight && node.contains(document.elementFromPoint(line.left + 4, line.bottom - 4)); }), true, 'the rating is visible without scrolling');
+        await point.getByRole('button', { name: 'Close map location' }).click();
+        await inspect(); assert.equal(await link.count(), 1, 'a loaded forecast answers at once'); await point.getByRole('button', { name: 'Close map location' }).click();
+        await overlays.click(); await row.getByText('2 Moderate').waitFor(); assert.match(await row.innerText(), /Map center/);
+        await row.getByRole('button').click(); await detail.getByText(/^Map center: 2\sModerate until /).waitFor();
+        assert.equal(await detail.getByRole('link', { name: 'West Slopes South forecast' }).getAttribute('href'), 'https://nwac.us/forecasts/avalanche/stevens-pass');
+        assert.deepEqual(await page.locator('.bpb-layers-panel').evaluate(panel => [...panel.querySelectorAll('[data-layer=avalanche] *, [data-overlay=avalanche] *')].filter(node => node.scrollWidth > node.clientWidth + 1 && getComputedStyle(node).display !== 'inline' && !node.closest('.bpb-layers-value-label')).map(node => node.className)), [], 'the row and its details fit');
+        await slider.scrollIntoViewIfNeeded(); await slider.focus(); const steady = await places(slider, legend); await slider.press('Home'); assert.equal(await slider.inputValue(), '0'); unmoved(await places(slider, legend), steady, 'the slider stays put at 0%');
+        await detail.getByRole('slider').press('End'); await shot('panel'); await overlays.click();
+        assert.deepEqual(await page.locator('.map-attribution a').evaluateAll(links => links.map(node => (node as HTMLAnchorElement).textContent).filter(text => /Avalanche/.test(text ?? ''))), ['Avalanche Canada', 'Avalanche.org']);
+        const flat = await waitForCondition(yellow, { description: '2D zone pixels', timeoutMs: 10000, isReady: share => share > before + .3 }); await shot('2d');
+        const consent = page.getByRole('dialog', { name: 'Turn on 3D maps?' });
+        await page.getByRole('button', { name: 'Show 3D terrain' }).click();
+        if (await consent.isVisible()) await consent.getByRole('button', { name: 'Enable and open 3D' }).click();
+        await page.getByRole('button', { name: 'Switch to 2D' }).waitFor();
+        const draped = await waitForCondition(yellow, { description: '3D zone pixels', timeoutMs: 15000, isReady: share => share > before + .3 }); await shot('3d');
+        await inspect(); await link.waitFor(); await point.getByRole('button', { name: 'Close map location' }).click();
+        // Slope shading owns the fill where it draws.
+        await overlays.click(); await page.getByRole('checkbox', { name: 'Slope angle', exact: true }).check();
+        await page.locator('.bpb-layers-disclosure[aria-label^="Adjust Avalanche forecasts"]').click(); await detail.getByText(/Slope angle is on, so zones show as outlines only/).waitFor();
+        await page.getByRole('checkbox', { name: 'Slope angle', exact: true }).uncheck(); await box.uncheck(); await overlays.click();
+        await waitForCondition(yellow, { description: 'turning off removes the pixels', timeoutMs: 10000, isReady: share => share < before + .05 });
+        await page.getByRole('button', { name: 'Switch to 2D' }).click(); await page.getByRole('button', { name: 'Show 3D terrain' }).waitFor();
+        // An open readout must not keep a rating the map has already dropped.
+        await overlays.click(); await box.check(); await overlays.click(); await inspect();
+        await page.waitForFunction(() => document.activeElement?.tagName === 'H2'); await link.focus();
+        assert.equal(requests, 8, `one load, one Retry and no request for 3D: ${JSON.stringify({ before, flat, draped })}`);
+        mode = 'avalanche-error';
+        await page.evaluate(() => { const real = Date.now.bind(Date); Date.now = () => real() + 3 * 86400000; document.dispatchEvent(new Event('visibilitychange')); });
+        const expired = point.getByRole('link', { name: /^Avalanche forecast: West Slopes South, Forecast expired/ }); await expired.waitFor();
+        assert.match(await page.evaluate(() => document.activeElement?.getAttribute('aria-label') ?? ''), /^Avalanche forecast: West Slopes South/, 'the replaced link keeps focus');
+    },
+});
+
 export const standaloneGpuSuite = defineDomSuite({
     name: 'standalone peak map GPU',
-    cases: mapOn(atDefaultStart([delayedMapSettings(false), delayedMapSettings(true), pointForecast(false), graphicsActions(false), graphicsActions(true), locateOnHardware, webGlDenial, statsForNerds(false), statsForNerds(true), liveSupplement(false), liveSupplement(true), liveSupplement(true, true), ...outdoorSearchCases, {
+    cases: mapOn(atDefaultStart([delayedMapSettings(false), delayedMapSettings(true), pointForecast(false), graphicsActions(false), graphicsActions(true), locateOnHardware, webGlDenial, statsForNerds(false), statsForNerds(true), avalancheZones(false), avalancheZones(true), liveSupplement(false), liveSupplement(true), liveSupplement(true, true), ...outdoorSearchCases, {
         name: 'native overlay choices, exact search inspections and coverage reset',
         viewport: { width: 1280, height: 800 },
         stub: { settings: { rememberMapLayer: true, mapLastLayer: 'L_XX' } },
@@ -1824,7 +1919,7 @@ export const standaloneGpuSuite = defineDomSuite({
             const overlays = page.locator('.bpb-layers-trigger');
             await overlays.click();
             assert.deepEqual(await page.locator('.bpb-layers-row:not([hidden])').evaluateAll(rows =>
-                rows.map(row => (row as HTMLElement).dataset.layer)), ['sentinel', 'snow', 'slope', 'land', 'snotel', 'wildfire']);
+                rows.map(row => (row as HTMLElement).dataset.layer)), ['sentinel', 'snow', 'slope', 'land', 'snotel', 'wildfire', 'avalanche']);
             await page.getByRole('link', { name: 'Add custom layer…' }).waitFor();
             const slope = page.getByRole('checkbox', { name: 'Slope angle', exact: true });
             await slope.check();
@@ -2510,6 +2605,9 @@ export const standaloneGpuSuite = defineDomSuite({
                 const directory = process.env.BPB_VERIFY_ARTIFACTS;
                 if (directory) await page.locator('.bpb-layers-panel').screenshot({ path: join(directory, `${context.engine}-bc-${size}-${state}.png`) });
             };
+            // Below every overlay's row, the slider starts past a small screen's fold,
+            // and using it scrolls there once.
+            await opacity.scrollIntoViewIfNeeded();
             const before = (await allow.boundingBox())!, panel = await geometry();
             assert.ok(before.width >= 44 && before.height >= 44, 'Allow target ' + JSON.stringify(before));
             try {

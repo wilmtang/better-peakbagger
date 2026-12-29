@@ -4,7 +4,7 @@ This is the one plan for avalanche forecasts. It has two parts:
 
 | Part | Scope | Status |
 | --- | --- | --- |
-| [Map layer](#map-layer) | Canada and the US | Both countries in 2D implemented December 28, 2026, not yet released; [the rest](#delivery) remains |
+| [Map layer](#map-layer) | Canada and the US | Both countries in 2D, 3D and Full Screen implemented December 28, 2026, not yet released |
 | [Peak-page links](#peak-page-links) | Worldwide | Shipped October 12, 2026 |
 
 [Other countries](#other-countries-for-the-layer) lists candidates for the layer
@@ -33,8 +33,8 @@ zone's forecast on the issuing center's website.
 └──────────────────────────────────┘
 ```
 
-The design covers peak and ascent maps, BigMap, 3D and Full Screen. Only native 2D
-maps are built so far. The layer is off by default.
+It works on peak and ascent maps, BigMap, 3D and Full Screen. The layer is off by
+default.
 
 ## Decisions
 
@@ -116,8 +116,9 @@ countries use one local table, so the border does not change colors.
   regional rating should not look slope-specific, and terrain must stay readable.
 - **Slope angle uses similar yellow, orange and red for a different meaning.** It
   starts at zoom 11. While it is on, avalanche zones show only their outlines from
-  that zoom, and the row's detail says their edges may be off screen. If slope
-  shading fails, the fill returns.
+  that zoom, also while slope tiles load or fail, because some may still be showing.
+  The row says **Outline only** and its detail says the edges may be off screen.
+  Extreme's outline gets a white edge.
 - Place zones above Sentinel-2 and below public lands (rank 255). They take no
   pointer events, so native clicks and right-clicks keep working.
 
@@ -154,8 +155,8 @@ bulletin.**
 ### Refresh and failure
 
 - Fetch once when the layer turns on, then every 30 minutes while visible and two
-  minutes after a forecast expires, since the next bulletin usually follows. Hidden
-  tabs do not poll. Use `cache: 'no-cache'` so the
+  minutes after a forecast expires, since the next bulletin usually follows. Ask a
+  failed provider again after five minutes. Hidden tabs do not poll. Use `cache: 'no-cache'` so the
   browser revalidates the US ETag; an unchanged feed returned 304. Do not set the
   header by hand: the feed's CORS policy does not allow it.
 - Set a timer for the next expiry or Canadian rating period. Recheck validity on
@@ -188,7 +189,7 @@ flowchart LR
     P --> M[Right-click menu]
 ```
 
-New files. `terrain-avalanche.ts` belongs to step 2 and does not exist yet:
+New files:
 
 ```text
 src/avalanche/forecast-providers.ts  provider table, two adapters, shared validation (pure)
@@ -196,8 +197,12 @@ src/avalanche/forecast-coverage.ts   where each provider could publish
 src/avalanche/forecast-core.ts       zone model, rating at a time, point lookup (pure)
 src/avalanche/forecast-reading.ts    links and text for one point
 src/avalanche/forecast-session.ts    fetch, cancel, cooldown, refresh, expiry
+src/avalanche/forecast-shapes.ts     levels and boundaries to draw, and the 3D message
+src/avalanche/forecast-layer.ts      one map's zones, row and links
+src/maps/avalanche-style.ts          colors, fade and outline rules for both renderers
 src/maps/avalanche-leaflet.ts        non-interactive GeoJSON pane
 src/terrain/terrain-avalanche.ts     MapLibre source, fill and outline
+src/maps/map-point-actions.ts        link markup for the menu and Map location
 scripts/verify-avalanche-layer.mts   real-browser checks
 ```
 
@@ -205,7 +210,7 @@ scripts/verify-avalanche-layer.mts   real-browser checks
 | --- | --- |
 | `src/maps/map-layer-inspection.ts` | `AvalancheLayer`; readings may carry links; `avalanche: 'query'` decision |
 | `src/maps/map-location-menu.ts` | Link items, focus order and reserved space |
-| `src/maps/map-layers.ts`, `src/maps/standalone/peak-map-overlays.ts` | Own one session per page and pass snapshots to the renderer |
+| `src/maps/map-layers.ts`, `src/maps/standalone/peak-map-overlays.ts` | Own one forecast layer per page and pass its shapes to the renderer |
 | `src/maps/map-layer-control.ts`, `src/maps/map-layer-protocol.ts`, `src/maps/maplibre-overlay-order.ts`, `src/settings/settings-schema.ts` | Row, bounded snapshot message, rank and `avalanche: 40` default |
 
 ```ts
@@ -218,10 +223,11 @@ interface ForecastZone {
 }
 ```
 
-- **Different from Wildfires:** the 3D frame does not fetch. The page sends it the
-  validated snapshot through the existing terrain coordinator, and the frame
-  validates it again. `AvalancheLayer.rightClick()` reads memory and makes no
-  request, so it does not extend `QueryLayer` or inherit its zoom-8 minimum.
+- **Different from Wildfires:** the 3D frame does not fetch. The page sends it only
+  each zone's level and boundary, when one changes; the bridge and the frame each
+  validate them. Names and links never enter the frame. `AvalancheLayer.rightClick()`
+  reads memory and makes no request, so it does not extend `QueryLayer` or inherit its
+  zoom-8 minimum.
 - **Limits:** 2 MB per response, 300 zones and 60,000 vertices per country, a
   20-second deadline and closed finite rings. A failure rejects that country.
 - **Links:** require HTTPS with no credentials. Upgrade `http:` only for
@@ -238,15 +244,16 @@ Requests are for whole countries, so neither provider learns the viewed area, pe
 or route. They receive the IP address and ordinary network metadata. Requests omit
 credentials and referrers. The extension keeps results in page memory only; the browser may
 keep its normal HTTP cache. The fallback link to
-Canada's map includes the clicked coordinates, as the shipped peak link already
-does. Update `PRIVACY.md`, `README.md`, `docs/map-layers.md` and
+Canada's map includes the clicked coordinates, or the map center's when opened from
+Overlays, as the shipped peak link already does with the summit's. Update `PRIVACY.md`, `README.md`, `docs/map-layers.md` and
 `docs/map-overlay-coverage.md` with the feature.
 
 ## Delivery
 
 1. **Canada in 2D (implemented December 28, 2026):** core, session, Leaflet zones,
-   row and right-click item. 3D and Full Screen leave the row out.
-2. **3D and Full Screen:** snapshot message and MapLibre zones.
+   row and right-click item.
+2. **3D and Full Screen (implemented December 28, 2026):** a message with levels and
+   boundaries, and MapLibre zones.
 3. **US zones in 2D (implemented December 28, 2026):** through the same code as
    Canada.
 
@@ -260,8 +267,8 @@ points to `avalanche.org`. Do not copy zone boundaries from another map.
 > Each zone would show your danger rating, expire at your `end_date`, credit the
 > issuing center and link to its forecast page. Each user's browser would request
 > the feed directly, every 30 minutes while the layer is visible and once shortly
-> after a forecast ends. May we use the feed this way, and do you have attribution or
-> rate requirements?
+> after a forecast ends, and would ask again five minutes after a failed request. May we
+> use the feed this way, and do you have attribution or rate requirements?
 
 ## Verification
 
@@ -275,9 +282,9 @@ points to `avalanche.org`. Do not copy zone boundaries from another map.
   close, and no movement when loading settles.
 - **Session tests:** no request while off or hidden, one request set across a 2D/3D
   switch, one-country failure and BFCache restore after expiry.
-- **Browsers:** a new verifier, modeled on
-  `scripts/verify-wildfires.mts`, in hidden Chrome and Firefox. Cover 2D, 3D and Full
-  Screen, light and dark, 375 and 1440 px, 100% and 200% text, and Slope angle on
+- **Browsers:** `scripts/verify-avalanche-layer.mts` for native maps and the
+  `avalanche zones` cases of the standalone suite, in hidden Chrome and Firefox. Cover
+  2D, 3D and Full Screen, light and dark, 375 and 1440 px, 100% and 200% text, and Slope angle on
   and off. Check painted pixels against an off-state control.
 
 ## Not proven
@@ -291,7 +298,7 @@ points to `avalanche.org`. Do not copy zone boundaries from another map.
   returned 403 to a command-line client; check those in a browser.
 - Drawing cost on a slow device. With both countries' real boundaries, Leaflet 1.9.4
   in headless Chromium on a desktop Mac drew 118 zones in 3–8 ms and panned in under
-  3 ms, so nothing is simplified.
+  3 ms, so nothing is simplified. Draping them in 3D has not been measured.
 - Whether CAIC accepts a link to a specific zone or coordinate.
 
 ## Out of scope

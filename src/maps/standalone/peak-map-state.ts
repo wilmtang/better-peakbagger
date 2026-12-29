@@ -18,6 +18,8 @@ export interface PointReadoutState {
     point: InspectionPoint;
     elevation: ElevationReading;
     rows: { id: string; label: string; reading: LayerReading }[];
+    /** Layers whose answer is links. Null while one is loading. */
+    actions: { id: string; label: string; reading: LayerReading | null }[];
 }
 
 export interface PeakMapState {

@@ -12,7 +12,7 @@ import { nearbySnotelStations } from '../../snow/snotel-data.ts';
 import type { SnotelClient } from '../../snow/snotel-client.ts';
 import { BC_LAND_PERMISSION } from '../canadian-land.ts';
 import { createCustomOverlayControl } from '../custom-overlay-control.ts';
-import { acceptSlopeStatus, mergeLandCooldowns, readLandCooldowns, readLayerStatus, readSlopeCooldowns } from '../map-layer-protocol.ts';
+import { acceptSlopeStatus, mergeLandCooldowns, readForecastCooldowns, readLandCooldowns, readLayerStatus, readSlopeCooldowns } from '../map-layer-protocol.ts';
 import { watchSlopeSource } from '../slope-source.ts';
 import { installSettingsLink } from '../../ui/settings-link.ts';
 import { trustedActions } from '../../background/trusted-actions.ts';
@@ -21,6 +21,8 @@ import { overlayBounds, mapOverlayCoverage, OVERLAY_MIN_ZOOM, publicLandInfo, SL
 import { sentinelTarget } from '../sentinel-core.ts';
 import { createSnowDepthMetadata, SNOW_DEPTH_LEGEND } from '../snow-depth.ts';
 import { WILDFIRE_LEGEND } from '../wildfire-core.ts';
+import { slopeOwnsFill } from '../avalanche-style.ts';
+import { createForecastLayer } from '../../avalanche/forecast-layer.ts';
 import type { createPeakMapRenderer } from './peak-map-renderer.ts';
 
 type LayerState = ReturnType<typeof Schema.mapOverlayState>;
@@ -65,10 +67,10 @@ export function createPeakMapOverlays({ renderer, customHost, client, hasSubject
         land: { providerCooldowns: readLandCooldowns(previous?.statuses.land?.providerCooldowns) },
         snotel: { legend: 'NRCS active stations in the visible map. Station observations may differ from route conditions.' },
         wildfire: { legend: WILDFIRE_LEGEND },
-        avalanche: {}, // Not drawn here yet; the handoff still carries the choice.
+        avalanche: {}, // The forecast layer owns its own row.
     };
     for (const id of Schema.MAP_OVERLAY_IDS) {
-        if (id === 'slope') continue; // Its deadline follows the confirmed source.
+        if (id === 'slope' || id === 'avalanche') continue; // Their deadlines follow their providers.
         const retryAt = previous?.statuses[id]?.retryAt;
         if (retryAt && retryAt > Date.now()) statuses[id] = { ...statuses[id], retryAt, retry: true, error: true, message: 'Map service is busy. Try again later.' };
     }
@@ -98,11 +100,20 @@ export function createPeakMapOverlays({ renderer, customHost, client, hasSubject
         const area = map.getBounds();
         return overlayBounds([area.getWest(), area.getSouth(), area.getEast(), area.getNorth()]);
     };
+    const forecasts = createForecastLayer({ document, fetchImpl: fetch.bind(window), inspect: 'Right-click or inspect',
+        read() {
+            const { enabled, opacity } = state.avalanche, area = bounds();
+            if (!active || !enabled || opacity <= 0 || coverage.avalanche === false) return null;
+            return { opacity, area: area && { center: map.getCenter(), bounds: area },
+                outlineOnly: slopeOwnsFill(state.slope, coverage.slope, layerZoom(map.getZoom())) };
+        },
+        onChange() { if (active) announce(); } });
+    forecasts.adopt(readForecastCooldowns(previous?.statuses.avalanche?.providerCooldowns));
     const landVisible = () => state.land.enabled && state.land.opacity > 0 && landTypes.length > 0;
     const announce = () => {
         // Opening the menu or changing opacity can replay the last tile error
         // while the browser still owns the permission prompt.
-        const visible = { ...statuses };
+        const visible: Record<string, OverlayStatus> = { ...statuses, avalanche: forecasts.status() };
         if (!landVisible()) {
             // With no raster source there can be no completion or retry.
             // Keep provider cooldowns intact for the next visible load.
@@ -113,6 +124,7 @@ export function createPeakMapOverlays({ renderer, customHost, client, hasSubject
             // The same replay must not erase the answer to the last prompt.
             visible.land = { ...visible.land, message: 'BC access not granted.' };
         }
+        forecasts.draw(engine.avalanche);
         onView({ state: Schema.mapOverlayState(state), landTypes: [...landTypes], statuses: visible,
             coverage, zoom, snotelAllowed, slopeSource, slopeSettingsFailed, customCount: custom.snapshot().custom.length, customCredits: custom.credits() });
     };
@@ -157,6 +169,7 @@ export function createPeakMapOverlays({ renderer, customHost, client, hasSubject
             const key = JSON.stringify([state, landTypes, zoom, coverage]);
             if (key !== inspectionKey) { inspectionKey = key; notifyLayerInspection(document); }
         }
+        forecasts.update();
         announce();
     };
     const save = () => {
@@ -182,7 +195,7 @@ export function createPeakMapOverlays({ renderer, customHost, client, hasSubject
         if (point.x < rect.left || point.x > rect.right || point.y < rect.top || point.y > rect.bottom) return null;
         // A tab can resume an unfinished read after a tile has reported a
         // new cooldown. Keep the selected layers fixed and read live statuses.
-        return { state: Schema.mapOverlayState(state), landTypes: [...landTypes], get statuses() { return statuses; }, zoom, coverage };
+        return { state: Schema.mapOverlayState(state), landTypes: [...landTypes], get statuses() { return statuses; }, zoom, coverage, avalanche: forecasts.lookup() };
     } });
     const sendStations = () => markers.replace(map, state.snotel.enabled && active ? stations : []);
     const cancelStationRead = () => {
@@ -269,7 +282,7 @@ export function createPeakMapOverlays({ renderer, customHost, client, hasSubject
     window.addEventListener('message', handle);
     if (hasSubject()) postSnow({ type: 'availability' });
     const suspend = () => {
-        active = false; cancelStations(); clearNearby(); markers.clear(); metadata.update(false); custom.suspend(); engine.suspend();
+        active = false; cancelStations(); clearNearby(); markers.clear(); metadata.update(false); custom.suspend(); forecasts.suspend(); engine.suspend();
     };
     if (previousCustom) custom.adopt(previousCustom);
     return {
@@ -310,7 +323,7 @@ export function createPeakMapOverlays({ renderer, customHost, client, hasSubject
         },
         capture(id: string) { if (active) engine.action({ id: 'sentinel', action: 'capture', capture: id }); },
         retry(id: string, event: MouseEvent) {
-            const status = statuses[id];
+            const status = id === 'avalanche' ? forecasts.status() : statuses[id];
             if (!event.isTrusted || !active || !state[id]?.enabled || status.pending || (status.retryAt ?? 0) > Date.now()) return;
             if (id === 'land' && (!landVisible() || permissionPending)) return;
             if (id === 'land' && status.permission) {
@@ -324,7 +337,8 @@ export function createPeakMapOverlays({ renderer, customHost, client, hasSubject
                     updateStatus(id, { pending: false, permission: !ok, error: !ok, retry: true, message: ok ? 'Loading public lands' : 'BC access not granted.' });
                     if (ok) engine.action({ id, action: 'granted' });
                 });
-            } else if (id === 'snotel') void loadStations(false, true);
+            } else if (id === 'avalanche') forecasts.retry();
+            else if (id === 'snotel') void loadStations(false, true);
             else {
                 if (id === 'snow') metadata.retry();
                 engine.action({ id, action: 'retry' });
@@ -336,7 +350,7 @@ export function createPeakMapOverlays({ renderer, customHost, client, hasSubject
         dispose() {
             active = false; slopeReader.dispose(); removeSettingsLink(); cancelStations(); clearNearby(); markers.clear(); unregister(); metadata.dispose();
             window.removeEventListener('message', handle); map.off('movestart', moved); map.off('error', error);
-            custom.dispose(); engine.dispose();
+            custom.dispose(); forecasts.dispose(); engine.dispose();
         },
     };
 }

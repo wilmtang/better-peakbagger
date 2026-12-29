@@ -47,18 +47,23 @@ function time(value: unknown, bareUtc = false): number {
     return result;
 }
 
-function readGeometry(value: unknown, budget: { vertices: number }): Pick<ForecastZone, 'polygons' | 'bounds'> {
+/** `budget` counts down across every boundary in one response. */
+export function readGeometry(value: unknown, budget: { vertices: number }): Pick<ForecastZone, 'polygons' | 'bounds'> {
     const geometry = fields(value);
     const raw = geometry.type === 'Polygon' ? [geometry.coordinates] : geometry.type === 'MultiPolygon' ? geometry.coordinates : null;
-    if (!Array.isArray(raw) || !raw.length) throw invalid('Invalid forecast boundary.');
+    // Every polygon and ring needs a vertex, so the budget bounds these lists too.
+    const items = (members: unknown): unknown[] => {
+        if (!Array.isArray(members) || !members.length) throw invalid('Invalid forecast boundary.');
+        if (members.length > budget.vertices) throw invalid('Forecast boundaries are too detailed.', 'overflow');
+        return Array.from(members as unknown[]); // a sparse list fails instead of being skipped
+    };
     const bounds: ForecastZone['bounds'] = [Infinity, Infinity, -Infinity, -Infinity];
-    const polygons = raw.map((polygon: unknown) => {
-        if (!Array.isArray(polygon) || !polygon.length) throw invalid('Invalid forecast boundary.');
-        return polygon.map((ring: unknown): ForecastRing => {
+    const polygons = items(raw).map(polygon => {
+        return items(polygon).map((ring): ForecastRing => {
             if (!Array.isArray(ring) || ring.length < 4) throw invalid('Invalid forecast boundary.');
-            budget.vertices += ring.length;
-            if (budget.vertices > FORECAST_LIMITS.vertices) throw invalid('Forecast boundaries are too detailed.', 'overflow');
-            const points = ring.map((point: unknown): [number, number] => {
+            budget.vertices -= ring.length;
+            if (budget.vertices < 0) throw invalid('Forecast boundaries are too detailed.', 'overflow');
+            const points = Array.from(ring as unknown[], (point): [number, number] => {
                 const [lon, lat] = Array.isArray(point) ? point as unknown[] : [];
                 if (typeof lon !== 'number' || typeof lat !== 'number' || !(Math.abs(lon) <= 180) || !(Math.abs(lat) <= 90)) throw invalid('Invalid forecast boundary.');
                 bounds[0] = Math.min(bounds[0], lon); bounds[1] = Math.min(bounds[1], lat);
@@ -87,7 +92,7 @@ function httpsUrl(value: unknown): URL | null {
 interface ZoneRecord { key: unknown; name: unknown; issuer: unknown; url: URL; periods: ForecastPeriod[]; expiresAt: number | null; geometry: unknown; }
 function zones(country: ForecastCountry, records: ZoneRecord[]): ForecastZone[] {
     if (!records.length) throw invalid('No forecast zones.');
-    const budget = { vertices: 0 }, seen = new Set<string>();
+    const budget = { vertices: FORECAST_LIMITS.vertices }, seen = new Set<string>();
     return records.map(({ key, name, issuer, url, periods, expiresAt, geometry }) => {
         const id = `${country}:${required(typeof key === 'number' ? String(key) : key, 'zone ID')}`;
         if (seen.has(id)) throw invalid('Duplicate forecast zone.');

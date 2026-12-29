@@ -9,18 +9,16 @@ import { createSentinelSession } from './sentinel-session.ts';
 import { createSnowDepthMetadata, SNOW_DEPTH_LEGEND } from './snow-depth.ts';
 import { WILDFIRE_LEGEND } from './wildfire-core.ts';
 import { createLeafletAvalanche, type AvalancheLeaflet, type AvalancheMap } from './avalanche-leaflet.ts';
-import { DANGER_SCALE } from '../avalanche/forecast-core.ts';
-import { forecastReading, forecastStatus, pointBounds } from '../avalanche/forecast-reading.ts';
-import { FORECAST_PROVIDERS } from '../avalanche/forecast-providers.ts';
-import { createForecastSession } from '../avalanche/forecast-session.ts';
+import { slopeOwnsFill, type AvalancheView } from './avalanche-style.ts';
+import { createForecastLayer } from '../avalanche/forecast-layer.ts';
+import type { ForecastShape } from '../avalanche/forecast-shapes.ts';
 import { sentinelTarget } from './sentinel-core.ts';
-import { NATIVE_MAP_OVERLAYS, OVERLAY_MIN_ZOOM, SLOPE_MIN_ZOOM, SLOPE_BANDS, SLOPE_LEGEND, publicLandInfo, overlayBounds, rasterTileStatus, SLOPE_SETTINGS_FAILED, SLOPE_SOURCE_FAILED, slopeStatusText, viewportStations, mapOverlayCoverage } from './map-overlay-providers.ts';
-import { readLayerSnapshot, readLayerStatus, acceptSlopeStatus, mergeLandCooldowns, mergeSlopeCooldowns, readAttributionInset, readTerrainStats, type TerrainStats } from './map-layer-protocol.ts';
+import { OVERLAY_MIN_ZOOM, SLOPE_BANDS, SLOPE_LEGEND, publicLandInfo, overlayBounds, rasterTileStatus, SLOPE_SETTINGS_FAILED, SLOPE_SOURCE_FAILED, slopeStatusText, viewportStations, mapOverlayCoverage } from './map-overlay-providers.ts';
+import { readLayerSnapshot, readLayerStatus, acceptSlopeStatus, mergeLandCooldowns, mergeSlopeCooldowns, readAttributionInset, readMapCenter, readTerrainStats, type TerrainStats } from './map-layer-protocol.ts';
 import { readSnotelMapStations, type SnotelMapStation } from '../snow/snotel-map-data.ts';
 import { createSnotelMapReveal } from '../snow/snotel-map-view.ts';
 import { createMapFrameLifecycle } from '../gpx/map-frame-lifecycle.ts';
 import { createPageLifecycle } from '../ui/page-lifecycle.ts';
-import type { AvalancheLookup } from './map-layer-inspection.ts';
 import { createMapLocationMenu } from './map-location-menu.ts';
 import { bindMapLocationMenu } from './peak-weather-map.ts';
 import { createMapSearchTarget, type SearchBinding } from './map-search-target.ts';
@@ -52,7 +50,7 @@ interface MapBinding {
     unbindLocation(): void; moveStarted(): void; unloaded(): void; removed(event: Event): void;
     nativeChange(event: Event): void; nativeObserver?: MutationObserver; basemapTimer?: number; searchBinding?: SearchBinding;
 }
-interface TerrainView { bounds: number[]; zoom: number; footer: number; }
+interface TerrainView { bounds: number[]; center: { lat: number; lng: number }; zoom: number; footer: number; }
 
 const MAP_PAGES = /\/(?:ascent|peak|bigmap)\.aspx$/i;
 // Overlays draw on the page's Leaflet map in Web Mercator tiles. Google and
@@ -193,7 +191,7 @@ export function installMapLayers(win = window as MapOwnerWindow, { fixedMap = nu
     const statuses: Record<string, OverlayStatus> = {
         snow: { legend: SNOW_DEPTH_LEGEND },
         wildfire: { legend: WILDFIRE_LEGEND },
-        avalanche: { legend: 'Regional rating, not for a specific slope. Right-click a zone for its full bulletin. Sources:', legendEntries: DANGER_SCALE.map(({ level, label, color }) => ({ label: level ? label : 'No rating or expired', color })), legendLinks: FORECAST_PROVIDERS.map(({ name, site }) => ({ label: name, href: site })) },
+        avalanche: {}, // The forecast layer owns its own row.
         sentinel: { legend: 'Copernicus Sentinel-2 · Microsoft Planetary Computer. Scene clouds can obscure coverage.' },
         slope: { legend: SLOPE_LEGEND,
             legendEntries: SLOPE_BANDS.map(band => ({ label: band.to === 91 ? '≥45°' : `${band.from}–${band.to}°`, color: `rgb(${band.color.join(',')})` })) },
@@ -212,31 +210,26 @@ export function installMapLayers(win = window as MapOwnerWindow, { fixedMap = nu
         }
         paint();
     } });
-    // One copy per map owner: the zones, the row and the right-click menu must
-    // never describe different forecasts.
-    let forecastPending = false, forecastCooldowns = '';
-    const forecasts = createForecastSession({ document: doc, fetchImpl: win.fetch.bind(win), onChange() {
-        if (disposed) return;
-        paint();
-        const { pending, message } = avalancheStatus(), cooldowns = JSON.stringify(forecasts.cooldowns());
-        if (forecastPending && !pending && message) control.announce(message);
-        forecastPending = pending === true;
-        if (cooldowns !== forecastCooldowns) { forecastCooldowns = cooldowns; relay(); post({ type: 'handoffState', snapshot: snapshot() }); }
-    } });
-    const avalancheShown = () => active && !frameMode && !!binding && !basemapBlock && state.avalanche.enabled && state.avalanche.opacity > 0 && coverage?.avalanche !== false;
-    const slopeCoversZones = () => state.slope.enabled && state.slope.opacity > 0 && coverage?.slope !== false && !statuses.slope.error && Math.round(binding?.map.getZoom() ?? 0) >= SLOPE_MIN_ZOOM;
-    const paintAvalanche = () => binding?.avalanche.update({ visible: avalancheShown(), opacity: state.avalanche.opacity, outlineOnly: slopeCoversZones() }, forecasts.zones());
-    const avalancheLookup: AvalancheLookup = {
-        peek: point => forecastReading(forecasts, point),
-        // Null after waiting means the menu closed or the layer went off.
-        async read(point, signal) { await forecasts.ready(signal, pointBounds(point)); return forecastReading(forecasts, point) ?? { links: [], message: '' }; },
-    };
-    const avalancheStatus = (): OverlayStatus => {
-        const bounds = stationView();
-        if (!avalancheShown() || !bounds) return statuses.avalanche;
-        const center = binding!.map.getCenter(), longitude = ((center.lng + 180) % 360 + 360) % 360 - 180;
-        const status = forecastStatus(forecasts, { center: { latitude: center.lat, longitude }, bounds });
-        return { ...statuses.avalanche, ...status, message: `${status.message}${!status.pending && slopeCoversZones() ? ' Slope angle is on, so zones show as outlines only. Their edges may be off screen.' : ''}` };
+    const forecasts = createForecastLayer({ document: doc, fetchImpl: win.fetch.bind(win), inspect: 'Right-click',
+        read() {
+            const { enabled, opacity } = state.avalanche;
+            if (!active || !drawable() || !frameMode && !binding || !enabled || opacity <= 0 || coverage?.avalanche === false) return null;
+            const bounds = stationView(), center = frameMode ? terrainView?.center : binding!.map.getCenter();
+            const zoom = (frameMode ? terrainView?.zoom : binding!.map.getZoom()) ?? 0;
+            return { opacity, area: bounds && center ? { center, bounds } : null,
+                outlineOnly: slopeOwnsFill(state.slope, coverage?.slope, zoom) };
+        },
+        onChange() { if (!disposed) paint(); },
+        onSettled(message) { if (!disposed) control.announce(message); },
+        onCooldown() { if (!disposed) { relay(); post({ type: 'handoffState', snapshot: snapshot() }); } } });
+    // 3D draws in its own frame. Boundaries cross to it only when they change.
+    let sentShapes: readonly ForecastShape[] | null = null, sentView = '';
+    const drawZones = (view: AvalancheView, shapes: readonly ForecastShape[]) => {
+        if (!frameMode) { binding?.avalanche.update(view, shapes); return; }
+        const key = JSON.stringify(view), fresh = view.visible && shapes !== sentShapes;
+        if (!fresh && key === sentView) return;
+        sentView = key; if (fresh) sentShapes = shapes;
+        terrain('avalanche', { view, ...(fresh ? { shapes } : {}) });
     };
     const frameLifecycle = createMapFrameLifecycle({ document: doc, MutationObserver: win.MutationObserver, selector: FRAME_SELECTOR } as Parameters<typeof createMapFrameLifecycle>[0]);
     const theme = () => doc.documentElement.dataset.bpbTheme === 'dark' || doc.documentElement.dataset.theme === 'dark' ? 'dark' : 'light';
@@ -252,10 +245,9 @@ export function installMapLayers(win = window as MapOwnerWindow, { fixedMap = nu
             // access is still missing, keep the answer to the last prompt.
             if (statuses.land.permission && bcAnswer) statuses.land.message = bcAnswer;
         }
-        // After every status change: a failed slope source gives the fill back.
-        paintAvalanche();
-        control.render({ state, landTypes, avalanche: avalancheShown() ? avalancheLookup : undefined, available: frameMode ? Schema.MAP_OVERLAY_IDS.filter(id => !NATIVE_MAP_OVERLAYS.includes(id)) : undefined,
-            statuses: { ...statuses, avalanche: avalancheStatus(), snow: { ...statuses.snow, ...snowInfo, pending: statuses.snow.pending === true || snowInfo.metadataPending === true, retry: true } } as unknown as Parameters<typeof control.render>[0]['statuses'], coverage: coverage!, theme: theme(), zoom: frameMode ? terrainView?.zoom : binding?.map.getZoom(),
+        forecasts.draw(drawZones);
+        control.render({ state, landTypes, avalanche: forecasts.lookup(),
+            statuses: { ...statuses, avalanche: forecasts.status(), snow: { ...statuses.snow, ...snowInfo, pending: statuses.snow.pending === true || snowInfo.metadataPending === true, retry: true } } as unknown as Parameters<typeof control.render>[0]['statuses'], coverage: coverage!, theme: theme(), zoom: frameMode ? terrainView?.zoom : binding?.map.getZoom(),
             blocked: drawable() ? undefined : basemapBlock!, slopeSource, slopeSettingsUrl: mapSettingsUrl, slopeSettingsFailed });
         custom?.refresh(); position(); stats.update(); locationMenu.refreshStats();
     };
@@ -349,9 +341,7 @@ export function installMapLayers(win = window as MapOwnerWindow, { fixedMap = nu
                 else binding.sentinel.deactivate();
             }
         }
-        if (!opacityId || opacityId === 'avalanche' || opacityId === 'slope') {
-            forecasts.update({ enabled: avalancheShown() });
-        }
+        forecasts.update();
         if (!opacityId) sendStations();
         paint();
         post({ type: 'handoffState', snapshot: snapshot() });
@@ -414,7 +404,7 @@ export function installMapLayers(win = window as MapOwnerWindow, { fixedMap = nu
         onOpen() { slopeSettingsFailed = false; relay(); },
     });
     custom = createCustomOverlayControl({ win, panel: control.element.querySelector('.bpb-layers-panel'), onChange: () => { revision++; relay(); post({ type: 'handoffState', snapshot: snapshot() }); },
-        readView: () => frameMode && terrainView ? { ...terrainView, center: { lat: (terrainView.bounds[1] + terrainView.bounds[3]) / 2, lng: (terrainView.bounds[0] + terrainView.bounds[2]) / 2 } }
+        readView: () => frameMode && terrainView ? terrainView
             : binding ? { center: binding.map.getCenter(), zoom: binding.map.getZoom() } : null });
     const activateMap = () => win.dispatchEvent(new win.CustomEvent('bpb-map-owner', { detail: { mapId: custom.mapId } }));
     const activeMap = (event: Event) => { handoffActive = (event as CustomEvent).detail?.mapId === custom!.mapId; if (handoffActive) post({ type: 'handoffState', snapshot: snapshot() }); };
@@ -442,7 +432,7 @@ export function installMapLayers(win = window as MapOwnerWindow, { fixedMap = nu
         const rect = target.getBoundingClientRect();
         control.position(rect);
     };
-    const unbind = () => {
+    const unbind = (to3D = false) => {
         nativeReveal.cancel(); custom?.suspend();
         // Detach first: disposing reports cancelled tiles, and the repaint that
         // follows must not measure a map Peakbagger has already removed.
@@ -463,7 +453,7 @@ export function installMapLayers(win = window as MapOwnerWindow, { fixedMap = nu
         current.unbindLocation();
         current.observer?.disconnect(); current.sentinel.dispose(); current.engine.dispose(); current.avalanche.dispose();
         if (current.map.__bpbOverlayOwner === win) delete current.map.__bpbOverlayOwner;
-        forecasts.update({ enabled: false }); // the next map reuses a recent answer
+        if (!to3D) forecasts.suspend(); // the next map reuses a recent answer
     };
     const reconcileBasemap = () => {
         if (!binding || frameMode) return;
@@ -704,8 +694,9 @@ export function installMapLayers(win = window as MapOwnerWindow, { fixedMap = nu
             stopPolling();
             custom?.mode(true);
             // Recreate the native adapter only when returning to 2D.
-            unbind();
+            unbind(true);
             requestId++; post({ type: 'cancel' });
+            sentShapes = null; sentView = '';
             frameMode = true; terrainMoving = false; terrainStats = null; revision++; apply(); loadStations(); search?.setTerrainReady(true); stats.rebind();
         } else if (data.dir === 'toPage' && ['destroyed', 'error'].includes(data.type)) {
             custom?.mode(false); frameMode = terrainMoving = false; terrainView = null; search?.setTerrainReady(false); stats.rebind(); revision++; start(); apply(); refresh();
@@ -742,7 +733,7 @@ export function installMapLayers(win = window as MapOwnerWindow, { fixedMap = nu
                 if (revealPending && terrainView && bounds.some((value, i) => Math.abs(value - terrainView!.bounds[i]) > 1e-7)) {
                     cancelReveal(); requestId++; post({ type: 'cancel' });
                 }
-                terrainView = { bounds, zoom: data.zoom, footer: readAttributionInset(data.footer) }; apply(); clearTimeout(stationTimer!); stationTimer = win.setTimeout(loadStations, 300);
+                terrainView = { bounds, zoom: data.zoom, center: readMapCenter(data.center) ?? { lat: (bounds[1] + bounds[3]) / 2, lng: (bounds[0] + bounds[2]) / 2 }, footer: readAttributionInset(data.footer) }; apply(); clearTimeout(stationTimer!); stationTimer = win.setTimeout(loadStations, 300);
             }
         }
     };
@@ -758,8 +749,13 @@ export function installMapLayers(win = window as MapOwnerWindow, { fixedMap = nu
     const lifecycle = createPageLifecycle({ ownerWindow: win,
         // Settings may change while this page is cached. Draw nothing until the
         // bridge has read the source again.
-        onSuspend() { active = false; forecasts.update({ enabled: false }); setSlopeSource(null); snowMetadata.update(false); locationMenu.close(); cancelReveal(); stopPolling(); clearTimeout(stationTimer!); post({ type: 'cancel' }); unbind(); },
-        onResume() { active = true; start(); post({ type: 'preferences' }); },
+        onSuspend() { active = false; forecasts.suspend(); setSlopeSource(null); snowMetadata.update(false); locationMenu.close(); cancelReveal(); stopPolling(); clearTimeout(stationTimer!); post({ type: 'cancel' }); unbind(); },
+        onResume() {
+            active = true; start();
+            // A restored 3D frame repaints its last zones; send what holds now.
+            if (frameMode) paint();
+            post({ type: 'preferences' });
+        },
         onDispose() { disposed = true; active = false; forecasts.dispose(); snowMetadata.dispose(); releaseContainer(); stopPolling(); clearTimeout(stationTimer!); if (relayFrame !== null) win.cancelAnimationFrame(relayFrame);
             post({ type: 'cancel' }); unbind(); frameLifecycle.dispose(); themeObserver.disconnect(); custom?.dispose(); search?.dispose(); control.dispose(); locationMenu.dispose(); stats.dispose();
             win.removeEventListener('message', handle); win.removeEventListener('scroll', scrolled, true); doc.removeEventListener('keydown', escapeTerrainStats, true); panelObserver?.disconnect(); win.removeEventListener('resize', position); win.removeEventListener('bpb-overlay-yield', yieldMap); win.removeEventListener('bpb-map-owner', activeMap); },

@@ -24,11 +24,15 @@ export interface LayerStatus {
     unavailable?: boolean; uncovered?: boolean; retry?: boolean; message?: string; count?: number;
     capturePending?: boolean; captureError?: boolean; analysisTime?: number; metadataError?: boolean; metadataPending?: boolean;
     captures?: { id: string; label: string; title?: string }[]; capture?: string;
-    guidanceKeys?: string[]; fires?: unknown[]; center?: string; centerLinks?: { label: string; href: string }[]; legendLinks?: { label: string; href: string }[];
+    guidanceKeys?: string[]; fires?: unknown[];
+    /** Avalanche forecasts: the row's rating, the sentence and links above the
+     *  slider, whether a zone was found there, and a remark when nothing is wrong. */
+    center?: string; centerText?: string; centerLinks?: { label: string; href: string }[]; rated?: boolean; note?: string;
+    legendLinks?: { label: string; href: string }[];
 }
 export interface LayerControlModel {
     state?: unknown; landTypes?: unknown; statuses?: Record<string, LayerStatus>;
-    zoom?: number; coverage?: Record<string, boolean>; theme?: string; available?: string[];
+    zoom?: number; coverage?: Record<string, boolean>; theme?: string;
     // The page's own loaded forecasts; absent where zones cannot be drawn.
     avalanche?: AvalancheLookup;
     // Why no overlay can draw on the current basemap; the user's choices are kept.

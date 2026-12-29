@@ -24,6 +24,7 @@ import { terrainCache as TerrainCache } from './terrain-cache.ts';
 import { terrainCamera } from './terrain-camera.ts';
 import { terrainTiles as TerrainTiles } from './terrain-tiles.ts';
 import { createTerrainOverlays } from './terrain-overlays.ts';
+import { readForecastDrawing } from '../avalanche/forecast-shapes.ts';
 import { readLayerSnapshot } from '../maps/map-layer-protocol.ts';
 import { rateLimitMessage, readRetryAt } from '../net/rate-limit.ts';
 import { readSnotelMapStations, readSnotelMapOcclusions, type SnotelMapStation } from '../snow/snotel-map-data.ts';
@@ -354,10 +355,10 @@ export const startTerrainFrame = (maplibre: typeof MapLibre, { authorize = autho
     };
     const postOverlayView = () => {
         if (!map?.getBounds || typeof map.getZoom !== 'function' || !loaded) return;
-        const bounds = map.getBounds();
+        const bounds = map.getBounds(), center = map.getCenter?.();
         const surface = mapElement?.getBoundingClientRect(), logo = maptoolkitLogo && !maptoolkitLogo.hidden ? maptoolkitLogo.getBoundingClientRect() : null;
         const footer = (surface?.height ?? 0) > 0 && logo ? Math.max(0, Math.min(1, (surface!.bottom - logo.top + 8) / surface!.height)) : 0;
-        post('layerView', { bounds: [bounds.getWest(), bounds.getSouth(), bounds.getEast(), bounds.getNorth()], zoom: map.getZoom() + 1, ...(footer ? { footer } : {}) });
+        post('layerView', { bounds: [bounds.getWest(), bounds.getSouth(), bounds.getEast(), bounds.getNorth()], zoom: map.getZoom() + 1, ...(center ? { center: { lat: center.lat, lng: center.lng } } : {}), ...(footer ? { footer } : {}) });
     };
     // Stats for nerds on the host page asks for these while it is open. Settled
     // views also say where this frame's own controls are, which the host cannot measure.
@@ -2357,6 +2358,9 @@ export const startTerrainFrame = (maplibre: typeof MapLibre, { authorize = autho
         if (data.type === 'layers') {
             const snapshot = readLayerSnapshot(data.snapshot);
             if (loaded && snapshot && overlays?.update(snapshot)) postOverlayView();
+        } else if (data.type === 'avalanche') {
+            const drawing = readForecastDrawing(data);
+            if (loaded && drawing) overlays?.avalanche(drawing.view, drawing.shapes);
         } else if (data.type === 'customTask') {
             if (loaded) void overlays?.customTask(data);
         } else if (data.type === 'layerAction') {

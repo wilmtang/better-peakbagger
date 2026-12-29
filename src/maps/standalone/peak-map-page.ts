@@ -10,7 +10,7 @@ import { requestDeadline } from '../../net/request-deadline.ts';
 import { readBoundedResponseText } from '../../net/bounded-text.ts';
 import { MAP_MAX_LATITUDE, validPoint } from '../coordinate-parse.ts';
 import { createMapStats, statsZoomLabel, type MapStatsReading } from '../map-stats.ts';
-import { createInspectionLayers, inspectionContext, subscribeLayerInspection, type InspectionPoint } from '../map-layer-inspection.ts';
+import { createInspectionLayers, inspectionContext, subscribeLayerInspection, type InspectionPoint, type LayerReading } from '../map-layer-inspection.ts';
 import { mapOverlayCoverage } from '../map-overlay-providers.ts';
 import { installCustomOverlayBridge } from '../custom-overlay-bridge.ts';
 import { createElevationClient } from '../map-elevation.ts';
@@ -64,7 +64,7 @@ let recoveryBase: PeakBasemap | null = null;
 let previousCustom: unknown, rebuildTerrain = false, focusCanvas = false, noticeOnReady = false;
 let view: LivePeakViewport | null = null;
 let dataRead: AbortController | null = null, pointRead: AbortController | null = null;
-let pointReads: { id: number; readings: ReturnType<typeof prepareMapPointReadings>; elevation: boolean; layers: Set<string> } | null = null;
+let pointReads: { id: number; readings: ReturnType<typeof prepareMapPointReadings>; elevation: boolean; layers: Set<string>; peek(id: string): LayerReading | null } | null = null;
 let dataPromise: Promise<ReturnType<typeof readPeakCatalog> | null> | null = null;
 let searchRead: AbortController | null = null, aliasesInvalid = false;
 let userCamera = false, centerSelectionOnReady = false;
@@ -265,11 +265,14 @@ function inspect(point: InspectionPoint, source: HTMLElement) {
     const context = inspectionContext(document, point);
     if (context) context.coverage = { ...context.coverage, ...mapOverlayCoverage([point.longitude - .00001, point.latitude - .00001, point.longitude + .00001, point.latitude + .00001]) };
     const readings = prepareMapPointReadings(point, context, layers);
+    // Loaded forecasts answer at once, so the panel opens at its final size.
+    const peek = (layerId: string) => readings.applicable.find(layer => layer.id === layerId)?.peek?.(point, context!) ?? null;
+    const actions = readings.applicable.filter(layer => layer.actions).map(layer => ({ id: layer.id, label: layer.label, reading: peek(layer.id) }));
     const id = ++inspectionId;
     state.inspection = { id, point, elevation: { kind: 'loading' },
-        rows: readings.applicable.map(layer => ({ id: layer.id, label: layer.label, reading: { value: 'Loading…', detail: '' } })) };
+        rows: readings.applicable.filter(layer => !layer.actions).map(layer => ({ id: layer.id, label: layer.label, reading: { value: 'Loading…', detail: '' } })), actions };
     state.pointAnchor = point; renderer.markPoint(point); render();
-    pointReads = { id, readings, elevation: true, layers: new Set(readings.applicable.map(layer => layer.id)) };
+    pointReads = { id, readings, elevation: true, peek, layers: new Set(readings.applicable.map(layer => layer.id).filter(layer => !actions.some(item => item.id === layer && item.reading))) };
     readPoint();
 }
 
@@ -288,9 +291,22 @@ function readPoint() {
         layer(layer, reading) {
             if (state.inspection?.id !== id) return;
             reads.layers.delete(layer.id);
-            state.inspection = { ...state.inspection, rows: state.inspection.rows.map(row => row.id === layer.id ? { ...row, reading } : row) }; render();
+            const settle = <T extends { id: string }>(items: T[]) => items.map(item => item.id === layer.id ? { ...item, reading } : item);
+            state.inspection = { ...state.inspection, rows: settle(state.inspection.rows), actions: settle(state.inspection.actions) }; render();
         },
     }, { elevation: reads.elevation, layer: layer => reads.layers.has(layer.id) });
+}
+
+// A forecast can expire or be replaced while its readout is open. Unfinished
+// reads still settle through readPoint().
+function refreshPointActions() {
+    const reads = pointReads, open = state.inspection;
+    if (!reads || open?.id !== reads.id) return;
+    const actions = open.actions.map(item => {
+        const next = item.reading && reads.peek(item.id);
+        return next && JSON.stringify(next) !== JSON.stringify(item.reading) ? { ...item, reading: next } : item;
+    });
+    if (actions.some((item, index) => item !== open.actions[index])) state.inspection = { ...open, actions };
 }
 
 function pausePoint() { pointRead?.abort(); pointRead = null; }
@@ -364,7 +380,7 @@ function startMap(takeFocus = true) {
                     customBridge ??= installCustomOverlayBridge(window, { packagedPage: true });
                     overlays = createPeakMapOverlays({ renderer, customHost, client: cards.stationClient,
                         hasSubject: () => state.selected !== null, previous: state.layers, previousCustom,
-                        onView(next) { state.layers = next; render(); stats.update(); },
+                        onView(next) { state.layers = next; refreshPointActions(); render(); stats.update(); },
                     });
                     if (state.settings) overlays.preferences(state.settings);
                 } else overlays.resume();

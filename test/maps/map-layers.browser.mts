@@ -611,7 +611,7 @@ test('US zones work like Canadian ones, and a busy US feed leaves Canada alone',
         assert.deepEqual(Object.keys(saved.forecastCooldowns), ['us'], 'only the busy provider’s deadline travels');
         // A view across the border keeps Canada's rating beside the US trouble.
         busy.view([-124, 48.6, -122, 49.8]); assert.match(busy.row.textContent!, /3 Considerable.*Service busy/);
-        assert.match(busy.detail().textContent!, /Map center: 3\sConsiderable until .+ Couldn’t load US forecasts\. Avalanche\.org is busy until /);
+        assert.match(busy.detail().textContent!, /Map center: 3\sConsiderable until .+Couldn’t load US forecasts\. Avalanche\.org is busy until /);
         busy.view([-124, 49.5, -122, 50.5]); assert.equal((busy.row as HTMLElement).dataset.status, '', 'no US trouble is reported over British Columbia');
         const next = await avalancheOwner();
         try {
@@ -630,14 +630,47 @@ test('a failed avalanche load offers Retry, which recovers', async () => {
         env.fail(''); retry.click(); await waitFor({ window: env.win }, () => env.drawn.at(-1)?.features.length === 2); assert.match(env.row.textContent!, /3 Considerable/);
     } finally { env.close(); }
 });
-test('3D leaves the avalanche row out, stops its answers and keeps the choice for 2D', async () => {
+test('3D draws the same forecasts and answers right-clicks, without asking for them again', async () => {
     const env = await avalancheOwner();
     try {
         env.input.click(); await waitFor({ window: env.win }, () => env.drawn.at(-1)?.features.length === 2); const drawn = env.drawn.length;
+        const terrain = (type: string, dir = 'toPage', detail = {}) => env.win.dispatchEvent(new env.win.MessageEvent('message', { source: env.win as unknown as Window, origin: env.win.location.origin, data: { __bpbTerrain: true, dir, type, ...detail } }));
+        type Sent = { type?: string; __bpbTerrain?: boolean; view: { visible: boolean; opacity: number; outlineOnly: boolean }; shapes?: { level: number; polygons: unknown[] }[] };
+        const sent = () => (env.messages as unknown as Sent[]).filter(message => message.__bpbTerrain && message.type === 'avalanche');
+        const frame = env.doc.createElement('div'); frame.id = 'bpb-terrain-frame'; frame.getBoundingClientRect = env.doc.getElementById('map')!.getBoundingClientRect; env.doc.body.append(frame);
+        assert.equal(sent().length, 0, '2D posts nothing into the terrain bridge');
+        terrain('init', 'toCS'); terrain('loaded');
+        assert.equal(sent().length, 1); assert.deepEqual(sent()[0].view, { visible: true, opacity: 40, outlineOnly: false });
+        assert.deepEqual(sent()[0].shapes!.map(shape => Object.keys(shape)), [['level', 'polygons'], ['level', 'polygons']], 'only what is drawn enters the frame');
+        assert.deepEqual(sent()[0].shapes!.map(({ level }) => level), [3, 3]);
+        // The tilted view's own center, not the middle of its long bounds, names the rating.
+        const view = (zoom: number, center?: { lat: number; lng: number }) => terrain('layerView', 'toPage', { bounds: [-124, 49.5, -118, 53], zoom, ...(center ? { center } : {}) });
+        view(10, { lat: 49.9, lng: -123 }); assert.match(env.row.textContent!, /3 Considerable/); view(10); assert.match(env.row.textContent!, /No zone here/);
+        view(10, { lat: 49.9, lng: 237 }); assert.match(env.row.textContent!, /3 Considerable/, 'a wrapped center finds the same zone');
+        assert.equal(sent().length, 1, 'moving posts no boundaries');
+        assert.equal(env.inspect(-123, 50)!.links[0].name, 'Garibaldi');
+        env.doc.querySelector<HTMLInputElement>('[data-layer="slope"] input')!.click(); view(11, { lat: 49.9, lng: -123 });
+        assert.equal(sent().at(-1)!.view.outlineOnly, true); assert.equal(sent().at(-1)!.shapes, undefined, 'a style change sends no boundaries');
+        env.input.click(); assert.equal(sent().at(-1)!.view.visible, false); assert.equal(env.inspect(-123, 50), undefined);
+        env.input.click(); assert.equal(sent().at(-1)!.view.visible, true);
+        terrain('destroyed'); await waitFor({ window: env.win }, () => env.drawn.length === drawn + 1);
+        assert.equal(env.input.checked, true); assert.equal(env.requests.length, 4, 'both switches reuse the forecasts');
+        // A restored page corrects the frame's kept zones without waiting for preferences.
+        const restore = (type: string) => env.win.dispatchEvent(new env.win.PageTransitionEvent(type, { persisted: true }));
+        terrain('init', 'toCS'); terrain('loaded'); view(10, { lat: 49.9, lng: -123 }); restore('pagehide'); const count = sent().length, real = Date.now;
+        try {
+            Date.now = () => real() + 7 * 86400000; restore('pageshow');
+            assert.equal(sent().length, count + 1); assert.deepEqual(sent().at(-1)!.shapes!.map(({ level }) => level), [0, 0], 'expired zones lose their color');
+        } finally { Date.now = real; }
+    } finally { env.close(); }
+});
+test('opening 3D during the first forecast load keeps that load', async () => {
+    const env = await avalancheOwner();
+    try {
+        env.input.click(); assert.equal(env.requests.length, 4);
         const terrain = (type: string, dir = 'toPage') => env.win.dispatchEvent(new env.win.MessageEvent('message', { source: env.win as unknown as Window, origin: env.win.location.origin, data: { __bpbTerrain: true, dir, type } }));
         terrain('init', 'toCS'); terrain('loaded');
-        assert.equal((env.row as HTMLElement).hidden, true); assert.doesNotMatch(env.doc.querySelector('.bpb-layers-trigger')!.getAttribute('aria-label')!, /active/);
-        terrain('destroyed'); await waitFor({ window: env.win }, () => !(env.row as HTMLElement).hidden && env.drawn.length === drawn + 1);
-        assert.equal(env.input.checked, true); assert.equal(env.requests.length, 4, 'returning to 2D reuses the forecasts');
+        const shapes = () => (env.messages as unknown as { type?: string; shapes?: unknown[] }[]).filter(message => message.type === 'avalanche').at(-1)?.shapes;
+        await waitFor({ window: env.win }, () => shapes()?.length === 2); assert.equal(env.requests.length, 4);
     } finally { env.close(); }
 });

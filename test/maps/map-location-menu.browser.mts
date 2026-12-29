@@ -6,6 +6,7 @@ import assert from 'node:assert/strict';
 import { FixtureDom, browserWindow } from '../helpers/fixture-dom.mts';
 import { rect } from '../helpers/page-types.mts';
 import { createMapLocationMenu, readMapPoint } from '../../src/maps/map-location-menu.ts';
+import { paintPointActions } from '../../src/maps/map-point-actions.ts';
 import { bindMapLocationMenu } from '../../src/maps/peak-weather-map.ts';
 import { registerLayerInspection, type AvalancheLookup } from '../../src/maps/map-layer-inspection.ts';
 import type { ForecastReading } from '../../src/avalanche/forecast-reading.ts';
@@ -185,4 +186,17 @@ test('outside every zone the menu says so without a link, and an off layer adds 
         menu.state.avalanche.enabled = false; env.show();
         assert.equal(env.node.querySelector('.bpb-map-location-actions')!.hidden, true); assert.doesNotMatch(env.node.textContent!, /avalanche/i);
     } finally { menu.unregister(); env.close(); }
+});
+test('a forecast that changes while a link has focus keeps that link focused', () => {
+    const env = setup();
+    try {
+        const doc = env.win.document, host = doc.createElement('div'); doc.body.append(host);
+        const paint = (names: string[], detail: string) => paintPointActions(host as unknown as HTMLElement, 'Avalanche forecasts', { value: '', detail: '', links: names.map(name => ({ title: 'Avalanche forecast', name, detail, href: `https://${name}.test/` })) });
+        const focused = () => (doc.activeElement as unknown as HTMLAnchorElement).href;
+        paint(['west', 'east'], '3 Considerable'); assert.notEqual(focused(), 'https://west.test/', 'painting takes no focus');
+        host.querySelectorAll<HTMLAnchorElement>('a')[1].focus();
+        const [, east] = host.querySelectorAll('a'); paint(['west', 'east'], '3 Considerable'); assert.equal(host.querySelectorAll('a')[1], east, 'the same answer keeps the pressed link');
+        paint(['west', 'east'], 'Forecast expired'); assert.equal(focused(), 'https://east.test/');
+        paint(['west', 'new'], '2 Moderate'); assert.equal(focused(), 'https://new.test/'); paint(['west'], '2 Moderate'); assert.equal(focused(), 'https://west.test/');
+    } finally { env.close(); }
 });

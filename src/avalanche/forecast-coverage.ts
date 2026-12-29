@@ -7,7 +7,7 @@ export type ForecastCountry = 'ca' | 'us';
 type Coverage = (bounds: readonly number[]) => boolean;
 
 // Where each provider could publish a zone, not where it does. Kept apart from
-// the parsers so the 3D bundles can ask about coverage without carrying them.
+// the parsers so code that only asks about coverage does not carry them.
 // Boxes that follow the border: a wide one would report Canadian trouble in New
 // Hampshire, and a missing corner would claim "no zone" where one exists.
 const CANADA = [

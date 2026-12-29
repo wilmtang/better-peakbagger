@@ -10,6 +10,11 @@ type Fields = Record<string, unknown>;
 const finite = (value: unknown): value is number => Number.isFinite(value);
 const text = (value: unknown, limit = 400) => typeof value === 'string' ? value.replace(/[\u0000-\u001f\u007f]/g, '').slice(0, limit) : '';
 export const readAttributionInset = (value: unknown) => finite(value) && value >= 0 && value <= 1 ? value : 0;
+/** The 3D view's own center: a tilted view's bounds reach toward the horizon. */
+export function readMapCenter(input: unknown): { lat: number; lng: number } | null {
+    const value = input as Fields | null | undefined;
+    return finite(value?.lat) && finite(value?.lng) && Math.abs(value.lat) <= 90 ? { lat: value.lat, lng: value.lng } : null;
+}
 // The 3D camera while Stats for nerds is open: numbers only, no position. The
 // frame and the page each check it, because page scripts can post here too.
 export interface TerrainStats { camera: number; pitch: number; bearing: number; width: number; height: number; boxes?: SnotelMapOcclusion[] }

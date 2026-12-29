@@ -208,17 +208,17 @@
 #bpb-peak-weather-menu .bpb-map-location-action[data-held] { min-height: 116px; }
 @media (max-width: 240px) { #bpb-peak-weather-menu .bpb-map-location-action[data-held] { min-height: 136px; } }
 #bpb-peak-weather-menu .bpb-map-location-action p { margin: 0; padding: 8px 0; color: var(--bpb-location-muted); font-size: 12px; line-height: 1.5; }
-#bpb-peak-weather-menu .bpb-map-location-link {
+:is(#bpb-peak-weather-menu, .point-actions) .bpb-map-location-link {
     display: block; box-sizing: border-box; margin: 0 -8px; padding: 8px; border-radius: 7px;
     color: inherit; font-size: 12px; line-height: 20px; text-decoration: none; cursor: pointer;
 }
-#bpb-peak-weather-menu .bpb-map-location-link:is(:hover, :focus-visible) { background: var(--bpb-location-hover); outline: none; }
-#bpb-peak-weather-menu .bpb-map-location-link:focus-visible { box-shadow: inset 0 0 0 2px var(--bpb-location-focus); }
-#bpb-peak-weather-menu .bpb-map-location-link-title { display: flex; justify-content: space-between; gap: 8px; color: var(--bpb-location-focus); font-weight: 600; }
-#bpb-peak-weather-menu .bpb-map-location-link-name { color: var(--bpb-location-text); display: -webkit-box; overflow: hidden; -webkit-box-orient: vertical; -webkit-line-clamp: 2; font-weight: 500; overflow-wrap: anywhere; }
-#bpb-peak-weather-menu .bpb-map-location-link-source { display: block; color: var(--bpb-location-muted); overflow-wrap: anywhere; }
-#bpb-peak-weather-menu .bpb-map-location-link-detail { display: flex; align-items: baseline; gap: 6px; color: var(--bpb-location-text); }
-#bpb-peak-weather-menu .bpb-map-location-link-detail i { flex: none; width: 9px; height: 9px; border: 1px solid #0005; border-radius: 2px; }
+:is(#bpb-peak-weather-menu, .point-actions) .bpb-map-location-link:is(:hover, :focus-visible) { background: var(--bpb-location-hover); outline: none; }
+:is(#bpb-peak-weather-menu, .point-actions) .bpb-map-location-link:focus-visible { box-shadow: inset 0 0 0 2px var(--bpb-location-focus); }
+:is(#bpb-peak-weather-menu, .point-actions) .bpb-map-location-link-title { display: flex; justify-content: space-between; gap: 8px; color: var(--bpb-location-focus); font-weight: 600; }
+:is(#bpb-peak-weather-menu, .point-actions) .bpb-map-location-link-name { color: var(--bpb-location-text); display: -webkit-box; overflow: hidden; -webkit-box-orient: vertical; -webkit-line-clamp: 2; font-weight: 500; overflow-wrap: anywhere; }
+:is(#bpb-peak-weather-menu, .point-actions) .bpb-map-location-link-source { display: block; color: var(--bpb-location-muted); overflow-wrap: anywhere; }
+:is(#bpb-peak-weather-menu, .point-actions) .bpb-map-location-link-detail { display: flex; align-items: baseline; gap: 6px; color: var(--bpb-location-text); }
+:is(#bpb-peak-weather-menu, .point-actions) .bpb-map-location-link-detail i { flex: none; width: 9px; height: 9px; border: 1px solid #0005; border-radius: 2px; }
 #bpb-peak-weather-menu .bpb-map-location-stats {
     display: flex; flex-wrap: wrap; justify-content: space-between; align-items: baseline; gap: 0 12px;
     box-sizing: border-box; width: calc(100% + 16px); margin: 8px -8px -4px; padding: 9px 8px;
@@ -280,13 +280,13 @@ html:is([data-bpb-theme="dark"], [data-theme="dark"]) #bpb-peak-weather-menu {
     border-color: #4c5764; box-shadow: 0 8px 30px #0006, 0 2px 6px #0003;
 }
 html:is([data-bpb-theme="dark"], [data-theme="dark"]) #bpb-peak-weather-menu .bpb-map-location-weather:not(:disabled):is(:hover, :focus-visible) { background: #34485f; color: #c2deff; }
-html:is([data-bpb-theme="dark"], [data-theme="dark"]) #bpb-peak-weather-menu .bpb-map-location-link-detail i { border-color: #ffffff8c; }
+html:is([data-bpb-theme="dark"], [data-theme="dark"]) :is(#bpb-peak-weather-menu, .point-actions) .bpb-map-location-link-detail i { border-color: #ffffff8c; }
 html:is([data-bpb-theme="dark"], [data-theme="dark"]) #bpb-peak-weather-menu:focus-visible { outline-color: #83bbff; }
 @media (forced-colors: active) {
     #bpb-peak-weather-menu { border-color: CanvasText; }
     #bpb-peak-weather-menu .bpb-map-location-weather:focus-visible { outline: 2px solid Highlight; }
-    #bpb-peak-weather-menu .bpb-map-location-link:focus-visible { outline: 2px solid Highlight; }
-    #bpb-peak-weather-menu .bpb-map-location-link-detail i, .bpb-layers-detail[data-overlay='avalanche'] .bpb-layers-legend-item i { forced-color-adjust: none; }
+    :is(#bpb-peak-weather-menu, .point-actions) .bpb-map-location-link:focus-visible { outline: 2px solid Highlight; }
+    :is(#bpb-peak-weather-menu, .point-actions) .bpb-map-location-link-detail i, .bpb-layers-detail[data-overlay='avalanche'] .bpb-layers-legend-item i { forced-color-adjust: none; }
 }
 
 /* Inserting incidents below Refresh must not scroll the panel to follow the legend. */
@@ -357,9 +357,21 @@ html:is([data-bpb-theme="dark"], [data-theme="dark"]) #bpb-peak-weather-menu:foc
 .bpb-layers-legend-caption, .bpb-layers-legend > a { grid-column: 1 / -1; }
 .bpb-layers-detail[data-overlay='avalanche'] .bpb-layers-legend > a { grid-column: auto; }
 .bpb-layers-detail[data-overlay='avalanche'] .bpb-layers-legend-item { white-space: normal; }
-/* Holds the usual single link, so a first answer moves nothing below. */
-.bpb-layers-center-links { display: grid; gap: 4px; min-height: 1.4em; margin-top: 6px; line-height: 1.4; }
-.bpb-map-layers .bpb-layers-center-links a { justify-self: start; color: var(--bpb-layer-accent); text-decoration: underline; overflow-wrap: anywhere; }
+/* Holds two lines and the usual single link, so a first answer moves nothing below. */
+.bpb-layers-center { min-height: calc(4.2em + 4px); margin-bottom: 9px; line-height: 1.4; overflow-wrap: anywhere; }
+.bpb-layers-center p { margin: 0; }
+.bpb-layers-center-links { display: grid; gap: 4px; margin-top: 4px; }
+/* Long zone names stop at two lines; the accessible name keeps them whole. */
+.bpb-map-layers .bpb-layers-center-links > a { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; }
+/* The rating has its own place above, so two lines of status are enough. */
+.bpb-layers-detail[data-overlay='avalanche'] .bpb-layers-feedback { min-height: 2.8em; }
+.bpb-map-layers :is(.bpb-layers-center-links, .bpb-layers-detail[data-overlay='avalanche'] .bpb-layers-legend) > a { justify-self: start; color: var(--bpb-layer-accent); text-decoration: underline; overflow-wrap: anywhere; }
+@media (pointer: coarse) {
+    .bpb-layers-center { min-height: calc(4.2em + 4px + 26px); }
+    /* A border, not padding: the clamp would show its hidden third line in padding. */
+    .bpb-map-layers .bpb-layers-center-links > a { border-block: 13px solid transparent; }
+    .bpb-map-layers .bpb-layers-detail[data-overlay='avalanche'] :is(.bpb-layers-legend, .map-layer-links) > a { display: inline-flex; align-items: center; min-height: 44px; }
+}
 #bpb-peak-weather-menu .bpb-map-location-layers { margin: 8px 0 0; padding: 6px 0 0; border-top: 1px solid #8895a333; }
 #bpb-peak-weather-menu .bpb-map-location-layer { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.35fr); gap: 8px; align-items: baseline; padding: 3px 0; font-size: 12px; }
 #bpb-peak-weather-menu .bpb-map-location-layer dt { color: var(--bpb-location-muted); overflow-wrap: anywhere; }

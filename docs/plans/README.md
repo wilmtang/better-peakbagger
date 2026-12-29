@@ -50,8 +50,8 @@
   new service's current-record queries are proven.
 
 - [Avalanche forecasts: peak links and map layer](avalanche-forecast-layer.md)
-  — worldwide peak links and Canadian and US zones on 2D maps are implemented; 3D and
-  Full Screen remain. No Avalanche.org permission is on record.
+  — worldwide peak links and Canadian and US zones in 2D, 3D and Full Screen are
+  implemented; not yet released. No Avalanche.org permission is on record.
 
 - [Owned activity export from Garmin and Strava feeds](activity-feed-export.md)
   — proposed; implementation has not started.

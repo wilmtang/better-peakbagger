@@ -41,19 +41,20 @@ export function forecastReading(forecasts: Forecasts, point: ForecastPoint, now 
     return { links, message: links.length ? '' : 'No avalanche forecast zone here' };
 }
 
-/** The overlay row: the rating at the map's center, and trouble with any
- *  provider that could cover the view. */
+/** The overlay row and settings: what is known at the map's center, and apart
+ *  from it, trouble with any provider that could cover the view. */
 export function forecastStatus(forecasts: Forecasts, view: { center: ForecastPoint; bounds: readonly number[] }, now = Date.now()) {
     const { pending: first, retrying, failed, missing, partial, retryAt } = forecasts.status(view.bounds), pending = first || retrying, error = failed.length > 0;
     const zones = forecastZonesAt(forecasts.zones(), view.center.longitude, view.center.latitude), at = forecasts.status(pointBounds(view.center));
-    const saved = error && !missing.length, deadlines = forecasts.cooldowns();
-    const center = zones.length === 1 ? `Map center: ${ratingText(zones[0], now, ' ')}.` : zones.length ? `Map center: ${zones.map(zone => `${zone.name}, ${ratingText(zone, now, ' ')}`).join('; ')}.` : '';
-    return { pending, error, saved, partial, retry: error, retryAt,
-        center: zones.length > 1 ? `${zones.length} zones` : zones.length ? forecastRating(zones[0], now).label : 'No zone here',
-        centerLinks: zones.map(zone => ({ label: `${zone.name} forecast`, href: zone.url })),
-        message: sentence(center, ...pending ? ['Loading avalanche forecasts…'] : [
+    const saved = failed.filter(provider => !missing.includes(provider)), deadlines = forecasts.cooldowns();
+    const rated = zones.length > 0, centerText = zones.length === 1 ? `Map center: ${ratingText(zones[0], now, ' ')}.` : rated ? `Map center: ${zones.map(zone => `${zone.name}, ${ratingText(zone, now, ' ')}`).join('; ')}.`
+        : at.pending ? 'Map center: loading…' : at.missing.length ? 'Map center: forecast unavailable.' : 'No forecast zone at the map center.';
+    return { pending, error, saved: error && !missing.length, partial, retry: error, retryAt,
+        rated, centerText, center: rated ? [...new Set(zones.map(zone => forecastRating(zone, now).label))].join(', ') : 'No zone here',
+        centerLinks: rated ? zones.map(zone => ({ label: `${zone.name} forecast`, href: zone.url }))
+            : at.unloaded.map(provider => ({ label: `Check ${provider.name}`, href: provider.mapUrl(view.center) })),
+        message: sentence(...pending ? ['Loading avalanche forecasts…'] : [
             missing.length > 0 && `Couldn’t load ${adjectives(missing)} forecasts.`,
-            saved && `Couldn’t refresh ${adjectives(failed)} forecasts. Showing loaded ones until they expire.`,
-            ...failed.map(({ id, name }) => (deadlines[id] ?? 0) > now && `${name} is busy ${untilText(deadlines[id]!, now)}.`),
-            !zones.length && !at.pending && !at.missing.length && 'No forecast zone at the map center.']) };
+            saved.length > 0 && `Couldn’t refresh ${adjectives(saved)} forecasts. Showing loaded ones until they expire.`,
+            ...failed.map(({ id, name }) => (deadlines[id] ?? 0) > now && `${name} is busy ${untilText(deadlines[id]!, now)}.`)]) };
 }

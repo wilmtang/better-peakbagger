@@ -2,6 +2,7 @@
 <!-- SPDX-License-Identifier: AGPL-3.0-or-later -->
 <script lang="ts">
     import { units, type UnitSystem } from '../../ui/units.ts';
+    import { paintPointActions } from '../map-point-actions.ts';
     import { coordinateLabel, type PointReadoutState } from './peak-map-state.ts';
 
     interface Props {
@@ -46,11 +47,14 @@
             {/each}
         </dl>
     {/if}
+    {#each inspection.actions as {id, label, reading} (id)}
+        <div class="point-actions" role="status" aria-live="polite" data-point-layer={id} {@attach node => paintPointActions(node, label, reading)}></div>
+    {/each}
 </div>
 <footer class="point-action">
     {#if forecast}
         <button type="button" class="panel-button primary" aria-disabled={forecastBlocked}
-            onclick={() => { if (!forecastBlocked) forecast?.(); }}>Forecast and archive for this location</button>
+            onclick={() => { if (!forecastBlocked) forecast?.(); }}>Weather forecast and archive</button>
     {/if}
     <!-- A click with no pointer press came from the keyboard or a screen reader. -->
     <button type="button" class="point-stats" aria-label="Stats for nerds" aria-describedby={uid + '-zoom'} aria-pressed={statsOpen}

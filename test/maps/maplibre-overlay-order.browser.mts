@@ -4,19 +4,20 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { FixtureDom } from '../helpers/fixture-dom.mts';
+import { box as zoneBox } from '../helpers/avalanche-fixture.mts';
 import { wildfireFixture } from '../helpers/wildfire-fixture.mts';
 import { createTerrainOverlays } from '../../src/terrain/terrain-overlays.ts';
 
 // Both MapLibre surfaces — the standalone peak map and the 3D terrain frame —
 // draw overlays through createTerrainOverlays. The stack must match Leaflet's
-// panes (sentinel 250 < land 260 < snow 265 < slope 270 < custom 280 <
+// panes (sentinel 250 < avalanche 255 < land 260 < snow 265 < slope 270 < custom 280 <
 // wildfire 350) whatever order the user toggles in and across basemap swaps.
 const createOverlays = (options: object) => (createTerrainOverlays as unknown as (options: object) => ReturnType<typeof createTerrainOverlays>)({ slopeSource: 'aws', ...options });
-type Kind = 'sentinel' | 'land' | 'snow' | 'slope' | 'custom' | 'wildfire';
-const STACK: Kind[] = ['sentinel', 'land', 'snow', 'slope', 'custom', 'wildfire'];
+type Kind = 'sentinel' | 'avalanche' | 'land' | 'snow' | 'slope' | 'custom' | 'wildfire';
+const STACK: Kind[] = ['sentinel', 'avalanche', 'land', 'snow', 'slope', 'custom', 'wildfire'];
 const kindOf = (id: string): Kind | null => {
     const raster = /^bpb-overlay-(sentinel|land|snow|slope)-/.exec(id);
-    return raster ? raster[1] as Kind : id.startsWith('bpb-custom-') ? 'custom' : id.startsWith('bpb-fire-') ? 'wildfire' : null;
+    return raster ? raster[1] as Kind : id.startsWith('bpb-custom-') ? 'custom' : id.startsWith('bpb-avalanche-') ? 'avalanche' : id.startsWith('bpb-fire-') ? 'wildfire' : null;
 };
 interface StyleLayer { id: string; type?: string; source?: string }
 type Extension = { chrome?: unknown };
@@ -96,11 +97,13 @@ function harness(t: test.TestContext, base: StyleLayer[], beforeLayer?: (style: 
     });
     const enabled = new Set<Kind>();
     let revision = 0;
+    const zones = [{ level: 3 as const, polygons: [[zoneBox(-122, 46, -121, 47) as [number, number][]]] }];
     const present = () => new Set(style.ids().map(kindOf).filter(Boolean));
     const apply = async (label: string) => {
         owner.update({ revision: ++revision, menuOpen: false,
             state: Object.fromEntries(STACK.filter(id => id !== 'custom').map(id => [id, { enabled: enabled.has(id), opacity: 100 }])),
             custom: enabled.has('custom') ? [{ id: customSource.id, sourceRevision: 1, enabled: true }] : [], customSession: 'fixture' });
+        owner.avalanche({ visible: enabled.has('avalanche'), opacity: 40, outlineOnly: false }, zones);
         await waitUntil(() => STACK.every(kind => present().has(kind) === enabled.has(kind)), label, style.ids);
     };
     return {
@@ -123,9 +126,9 @@ function assertStack(ids: string[], anchor: string, context: string) {
 }
 
 const TOGGLE_ORDERS: Kind[][] = [
-    ['wildfire', 'custom', 'slope', 'snow', 'land', 'sentinel'],
-    ['sentinel', 'wildfire', 'land', 'custom', 'snow', 'slope'],
-    ['custom', 'sentinel', 'slope', 'wildfire', 'land', 'snow'],
+    ['wildfire', 'custom', 'slope', 'snow', 'land', 'avalanche', 'sentinel'],
+    ['avalanche', 'sentinel', 'wildfire', 'land', 'custom', 'snow', 'slope'],
+    ['custom', 'sentinel', 'slope', 'wildfire', 'land', 'snow', 'avalanche'],
 ];
 
 // The 3D terrain frame has no beforeLayer; vector labels go above the route.

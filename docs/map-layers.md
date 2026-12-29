@@ -484,28 +484,34 @@ These ownership records do not establish whether dispersed camping is allowed.
 
 **Avalanche forecasts** draws the regional forecast zones of Avalanche Canada and
 Avalanche.org in the standard danger colors. It is off by default and works on
-native 2D maps. 3D and the standalone map leave the row out until they can draw the
-zones; the choice is kept for the return to 2D.
+native 2D maps, in 3D and on the standalone map.
 
 - **Right-click inside a zone** and the first item opens that zone's forecast on the
   issuer's site. It shows the zone, danger rating, when the rating ends and the
   issuing center. Overlapping zones each get an item. **No avalanche forecast zone
   here** means only that no zone covers the point, never that there is no danger.
 - **The row names the rating at the map center**, because a peak map often opens
-  inside one zone. Its settings add when the rating ends and a link to that zone's
-  forecast, which touch and keyboard users can reach, plus opacity and the legend.
+  inside one zone. Its settings lead with when the rating ends and a link to that zone's
+  forecast, which touch and keyboard users can reach. If that forecast could not load,
+  the link opens the provider's own map.
 - **Canada's color is the highest of three elevation bands** for the current period;
   the US feed supplies one rating. **No rating** and expired forecasts are gray,
   never Low.
 - **Fill fades to half between zooms 8 and 11**, since a regional rating says nothing
   about one slope. Extreme keeps its full fill and a white edge, because near black
   disappears on dark maps. Where **Slope angle** draws, zones become colored outlines
-  so the two color scales never mix. If slope shading fails, the fill returns.
+  so the two color scales never mix, and the row says **Outline only**. A white edge
+  keeps an Extreme outline visible on dark maps.
+
+In 3D and on the standalone map the zones lie on the terrain below public lands and
+slope shading. A tilted view names the rating at its own center. On the standalone map
+the same links appear in **Map location**, which **Inspect point** opens by touch.
 
 Each map loads every zone from both providers once, then again every 30 minutes while
 visible and two minutes after a bulletin ends. Ratings change and expire on time
-without a request. A failed refresh keeps
-loaded forecasts until their own expiry. An incomplete response is reported as a
+without a request, a failed provider is asked again after five minutes, and switching between 2D and 3D requests nothing: the page sends
+the terrain frame only each zone's level and boundary, when one changes. A failed
+refresh keeps loaded forecasts until their own expiry. An incomplete response is reported as a
 failure, not drawn with zones missing.
 
 The providers load, fail and wait separately, and trouble with one never hides the
@@ -517,11 +523,14 @@ its progress; automatic retries stay quiet. Rate-limit deadlines travel separate
 [forecast-providers.ts](../src/avalanche/forecast-providers.ts) holds one table entry
 and one field adapter for each country, and
 [forecast-coverage.ts](../src/avalanche/forecast-coverage.ts) says where each could
-publish. Nothing else is country-specific: validation, requests, status, drawing and
-links are shared.
+publish. Nothing else is country-specific.
+[forecast-layer.ts](../src/avalanche/forecast-layer.ts) is the one owner of a map's
+zones, row and links, and [avalanche-style.ts](../src/maps/avalanche-style.ts) the one
+style; the Leaflet and MapLibre renderers only translate it.
 
 Focused browser coverage: `node scripts/verify-ascent-weather.mts --avalanche`
-and the same command with `--firefox`. `BPB_VERIFY_AVALANCHE_SCREENSHOT_DIR` sets
+and the same command with `--firefox` for native 2D and 3D, and
+`node scripts/verify-standalone-map.mts chrome --case 'avalanche zones'` for Full Screen. `BPB_VERIFY_AVALANCHE_SCREENSHOT_DIR` sets
 the screenshot folder. Provider replies are controlled fixtures. Sources, terms and
 remaining work: [avalanche plan](plans/avalanche-forecast-layer.md).
 

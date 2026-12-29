@@ -88,6 +88,7 @@
     {#if toolkit || state.terrain === 'terrain'}<a href="https://mapterhorn.com/attribution/" target="_blank" rel="noopener noreferrer">© Mapterhorn</a>{/if}
     {#if shows('snow', OVERLAY_MIN_ZOOM)}<a href="https://www.nohrsc.noaa.gov/nsa/" target="_blank" rel="noopener noreferrer">NOAA NOHRSC</a>{/if}
     {#if slope && shows('slope', SLOPE_MIN_ZOOM - 0.5)}<a href={slope.url} target="_blank" rel="noopener noreferrer">{slope.name}</a>{/if}
+    {#if shows('avalanche', 0)}{#each state.layers?.statuses.avalanche.legendLinks ?? [] as link (link.href)}<a href={link.href} target="_blank" rel="noopener noreferrer">{link.label}</a>{/each}{/if}
     {#if shows('land', OVERLAY_MIN_ZOOM) && state.layers?.landTypes.length}
         {#if state.layers.statuses.land.guidanceKeys?.includes('blm')}<a href="https://www.usgs.gov/programs/gap-analysis-project/science/pad-us-data-overview" target="_blank" rel="noopener noreferrer">USGS PAD-US</a>{/if}
         {#if state.layers.statuses.land.guidanceKeys?.includes('bc')}<a href="https://www2.gov.bc.ca/gov/content/data/geographic-data-services/land-use/parcelmap-bc" target="_blank" rel="noopener noreferrer">ParcelMap BC</a>{/if}

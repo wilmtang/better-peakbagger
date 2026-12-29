@@ -45,7 +45,12 @@ test('nothing is requested until the layer is on; then each provider once, anony
         assert.equal(init.credentials, 'omit'); assert.equal(init.referrerPolicy, 'no-referrer'); assert.equal(init.redirect, 'error'); assert.equal(init.cache, 'no-cache');
         assert.equal(init.headers, undefined, 'a custom header would need a preflight');
     }
-    assert.equal(env.session.zones().length, 2); assert.deepEqual(env.session.status(), { pending: false, retrying: false, failed: [], missing: [], partial: false, retryAt: 0 });
+    assert.equal(env.session.zones().length, 2); assert.deepEqual(env.session.status(), { pending: false, retrying: false, failed: [], missing: [], unloaded: [], partial: false, retryAt: 0 });
+    // Reload: nothing failed, so every provider is asked once more.
+    env.session.retry(); env.session.retry(); assert.equal(env.session.status().retrying, true); await flush(); assert.equal(env.calls.length, 8);
+    assert.deepEqual([env.session.status().retrying, env.session.status().unloaded], [false, []]);
+    // A refresh the user did not ask for stays quiet, also after one they did.
+    env.reply = () => new Promise(() => {}); await env.tick(1800000); assert.equal(env.calls.length, 12); assert.equal(env.session.status().retrying, false);
 });
 test('visible maps refresh every 30 minutes; hidden ones wait and recheck validity on return', async t => {
     const env = setup(t); env.session.update({ enabled: true }); await flush();
@@ -115,6 +120,10 @@ test('Retry shows its progress, and one provider’s deadline does not block it 
     assert.deepEqual([env.session.status(COLORADO).pending, env.session.status(COLORADO).retrying], [false, false], 'an automatic retry stays quiet');
     env.session.retry(); assert.equal(env.session.status(COLORADO).pending, true); assert.equal(env.session.status(BC).pending, false);
     assert.equal(env.session.status(BC).retryAt, start + 3600000);
+});
+test('Reload asks the providers of the view, whatever is failing elsewhere', async t => {
+    const env = setup(t, [CA, US]); env.reply = name => name === 'map-layer' ? json({}, { status: 503 }) : undefined; env.session.update({ enabled: true }); await flush();
+    const before = env.calls.length; env.session.retry(BC); assert.deepEqual(env.calls.slice(before).map(({ url }) => url), CA.urls); assert.equal(env.session.status(BC).retrying, true);
 });
 test('Retry after a failed refresh is visible but never blocks a reading', async t => {
     const env = setup(t); env.session.update({ enabled: true }); await flush();

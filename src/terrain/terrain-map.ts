@@ -10,7 +10,8 @@ import type { VectorPaint } from '../maps/vector-basemap.ts';
 import { settings } from '../settings/settings.ts';
 import { terrainCamera } from './terrain-camera.ts';
 import { readSnotelMapStations, readSnotelMapOcclusions } from '../snow/snotel-map-data.ts';
-import { readLayerSnapshot, readLayerStatus, readBasemapChoices, readAttributionInset, readTerrainStats } from '../maps/map-layer-protocol.ts';
+import { readForecastDrawing, type ForecastDrawing } from '../avalanche/forecast-shapes.ts';
+import { readLayerSnapshot, readLayerStatus, readBasemapChoices, readMapCenter, readAttributionInset, readTerrainStats } from '../maps/map-layer-protocol.ts';
 import { sentinelTarget } from '../maps/sentinel-core.ts';
 import { overlayBounds } from '../maps/map-overlay-providers.ts';
 import { terrainFailure } from './terrain-failure.ts';
@@ -48,6 +49,8 @@ interface BasicRuntime { sendMessage?(message: unknown): Promise<{ ok?: boolean;
     let launchRevision = 0;
     let awaitingFrameReady = false;
     let latestLayers: LayerSnapshot | null = null;
+    // Avalanche zones the page last drew in this 3D view, replayed like the layers.
+    let latestZones: ForecastDrawing | null = null;
     // The page's coordinate search pin, replayed (without camera focus) to a
     // frame that loads or resumes after the pin changed.
     let latestSearchPin: SearchPinMessage | null = null;
@@ -445,6 +448,7 @@ interface BasicRuntime { sendMessage?(message: unknown): Promise<{ ok?: boolean;
     const createFrame = async (data: TerrainInitData) => {
         const revision = ++launchRevision;
         const payload = buildInitPayload(data);
+        latestZones = null; // The page draws its current ones once 3D is up.
         pendingLaunch = payload;
         const requested = activationPromises.has('init');
         const activation = await activationFor('init');
@@ -618,6 +622,11 @@ interface BasicRuntime { sendMessage?(message: unknown): Promise<{ ok?: boolean;
                 if (!snapshot || latestLayers && snapshot.revision < latestLayers.revision) return;
                 latestLayers = snapshot;
                 if (frameLoaded && !suspended) postToFrame('layers', { snapshot });
+            } else if (data.type === 'avalanche') {
+                const drawing = readForecastDrawing(data);
+                if (!drawing) return;
+                latestZones = { ...latestZones, ...drawing };
+                if (frameLoaded && !suspended) postToFrame('avalanche', { ...drawing });
             } else if (data.type === 'customTask') {
                 if (!frameLoaded || suspended || !['resolve', 'test', 'cancel'].includes(data.action)
                     || typeof data.requestId !== 'string' || !/^[a-z0-9-]{1,80}$/i.test(data.requestId)
@@ -685,12 +694,14 @@ interface BasicRuntime { sendMessage?(message: unknown): Promise<{ ok?: boolean;
             pendingInit = null;
             frameLoaded = true;
             if (latestLayers) postToFrame('layers', { snapshot: latestLayers });
+            if (latestZones) postToFrame('avalanche', { ...latestZones });
             if (latestSearchPin) postToFrame('searchPin', { ...latestSearchPin });
             frame.style.opacity = '1';
             frame.style.pointerEvents = 'auto';
             postToPage('loaded', { navTop: data.navTop, camera: terrainCamera.clean(data.camera) });
         } else if (data.type === 'layerResume') {
             if (!suspended && frameLoaded && latestLayers) postToFrame('layers', { snapshot: latestLayers });
+            if (!suspended && frameLoaded && latestZones) postToFrame('avalanche', { ...latestZones });
             if (!suspended && frameLoaded && latestSearchPin) postToFrame('searchPin', { ...latestSearchPin });
         } else if (data.type === 'customTaskReply') {
             if (!suspended) postToPage('customTaskReply', { requestId: data.requestId, mapId: data.mapId, reply: data.reply });
@@ -708,7 +719,7 @@ interface BasicRuntime { sendMessage?(message: unknown): Promise<{ ok?: boolean;
             if (!suspended && frameLoaded) postToPage('layerMoveStart', {});
         } else if (data.type === 'layerView') {
             const bounds = overlayBounds(data.bounds);
-            if (!suspended && frameLoaded && bounds && Number.isFinite(data.zoom) && data.zoom >= 0 && data.zoom <= 25) postToPage('layerView', { bounds, zoom: data.zoom,
+            if (!suspended && frameLoaded && bounds && Number.isFinite(data.zoom) && data.zoom >= 0 && data.zoom <= 25) postToPage('layerView', { bounds, zoom: data.zoom, center: readMapCenter(data.center),
                 ...(data.footer !== undefined ? { footer: readAttributionInset(data.footer) } : {}) });
         } else if (data.type === 'camera') {
             const camera = terrainCamera.clean(data.camera);

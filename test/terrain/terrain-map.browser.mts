@@ -266,6 +266,18 @@ test('3D terrain waits for the extension frame handshake before sending route co
     dispatchPage({ type: 'layerAction', action: 'retry', id: 'arbitrary' });
     assert.equal(frameMessages.length, afterFireRetry, 'wildfires expose retry only; unknown layers remain blocked');
 
+    const zone = { level: 3, polygons: [[[[-122, 46], [-121, 46], [-121, 47], [-122, 46]]]] }, view = { visible: true, opacity: 40, outlineOnly: false };
+    const beforeZones = frameMessages.length;
+    dispatchPage({ type: 'avalanche', view, shapes: [{ ...zone, level: 9 }] }); dispatchPage({ type: 'avalanche', view: { visible: true, opacity: 400 } });
+    assert.equal(frameMessages.length, beforeZones, 'invalid zones stay out of the frame');
+    dispatchPage({ type: 'avalanche', view, shapes: [{ ...zone, name: 'Private', url: 'https://untrusted.example/' }] });
+    dispatchPage({ type: 'avalanche', view: { ...view, opacity: 60 } });
+    assert.deepEqual(JSON.parse(JSON.stringify(frameMessages.at(-2)!.shapes)), [zone], 'only the drawing crosses'); assert.equal(Object.hasOwn(frameMessages.at(-1)!, 'shapes'), false);
+    window.dispatchEvent(new window.MessageEvent('message', { source: frame.contentWindow, origin: FRAME_ORIGIN,
+        data: { __bpbTerrainFrame: true, dir: 'toParent', type: 'layerResume', generation: init.generation } }));
+    const replayed = JSON.parse(JSON.stringify(frameMessages.findLast(message => message.type === 'avalanche')));
+    assert.deepEqual([replayed.view.opacity, replayed.shapes], [60, [zone]], 'a thawed frame gets the latest view with its zones');
+
     const snowSelect = (stationId: string, generation = init.generation) => window.dispatchEvent(new window.MessageEvent('message', {
         source: frame.contentWindow, origin: FRAME_ORIGIN,
         data: { __bpbTerrainFrame: true, dir: 'toParent', type: 'snowSelect', generation, stationId },

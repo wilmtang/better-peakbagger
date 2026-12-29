@@ -15,7 +15,7 @@ async function session({ failed = [], limited = [], pending = [] }: Partial<Reco
     CA.urls.forEach((url, i) => timed.set(url, canadian[i])); timed.set(US.urls[0], american);
     const has = (list: ForecastProvider[], url: string) => list.some(provider => provider.urls.includes(url));
     const forecasts = createForecastSession({ document: { visibilityState: 'visible', addEventListener() {}, removeEventListener() {} }, onChange() {}, now: () => time,
-        fetchImpl: (async (url: string) => has(pending, url) ? new Promise(() => {}) : has(limited, url) ? new Response('{}', { status: 429, headers: { 'retry-after': '3600' } })
+        fetchImpl: (async (url: string, init: RequestInit) => has(pending, url) ? new Promise((_, reject) => init.signal!.addEventListener('abort', () => reject(new DOMException('Cancelled', 'AbortError')))) : has(limited, url) ? new Response('{}', { status: 429, headers: { 'retry-after': '3600' } })
             : has(broken, url) ? new Response('{}', { status: 503 }) : new Response(JSON.stringify(timed.get(url)))) as typeof fetch });
     const settle = () => new Promise(resolve => setTimeout(resolve, 5));
     forecasts.update({ enabled: true }); await settle();
@@ -65,18 +65,24 @@ test('coverage follows the border instead of blaming Canada for US views', () =>
     ] as const) assert.deepEqual([CA, US].map(provider => provider.covers([longitude, latitude, longitude, latitude])), [ca, us], name);
 });
 test('the row reports the center rating and only trouble that could affect the view', async () => {
-    const row = (forecasts: Awaited<ReturnType<typeof session>>, center: typeof garibaldi) => { const { center: value, message, error, partial, saved } = forecastStatus(forecasts, view(center), now); return { value, message, error, partial, saved }; };
-    const fine = { error: false, partial: false, saved: false }, all = await session(), coast = `Map center: 3\u00a0Considerable ${coastUntil}.`, pass = `Map center: 3\u00a0Considerable ${stevensUntil}.`;
-    assert.deepEqual(row(all, garibaldi), { ...fine, value: '3 Considerable', message: coast });
+    const row = (forecasts: Awaited<ReturnType<typeof session>>, center: typeof garibaldi) => { const { center: value, centerText, message, error, partial, saved } = forecastStatus(forecasts, view(center), now); return { value, centerText, message, error, partial, saved }; };
+    const fine = { message: '', error: false, partial: false, saved: false }, all = await session(), coast = `Map center: 3\u00a0Considerable ${coastUntil}.`, pass = `Map center: 3\u00a0Considerable ${stevensUntil}.`;
+    assert.deepEqual(row(all, garibaldi), { ...fine, value: '3 Considerable', centerText: coast });
     assert.deepEqual(forecastStatus(all, view(garibaldi), now).centerLinks, [{ label: 'Coast forecast', href: 'https://avalanche.ca/en/forecasts/coast-report_coast' }]);
-    assert.deepEqual(row(all, border), { ...fine, value: '2 zones', message: `Map center: Coast, 3\u00a0Considerable ${coastUntil}; Stevens Pass, 3\u00a0Considerable ${stevensUntil}.` });
-    assert.deepEqual(row(all, regina), { ...fine, value: 'No zone here', message: 'No forecast zone at the map center.' });
-    assert.deepEqual(row(await session({ failed: [US] }), { latitude: 50.5, longitude: -123 }), { ...fine, value: '3 Considerable', message: coast });
-    assert.deepEqual(row(await session({ failed: [CA] }), border), { error: true, partial: true, saved: false, value: '3 Considerable', message: `${pass} Couldn’t load Canadian forecasts.` });
-    assert.equal(row(await session({ failed: [CA, US] }), border).message, 'Couldn’t load Canadian and US forecasts.', 'an unchecked center is not “no zone”');
+    assert.deepEqual(row(all, border), { ...fine, value: '3 Considerable', centerText: `Map center: Coast, 3\u00a0Considerable ${coastUntil}; Stevens Pass, 3\u00a0Considerable ${stevensUntil}.` });
+    assert.deepEqual(row(all, regina), { ...fine, value: 'No zone here', centerText: 'No forecast zone at the map center.' });
+    assert.deepEqual(row(await session({ failed: [US] }), { latitude: 50.5, longitude: -123 }), { ...fine, value: '3 Considerable', centerText: coast });
+    assert.deepEqual(row(await session({ failed: [CA] }), border), { error: true, partial: true, saved: false, value: '3 Considerable', centerText: pass, message: 'Couldn’t load Canadian forecasts.' });
+    const neither = await session({ failed: [CA, US] }), unchecked = forecastStatus(neither, view(border), now);
+    assert.equal(unchecked.message, 'Couldn’t load Canadian and US forecasts.'); assert.equal(unchecked.centerText, 'Map center: forecast unavailable.', 'an unchecked center is not “no zone”'); assert.equal(unchecked.rated, false);
+    assert.deepEqual(unchecked.centerLinks, [{ label: 'Check Avalanche Canada', href: 'https://avalanche.ca/map?lat=49.00000&lng=-121.50000' }, { label: 'Check Avalanche.org', href: 'https://avalanche.org/' }]);
+    neither.retry(); const again = forecastStatus(neither, view(border), now);
+    assert.equal(again.centerText, 'Map center: loading…'); assert.deepEqual(again.centerLinks, unchecked.centerLinks, 'Retry moves no link');
+    // One provider never loaded and the other could not refresh: both are named.
+    assert.equal(row(await session({ failed: [US] }, [CA, US]), border).message, 'Couldn’t load US forecasts. Couldn’t refresh Canadian forecasts. Showing loaded ones until they expire.');
     const busy = row(await session({ limited: [CA] }), border).message;
-    assert.ok(busy.startsWith(`${pass} Couldn’t load Canadian forecasts. Avalanche Canada is busy until `), busy);
-    assert.deepEqual(row(await session({}, [US]), stevens), { error: true, partial: false, saved: true, value: '3 Considerable', message: `${pass} Couldn’t refresh US forecasts. Showing loaded ones until they expire.` });
+    assert.ok(busy.startsWith('Couldn’t load Canadian forecasts. Avalanche Canada is busy until '), busy);
+    assert.deepEqual(row(await session({}, [US]), stevens), { error: true, partial: false, saved: true, value: '3 Considerable', centerText: pass, message: 'Couldn’t refresh US forecasts. Showing loaded ones until they expire.' });
 });
 // The time stays on one line; compare it with ordinary spaces.
 const until = (end: number, current: number) => { const text = untilText(end, current); assert.doesNotMatch(text.slice(6), / /); return text.replace(/\s/g, ' '); };

@@ -3,9 +3,9 @@
 ## Unreleased
 
 - **See avalanche forecast zones on the map.** Turn on **Overlays → Avalanche
-  forecasts** on a 2D map in Canada or the US. Zones use the standard danger
-  colors, and right-clicking inside one links straight to its forecast. 3D and the
-  standalone map don't show the zones yet.
+  forecasts** in Canada or the US. Zones use the standard danger colors in 2D, 3D
+  and on the standalone map, and right-clicking inside one links straight to its
+  forecast.
 - **Choose where slope shading comes from.** **Settings → Map & GPX chart → Map
   controls** now offers USGS 3DEP beside the default AWS Terrain Tiles. Where the
   U.S. has 1 m lidar, USGS is more accurate up close. AWS loads new areas faster.

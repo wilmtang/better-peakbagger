@@ -1,6 +1,9 @@
 // Copyright (C) 2026 wilmtang <wilm.tang@outlook.com>
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import type { Map as MapLibreMap, RasterTileSource } from 'maplibre-gl';
+import type { ForecastShape } from '../avalanche/forecast-shapes.ts';
+import type { AvalancheRenderer, AvalancheView } from '../maps/avalanche-style.ts';
+import { createTerrainAvalanche } from './terrain-avalanche.ts';
 import { createTerrainWildfires } from './terrain-wildfires.ts';
 import { createOverlayTiles, type OverlayScene } from '../maps/map-overlay-tiles.ts';
 import { createSentinelSession } from '../maps/sentinel-session.ts';
@@ -34,7 +37,7 @@ interface OverlayOptions {
 export function createTerrainOverlays({ map, maplibre, document: doc, post, slopeSource: initialSlopeSource, onSlopeSourceRetry, includeBC = true, beforeLayer }: OverlayOptions) {
     let snapshot: Snapshot | null = null, scenes: OverlayScene[] = [], sceneRevision = 0, landRevision = 0, slopeRevision = 0, sourceRevision = 0, disposed = false, registered = false;
     let slopeSource = initialSlopeSource, slopeSourceFailed = false;
-    let sentinelStatus: Record<string, unknown> = {}, wildfireStatus: Record<string, unknown> = {}, wildfire: ReturnType<typeof createTerrainWildfires> | null = null;
+    let sentinelStatus: Record<string, unknown> = {}, wildfireStatus: Record<string, unknown> = {}, wildfire: ReturnType<typeof createTerrainWildfires> | null = null, avalanche: AvalancheRenderer | null = null, zones: readonly ForecastShape[] = [];
     const rasterStatus: Record<string, Record<string, unknown>> = {};
     let custom: ReturnType<typeof createCustomRenderer> | null = null, customParser: ReturnType<typeof createCustomParser> | null = null, customGeneration = 0, customSignature = '', customOpacitySignature = '', customApplied: { selected: never[]; preferences: Record<string, unknown> } | null = null;
     const customPool = createCustomPool(), customTasks = new Map(); let taskListener = false;
@@ -264,15 +267,23 @@ export function createTerrainOverlays({ map, maplibre, document: doc, post, slop
                 }
             }
         },
+        /** Zones come from the map's owner, which loads them and answers clicks.
+         *  Without shapes, the last ones stand. */
+        avalanche(view: AvalancheView, shapes: readonly ForecastShape[] = zones) {
+            if (disposed) return;
+            zones = shapes;
+            if (view.visible) avalanche ??= createTerrainAvalanche({ map, anchor: beforeVectors });
+            avalanche?.update(view, shapes);
+        },
         refresh() { custom?.refresh(); retainOverlays(); sentinel.refresh(); wildfire?.refresh(); paint(); }, // paint revives an overlay whose cooldown has passed.
         tileError(source: string, failure: Failure | undefined) {
             for (const [id, current] of layers) if (current === source && !(id === 'sentinel' ? sentinelStatus.error : rasterStatus[id]?.error)) error(id, failure as Failure);
         },
         menuOpen: () => snapshot?.menuOpen === true,
-        suspend() { cancelCustomTasks(); customGeneration++; customSignature = ''; customOpacitySignature = ''; customApplied = null; custom?.dispose(); custom = null; customParser?.dispose(); customParser = null; wildfire?.dispose(); wildfire = null; snapshot = null; sentinel.deactivate(); for (const id of [...layers.keys()]) remove(id); },
+        suspend() { cancelCustomTasks(); customGeneration++; customSignature = ''; customOpacitySignature = ''; customApplied = null; custom?.dispose(); custom = null; customParser?.dispose(); customParser = null; wildfire?.dispose(); wildfire = null; avalanche?.dispose(); avalanche = null; snapshot = null; sentinel.deactivate(); for (const id of [...layers.keys()]) remove(id); },
         // A swap inserts basemap layers around the band and may move the anchor; restack
-        // every overlay (rasters, custom, fires) below it in rank order.
+        // every overlay (rasters, zones, custom, fires) below it in rank order.
         basemapChanged() { restackOverlays(map, map.getLayersOrder(), beforeVectors()); paint(); wildfire?.paint(); },
-        dispose() { disposed = true; cancelCustomTasks(); if (taskListener) { map.off('movestart', cancelCustomTasks); taskListener = false; } customGeneration++; custom?.dispose(); customParser?.dispose(); wildfire?.dispose(); wildfire = null; sentinel.dispose(); for (const id of [...layers.keys()]) remove(id); tiles.dispose(); if (registered) maplibre.removeProtocol(protocol); },
+        dispose() { disposed = true; cancelCustomTasks(); if (taskListener) { map.off('movestart', cancelCustomTasks); taskListener = false; } customGeneration++; custom?.dispose(); customParser?.dispose(); wildfire?.dispose(); wildfire = null; avalanche?.dispose(); avalanche = null; sentinel.dispose(); for (const id of [...layers.keys()]) remove(id); tiles.dispose(); if (registered) maplibre.removeProtocol(protocol); },
     };
 }

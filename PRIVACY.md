@@ -887,18 +887,22 @@ parked and idle for a few minutes before release, and the cache is not cleared.
 
 ### Avalanche forecast overlay
 
-**Avalanche forecasts** is off by default. Turning it on in a 2D map requests every
-current forecast zone directly from Avalanche Canada at `api.avalanche.ca` and
+**Avalanche forecasts** is off by default. Turning it on requests every current
+forecast zone directly from Avalanche Canada at `api.avalanche.ca` and
 Avalanche.org at `api.avalanche.org`. The same four requests are made wherever the
 map is, so they do not reveal the viewed area, peak or route. Both receive the IP
 address and ordinary network metadata; requests omit credentials and referrers.
-Enabled, visible maps refresh every 30 minutes and shortly after a forecast ends.
-Turning the layer off, switching to 3D or leaving the page cancels unfinished
-requests. Results stay in page memory, apart from the browser's normal HTTP cache.
+Enabled, visible maps refresh every 30 minutes, shortly after a forecast ends, and five
+minutes after a failed request. If Canada's three replies disagree, they are requested
+once more.
+Switching between 2D and 3D requests nothing. Turning the layer off or leaving the
+page cancels unfinished requests. Results stay in page memory, apart from the
+browser's normal HTTP cache.
 
 Right-clicking the map reads those results and sends nothing. Opening a forecast
 link visits that website. If Canadian forecasts could not be loaded, the fallback
-link to Avalanche Canada's map includes the clicked coordinates.
+link to Avalanche Canada's map includes the clicked coordinates, or the map center's
+when opened from **Overlays**.
 
 ### Reported wildfire overlay
 

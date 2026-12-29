@@ -7,9 +7,6 @@ import { SENTINEL_LATITUDES } from './sentinel-core.ts';
 import { settingsSchema as Schema, type SlopeProvider } from '../settings/settings-schema.ts';
 
 export const OVERLAY_MIN_ZOOM = 8;
-// Drawn only on Peakbagger's own 2D maps for now. 3D and Full Screen leave the
-// row out instead of offering a switch that shows nothing.
-export const NATIVE_MAP_OVERLAYS: readonly string[] = Object.freeze(['avalanche']);
 export const SLOPE_MIN_ZOOM = 11;
 export const OVERLAY_MAX_TILE_ZOOM = 15; // Slope and public lands. Closer views enlarge these tiles.
 export const SLOPE_LEGEND = 'Clear areas may be below 20°, missing data or still loading. Neither source predicts avalanches.';
