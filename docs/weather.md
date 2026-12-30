@@ -689,7 +689,7 @@ Source baseline `1902c9f2` was point-in-time evidence, not installed/store parit
 | W02–W03 | Precipitation probability and selectable multi-hour/cumulative storm totals |
 | W04–W05 | Freezing level and total cloud percentage are now implemented; separate forecast snowfall depth, general cloud-layer/humidity charts remain different from the experimental pressure-profile estimate |
 | W06–W09 | Solar radiation/UV, CAPE diagnostic, direct NWS point/discussion integration and official NWS/ECCC alert display |
-| W10–W12 | AQI/PM2.5 now implemented; regional smoke/AQI/radar overlays remain separate. Reported wildfire overlays have their own [plan](plans/wildfire-map-overlay.md), not universal fire/hotspot parity |
+| W10–W12 | AQI/PM2.5 now implemented; regional smoke/AQI/radar overlays remain separate. [Reported wildfires](map-layers.md#wildfires) have their own overlay, not universal fire/hotspot parity |
 | W13–W15 | Separate current snapshot, weather-first place/coordinate/geolocation workspace, and trip-window verdicts; map-point weather already exists |
 | B01–B03 | Interactive time-height diagrams, UW raw products and regional WRF browsing/animation; pressure input alone is not a time-height UI |
 | B04–B05 | Aspect/slope snow-surface supportability, corn/isothermal states, travel-window and snowfall-density/SLR models; station SWE/depth is not new-snow density |
