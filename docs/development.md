@@ -1348,6 +1348,9 @@ all-year ascent URLs, social links from existing profile evidence without new
 requests, and anchored pending/error/details/check/recovery transitions. Worker
 and profile replies are synthetic; use the real-extension verifiers for manifest
 and worker integration. Set `BPB_JITTER_ARTIFACTS` to retain rendered screenshots.
+`--checks=name-copy` covers the same matrix for copying the climber's name:
+pointer, keyboard and fallback copies, a selection drag that leaves the card, long
+names and stable geometry. It captures clipboard writes instead of making them.
 
 Live read-only Peakbagger inspection confirmed the author/section adapters on
 2026-10-01. Before release, validate two-device sync and interrupted operations

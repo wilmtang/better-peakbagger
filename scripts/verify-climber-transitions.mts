@@ -121,6 +121,7 @@ interface BrowserFixtureServer {
 declare global {
     var __climber: ClimberFixtureBridge;
     var __wheelDone: Promise<void>;
+    var __copy: { writes: string[]; fail: boolean };
 }
 
 const createBrowserFixtureServer = untypedCreateBrowserFixtureServer as unknown as (
@@ -143,7 +144,7 @@ const asset = (name: string): Promise<string> => (historicalAssets?.has(name)
 export function climberCheckOptions(args: string[]): { checks: string; onlyVariant: string | undefined } {
     const checks = args.find(value => value.startsWith('--checks='))?.slice('--checks='.length) || 'all';
     const onlyVariant = args.find(value => value.startsWith('--variant='))?.slice('--variant='.length);
-    assert.ok(['all', 'profile', 'buddy', 'pending', 'card', 'card-retry', 'card-links', 'cached-account', 'baseline', 'regressions'].includes(checks), `Unknown climber checks: ${checks}`);
+    assert.ok(['all', 'profile', 'buddy', 'pending', 'card', 'card-retry', 'card-links', 'name-copy', 'cached-account', 'baseline', 'regressions'].includes(checks), `Unknown climber checks: ${checks}`);
     for (const argument of args) assert.match(argument, /^--(?:checks|variant)=.+$/, `Unknown argument: ${argument}`);
     if (onlyVariant) assert.match(onlyVariant, /^(chrome|firefox)-(light|dark)-(390|768|1280)-(1|2)$/, 'Unknown climber variant');
     assert.ok(!onlyVariant || !['baseline', 'regressions'].includes(checks), 'Regression contracts use their own explicit viewports');
@@ -1030,6 +1031,140 @@ export async function verifyCompactCard(page: Page, origin: string, variant: Cli
     assert.deepEqual(requests, [], 'opening and reading list availability must never fetch');
 }
 
+// Real clipboard, pointer and selection behavior in both engines. The page is
+// disposable, but the system clipboard is not: writes are captured, not made.
+export async function verifyNameCopy(page: Page, origin: string, variant: ClimberVariant) {
+    await boot(page, origin, variant);
+    await page.evaluate(() => {
+        document.getElementById('transition-person')!.textContent = 'Longlastname, Morgan';
+        const other = document.createElement('a');
+        other.id = 'transition-other';
+        other.href = '/climber/climber.aspx?cid=900003';
+        other.textContent = 'Summit, Casey';
+        document.querySelector('main')!.append(other);
+        const state = { writes: [] as string[], fail: false };
+        globalThis.__copy = state;
+        Object.defineProperty(navigator, 'clipboard', {
+            configurable: true,
+            value: { writeText: async (text: string) => { if (state.fail) throw new Error('denied'); state.writes.push(text); } },
+        });
+        // Bubble-phase window listener: runs after the card's own handler and
+        // before the browser would touch the system clipboard.
+        window.addEventListener('copy', event => {
+            state.writes.push(event.defaultPrevented ? event.clipboardData!.getData('text/plain') : String(getSelection()));
+            event.clipboardData!.clearData();
+            event.preventDefault();
+        });
+    });
+    await page.addStyleTag({ content: await asset('css/climber-hover-card.css') });
+    await page.addStyleTag({
+        content: '.bpb-climber-link:has(#transition-person){position:fixed;left:12px;top:60px}.bpb-climber-link:has(#transition-other){position:fixed;left:12px;top:20px}' + (variant.textScale === 2
+            ? '#bpb-climber-card{font-size:28px}#bpb-climber-card .bpb-climber-card-name{font-size:34px}#bpb-climber-card :is(.bpb-climber-card-detail,.bpb-climber-card-feedback){font-size:24px}' : ''),
+    });
+    await page.addScriptTag({ content: await asset('content/climber-hover-card.js') });
+    const settled = () => page.waitForFunction(() => !document.getElementById('bpb-climber-card')!.hidden
+        && (document.getElementById('bpb-climber-card-favorite') as HTMLButtonElement).disabled === false
+        && document.getElementById('bpb-climber-card')!.getAnimations().every(animation => animation.playState === 'finished'));
+    const hidden = () => page.evaluate(() => document.getElementById('bpb-climber-card')!.hidden);
+    const copy = page.locator('.bpb-climber-card-copy');
+    const copied = () => page.waitForFunction(() => document.getElementById('bpb-climber-card-announcement')!.textContent === 'Copied Morgan Longlastname.');
+    const selectors = ['#bpb-climber-card', '.bpb-climber-card-name', '.bpb-climber-card-copy', '.bpb-climber-card-close',
+        '.bpb-climber-card-links', '#bpb-climber-card-favorite', '#bpb-climber-card-ignore', '#transition-content'];
+    const writes = () => page.evaluate(() => globalThis.__copy.writes.splice(0));
+
+    // Hover, pointer copy, then leave: the card must not stay pinned open.
+    await page.locator('#transition-person').hover();
+    await settled();
+    await capture(page, variant, 'name-idle');
+    const idle = await frame(page, selectors);
+    await copy.click();
+    await copied();
+    await sample(page, idle, 'copied name', selectors);
+    await capture(page, variant, 'name-copied');
+    assert.deepEqual(await writes(), ['Morgan Longlastname']);
+    assert.equal(await page.evaluate(() => document.getElementById('bpb-climber-card')!.contains(document.activeElement)), false, 'pointer copy leaves focus alone');
+    await page.waitForFunction(() => document.getElementById('bpb-climber-card-announcement')!.textContent === '');
+    await sample(page, idle, 'copy icon restored', selectors);
+    await page.mouse.move(variant.width - 2, 898);
+    await page.waitForFunction(() => document.getElementById('bpb-climber-card')!.hidden);
+    await page.locator('#transition-other').hover();
+    await page.waitForFunction(() => document.getElementById('bpb-climber-card-name')!.textContent === 'Summit, Casey'
+        && !document.getElementById('bpb-climber-card')!.hidden);
+    await page.keyboard.press('Escape');
+
+    // A selection drag that leaves the card keeps the card and the selection.
+    await page.mouse.move(variant.width - 2, 898);
+    await page.locator('#transition-person').hover();
+    await settled();
+    const name = (await page.locator('#bpb-climber-card-name').boundingBox())!;
+    const card = (await page.locator('#bpb-climber-card').boundingBox())!;
+    await page.mouse.move(name.x + 1, name.y + 8);
+    await page.mouse.down();
+    await page.mouse.move(name.x + name.width / 2, name.y + 8, { steps: 4 });
+    await page.mouse.move(card.x + card.width / 2, card.y - 12, { steps: 4 });
+    await page.mouse.move(name.x + name.width - 2, card.y - 12, { steps: 4 });
+    await page.waitForTimeout(400); // Twice the hover-close delay: absence has no event to await.
+    assert.equal(await hidden(), false, 'an overshooting selection drag must not close the card');
+    await page.mouse.up();
+    await page.waitForTimeout(400);
+    assert.equal(await hidden(), false, 'the card must outlive the finished selection');
+    assert.notEqual(await page.evaluate(() => getSelection()!.toString()), '', 'the dragged selection must survive');
+    await page.locator('#bpb-climber-card-name').click({ clickCount: 3 });
+    await page.keyboard.press('ControlOrMeta+c');
+    assert.deepEqual((await writes()).map(text => text.trim()), ['Longlastname, Morgan'], 'a selection of one\'s own copies as shown');
+    await page.mouse.click(variant.width - 2, 898);
+    assert.equal(await hidden(), true, 'an outside click still dismisses the card');
+
+    // Keyboard copy keeps focus; a refused write falls back to a native copy
+    // that still yields the promised order.
+    await page.locator('#transition-person + .bpb-climber-actions-trigger').focus();
+    await page.keyboard.press('Enter');
+    await settled();
+    await copy.focus();
+    await page.keyboard.press('Enter');
+    await copied();
+    assert.equal(await copy.evaluate(node => document.activeElement === node), true);
+    assert.deepEqual(await writes(), ['Morgan Longlastname']);
+    await page.evaluate(() => { globalThis.__copy.fail = true; });
+    const beforeFailure = await frame(page, selectors);
+    await page.keyboard.press('Enter');
+    await page.waitForFunction(() => document.querySelector('.bpb-climber-card-feedback-summary')!.textContent === 'Press Ctrl/Cmd+C to copy.');
+    await sample(page, beforeFailure, 'copy fallback', selectors);
+    await capture(page, variant, 'name-fallback');
+    assert.equal(await page.evaluate(() => getSelection()!.toString()), 'Longlastname, Morgan');
+    await page.keyboard.press('ControlOrMeta+c');
+    await copied();
+    assert.deepEqual(await writes(), ['Morgan Longlastname']);
+    assert.equal(await page.evaluate(() => getSelection()!.toString()), '', 'a second native copy cannot yield the other order');
+    await page.keyboard.press('Escape');
+    assert.equal(await hidden(), true);
+
+    // Name, card, and straight back to the name: still hovering, still open.
+    // Escape suppresses hovering until focus leaves the climber as well.
+    await page.evaluate(() => (document.activeElement as HTMLElement).blur());
+    await page.mouse.move(variant.width - 2, 898);
+    await page.locator('#transition-person').hover();
+    await settled();
+    await copy.hover();
+    await page.locator('#transition-person').hover();
+    await page.waitForTimeout(400);
+    assert.equal(await hidden(), false, 'returning to the name must keep its card');
+    await page.locator('#transition-person + .bpb-climber-actions-trigger').focus();
+    await page.keyboard.press('Escape');
+
+    // Long names wrap beside a control that stays whole and clear of Close.
+    await page.evaluate(() => { document.getElementById('transition-person')!.textContent = 'Longlastname-of-the-Eastern-Cascades, Morgan Alexandria'; });
+    await page.keyboard.press('Enter');
+    await settled();
+    await page.waitForFunction(() => document.getElementById('bpb-climber-card-name')!.textContent!.startsWith('Longlastname-of'));
+    assert.equal(await page.evaluate(() => {
+        const box = (selector: string) => document.querySelector(selector)!.getBoundingClientRect();
+        const c = box('.bpb-climber-card-copy');
+        return c.width >= 28 && c.height >= 28 && box('.bpb-climber-card-name').right <= c.left && c.right <= box('.bpb-climber-card-close').left;
+    }), true, 'a long name must not squeeze or overlap the copy control');
+    await capture(page, variant, 'name-long');
+}
+
 export async function verifyRegressionContracts(context: BrowserContext, origin: string, expectBroken = false) {
     const contracts: [string, number, RegExp, (page: Page) => Promise<void>][] = [
         ['C01', 390, /C01 pending profile.*shifted/, async page => {
@@ -1143,6 +1278,12 @@ async function run() {
                             const pendingPage = await context.newPage();
                             pendingPage.setDefaultTimeout(10000);
                             await verifyPendingMembership(pendingPage, origin, variant);
+                        }
+                        if (checks === 'name-copy' || checks === 'all') {
+                            const copyPage = await context.newPage();
+                            copyPage.setDefaultTimeout(10000);
+                            await verifyNameCopy(copyPage, origin, variant);
+                            await copyPage.close();
                         }
                         if (checks === 'card-links' || checks === 'all') {
                             await verifyCompactCard(page, origin, variant);

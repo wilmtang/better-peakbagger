@@ -91,6 +91,15 @@ export const climberCardTarget = (
     return { cid, name: name.slice(0, F.NAME_LIMIT), url };
 };
 
+// Peakbagger lists people as "Last, First". A surname may itself carry a comma
+// ("Casady,II, Danny"), so only the last one separates the given name.
+export const climberFullName = (name: string): string => {
+    const split = name.lastIndexOf(',');
+    if (split < 0) return name;
+    const family = name.slice(0, split).replace(/\s*,\s*/g, ' ');
+    return `${name.slice(split + 1)} ${family}`.replace(/\s+/g, ' ').trim();
+};
+
 // Missing information is not an empty list. Only a matching, already-loaded
 // profile's native Social Networking section can establish availability.
 export const climberProfileLists = (doc: Document, url: string, cid: number): ClimberProfileLists => {

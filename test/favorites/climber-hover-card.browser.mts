@@ -586,3 +586,123 @@ test('a previous account cache explains blocked Ignore even after a local Favori
     assert.equal(new URL(recovery.href).searchParams.get('cid'), '900099');
     assert.equal(dom.chrome._localStore.bpbBuddyCache!.ownerCid, 900099);
 });
+
+const clipboard = (dom: LoadedPage, writeText?: (text: string) => Promise<void>) => {
+    Object.defineProperty(dom.window.navigator, 'clipboard', { configurable: true, value: writeText && { writeText } });
+};
+const copiedShown = (card: ParentNode) => card.querySelector('.bpb-climber-card-copy svg:not([hidden]) path')!
+    .getAttribute('d')!.startsWith('M3 ');
+
+test('the name copies given name first, confirms briefly, and ignores synthetic clicks', async t => {
+    let confirmations: unknown[] = [];
+    const writes: string[] = [];
+    const dom = await load({ prepare: page => {
+        page.window.document.getElementById('casey').textContent = 'Alpine, Casey';
+        confirmations = accelerateTimeout(page, 1500);
+    } });
+    t.after(() => dom.window.close());
+    clipboard(dom, async text => { writes.push(text); });
+    const card = await open(dom), copy = card.querySelector('.bpb-climber-card-copy');
+    const announcement = dom.window.document.getElementById('bpb-climber-card-announcement');
+    const spoken: string[] = [];
+    new dom.window.MutationObserver(() => { spoken.push(announcement.textContent ?? ''); }).observe(announcement, { childList: true });
+    assert.equal(card.querySelector('#bpb-climber-card-name').textContent, 'Alpine, Casey', 'the card keeps the listed order');
+    assert.equal(copy.getAttribute('aria-label'), 'Copy “Casey Alpine”');
+    copy.click();
+    assert.deepEqual(writes, []);
+    await trustedInput(copy, { type: 'click' });
+    await waitFor(dom, () => confirmations.length === 1 && !copiedShown(card));
+    assert.deepEqual(writes, ['Casey Alpine']);
+    assert.ok(spoken.includes('Copied Casey Alpine.'));
+    assert.equal(announcement.textContent, '', 'a repeated copy must be announced again');
+});
+
+test('a failed copy selects the name and says how to finish; a retry clears the message', async t => {
+    const dom = await load();
+    t.after(() => dom.window.close());
+    clipboard(dom);
+    const card = await open(dom), copy = card.querySelector('.bpb-climber-card-copy');
+    const summary = card.querySelector('.bpb-climber-card-feedback-summary');
+    await trustedInput(copy, { type: 'click' });
+    await waitFor(dom, () => summary.textContent === 'Press Ctrl/Cmd+C to copy.');
+    assert.equal(summary.hidden, false);
+    assert.equal(dom.window.getSelection()!.toString(), 'Casey Alpine');
+    assert.equal(copiedShown(card), false);
+    clipboard(dom, async () => {});
+    await trustedInput(copy, { type: 'click' });
+    await waitFor(dom, () => copiedShown(card));
+    assert.notEqual(summary.textContent, 'Press Ctrl/Cmd+C to copy.');
+});
+
+test('starting an action or deselecting the name retires the copy instruction', async t => {
+    const dom = await load();
+    t.after(() => dom.window.close());
+    clipboard(dom);
+    const card = await open(dom), copy = card.querySelector('.bpb-climber-card-copy');
+    const summary = card.querySelector('.bpb-climber-card-feedback-summary');
+    const favorite = card.querySelector('#bpb-climber-card-favorite');
+    await waitFor(dom, () => !favorite.disabled);
+    await trustedInput(copy, { type: 'click' });
+    await waitFor(dom, () => summary.textContent === 'Press Ctrl/Cmd+C to copy.');
+    dom.window.getSelection()!.removeAllRanges();
+    await waitFor(dom, () => summary.textContent === '');
+    await trustedInput(copy, { type: 'click' });
+    await waitFor(dom, () => summary.textContent === 'Press Ctrl/Cmd+C to copy.');
+    await trustedInput(favorite, { type: 'click' });
+    await waitFor(dom, () => summary.textContent === 'Saved.');
+});
+
+test('a standing failure is not announced over a copied name', async t => {
+    const dom = await load({ prepare: page => {
+        const send = page.chrome.runtime.sendMessage.bind(page.chrome.runtime);
+        Object.defineProperty(page.chrome.runtime, 'sendMessage', { value: async (message: { type: string }) =>
+            message.type === FAVORITES_MESSAGE ? { ok: false, error: { message: 'Save failed.' } } : send(message) });
+    } });
+    t.after(() => dom.window.close());
+    clipboard(dom, async () => {});
+    const card = await open(dom), favorite = card.querySelector('#bpb-climber-card-favorite');
+    const announcement = dom.window.document.getElementById('bpb-climber-card-announcement');
+    await waitFor(dom, () => !favorite.disabled);
+    await trustedInput(favorite, { type: 'click' });
+    await waitFor(dom, () => announcement.textContent === 'Save failed.');
+    await trustedInput(card.querySelector('.bpb-climber-card-copy'), { type: 'click' });
+    await waitFor(dom, () => announcement.textContent === 'Copied Casey Alpine.');
+    // Any page mutation repaints an open card on the next frame.
+    dom.window.document.getElementById('names').className = 'changed';
+    for (let index = 0; index < 2; index++) await new Promise<unknown>(resolve => { dom.window.requestAnimationFrame(resolve); });
+    assert.equal(announcement.textContent, 'Copied Casey Alpine.');
+});
+
+test('a late copy result never marks or selects another climber', async t => {
+    const dom = await load();
+    t.after(() => dom.window.close());
+    for (const outcome of ['resolve', 'reject'] as const) {
+        let settle!: () => void;
+        clipboard(dom, () => new Promise<void>((resolve, reject) => {
+            settle = outcome === 'resolve' ? resolve : () => reject(new Error('denied'));
+        }));
+        const card = await open(dom);
+        await trustedInput(card.querySelector('.bpb-climber-card-copy'), { type: 'click' });
+        await waitFor(dom, () => !!settle);
+        await open(dom, 'morgan');
+        settle();
+        await new Promise<void>(resolve => { setTimeout(resolve, 0); });
+        assert.equal(card.querySelector('#bpb-climber-card-name').textContent, 'Morgan Summit');
+        assert.equal(copiedShown(card), false, outcome);
+        assert.equal(dom.window.getSelection()!.toString(), '', outcome);
+        card.dispatchEvent(new dom.window.KeyboardEvent('keydown', escapeKey));
+    }
+});
+
+test('card refreshes keep the name node, so a selection survives', async t => {
+    const dom = await load();
+    t.after(() => dom.window.close());
+    const card = await open(dom), title = card.querySelector('#bpb-climber-card-name');
+    const text = title.firstChild;
+    dom.window.getSelection()!.selectAllChildren(title);
+    const favorite = card.querySelector('#bpb-climber-card-favorite');
+    await waitFor(dom, () => !favorite.disabled);
+    await trustedInput(favorite, { type: 'click' });
+    await waitFor(dom, () => favorite.textContent === 'Remove favorite climber');
+    assert.equal(title.firstChild, text);
+});
