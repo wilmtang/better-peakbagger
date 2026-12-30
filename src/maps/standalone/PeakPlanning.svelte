@@ -23,7 +23,8 @@
 </script>
 
 <div class="peak-planning">
-    {#each preferences.peakCardOrder as kind (kind)}
+    <!-- A card reads its summit once, so a corrected position mounts it again. -->
+    {#each preferences.peakCardOrder as kind (`${kind}/${peak.latitude}/${peak.longitude}`)}
         {#if kind === 'sun' && preferences.showSunMoon}
             <SunMoonCard {peak} />
         {:else if kind === 'weather' && preferences.showWeather && !showingPoint}

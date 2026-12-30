@@ -44,25 +44,34 @@ own retry action. A rate limit shows **Peakbagger is busy** and disables
 again once. If the map is briefly moving or resizing, that check waits for
 it to settle; a repeat limit for the same view waits for a pan or Refresh.
 
-The merge adds only IDs absent from the full bundled snapshot, so bundled
-names and positions win. Bundled dots fill the view first, up to 400 by
-prominence. The feed’s prominence determines which live-only results take
-any remaining space. Their names are alphabetized after the bundled rows. The count includes
-every distinct live-only result, even one that is not drawn. Live-only dots
-keep only Peakbagger’s name, position and link. The summit rail omits the
-elevation and Wikidata lines for them, and cards that need an elevation or
-country stay hidden: Summit Cloud Cover needs an elevation and the snow card
-needs a known US location. The feed’s per-account climbed flag is ignored.
+Peakbagger's position wins for every peak it lists. The bundled Wikidata
+coordinates can be tens of meters off, or more. A bundled peak keeps its name,
+elevation and Wikidata link, and stays at its bundled position until a reply
+lists it. An open summit moves with its dot. Bundled dots fill the view first,
+up to 400 by prominence. The feed’s prominence determines which live-only
+results take any remaining space. Their names are alphabetized after the
+bundled rows. The count includes every distinct live-only result, even one
+that is not drawn. Live-only dots keep only Peakbagger’s name, position and
+link. The summit rail omits the elevation and Wikidata lines for them, and
+cards that need an elevation or country stay hidden: Summit Cloud Cover needs
+an elevation and the snow card needs a known US location. The feed’s
+per-account climbed flag is ignored.
 
-The viewport and live results stay in memory. Changing the view keeps the
-previous reply’s live-only dots that remain in view until the new view’s
-reply replaces them, so a pan, resize or rail toggle does not blink them
-off. Carried dots expire ten minutes after their reply, when the view
-zooms below the dot threshold, and when Peakbagger asks for verification;
-a reply older than ten minutes is also fetched again for its own view, for
-example after returning to a cached page. An open summit detail remains
-available. A rate-limited, empty, or invalid reply leaves the bundled dots
-and any carried live dots in place.
+### Cached areas
+
+A request asks for a box, so the [cache](../src/maps/standalone/peak-map-live-cache.ts)
+stores boxes: each reply is kept as the area it covered and every peak listed
+inside it. When stored areas together cover a view, the view needs no request.
+Zooming in or panning back is answered at once. Panning onto new ground asks
+for the whole view. Where areas overlap, the newest one answers, so a peak
+missing from a newer reply disappears.
+
+Areas last 24 hours. They are kept in `storage.session`, so another map tab can
+use them until the browser closes. A private window keeps them only in the
+page. The cache holds up to 60 areas and 10,000 rows and drops the oldest
+first. **Refresh** always asks again. Verification requests, rate limits and
+failed or invalid replies leave stored areas in place, so a pan, resize or rail
+toggle does not blink dots off. An open summit detail remains available.
 The renderer draws both sources through the same marker, list and selection
 paths. Live dots are not a point-inspection layer: the feed lists summits in
 a box and has no reading for a clicked point, so right-click keeps the

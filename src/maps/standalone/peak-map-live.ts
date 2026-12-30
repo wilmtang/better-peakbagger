@@ -2,20 +2,17 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 // The live Peakbagger supplement for the standalone map: one settled-view
-// request at a time, its cooldown, and the last reply's live-only summits.
+// request at a time, its cooldown, and the areas already answered.
 // The page owns the camera, the catalog and what is painted.
 
 import { createRetryCooldown } from '../../ui/retry-cooldown.ts';
 import { PEAK_MAP_ZOOM, type MapPeak, type readPeakCatalog } from './peak-catalog.ts';
-import { LIVE_PEAKS_CANCEL, LIVE_PEAKS_REQUEST, carryLivePeaks, mergeLivePeaks, type LivePeakReply, type LivePeakViewport } from './peak-map-markers.ts';
+import { createLivePeakCache } from './peak-map-live-cache.ts';
+import { LIVE_PEAKS_CANCEL, LIVE_PEAKS_REQUEST, readLiveAreas, type LivePeakReply, type LivePeakViewport } from './peak-map-markers.ts';
 import type { PeakMapState } from './peak-map-state.ts';
 
 type PeakList = { peaks: MapPeak[]; total: number };
 type LiveState = Pick<PeakMapState, 'liveVisible' | 'livePending' | 'liveLimited' | 'liveState' | 'status'>;
-
-// Carried live-only dots expire, so an old reply cannot resurface long after
-// it was fetched.
-export const LIVE_CARRY_MS = 10 * 60_000;
 
 export const viewKey = ({ bounds }: LivePeakViewport) => Object.values(bounds).map(value => value.toFixed(6)).join('/');
 
@@ -28,17 +25,19 @@ interface Options {
     canRequest: () => boolean;
     onPeaks: (peaks: PeakList) => void;
     render: () => void;
+    // Saved areas from earlier in the browser session became available.
+    onRestore?: () => void;
+    storage?: Pick<chrome.storage.StorageArea, 'get' | 'set'>;
     now?: () => number;
-    // Tests replace the DOMParser-backed reply merge and shorten the carry.
-    merge?: typeof mergeLivePeaks;
-    carryMs?: number;
+    // Tests replace the DOMParser-backed reader.
+    read?: typeof readLiveAreas;
 }
 
-export function createLivePeaks({ state, send, catalog, view, canRequest, onPeaks, render, now = Date.now, merge = mergeLivePeaks, carryMs = LIVE_CARRY_MS }: Options) {
+export function createLivePeaks({ state, send, catalog, view, canRequest, onPeaks, render, onRestore, storage, now = Date.now, read = readLiveAreas }: Options) {
     let timer: number | undefined, request: string | null = null;
     let attempted = '', cooldownRecheck = '', preferTab = false;
-    let recheckTimer: number | undefined, recheckTries = 0, expiryTimer: number | undefined;
-    let last: { key: string; value: PeakList; at: number } | null = null;
+    let recheckTimer: number | undefined, recheckTries = 0;
+    const cache = createLivePeakCache({ storage, onRestore, now });
     const cooldown = createRetryCooldown(active => {
         state.liveLimited = active;
         // Once Peakbagger's cooldown ends, drop the busy message and check the
@@ -61,24 +60,11 @@ export function createLivePeaks({ state, send, catalog, view, canRequest, onPeak
         if (timer === undefined && request === null && recheckTries++ < 10) recheckTimer = window.setTimeout(recheck, 500);
     }
 
-    function forgetReply() {
-        clearTimeout(expiryTimer); expiryTimer = undefined;
-        last = null; attempted = '';
-    }
-
-    // Carried dots on a view that never repaints still leave on time; the
-    // view keeps its bundled peaks and is not fetched again by this timer.
-    function expireCarried() {
-        if (!last || expiryTimer !== undefined) return;
-        expiryTimer = window.setTimeout(() => {
-            expiryTimer = undefined;
-            const current = view();
-            if (!last || current && last.key === viewKey(current)) return;
-            last = null;
-            const local = current && catalog()?.inView(current.bounds);
-            if (local && state.liveVisible) onPeaks(local);
-            render();
-        }, Math.max(0, last.at + carryMs - now() + 1));
+    // Recent replies that together cover the view need no new request.
+    function answered(current: LivePeakViewport) {
+        if (!cache.covers(current.bounds)) return false;
+        state.liveState = 'ready';
+        return true;
     }
 
     function cancel() {
@@ -97,7 +83,9 @@ export function createLivePeaks({ state, send, catalog, view, canRequest, onPeak
                 && !!settled && settled.zoom >= PEAK_MAP_ZOOM && viewKey(settled) === key;
         };
         if (!eligible() || request || timer !== undefined || cooldown.active()
-            || !retry && (attempted === key || state.liveState === 'verify')) return;
+            || !retry && state.liveState === 'verify') return;
+        if (!retry && answered(current)) { render(); return; }
+        if (!retry && attempted === key) return;
         state.livePending = true;
         // Bundled markers and the local list are already committed. Allow a
         // paint before the supplement starts, even if Peakbagger replies quickly.
@@ -109,6 +97,8 @@ export function createLivePeaks({ state, send, catalog, view, canRequest, onPeak
                 if (onSend && recheckTries++ < 10) recheckTimer = window.setTimeout(recheck, 500);
                 return;
             }
+            // Saved areas can arrive while this request waits.
+            if (!retry && answered(current)) { state.livePending = false; render(); return; }
             const owner = crypto.randomUUID();
             request = owner; attempted = key; onSend?.();
             let reply: LivePeakReply | undefined;
@@ -124,21 +114,15 @@ export function createLivePeaks({ state, send, catalog, view, canRequest, onPeak
                 return;
             }
             if (reply?.kind === 'ready') {
-                const bundled = peaks.inView(current.bounds);
-                const value = bundled && merge(bundled, peaks.has, current, reply.documents);
-                if (value) {
+                const bundled = peaks.inView(current.bounds), areas = read(current, reply.documents);
+                if (bundled && areas) {
                     preferTab = reply.viaTab === true; cooldownRecheck = '';
-                    clearTimeout(expiryTimer); expiryTimer = undefined;
-                    last = { key, value, at: now() }; state.liveState = 'ready';
-                    onPeaks(value); render(); return;
+                    cache.add(areas); state.liveState = 'ready';
+                    onPeaks(cache.inView(current.bounds, bundled, peaks)); render(); return;
                 }
             }
             if (reply?.kind === 'verify') {
-                // Peakbagger wants a fresh check: stop carrying earlier dots.
                 preferTab = true; state.liveState = 'verify';
-                const local = last && catalog()?.inView(current.bounds);
-                clearTimeout(expiryTimer); expiryTimer = undefined; last = null;
-                if (local) onPeaks(local);
             } else if (reply?.kind === 'limited') {
                 state.liveState = 'limited'; cooldown.set(reply.retryAt);
             } else state.liveState = 'unavailable';
@@ -154,27 +138,22 @@ export function createLivePeaks({ state, send, catalog, view, canRequest, onPeak
         retry(current: LivePeakViewport) { cooldownRecheck = ''; queue(current, true); },
         cooling: () => cooldown.active(),
         // A new settled view cancels the old request; its status restarts.
-        viewChanged() {
+        // Verification and a cooldown outlast the view: the next new area needs them.
+        viewChanged(next: LivePeakViewport) {
             cancel(); attempted = '';
-            if (state.liveState !== 'verify' && !cooldown.active()) state.liveState = 'idle';
+            if (state.liveState !== 'verify' && !cooldown.active()) state.liveState = cache.covers(next.bounds) ? 'ready' : 'idle';
         },
-        // Live peaks for a view: the reply for it, or the last reply's
-        // live-only summits still inside it until that reply expires.
+        // A view's bundled peaks, corrected and extended by recent replies.
         peaksFor(current: LivePeakViewport, next: PeakList): PeakList {
             const peaks = catalog();
-            if (!last || !peaks) return next;
-            // An expired reply is dropped even for its own view, so returning
-            // to a cached page fetches again instead of showing old dots.
-            if (now() - last.at > carryMs) { forgetReply(); return next; }
-            if (last.key === viewKey(current)) return last.value;
-            expireCarried();
-            return carryLivePeaks(next, last.value.peaks, peaks.has, current.bounds);
+            return peaks ? cache.inView(current.bounds, next, peaks) : next;
         },
-        isCurrent: (current: LivePeakViewport) => last?.key === viewKey(current),
-        // Zooming out or losing graphics ends the carried supplement.
-        forget() { cancel(); forgetReply(); },
+        locate: cache.locate,
+        isCurrent: (current: LivePeakViewport) => cache.covers(current.bounds),
+        // Zooming out or losing graphics ends the request, not the cache.
+        forget() { cancel(); attempted = ''; },
         suspend() { cancel(); cooldown.suspend(); },
         resume() { cooldown.resume(); },
-        dispose() { cancel(); clearTimeout(expiryTimer); cooldown.dispose(); },
+        dispose() { cancel(); cooldown.dispose(); },
     };
 }

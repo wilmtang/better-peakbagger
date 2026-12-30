@@ -79,6 +79,9 @@ const live = createLivePeaks({
     canRequest: () => !!renderer && !renderer.map.isMoving() && state.webgl === 'ready'
         && lifecycle.state === 'active' && !document.hidden && !cameraMoving,
     onPeaks(value) { showPeaks(value); updateNearbySummit(); },
+    // A private window leaves nothing for later windows to read.
+    storage: extension.extension?.inIncognitoContext ? undefined : extension.storage.session,
+    onRestore() { if (state.status === 'ready') paintPeaks(); },
 });
 
 const readStats = (): MapStatsReading => {
@@ -112,6 +115,9 @@ function clearPeaks(status: PeakMapState['status']) {
 
 function showPeaks(result: { peaks: MapPeak[]; total: number } | null) {
     state.peaks = result?.peaks ?? EMPTY_PEAKS; state.total = result?.total ?? 0;
+    // The open summit follows its dot, so the map never marks it twice.
+    const located = state.selected && live.locate(state.selected);
+    if (located !== state.selected) { state.selected = located; renderer?.namedPlace(mapSelection()); }
     renderer?.setPeaks(state.peaks, state.selected?.id ?? null, state.status === 'ready');
 }
 
@@ -141,7 +147,7 @@ function setCamera(next: NonNullable<typeof view>) {
     if (lifecycle.state !== 'active') return;
     const key = viewKey(next);
     if (!view || viewKey(view) !== key) {
-        live.viewChanged();
+        live.viewChanged(next);
         state.nearbyPeak = null;
     }
     cameraMoving = false;
@@ -585,12 +591,12 @@ function goToCoordinate(value: MapPoint) {
 
 function selectedSearchPeak(place: NamedPlace): MapPeak | null {
     const source = place.source;
-    if (source.kind === 'wikidata') return source.peak;
+    if (source.kind === 'wikidata') return live.locate(source.peak);
     if (source.peakbaggerId === null) return null;
-    return catalog?.get(source.peakbaggerId) ?? {
+    return live.locate(catalog?.get(source.peakbaggerId) ?? {
         id: source.peakbaggerId, name: place.name, latitude: place.point.lat, longitude: place.point.lon,
         item: null, elevation: place.elevation, prominence: null, unitedStates: false,
-    };
+    });
 }
 
 function namedSelection(): NamedMapSelection | null {

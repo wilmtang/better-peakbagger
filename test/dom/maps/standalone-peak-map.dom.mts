@@ -14,6 +14,7 @@ import { avalancheReply } from '../../../scripts/verify-avalanche-layer.mts';
 import { slopePng, steepTerrain } from '../../helpers/slope-png.mts';
 import { syntheticDemWebp } from '../../../scripts/terrain-dem-fixture.mts';
 import { fixtureContentType, waitForCondition } from '../../../scripts/browser-verification-fixtures.mts';
+import { LIVE_CACHE_KEY } from '../../../src/maps/standalone/peak-map-live-cache.ts';
 import { LIVE_PEAKS_CANCEL, LIVE_PEAKS_REQUEST, type LivePeakReply } from '../../../src/maps/standalone/peak-map-markers.ts';
 import type { PlaceRequest } from '../../../src/maps/standalone/place-search-online.ts';
 import { validSearchEndpoint } from '../../../src/maps/standalone/place-search-model.ts';
@@ -960,7 +961,10 @@ const liveSupplement = (narrow: boolean, enlarged = false): DomCase => ({
             await page.getByText('Live peaks checked.', { exact: true }).waitFor();
             assert.equal(await added.count(), 1);
             assert.equal(await page.locator('.map-peak-dot[data-peak-id="-900000002"]').count(), 0);
-            assert.deepEqual(await bundled.boundingBox(), dotBounds, 'an existing catalog ID keeps its bundled coordinates');
+            const placed = (await bundled.boundingBox())!;
+            assert.ok(dotBounds && placed.x > dotBounds.x + 10 && placed.y < dotBounds.y - 10,
+                'a bundled peak moves to the position Peakbagger lists');
+            assert.equal(await page.getByRole('button', { name: /Duplicate Rainier/, includeHidden: true }).count(), 0, 'the bundled name stays');
             assert.deepEqual(await geometry(), anchor);
             assert.ok(await refresh.evaluate(node => node === document.activeElement));
             await snapshot('ready');
@@ -996,6 +1000,13 @@ const liveSupplement = (narrow: boolean, enlarged = false): DomCase => ({
             afterCooldown.respond({ kind: 'unavailable' });
             await page.getByText('Live peaks unavailable.', { exact: true }).filter({ visible: true }).waitFor();
             assert.equal(await added.count(), 1);
+            // Panning back shows the earlier answer without asking again.
+            await page.locator('canvas.maplibregl-canvas').focus();
+            await page.keyboard.press('ArrowLeft');
+            await page.getByText('Live peaks checked.', { exact: true }).filter({ visible: true }).waitFor();
+            // The status is known as soon as the camera stops. Refresh works once the view settles.
+            await page.getByText('Updating peaks in view…', { exact: true }).first().waitFor({ state: 'detached' });
+            assert.equal(requests.length, 5, 'ground already answered needs no request');
             await refresh.press('Enter');
             const stale = await waitForRead(5);
             await page.getByRole('button', { name: 'Zoom out' }).click();
@@ -1010,6 +1021,47 @@ const liveSupplement = (narrow: boolean, enlarged = false): DomCase => ({
         }
     },
 });
+
+// Areas saved earlier in the browser session arrive after the bundled dots
+// paint and a summit is open, the slowest order a real page can see.
+const savedLiveAreas: DomCase = {
+    name: 'saved Peakbagger areas move an open summit with its dot and need no new lookup',
+    viewport: { width: 1280, height: 800 },
+    async run(context) {
+        const { page } = context;
+        await prepare(context);
+        await page.addInitScript(key => {
+            const session = chrome.storage.session, get = session.get.bind(session) as (keys: string) => Promise<Record<string, unknown>>;
+            void session.set({ [key]: [{ at: Date.now(), bounds: { west: -123, south: 46, east: -120.5, north: 47.5 },
+                peaks: [{ id: 2296, name: 'Saved Rainier', latitude: 46.8612, longitude: -121.7434, prominence: 4027 }] }] });
+            const released = new Promise<void>(resolve => { (window as Window & { bpbReleaseAreas?: () => void }).bpbReleaseAreas = resolve; });
+            session.get = (async (keys: string) => { if (keys === key) await released; return get(keys); }) as typeof session.get;
+        }, LIVE_CACHE_KEY);
+        await context.open('/dist/map/peak-map.html');
+        await page.getByRole('button', { name: 'Load map' }).click();
+        const dot = page.locator('.map-peak-dot[data-peak-id="2296"]');
+        await dot.waitFor();
+        await page.getByText('Live peaks unavailable.', { exact: true }).waitFor();
+        await page.locator('#peak-browser').getByRole('button', { name: /Mount Rainier/ }).click();
+        await page.getByRole('heading', { name: 'Mount Rainier', exact: true }).waitFor();
+        const before = (await dot.boundingBox())!;
+        await page.evaluate(() => (window as Window & { bpbReleaseAreas?: () => void }).bpbReleaseAreas!());
+        await page.getByText('46.8612°, -121.7434°', { exact: true }).waitFor();
+        const after = (await dot.boundingBox())!;
+        assert.ok(after.x > before.x + 2 && after.y < before.y - 2, `the dot moves with its summit: ${JSON.stringify([before, after])}`);
+        assert.equal(await dot.getAttribute('data-selected'), 'true');
+        assert.equal(await page.locator('.map-mark--place').count(), 0, 'the open summit is marked once');
+        await page.getByRole('button', { name: /Peaks in view/ }).first().click();
+        await page.getByText('Live peaks checked.', { exact: true }).waitFor();
+        const lookups = () => page.evaluate(type => (globalThis as unknown as { __bpbDomTier: { messages: { type?: string }[] } })
+            .__bpbDomTier.messages.filter(message => message.type === type).length, LIVE_PEAKS_REQUEST);
+        assert.equal(await lookups(), 1);
+        await page.getByRole('button', { name: 'Zoom in' }).click();
+        await page.getByText('Updating peaks in view…', { exact: true }).first().waitFor({ state: 'detached' });
+        await page.getByText('Live peaks checked.', { exact: true }).waitFor();
+        assert.equal(await lookups(), 1, 'zooming into a saved area asks for nothing');
+    },
+};
 
 const coldPlaceSearch: DomCase = {
     name: 'cold outdoor search finds aliases and retains a selected summit below the ordinary dot threshold',
@@ -1904,7 +1956,7 @@ const avalancheZones = (narrow: boolean): DomCase => ({
 
 export const standaloneGpuSuite = defineDomSuite({
     name: 'standalone peak map GPU',
-    cases: mapOn(atDefaultStart([delayedMapSettings(false), delayedMapSettings(true), pointForecast(false), graphicsActions(false), graphicsActions(true), locateOnHardware, webGlDenial, statsForNerds(false), statsForNerds(true), avalancheZones(false), avalancheZones(true), liveSupplement(false), liveSupplement(true), liveSupplement(true, true), ...outdoorSearchCases, {
+    cases: mapOn(atDefaultStart([delayedMapSettings(false), delayedMapSettings(true), pointForecast(false), graphicsActions(false), graphicsActions(true), locateOnHardware, webGlDenial, statsForNerds(false), statsForNerds(true), avalancheZones(false), avalancheZones(true), liveSupplement(false), liveSupplement(true), liveSupplement(true, true), savedLiveAreas, ...outdoorSearchCases, {
         name: 'native overlay choices, exact search inspections and coverage reset',
         viewport: { width: 1280, height: 800 },
         stub: { settings: { rememberMapLayer: true, mapLastLayer: 'L_XX' } },
