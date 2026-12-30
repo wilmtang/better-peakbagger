@@ -1,28 +1,10 @@
 # Active plans
 
 - [Choose a slope angle source](slope-angle-source.md)
-  — implemented Settings for AWS and USGS shading, plus [live map zoom and Stats for nerds](slope-angle-source.md#stats-for-nerds).
-
-- [Serving exact USGS slope tiles from our map server](usgs-slope-server.md)
-  — deferred for storage and refresh costs. No server deployment.
-
-- [Faster slope shading from elevation tiles](local-slope-shading.md)
-  — the earlier equivalence experiment failed. See [current local shading and measured differences](../map-layers.md#slope-accuracy).
-
-- [Codebase size and redundancy reduction](codebase-reduction-2026-11-13.md)
-  — All phases are implemented. Phase 5's prose cuts await owner review.
-
-- [November 11 bugs, performance, engineering and UX audit](codebase-audit-2026-11-11.md)
-  — 18 findings, remediated and reviewed except where its ledger says otherwise
-  (the worker was converted to TypeScript first). F1, F2, F6b and F18 wait on
-  browser measurements.
-
-- [Release pipeline reliability and turnaround](release-pipeline-reliability.md)
-  — early store readiness, permanent capture evidence, exact package promotion,
-  parallel browser checks and a protected post-upload Chrome checkpoint.
+  — implemented, not yet released; its pre-release checks remain open. Covers Settings for AWS and USGS shading, plus [live map zoom and Stats for nerds](slope-angle-source.md#stats-for-nerds).
 
 - [Standalone map plan](standalone-map.md) — one document with contents for
-  outdoor place search (bundled summits shipped; GeoNames loopback harness),
+  outdoor place search (the worldwide index ships with the extension),
   static GitHub Pages delivery of place data (reviewed, accepted; phase 0
   measurements done; phase 1 normalization committed) and the shared map
   engine (partly implemented: catalog, engine modules and OpenTopoMap; EOX
@@ -42,12 +24,9 @@
   — cloud-request cost and cross-card/page caching remain open in its ledger.
 
 - [Cell coverage storage and Cloudflare hosting](cell-coverage-cloudflare-hosting.md)
-  — extension integration and delivery/rendering verification. Conversion and
-  measurement belong to the [independent server repository](../server-repository.md).
-
-- [Wildfire map overlay](wildfire-map-overlay.md)
-  — US implementation verified locally; Canadian locations are deferred until the
-  new service's current-record queries are proven.
+  — requirements for moving to newer or 5G data. The shipped overlay uses the
+  Forest Service's 2021 LTE tiles. Conversion and measurement belong to the
+  [independent server repository](../server-repository.md).
 
 - [Avalanche forecasts: peak links and map layer](avalanche-forecast-layer.md)
   — worldwide peak links and Canadian and US zones in 2D, 3D and Full Screen are
@@ -59,9 +38,6 @@
 
 - [Owned activity export from Garmin and Strava feeds](activity-feed-export.md)
   — proposed; implementation has not started.
-
-The [FCC tooling pointer](experiments/fcc-browser-coverage/README.md) records that
-executable experiments and their evidence moved to map-server.
 
 ## Completed plans
 
@@ -77,6 +53,31 @@ execution records, never the source of truth for shipped code.
 Historical weather records are consolidated in the
 [weather closure ledger](../weather.md#audit-closure-ledger).
 
+- [Shared two-way sync for favorites and ignored climbers, 2026-12-11](https://github.com/wilmtang/better-peakbagger/blob/283f170ca899462448f67d2cd47d733cb25230e2/docs/plans/climber-lists-sync.md)
+  — One device-local switch for both [climber lists](../climber-lists.md), with
+  three-way merges and conflict review. See [remaining checks](follow-ups.md#climber-list-sync).
+- [Coordinate search on the peak map, 2026-11-27](https://github.com/wilmtang/better-peakbagger/blob/283f170ca899462448f67d2cd47d733cb25230e2/docs/plans/coordinate-search.md)
+  — Shipped as [Go to coordinates](../map-layers.md#go-to-coordinates-on-peak-pages).
+  Includes the design review and [remaining work](follow-ups.md#coordinate-search).
+- [Serving exact USGS slope tiles from our map server, 2026-12-24](https://github.com/wilmtang/better-peakbagger/blob/283f170ca899462448f67d2cd47d733cb25230e2/docs/plans/usgs-slope-server.md)
+  — **Archived — Deferred, never deployed.** Local AWS shading became the
+  default. See [when to revisit](follow-ups.md#usgs-slope-shading).
+- [Faster slope shading from elevation tiles, 2026-12-21](https://github.com/wilmtang/better-peakbagger/blob/283f170ca899462448f67d2cd47d733cb25230e2/docs/plans/local-slope-shading.md)
+  — **Archived — Superseded.** Neither elevation source met the 5° limit.
+  AWS shading later shipped with [its measured differences](../map-layers.md#slope-accuracy).
+- [Codebase size and redundancy reduction, 2026-11-13](https://github.com/wilmtang/better-peakbagger/blob/283f170ca899462448f67d2cd47d733cb25230e2/docs/plans/codebase-reduction-2026-11-13.md)
+  — All phases implemented or declined with reasons. The Phase 5 prose cuts
+  [await owner review](follow-ups.md#owner-decision).
+- [Bugs, performance, engineering and UX audit, 2026-11-11](https://github.com/wilmtang/better-peakbagger/blob/283f170ca899462448f67d2cd47d733cb25230e2/docs/plans/codebase-audit-2026-11-11.md)
+  — 18 findings. F1, F2, F6b and F18 still need browser measurements. See
+  [remaining checks](follow-ups.md#november-11-codebase-audit).
+- [Release pipeline reliability and turnaround, 2026-11-09](https://github.com/wilmtang/better-peakbagger/blob/283f170ca899462448f67d2cd47d733cb25230e2/docs/plans/release-pipeline-reliability.md)
+  — Exact package promotion, parallel browser checks and the Chrome metadata
+  checkpoint, now in the [release guide](../releasing.md). The 4.2.1 release
+  passed the checkpoint live. See [unexplained failures](follow-ups.md#release-verification).
+- [Wildfire map overlay, 2026-10-24](https://github.com/wilmtang/better-peakbagger/blob/283f170ca899462448f67d2cd47d733cb25230e2/docs/plans/wildfire-map-overlay.md)
+  — [US wildfires](../map-layers.md#wildfires) shipped. Canadian locations
+  [remain blocked](follow-ups.md#wildfires).
 - [Default image service and Imgur uploads, 2026-12-28](https://github.com/wilmtang/better-peakbagger/blob/4852455cddce549f9880cd4b7a2438a72c4558c0/docs/plans/imgur-media-hosting.md)
   — **Archived — No longer pursued.** We found no working registration path
   for new Client IDs. Imgur's terms also leave permission for a reusable
@@ -122,6 +123,17 @@ Historical weather records are consolidated in the
   handling in `src/ui/section-nav.ts`, finishing Phases 1–3 alongside
   `2effc2b7`, `bfb83e1b`, and `f95a4c63` (`main` `Test` run `44266845670`
   `35/35` at `65783d5e`).
+
+### Completed experiments
+
+- [Garmin key expiry](https://github.com/wilmtang/better-peakbagger/blob/283f170ca899462448f67d2cd47d733cb25230e2/docs/plans/experiments/garmin-key-expiry.md)
+  — a rejected key is detectable, but an expired one was never tested.
+- [Garmin upload ordering](https://github.com/wilmtang/better-peakbagger/blob/283f170ca899462448f67d2cd47d733cb25230e2/docs/plans/experiments/garmin-upload-ordering.md)
+  — upload-date sorting was not established. See [the inbox guide](../garmin-inbox.md).
+- [WXT and Vite build evaluation](https://github.com/wilmtang/better-peakbagger/blob/283f170ca899462448f67d2cd47d733cb25230e2/docs/plans/experiments/wxt-evaluation.md)
+  — production later dropped WXT and calls Vite directly.
+- [FCC tooling pointer](https://github.com/wilmtang/better-peakbagger/blob/283f170ca899462448f67d2cd47d733cb25230e2/docs/plans/experiments/fcc-browser-coverage/README.md)
+  — the tooling lives in the [server repository](../server-repository.md).
 
 ### Archived records
 

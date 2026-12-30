@@ -239,6 +239,6 @@ independent of the existing targets.
 - [verify-local-slope.mts](verify-local-slope.mts) — development-only slope comparison
   in guarded hidden Chrome and Firefox. Use `--slope-live` for the current overlay.
   See the [USGS trace](../docs/map-layers.md#usgs-slope-timing)
-  and [provider comparison](../docs/plans/local-slope-shading.md) before opting into public requests.
+  and [provider comparison](https://github.com/wilmtang/better-peakbagger/blob/283f170ca899462448f67d2cd47d733cb25230e2/docs/plans/local-slope-shading.md) before opting into public requests.
 - [usgs-trace.mts](usgs-trace.mts) — pins the two public grids, times loader
   stages in the test bundle and checks cache, coverage and pixel evidence.

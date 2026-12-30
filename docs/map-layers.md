@@ -729,6 +729,41 @@ Canadian sources compose into the same opaque working tile before the map
 applies opacity once. Coarse, packaged public-domain Natural Earth province
 outlines select providers only; parcel records determine every colored area.
 
+## Go to coordinates on peak pages
+
+The magnifier beside **Overlays** opens **Go to coordinates** on `Peak.aspx`
+when the embedded map belongs to that peak. Enter a coordinate or paste a map
+link. The line below shows how it was read, and nothing moves until **Go**.
+The pin works in 2D and 3D and lasts until **Clear pin**, another search or
+leaving the page. The panel also shows the straight-line distance and direction
+from the summit. Other Peakbagger maps have no such control. The standalone map
+has [its own search](standalone-peak-markers.md#offline-place-search).
+
+`src/maps/coordinate-parse.ts` reads the text locally:
+
+- Decimal degrees, degrees and minutes, and degrees, minutes and seconds.
+  Minutes and seconds need hemisphere letters or `° ' "` marks.
+- Decimal commas, when a semicolon or space separates the two values.
+- Google Maps, OpenStreetMap, Peakbagger and `geo:` links. The link's zoom is
+  ignored. Google directions links are rejected because their `@` is a view
+  between stops.
+- Latitude comes first unless letters say otherwise. If only the second value
+  can be a latitude, the values are swapped and the panel says so.
+
+A point already in view leaves the map where it is. Otherwise the map frames
+the point and the summit if both fit at zoom 9 or closer, using at least zoom 13
+when that still fits and at most 16. Farther points are centered alone at zoom
+13 or closer. MapLibre uses the same limits one zoom lower.
+
+The Svelte panel runs in the isolated world. The pin, camera and location menu
+belong to `src/maps/map-search-target.ts` in the MAIN world. Keep Svelte out of
+MAIN-world bundles, because its runtime writes to the page's own prototypes.
+`test/project/svelte-bundles.test.mts` enforces this. Page scripts can forge
+the `__bpbMapSearch` messages between the two, so a move also needs live user
+activation and a trusted **Go** click or Enter within the last second, used
+once. The terrain relay keeps the latest pin and replays it when the 3D frame
+loads or resumes.
+
 ## Location menu
 
 Right-click a peak, ascent, BigMap or standalone native Leaflet map, or an active
@@ -890,6 +925,10 @@ per output, like [Cascade Climbers](https://cascadeclimbers.com/forum/uploads/cc
 Each 256 × 256 Terrarium PNG is limited to 1 MiB. The
 [local calculation](../src/maps/slope-grid.ts) decodes elevations in meters
 and applies Horn’s weighted 3 × 3 gradient using ground spacing at each row.
+Mapterhorn was not used for shading. In the [December 21 comparison](https://github.com/wilmtang/better-peakbagger/blob/283f170ca899462448f67d2cd47d733cb25230e2/docs/plans/local-slope-shading.md#terrain-accuracy)
+its median error at zoom 12 was 2.3–2.6°, against 0.4–0.6° for AWS, and
+tiles near Denali and in the Aleutians were missing. It was closer than AWS
+at zoom 15.
 Repeating edge pixels avoids extra downloads but can underestimate the
 across-edge gradient in the outermost row and column. BPB retains its
 regional limits, colors and opacity. Native tile zooms are 11–15. At higher

@@ -24,9 +24,8 @@ installer and deployment evidence from extension commit `e6d750e5`. Server
 commit `82dac32` records hashes for all 61 source-directory files and the full
 research report, preserving standalone browser-harness adaptations. The
 extension's duplicate scripts, tests, images and receipts have been retired;
-the [FCC directory](plans/experiments/fcc-browser-coverage/README.md) retains a
-pointer and the [coverage plan](plans/cell-coverage-cloudflare-hosting.md) keeps
-client integration requirements.
+the [coverage plan](plans/cell-coverage-cloudflare-hosting.md)
+keeps client integration requirements.
 
 In the server checkout, `full-conversion/README.md` is the runbook,
 `~/Dev/map-server/docs/research.md` contains the complete hosting investigation, and

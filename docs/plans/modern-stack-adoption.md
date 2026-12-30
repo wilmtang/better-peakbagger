@@ -853,7 +853,7 @@ tests can no longer run there, and `npm test` covers pure logic only.
 ### M8 — Cut over production to Vite
 
 The owner selected WXT/Vite for production after reviewing the
-[full candidate evaluation](experiments/wxt-evaluation.md), accepting a
+[full candidate evaluation](https://github.com/wilmtang/better-peakbagger/blob/283f170ca899462448f67d2cd47d733cb25230e2/docs/plans/experiments/wxt-evaluation.md), accepting a
 slower build for easier maintenance. The first cutover (`133384ab`) used WXT's
 build API only as a scheduler: it wrote one inert WXT entry per bundle,
 replaced each entry's Vite configuration with a library build of the ordered
