@@ -222,9 +222,9 @@ try {
     await activate('map');await wait(() => evaluate(() => !!document.querySelector<Field>('.bpb-map-layers > button')?.getClientRects().length), 'active map overlay control');
     await click('map', '.bpb-map-layers > button');await wait(() => evaluate(() => !!document.querySelector('.bpb-custom-source input[type=checkbox]')), 'private layer row');
     await evaluate(() => { const log = window as unknown as PrivateWindow;log.privateMessages = [];window.addEventListener('message', event => { if (event.data?.__bpbCustomOverlays) log.privateMessages.push(JSON.stringify(event.data)); }); });
-    await click('map', '.bpb-custom-source input[type=checkbox]');await waitForCondition(() => evaluate(() => ({ text: document.querySelector<Field>('.bpb-custom-feedback')?.textContent,summary: document.querySelector<Field>('.bpb-custom-source summary')?.innerText,
-        frames: [...document.querySelectorAll('iframe')].map(frame => { try { const w = frame.contentWindow as unknown as { location: Location; document: Document; innerWidth: number; innerHeight: number; mapsPlaceholder?: DiagnosticMap };return { url: w.location.pathname, hidden: w.document.hidden, width: w.innerWidth, height: w.innerHeight, tiles: w.document.querySelectorAll('.bpb-custom-overlays canvas').length, pane: w.mapsPlaceholder?.getPane('bpb-custom-overlays')?.outerHTML.slice(0,800),map: w.mapsPlaceholder && {zoom:w.mapsPlaceholder.getZoom(),size:w.mapsPlaceholder.getSize(),layers:Object.values(w.mapsPlaceholder._layers).map(l=>({grid:!!l.createTile,tiles:l._tiles&&Object.keys(l._tiles).length,min:l.options?.minZoom,max:l.options?.maxZoom,loaded:l._loading}))} }; } catch { return {}; } }) })), { description: 'unapproved request rejected',isReady: value => value.text?.includes('Approve') });assert.equal(requests.length, 1, 'only the explicit Settings metadata check may fetch before map approval');
-    await evaluate(() => { document.querySelector<Field>('.bpb-custom-source')!.open = true; });
+    await click('map', '.bpb-custom-source input[type=checkbox]');await waitForCondition(() => evaluate(() => ({ text: document.querySelector<Field>('.bpb-custom-feedback')?.textContent,summary: document.querySelector<Field>('.bpb-custom-source .bpb-layers-row')?.innerText,
+        frames: [...document.querySelectorAll('iframe')].map(frame => { try { const w = frame.contentWindow as unknown as { location: Location; document: Document; innerWidth: number; innerHeight: number; mapsPlaceholder?: DiagnosticMap };return { url: w.location.pathname, hidden: w.document.hidden, width: w.innerWidth, height: w.innerHeight, tiles: w.document.querySelectorAll('[class*="leaflet-bpb-custom-overlay-"] canvas').length, pane: w.document.querySelector('[class*="leaflet-bpb-custom-overlay-"]')?.outerHTML.slice(0,800),map: w.mapsPlaceholder && {zoom:w.mapsPlaceholder.getZoom(),size:w.mapsPlaceholder.getSize(),layers:Object.values(w.mapsPlaceholder._layers).map(l=>({grid:!!l.createTile,tiles:l._tiles&&Object.keys(l._tiles).length,min:l.options?.minZoom,max:l.options?.maxZoom,loaded:l._loading}))} }; } catch { return {}; } }) })), { description: 'unapproved request rejected',isReady: value => value.text?.includes('Approve') });assert.equal(requests.length, 1, 'only the explicit Settings metadata check may fetch before map approval');
+    await click('map', '.bpb-custom-source .bpb-layers-disclosure');
     const grantLabel = `${PRIVATE_LIMITS.grantRequests.toLocaleString('en-US')} requests for ${PRIVATE_LIMITS.grantMs / 3600000} hours`;
     assert((await evaluate(() => document.querySelector('.bpb-custom-feedback')!.textContent || '')).includes(grantLabel), 'map must explain the enforced allowance');
     const review = await openReview();await waitForCondition(() => review(() => ({ ready: (document.getElementById('allow') as Field).getAttribute('aria-disabled') === 'false', status: (document.getElementById('status') as Field).textContent })), { description: 'approval details', isReady: value => value.ready });
@@ -248,12 +248,12 @@ try {
     const approvalAfter = await approvalGeometry();assert(approvalAfter.every((rect, index) => rect.every((value, axis) => Math.abs(value - approvalBefore[index][axis]) <= 1)), 'approval actions and reading position must remain anchored');
     await setReviewViewport({ width: 1000, height: 900 });
     await activate('map');await click('map', '.bpb-custom-actions button:not([data-bpb-private-layer])');
-    await waitForCondition(() => evaluate(() => ({ summary: document.querySelector<Field>('.bpb-custom-source summary')?.innerText, feedback: document.querySelector<Field>('.bpb-custom-feedback')?.textContent,
+    await waitForCondition(() => evaluate(() => ({ summary: document.querySelector<Field>('.bpb-custom-source .bpb-layers-row')?.innerText, feedback: document.querySelector<Field>('.bpb-custom-feedback')?.textContent,
         replies: (window as unknown as PrivateWindow).privateMessages.filter(text => text.includes('privateReply')).map(text => { const data = JSON.parse(text);return { ok: data.reply?.ok, code: data.reply?.code, diagnostic: data.reply?.diagnostic }; }).slice(-5) })), { description: 'private raster painted in 2D',timeoutMs: 30000,isReady: value => value.summary?.includes('60%') });assert(requests.length > 0);
     assert(!await evaluate((value: string) => document.documentElement.outerHTML.includes(value) || (window as unknown as PrivateWindow).privateMessages.some(text => text.includes(value)), secret), 'secret appeared in Peakbagger DOM or messages');
     const refreshSelector = '.bpb-custom-actions button:not([data-bpb-private-layer])';
     const refreshGeometry = () => evaluate((selector: string): RefreshGeometry => ({
-        rectangles: [document.querySelector(selector), document.querySelector('.bpb-custom-source summary'), document.querySelector('.bpb-map-layers > button')].map(element => {
+        rectangles: [document.querySelector(selector), document.querySelector('.bpb-custom-source .bpb-layers-row'), document.querySelector('.bpb-map-layers > button')].map(element => {
             const rect = element!.getBoundingClientRect(); return [rect.x, rect.y, rect.width, rect.height]; }),
         scroll: scrollY, focus: document.activeElement === document.querySelector(selector),
     }), refreshSelector);
@@ -280,9 +280,9 @@ try {
             await press(refreshSelector); assert.equal(requests.filter(item => item.path === '/source.json').length, attempts, 'busy keyboard activation is suppressed');
             holdMetadata = false; metadataReleases.splice(0).forEach(resolve => resolve());
             if (outcome === 'success') {
-                await wait(() => evaluate(() => document.querySelector<Field>('.bpb-custom-source summary')?.innerText.includes('60%')), 'Reload completes');
+                await wait(() => evaluate(() => document.querySelector<Field>('.bpb-custom-source .bpb-layers-row')?.innerText.includes('60%')), 'Reload completes');
                 await wait(() => requests.some(item => item.path.startsWith(`/tiles-${sourceVersion}/`)), 'Reload uses changed metadata tile endpoints');
-            } else await wait(() => evaluate(() => document.querySelector<Field>('.bpb-custom-source summary')?.innerText.includes('Partly loaded')), 'failed refresh retains old loaded output');
+            } else await wait(() => evaluate(() => document.querySelector<Field>('.bpb-custom-source .bpb-layers-row')?.innerText.includes('Partly loaded')), 'failed refresh retains old loaded output');
             assertRefreshGeometry(beforeRefresh, await refreshGeometry(), mode + ' ' + outcome);
             denyMetadata = false;
             if (shots) await shot('map', path.join(shots, `private-${kind}-${mode}-reload-${width}-${theme}-${outcome}.png`));
@@ -302,10 +302,10 @@ try {
     await wait(() => evaluate(() => !!document.querySelector('#bpb-terrain-frame')), '3D frame');
     const renderer = await wait(async () => { try { return await terrainEvaluate(() => { const canvas = document.querySelector<HTMLCanvasElement>('canvas.maplibregl-canvas'), gl = canvas?.getContext('webgl2');const info = gl?.getExtension('WEBGL_debug_renderer_info');return info && gl!.getParameter(info.UNMASKED_RENDERER_WEBGL) as string; }); } catch { return null; } }, 'hardware WebGL');
     assert(!/swiftshader|software|llvmpipe/i.test(String(renderer)));
-    await waitForCondition(async () => ({ summary: await evaluate(() => document.querySelector<Field>('.bpb-custom-source summary')?.innerText), metadataFailure: await terrainEvaluate(() => document.documentElement.dataset.verificationMetadataFailure), reads: await terrainEvaluate(() => document.documentElement.dataset.verificationPrivateReads), feedback: await evaluate(() => document.querySelector<Field>('.bpb-custom-feedback')?.textContent) }), { description: 'initial 3D metadata failure', timeoutMs: 10000, isReady: value => value.metadataFailure === 'done' && value.summary?.includes('Couldn’t load') });
+    await waitForCondition(async () => ({ summary: await evaluate(() => document.querySelector<Field>('.bpb-custom-source .bpb-layers-row')?.innerText), metadataFailure: await terrainEvaluate(() => document.documentElement.dataset.verificationMetadataFailure), reads: await terrainEvaluate(() => document.documentElement.dataset.verificationPrivateReads), feedback: await evaluate(() => document.querySelector<Field>('.bpb-custom-feedback')?.textContent) }), { description: 'initial 3D metadata failure', timeoutMs: 10000, isReady: value => value.metadataFailure === 'done' && value.summary?.includes('Couldn’t load') });
     await terrainEvaluate(() => { document.documentElement.dataset.verificationMetadataReady = 'true'; });
     await click('map', '.bpb-custom-actions button:not([data-bpb-private-layer])');
-    await wait(() => evaluate(() => document.querySelector<Field>('.bpb-custom-source summary')?.innerText.includes('60%')), '3D Retry paints a previously missing source');
+    await wait(() => evaluate(() => document.querySelector<Field>('.bpb-custom-source .bpb-layers-row')?.innerText.includes('60%')), '3D Retry paints a previously missing source');
     assert(await terrainEvaluate(() => Number(document.documentElement.dataset.verificationPrivateReads) > 0), '3D must read tiles through the worker, including cache hits');
     if (shots) await shot('map', path.join(shots, `private-${kind}-3d.png`));
     await refreshMatrix('3d');

@@ -3,6 +3,7 @@
 
 import { createCustomOverlayControl } from './custom-overlay-control.ts';
 import { settingsSchema as Schema, type SlopeProvider } from '../settings/settings-schema.ts';
+import { DEFAULT_OVERLAY_ORDER, stackLeafletPanes } from './map-overlay-order.ts';
 import { createMapLayerControl, mapLayerNeedsZoom } from './map-layer-control.ts';
 import { createLeafletOverlays } from './map-overlay-leaflet.ts';
 import { createSentinelSession } from './sentinel-session.ts';
@@ -39,6 +40,7 @@ interface OverlayStatus {
 // The minimal page-owned Leaflet contract this owner reads.
 interface LayerMap {
     options?: { crs?: unknown };
+    getPane(name: string): HTMLElement | undefined;
     getContainer(): HTMLElement & { __bpbOverlayContainer?: unknown }; getBounds(): { getWest(): number; getSouth(): number; getEast(): number; getNorth(): number };
     getCenter(): { lat: number; lng: number }; getZoom(): number; _popup?: { options?: { closeOnEscapeKey?: boolean } } | null;
     on(type: string, listener: (event?: unknown) => void): unknown; off(type: string, listener: (event?: unknown) => void): unknown;
@@ -101,6 +103,7 @@ export function installMapLayers(win = window as MapOwnerWindow, { fixedMap = nu
     let revealPending = false, terrainMoving = false;
     // Why the bound native basemap cannot show overlays, if it cannot.
     let basemapBlock: string | null = null;
+    const overlayOrder = () => custom?.order() ?? DEFAULT_OVERLAY_ORDER;
     const drawable = () => frameMode || !basemapBlock;
     // Null until the isolated bridge confirms the user's choice. Nothing here
     // may assume a provider in the meantime.
@@ -454,7 +457,7 @@ export function installMapLayers(win = window as MapOwnerWindow, { fixedMap = nu
         if (active && status.stravaPage && !status.pending && (status.retryAt || 0) <= Date.now() && state.strava.opacity > 0
             && drawable() && zoom !== undefined && !mapLayerNeedsZoom('strava', zoom)) retry('strava');
     }, STRAVA_RETURN_GAP_MS);
-    custom = createCustomOverlayControl({ win, panel: control.element.querySelector('.bpb-layers-panel'), onChange: () => { revision++; relay(); post({ type: 'handoffState', snapshot: snapshot() }); },
+    custom = createCustomOverlayControl({ win, list: control.list, onChange: () => { revision++; if (binding) stackLeafletPanes(binding.map, overlayOrder()); relay(); post({ type: 'handoffState', snapshot: snapshot() }); },
         readView: () => frameMode && terrainView ? terrainView
             : binding ? { center: binding.map.getCenter(), zoom: binding.map.getZoom() } : null });
     const activateMap = () => win.dispatchEvent(new win.CustomEvent('bpb-map-owner', { detail: { mapId: custom.mapId } }));
@@ -535,7 +538,7 @@ export function installMapLayers(win = window as MapOwnerWindow, { fixedMap = nu
                     else continue;
                 }
                 unbind(); map.__bpbOverlayOwner = win;
-                const engine = createLeafletOverlays({ win: owner, bridgeWindow: win, map, slopeSource, onWildfireStatus(status: OverlayStatus) {
+                const engine = createLeafletOverlays({ win: owner, bridgeWindow: win, map, slopeSource, overlayOrder, onWildfireStatus(status: OverlayStatus) {
                     if (!active || frameMode) return;
                     const previous = statuses.wildfire.retryAt || 0;
                     statuses.wildfire = { ...statuses.wildfire, ...status, retryAt: Math.max(previous, status.retryAt || 0) };
@@ -588,7 +591,7 @@ export function installMapLayers(win = window as MapOwnerWindow, { fixedMap = nu
                     },
                     onCapture: (target: unknown) => { capture = target; revision++; relay(); post({ type: 'handoffState', snapshot: snapshot() }); },
                 } as unknown as Parameters<typeof createSentinelSession>[0]);
-                const avalanche = createLeafletAvalanche({ L: owner.L as unknown as AvalancheLeaflet, map: map as unknown as AvalancheMap });
+                const avalanche = createLeafletAvalanche({ L: owner.L as unknown as AvalancheLeaflet, map: map as unknown as AvalancheMap, overlayOrder });
                 const unbindLocation = bindMapLocationMenu({ ownerWindow: owner, map, frame: candidate.frame, menu: locationMenu });
                 const moveStarted = () => { if (binding?.map === map) binding.moving = true; custom?.cancelTasks(); navigationStarted(); };
                 const unloaded = () => { map.__bpbOverlayRemoved = true; if (secondary) lifecycle.dispose(); else { unbind(); control.element.hidden = true; start(); } };

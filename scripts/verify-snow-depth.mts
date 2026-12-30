@@ -252,9 +252,9 @@ try {
         // The old overflow was reproduced in Chrome. Firefox uses different
         // font metrics; it must fit the fixed layout without inventing a failure.
         if (kind === 'chrome' && dimension === '2d') {
-            await evaluate(() => { const header = document.querySelector<Field>('.bpb-custom-header')!; header.style.flexWrap = 'nowrap'; });
-            assert.equal(await evaluate(() => { const panel = document.querySelector<Field>('.bpb-layers-panel')!; return panel.scrollWidth > panel.clientWidth; }), true, 'the enlarged-layout assertion detects the historical footer overflow');
-            await evaluate(() => { document.querySelector<Field>('.bpb-custom-header')!.style.flexWrap = ''; });
+            await evaluate(() => { const link = document.querySelector<Field>('.bpb-layers-add')!; link.style.flex = 'none'; link.style.width = '120%'; });
+            assert.equal(await evaluate(() => { const panel = document.querySelector<Field>('.bpb-layers-panel')!; return panel.scrollWidth > panel.clientWidth; }), true, 'the enlarged-layout assertion detects a footer that overflows');
+            await evaluate(() => { document.querySelector<Field>('.bpb-layers-add')!.removeAttribute('style'); });
         }
         if (output) await screenshot(path.join(output, `snow-depth-${kind}-${dimension}-375-dark-200pct.png`));
         const enlargedFit = await evaluate(() => { const panel = document.querySelector<Field>('.bpb-layers-panel')!; return { panelScroll: panel.scrollWidth, panelWidth: panel.clientWidth, documentWidth: document.documentElement.scrollWidth, viewport: innerWidth, overflowing: [...panel.querySelectorAll('*')].filter(el => el.getBoundingClientRect().right > panel.getBoundingClientRect().right + 1).map(el => ({ tag: el.tagName, className: el.className, width: el.getBoundingClientRect().width, text: (el.textContent || '').slice(0, 60) })).slice(0, 8) }; });

@@ -5,7 +5,7 @@
     import { SLOPE_SETTINGS_FAILED } from '../map-overlay-providers.ts';
     import { LAND_GUIDANCE, MAP_LAYER_LABELS } from '../map-layer-control.ts';
     import { CELL_CLEAR, CELL_NO_CARRIERS, CELL_OUTSIDE } from '../cell-coverage.ts';
-    import { createCarrierList, createCellHeading, createCellSource, type CarrierList } from '../cell-coverage-control.ts';
+    import { createCarrierList, createCellNote, createCellSource, type CarrierList } from '../cell-coverage-control.ts';
     import { STRAVA_PAGE_ACTION, STRAVA_SCALE } from '../strava-heatmap.ts';
     import { createStravaPicker, stravaLimitNote, type StravaPicker } from '../strava-sport-picker.ts';
     import { insetSelectArrow } from '../../ui/select-arrow.ts';
@@ -42,7 +42,7 @@
     // Hand keyboard focus back before hiding a completed recovery action.
     $effect.pre(() => {
         if (!showRetry && recovery && document.activeElement === recovery) {
-            recovery.closest('.bpb-layers-panel')?.querySelector<HTMLButtonElement>('.bpb-layers-disclosure[aria-expanded=true]')?.focus();
+            recovery.closest('.bpb-layers-item')?.querySelector<HTMLButtonElement>('.bpb-layers-disclosure')?.focus();
         }
     });
     const said = $derived(id === 'slope' && layers.slopeSettingsFailed ? SLOPE_SETTINGS_FAILED : unavailable ? id === 'snotel' && !layers.snotelAllowed ? 'Turn on SNOTEL snow observations in Settings.' : id === 'cell' ? CELL_OUTSIDE : 'Outside coverage'
@@ -65,11 +65,10 @@
     let carrierList = $state.raw<CarrierList | null>(null);
     $effect(() => { carrierList?.update(layers.carriers, unavailable || !current.enabled); });
     function mountCarriers(node: HTMLElement) {
-        const { note } = createCellHeading(node.ownerDocument), list = createCarrierList(node.ownerDocument, actions.carriers);
-        node.append(note, list.element); carrierList = list;
+        const list = createCarrierList(node.ownerDocument, actions.carriers);
+        node.append(createCellNote(node.ownerDocument), list.element); carrierList = list;
         return () => { node.replaceChildren(); carrierList = null; };
     }
-    function mountCellDate(node: HTMLElement) { const { date } = createCellHeading(node.ownerDocument); node.append(date); return () => date.remove(); }
     function mountCellSource(node: HTMLElement) { const source = createCellSource(node.ownerDocument); node.append(source); return () => source.remove(); }
     let picker = $state.raw<StravaPicker | null>(null);
     $effect(() => { picker?.update({ selected: layers.stravaSports, disabled: unavailable || !current.enabled, failed: status.failedSports }); });
@@ -77,13 +76,13 @@
         const list = createStravaPicker(node.ownerDocument, actions.stravaSports); node.append(list.element); picker = list;
         return () => { list.element.remove(); picker = null; };
     }
-    const accuracy = (node: HTMLElement) => mountSlopeAccuracy(node, () => layers.zoom);
     const settingsUrl = (globalThis.browser || chrome).runtime.getURL('options/options.html#map-chart-map');
     let provider = $state.raw<ReturnType<typeof createSlopeSourceRow> | null>(null);
     $effect(() => { provider?.update(layers.slopeSource, settingsUrl); });
     function mountProvider(node: HTMLElement) {
         const row = createSlopeSourceRow(node.ownerDocument); node.append(row.element); provider = row;
-        return () => { row.element.remove(); provider = null; };
+        const removeAccuracy = mountSlopeAccuracy(row.element, () => layers.zoom);
+        return () => { removeAccuracy(); row.element.remove(); provider = null; };
     }
     const toggleType = (values: string[], on: boolean) => actions.landTypes(on
         ? [...new Set([...layers.landTypes, ...values])] : layers.landTypes.filter(value => !values.includes(value)));
@@ -118,13 +117,9 @@
 
 <section class="bpb-layers-detail" data-overlay={id} aria-label={MAP_LAYER_LABELS[id] + ' settings'}>
     {#if id === 'slope'}
-        <div class="bpb-layers-detail-title" {@attach accuracy}>{MAP_LAYER_LABELS[id]}</div>
         <div {@attach mountProvider}></div>
     {:else if id === 'cell'}
-        <div class="bpb-layers-detail-title" {@attach mountCellDate}>{MAP_LAYER_LABELS[id]}</div>
         <div {@attach mountCarriers}></div>
-    {:else if id !== 'land' && id !== 'strava'}
-        <div class="bpb-layers-detail-title">{MAP_LAYER_LABELS[id]}</div>
     {/if}
     {#if id === 'avalanche'}
         <!-- The answer and its link come before the controls that only style it. -->

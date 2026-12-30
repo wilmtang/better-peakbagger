@@ -137,7 +137,7 @@ const legendCase = (layout: LayerLayout): DomCase => ({
         await openLayerControl(context, BODY, layout);
         await setStatus(page, 'slope', SLOPE_INFO);
         await page.getByRole('button', { name: /^Overlays/ }).press('Enter');
-        await page.locator('[data-layer="slope"] button').press('Enter');
+        await page.locator('[data-layer="slope"] .bpb-layers-disclosure').press('Enter');
         await page.locator(LEGEND).scrollIntoViewIfNeeded();
         await checkLegend(page);
         await checkAccuracy(page);

@@ -6,6 +6,7 @@ import {
     readCustomRegistry,
     readCustomSource,
     customId,
+    storedOverlayOrder,
     type CustomRegistry,
     type CustomSource,
 } from '../maps/custom-overlay-schema.ts';
@@ -16,6 +17,7 @@ import {
     type CustomLayerSnapshot,
     type PrivateLayerEntry,
 } from '../maps/custom-overlay-transfer.ts';
+import { readOverlayOrder } from '../maps/map-overlay-order.ts';
 import { storageValue as StorageValue } from '../storage/storage-value.ts';
 import {
     readPrivateParameters,
@@ -70,6 +72,7 @@ export interface CustomOverlayRegistryView {
     revision: number;
     sources: CustomOverlaySourceView[];
     generation?: number;
+    order?: string[];
 }
 
 export interface CustomOverlayCatalog {
@@ -104,6 +107,7 @@ interface OverlayMessage {
     id?: unknown;
     opacity?: unknown;
     ids?: unknown;
+    order?: unknown;
     expectedRevision?: unknown;
     requestParameters?: unknown;
 }
@@ -203,7 +207,7 @@ export function createCustomOverlayStore({
     const handle = (message: unknown, sender: Sender): Promise<CustomOverlayHandleResult> => {
         const msg = (message && typeof message === 'object' ? message : {}) as OverlayMessage;
         const mutation = msg.type !== 'CUSTOM_OVERLAYS_GET';
-        if (!(mutation ? canEdit(sender) || (msg.type === 'CUSTOM_OVERLAYS_OPACITY' && canRead(sender)) : canRead(sender))) {
+        if (!(mutation ? canEdit(sender) || (['CUSTOM_OVERLAYS_OPACITY', 'CUSTOM_OVERLAYS_ARRANGE'].includes(msg.type as string) && canRead(sender)) : canRead(sender))) {
             return Promise.resolve({ ok: false, error: 'forbidden' });
         }
         const operation = async (): Promise<CustomOverlayHandleResult> => {
@@ -265,6 +269,27 @@ export function createCustomOverlayStore({
                     }
                     current.preferences[msg.id] = msg.opacity;
                     await storage.set({ [CUSTOM_PREFERENCES_KEY]: current.preferences });
+                    return { ok: true, ...current };
+                }
+                if (msg.type === 'CUSTOM_OVERLAYS_ARRANGE') {
+                    // The whole list, so the last move wins and a map with a
+                    // stale library cannot drop or duplicate a layer.
+                    const order = readOverlayOrder(msg.order);
+                    if (!order) throw new Error('Invalid overlay order.');
+                    const place = (source: CustomSource): number => {
+                        const index = order.indexOf(source.id);
+                        return index < 0 ? order.length : index;
+                    };
+                    const registry = current.registry, arrangement = () => JSON.stringify([registry.sources.map(source => source.id), registry.order]);
+                    const before = arrangement();
+                    registry.sources = [...registry.sources].sort((a, b) => place(a) - place(b));
+                    delete registry.order;
+                    Object.assign(registry, storedOverlayOrder(order, registry.sources));
+                    // Writing the same order again would wake every map and backup.
+                    if (arrangement() === before) return { ok: true, ...current };
+                    registry.revision++;
+                    if (!readCustomRegistry(registry)) throw new Error('Overlay order could not be saved.');
+                    await storage.set({ [CUSTOM_REGISTRY_KEY]: registry });
                     return { ok: true, ...current };
                 }
                 if (msg.type === 'CUSTOM_OVERLAYS_REORDER') {
@@ -389,6 +414,7 @@ export function createCustomOverlayStore({
                         ...source,
                         revision: (current.registry.sources.find(item => item.id === source.id)?.revision || 0) + 1,
                     })),
+                    ...(backup.order ? { order: backup.order } : {}),
                 };
                 const installedPrivate: PrivateLayerEntry[] = [];
                 // Write the next private revision before publishing its descriptor.

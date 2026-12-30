@@ -6,7 +6,7 @@ import { opensIn } from './map-point-actions.ts';
 import { settingsSchema as Schema } from '../settings/settings-schema.ts';
 import { createSlopeSourceRow, mountSlopeAccuracy } from './slope-accuracy.ts';
 import { cellSummary, CELL_CLEAR, CELL_NO_CARRIERS, CELL_OUTSIDE } from './cell-coverage.ts';
-import { createCarrierList, createCellHeading, createCellSource, type CarrierList } from './cell-coverage-control.ts';
+import { createCarrierList, createCellNote, createCellSource, type CarrierList } from './cell-coverage-control.ts';
 import { OVERLAY_MIN_ZOOM, SLOPE_MIN_ZOOM, SLOPE_PROVIDERS, SLOPE_SETTINGS_FAILED } from './map-overlay-providers.ts';
 import { createWildfireList } from './wildfire-details.ts';
 import { WILDFIRE_MIN_ZOOM, WILDFIRE_SOURCE } from './wildfire-core.ts';
@@ -17,6 +17,8 @@ import { readStravaSports } from './strava-sports.ts';
 
 import { registerLayerInspection, notifyLayerInspection } from './map-layer-inspection.ts';
 import type { LayerControlModel, LayerLegendEntry } from './map-layer-inspection.ts';
+import { CHEVRON, createOverlayList, createOverlayRow, overlayIcon, type OverlayRowElements } from './overlay-list.ts';
+import { overlayWords } from './overlay-search.ts';
 
 export const MAP_LAYER_LABELS: Record<string, string> = { sentinel: 'Sentinel-2', snow: 'Snow depth', slope: 'Slope angle', land: 'Public lands', snotel: 'SNOTEL stations', wildfire: 'Wildfires', avalanche: 'Avalanche forecasts', cell: 'Cell coverage', strava: 'Strava heatmap' };
 export const LAND_GUIDANCE: Record<string, [string, string]> = {
@@ -33,10 +35,6 @@ interface ControlOptions {
     document: Document; onToggle?: (id: string, enabled: boolean) => void; onOpacity?: (id: string, opacity: number) => void;
     onCommit?: () => void; onLandTypes?: (types: string[]) => void; onCarriers?: (carriers: string[]) => void; onStravaSports?: (sports: string[]) => void; onCapture?: (capture: string) => void;
     onRetry?: (id: string) => void; onOpen?: (open: boolean) => void; getFooterInset?: () => number;
-}
-interface Row {
-    row: HTMLDivElement; checkbox: HTMLInputElement; disclosure: HTMLButtonElement; value: HTMLSpanElement;
-    amount: HTMLSpanElement; spinner: HTMLSpanElement; rowStatus: HTMLSpanElement;
 }
 interface Detail {
     sports: StravaPicker | null; fireList: ReturnType<typeof createWildfireList> | null; carriers: CarrierList | null; analysis: HTMLParagraphElement | null; detail: HTMLElement;
@@ -63,32 +61,29 @@ export function createMapLayerControl({ document: doc, onToggle = () => {}, onOp
     const trigger = node('button', 'bpb-layers-trigger', 'Overlays'); trigger.type = 'button';
     trigger.setAttribute('aria-expanded', 'false');
     const indicator = node('span', 'bpb-layers-indicator'); indicator.setAttribute('aria-hidden', 'true'); trigger.append(indicator);
-    const chevron = (className: string) => {
-        const svg = doc.createElementNS('http://www.w3.org/2000/svg', 'svg');
-        svg.setAttribute('class', className); svg.setAttribute('viewBox', '0 0 12 12');
-        svg.setAttribute('aria-hidden', 'true'); svg.setAttribute('focusable', 'false');
-        const path = doc.createElementNS('http://www.w3.org/2000/svg', 'path');
-        path.setAttribute('d', 'm2 4 4 4 4-4'); path.setAttribute('fill', 'none');
-        path.setAttribute('stroke', 'currentColor'); path.setAttribute('stroke-width', '1.5');
-        path.setAttribute('stroke-linecap', 'round'); path.setAttribute('stroke-linejoin', 'round');
-        svg.append(path); return svg;
-    };
-    trigger.append(chevron('bpb-layers-caret'));
+    trigger.append(overlayIcon(doc, 'bpb-layers-caret', 12, CHEVRON));
     const panel = node('div', 'bpb-layers-panel'); panel.hidden = true;
     const id = `bpb-layers-${Math.random().toString(36).slice(2)}`;
     panel.id = id; trigger.setAttribute('aria-controls', id);
-    const rows = new Map<string, Row>(), details = new Map<string, Detail>();
+    const rows = new Map<string, OverlayRowElements>(), details = new Map<string, Detail>(), expanded = new Set<string>();
     // Basemap-level reason no overlay can draw, above the rows it disables.
-    const note = node('p', 'bpb-layers-note'); note.hidden = true; note.id = `${id}-note`; panel.append(note);
-    const well = node('div', 'bpb-layers-details'); well.hidden = true;
-    well.id = `${id}-details`;
+    const note = node('p', 'bpb-layers-note'); note.hidden = true; note.id = `${id}-note`;
     const live = node('span', 'bpb-layers-live'); live.setAttribute('role', 'status'); live.setAttribute('aria-live', 'polite');
     const slots = new Map<string, HTMLDivElement>();
     let removeAccuracy: (() => void) | undefined;
     const slopeProvider = createSlopeSourceRow(doc);
     let slotObserver: ResizeObserver | null = null;
-    let open = false, expanded: string | null = null, rect: {left: number; top: number; bottom: number; width: number; height: number} | null = null;
-    let model: LayerControlModel = {}, disposed = false, cooldownTimer: number | undefined;
+    let open = false, rect: {left: number; top: number; bottom: number; width: number; height: number} | null = null;
+    let model: LayerControlModel = {}, disposed = false, cooldownTimer: number | undefined, builtIn = { active: 0, failed: false };
+    // Custom overlays share the list but report through their own owner.
+    const paintTrigger = () => {
+        const blocked = !!model.blocked, active = blocked ? 0 : builtIn.active + list.activeCustom();
+        indicator.dataset.kind = builtIn.failed ? 'error' : active ? 'active' : 'off';
+        const label = `Overlays${blocked ? ', unavailable on this basemap' : active ? `, ${active} active` : ''}${builtIn.failed ? ', overlay unavailable' : ''}`;
+        if (trigger.getAttribute('aria-label') !== label) trigger.setAttribute('aria-label', label);
+    };
+    const list = createOverlayList({ document: doc, onRefresh: paintTrigger });
+    list.mount(panel); list.scroller.prepend(note);
     const unregister = registerLayerInspection(doc, { at(point) {
         if (!rect || model.blocked || element.hidden || !element.isConnected || point.x + win.scrollX < rect.left
             || point.x + win.scrollX > rect.left + rect.width || point.y + win.scrollY < rect.top || point.y + win.scrollY > rect.bottom) return null;
@@ -97,31 +92,20 @@ export function createMapLayerControl({ document: doc, onToggle = () => {}, onOp
     } });
     let inspectionKey = '';
     for (const key of Schema.MAP_OVERLAY_IDS) {
-        const row = node('div', 'bpb-layers-row'); row.dataset.layer = key;
-        const label = node('label', 'bpb-layers-choice');
-        const checkbox = node('input'); checkbox.type = 'checkbox'; checkbox.setAttribute('aria-label', LABELS[key]);
-        label.append(checkbox);
-        const disclosure = node('button', 'bpb-layers-disclosure'); disclosure.type = 'button';
-        disclosure.setAttribute('aria-label', `Adjust ${LABELS[key]}`); disclosure.setAttribute('aria-expanded', 'false');
-        disclosure.setAttribute('aria-controls', well.id);
-        const value = node('span', 'bpb-layers-value'), amount = node('span', 'bpb-layers-value-number');
-        if (!['snotel', 'wildfire', 'cell'].includes(key)) value.append(node('span', 'bpb-layers-value-label', key === 'avalanche' ? '' : 'Opacity'));
-        value.append(amount);
-        const summary = node('span', 'bpb-layers-summary'), spinner = node('span', 'bpb-layers-spinner'); spinner.setAttribute('aria-hidden', 'true');
-        const rowStatus = node('span', 'bpb-layers-row-status'); summary.append(spinner, value, rowStatus);
-        const copy = node('span', 'bpb-layers-row-copy'); copy.append(node('span', 'bpb-layers-row-name', LABELS[key]), summary);
-        label.append(copy); disclosure.append(chevron('bpb-layers-chevron'));
-        row.append(label, disclosure); panel.append(row);
+        const row = createOverlayRow(doc); row.row.dataset.layer = key; row.name.textContent = LABELS[key];
+        row.checkbox.setAttribute('aria-label', LABELS[key]); row.disclosure.setAttribute('aria-label', `Adjust ${LABELS[key]}`);
+        // These say what they show, not how opaque they are.
+        if (['snotel', 'wildfire', 'avalanche', 'cell'].includes(key)) { row.label.hidden = true; row.label.textContent = ''; }
         const detail = node('section', 'bpb-layers-detail'); detail.hidden = true;
         detail.dataset.overlay = key;
         detail.setAttribute('aria-label', `${LABELS[key]} settings`);
-        if (!['land', 'strava'].includes(key)) {
-            const title = node('div', 'bpb-layers-detail-title', LABELS[key]);
-            // A blocked basemap has its own scale, so no row applies to it.
-            if (key === 'slope') removeAccuracy = mountSlopeAccuracy(title, () => model.blocked ? undefined : model.zoom);
-            detail.append(title);
-            if (key === 'cell') { const { date, note: caveat } = createCellHeading(doc); title.append(date); detail.append(caveat); }
-            if (key === 'slope') detail.append(slopeProvider.element);
+        if (key === 'slope') {
+            detail.append(slopeProvider.element);
+            // A blocked basemap has its own scale, so no zoom applies to it.
+            removeAccuracy = mountSlopeAccuracy(slopeProvider.element, () => model.blocked ? undefined : model.zoom);
+        }
+        if (key === 'cell') {
+            detail.append(createCellNote(doc));
         }
         // The answer and its link come before the controls that only style it.
         const place = key === 'avalanche' ? { element: node('div', 'bpb-layers-place'), text: node('p'), links: node('div', 'bpb-layers-place-links') } : null;
@@ -204,21 +188,23 @@ export function createMapLayerControl({ document: doc, onToggle = () => {}, onOp
             slopeKey.append(legend, feedback); detail.append(slopeKey, caption);
         }
         else detail.append(feedback, ...(key === 'cell' ? [createCellSource(doc)] : []));
-        well.append(detail);
-        checkbox.addEventListener('change', () => {
+        row.details.append(detail);
+        row.checkbox.addEventListener('change', () => {
             if (model.coverage?.[key] === false) { paint(); return; }
-            expanded = key;
-            onToggle(key, checkbox.checked);
+            list.say('');
+            onToggle(key, row.checkbox.checked);
             paint();
         });
-        disclosure.addEventListener('click', () => {
-            expanded = expanded === key ? null : key;
-            paint();
-        });
-        rows.set(key, { row, checkbox, disclosure, value, amount, spinner, rowStatus });
+        const toggle = () => { if (!expanded.delete(key)) expanded.add(key); paint(); };
+        row.disclosure.addEventListener('click', toggle);
+        // Trouble words lead to what explains and fixes them.
+        row.status.addEventListener('click', toggle);
+        rows.set(key, row);
+        list.add(key, { item: row.item, row: row.row, checkbox: row.checkbox, disclosure: row.disclosure, name: () => LABELS[key], offered: () => key !== 'strava' || model.stravaAllowed !== false,
+            words: () => overlayWords(key, { landTypes: Schema.mapLandTypes(model.landTypes), carriers: Schema.mapCarriers(model.carriers), stravaSports: readStravaSports(model.stravaSports) }), collapse() { if (expanded.delete(key)) paint(); } });
         details.set(key, { sports, fireList, carriers, analysis, detail, slider, output, capture, legend, caption, guidance, place, placeKey: '', types, allTypes, typeCount, typeRows, feedback, status, retry, captureKey: '', guidanceKey: '', legendKey: '', typesKey: '' });
     }
-    panel.append(well); element.append(trigger, panel, live);
+    element.append(trigger, panel, live);
     const position = () => {
         if (!rect) return;
         // Rects and the viewport are on-screen pixels, but styles and offsets are
@@ -243,8 +229,10 @@ export function createMapLayerControl({ document: doc, onToggle = () => {}, onOp
         const originX = parentRect ? parentRect.left / zoom + scrollX + parent!.clientLeft - parent!.scrollLeft : 0;
         const originY = parentRect ? parentRect.top / zoom + scrollY + parent!.clientTop - parent!.scrollTop : 0;
         element.style.left = `${left + scrollX - originX}px`; element.style.top = `${top - originY}px`;
-        panel.style.width = `${Math.min(232, width - 16)}px`;
-        panel.style.left = `${Math.min(0, width - 8 - left - Math.min(232, width - 16))}px`;
+        // Fingers need larger controls, which need a wider panel.
+        const panelWidth = Math.min(win.matchMedia?.('(pointer: coarse)').matches ? 300 : 232, width - 16);
+        panel.style.width = `${panelWidth}px`;
+        panel.style.left = `${Math.min(0, width - 8 - left - panelWidth)}px`;
         const panelTop = Number.parseFloat(win.getComputedStyle(panel).top) || 38;
         const inset = getFooterInset() / zoom;
         const bottom = Number.isFinite(inset) && inset > 0 ? Math.min(height, map.bottom - scrollY - inset) : height;
@@ -260,8 +248,8 @@ export function createMapLayerControl({ document: doc, onToggle = () => {}, onOp
         const nextRetry = Math.min(...Object.values(model.statuses || {}).map(status => status.retryAt || 0).filter(value => value > Date.now()));
         if (Number.isFinite(nextRetry)) cooldownTimer = win.setTimeout(paint, Math.max(1, Math.min(86400000, nextRetry - Date.now() + 1)));
         element.dataset.theme = model.theme === 'dark' ? 'dark' : 'light';
-        if (expanded === 'strava' && model.stravaAllowed === false) expanded = null;
-        panel.hidden = !open; well.hidden = !open || !expanded;
+        if (model.stravaAllowed === false) expanded.delete('strava');
+        panel.hidden = !open;
         trigger.setAttribute('aria-expanded', String(open));
         const state = Schema.mapOverlayState(model.state);
         const landTypes = Schema.mapLandTypes(model.landTypes);
@@ -275,8 +263,8 @@ export function createMapLayerControl({ document: doc, onToggle = () => {}, onOp
         const stravaSports = readStravaSports(model.stravaSports), stravaHidden = model.stravaAllowed === false;
         const active = blocked ? [] : Schema.MAP_OVERLAY_IDS.filter(key => state[key].enabled && !(key === 'strava' && stravaHidden) && model.coverage?.[key] !== false);
         const failed = active.some(key => (key !== 'land' || hasLandTypes) && (key !== 'cell' || chosenCarriers.length > 0) && (key !== 'strava' || stravaSports.length > 0) && !needsZoom(key) && (key === 'snotel' || state[key].opacity > 0) && model.statuses?.[key]?.error && !model.statuses[key].permission && !model.statuses[key].stravaPage);
-        indicator.dataset.kind = failed ? 'error' : active.length ? 'active' : 'off';
-        trigger.setAttribute('aria-label', `Overlays${blocked ? ', unavailable on this basemap' : active.length ? `, ${active.length} active` : ''}${failed ? ', overlay unavailable' : ''}`);
+        builtIn = { active: active.length, failed };
+        let covering = false;
         for (const key of Schema.MAP_OVERLAY_IDS) {
             const row = rows.get(key)!, detail = details.get(key)!, current = state[key], status = model.statuses?.[key] || {};
             const unavailable = model.coverage?.[key] === false;
@@ -292,26 +280,26 @@ export function createMapLayerControl({ document: doc, onToggle = () => {}, onOp
                     : kind === 'coverage' ? key === 'cell' ? 'US only' : 'No coverage' : kind === 'basemap' ? 'Not on this map' : kind === 'error' ? cooldown ? 'Service busy' : status.captureError ? 'Search failed' : status.partial ? 'Partly loaded' : 'Couldn’t load' : '';
             const heldRecovery = shown && !zoomedOut && detail.recovering && doc.activeElement === detail.retry && !status.permission && !status.stravaPage;
             const recovered = heldRecovery && !status.pending && !status.error;
-            if (key === 'strava') {
-                if (stravaHidden && (row.row.contains(doc.activeElement) || detail.detail.contains(doc.activeElement))) trigger.focus({ preventScroll: true });
-                row.row.hidden = stravaHidden;
-            }
+            if (key === 'strava' && stravaHidden && row.item.contains(doc.activeElement)) trigger.focus({ preventScroll: true });
             detail.sports?.update({ selected: stravaSports, disabled: unavailable || held || !current.enabled, failed: status.failedSports });
             row.row.dataset.unavailable = String(unavailable);
-            if ((unavailable || held) && ([row.checkbox, detail.slider, detail.capture].some(item => item === doc.activeElement) || detail.carriers?.element.contains(doc.activeElement))) row.disclosure.focus({ preventScroll: true });
+            if ((unavailable || held) && ([row.checkbox, detail.slider, detail.capture].some(item => item === doc.activeElement) || detail.carriers?.element.contains(doc.activeElement))) list.focusRow(key);
             row.checkbox.checked = !unavailable && current.enabled; row.checkbox.disabled = unavailable || held || status.unavailable === true;
             if (held) row.checkbox.setAttribute('aria-describedby', note.id); else row.checkbox.removeAttribute('aria-describedby');
-            row.disclosure.setAttribute('aria-expanded', String(open && expanded === key));
-            row.row.dataset.selected = String(open && expanded === key);
+            row.disclosure.setAttribute('aria-expanded', String(open && expanded.has(key)));
+            row.row.dataset.selected = String(open && expanded.has(key)); row.details.hidden = !open || !expanded.has(key);
+            if (key === 'sentinel') covering = shown && !kind && current.opacity === 100;
             row.disclosure.setAttribute('aria-label', `Adjust ${LABELS[key]}${['snotel', 'wildfire'].includes(key) ? '' : ` opacity, ${current.opacity} percent`}${key === 'cell' && shown && !kind ? `: ${cellSummary(chosenCarriers)}` : ''}${summary ? `: ${summary}` : ''}${key === 'avalanche' && shown && status.rating && (!kind || status.rated) ? `. ${status.placeLabel}: ${status.rating}` : ''}`);
             row.disclosure.setAttribute('aria-busy', String(kind === 'loading'));
-            row.amount.textContent = key === 'cell' ? !current.enabled ? 'Off' : current.opacity ? cellSummary(chosenCarriers) : '0%' : key === 'avalanche' ? shown ? status.rating || 'On' : current.enabled ? `${current.opacity}%` : 'Off' : ['snotel', 'wildfire'].includes(key) ? current.enabled ? Number.isInteger(status.count) ? `${status.count} in view` : 'On' : 'Off' : `${current.opacity}%`;
-            if (key === 'avalanche') { const label = row.value.firstElementChild as HTMLElement; label.hidden = !shown || !status.rating; label.textContent = `${status.placeLabel}:`; }
+            row.amount.textContent = key === 'cell' && current.opacity ? cellSummary(chosenCarriers) : key === 'avalanche' && shown ? status.rating || 'On' : ['snotel', 'wildfire'].includes(key) ? Number.isInteger(status.count) ? `${status.count} in view` : 'On' : `${current.opacity}%`;
+            if (key === 'avalanche') { row.label.hidden = !shown || !status.rating; row.label.textContent = `${status.placeLabel}:`; }
             // Trouble with one provider does not withdraw the other's rating.
             const rated = shown && status.rated === true, remark = !kind && shown && status.note || '';
-            row.value.hidden = Boolean(kind) && !rated; row.rowStatus.hidden = !kind && !remark; row.rowStatus.textContent = summary || remark;
+            row.value.hidden = !current.enabled || Boolean(kind) && !rated; row.status.hidden = !kind && !remark;
+            if (row.status.hidden && doc.activeElement === row.status) list.focusRow(key);
+            if (row.status.textContent !== (summary || remark)) row.status.textContent = summary || remark;
             row.spinner.hidden = kind !== 'loading'; row.row.dataset.status = kind || (remark ? 'remark' : '');
-            detail.detail.hidden = !open || expanded !== key;
+            detail.detail.hidden = !open || !expanded.has(key);
             if (detail.slider) {
                 detail.slider.value = String(current.opacity); detail.slider.disabled = unavailable || held || !current.enabled;
                 detail.slider.setAttribute('aria-valuetext', `${current.opacity} percent opacity`); detail.output!.value = `${current.opacity}%`;
@@ -430,26 +418,35 @@ export function createMapLayerControl({ document: doc, onToggle = () => {}, onOp
             detail.retry.setAttribute('aria-disabled', String(status.pending === true || (status.retryAt || 0) > Date.now()));
             detail.retry.title = (status.retryAt || 0) > Date.now() ? `Try again after ${new Date(status.retryAt || 0).toLocaleTimeString()}` : '';
         }
-        position();
+        list.setCover(covering); position();
     };
     const setOpen = (value: boolean) => {
         if (open === value) return;
         open = value;
         if (!open) {
             element.querySelector<HTMLDialogElement>('dialog.bpb-slope-info[open]')?.close();
-            expanded = null;
+            expanded.clear(); list.close();
         }
-        paint(); onOpen(open);
+        paint(); if (open) list.rewind(); onOpen(open);
         // Map tool panels in this row close each other. The detail is a plain
         // string so isolated-world tools can hear it.
         if (open) doc.dispatchEvent(new win.CustomEvent('bpb-map-panel-open', { detail: 'overlays' }));
     };
     trigger.addEventListener('click', () => setOpen(!open));
+    element.addEventListener('keydown', event => {
+        // Coordinate search shares this element and closes itself.
+        const target = event.target as Element;
+        if (event.key !== 'Escape' || !open || event.defaultPrevented || event.isComposing || target !== trigger && !panel.contains(target) || target.closest('select, dialog')) return;
+        // The press ends here: in 3D the page would also leave the 3D map.
+        event.preventDefault(); event.stopPropagation();
+        if (list.escape()) return;
+        setOpen(false); trigger.focus({ preventScroll: true });
+    });
     const panelOpened = (event: Event) => { if ((event as CustomEvent).detail === 'search') setOpen(false); };
     doc.addEventListener('bpb-map-panel-open', panelOpened);
     paint();
     return {
-        element, trigger,
+        element, trigger, list,
         render(next: LayerControlModel) {
             model = next;
             const key = JSON.stringify([Schema.mapOverlayState(model.state), Schema.mapLandTypes(model.landTypes), Schema.mapCarriers(model.carriers), model.coverage, model.zoom, model.blocked]);
@@ -482,6 +479,6 @@ export function createMapLayerControl({ document: doc, onToggle = () => {}, onOp
         },
         slots: () => [...slots.values()],
         announce(message: string) { live.textContent = message; },
-        dispose() { disposed = true; removeAccuracy?.(); unregister(); notifyLayerInspection(doc); win.clearTimeout(cooldownTimer); doc.removeEventListener('bpb-map-panel-open', panelOpened); slotObserver?.disconnect(); element.remove(); },
+        dispose() { disposed = true; removeAccuracy?.(); list.dispose(); unregister(); notifyLayerInspection(doc); win.clearTimeout(cooldownTimer); doc.removeEventListener('bpb-map-panel-open', panelOpened); slotObserver?.disconnect(); element.remove(); },
     };
 }

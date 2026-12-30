@@ -753,7 +753,7 @@ async function main() {
             throw new Error(`Firefox terrain overlays unavailable: ${JSON.stringify(state)}`, { cause: error });
         });
         await page.locator('[data-layer="sentinel"] input').check();
-        const sentinelDetails = page.locator('[data-layer="sentinel"] button');
+        const sentinelDetails = page.locator('[data-layer="sentinel"] .bpb-layers-disclosure');
         if (await sentinelDetails.getAttribute('aria-expanded') !== 'true') await sentinelDetails.click();
         const capturePicker = page.locator('[aria-label="Sentinel-2 capture"]');
         await page.waitForFunction(() => document.querySelector('[aria-label="Sentinel-2 capture"]').options.length > 1);

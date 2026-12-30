@@ -11,6 +11,7 @@ import { readSnotelMapStations, type SnotelMapStation } from '../../snow/snotel-
 import { nearbySnotelStations } from '../../snow/snotel-data.ts';
 import type { SnotelClient } from '../../snow/snotel-client.ts';
 import { BC_LAND_PERMISSION } from '../canadian-land.ts';
+import type { OverlayList } from '../overlay-list.ts';
 import { createCustomOverlayControl } from '../custom-overlay-control.ts';
 import { acceptSlopeStatus, mergeLandCooldowns, readForecastCooldowns, readLandCooldowns, readLayerStatus, readSlopeCooldowns } from '../map-layer-protocol.ts';
 import { watchSlopeSource } from '../slope-source.ts';
@@ -59,7 +60,7 @@ const ACCESS: Record<string, { permission: { origins: string[] }; name: string }
 type Renderer = ReturnType<typeof createPeakMapRenderer>;
 interface Options {
     renderer: Renderer;
-    customHost: HTMLElement;
+    list: OverlayList;
     client: SnotelClient;
     /** The open peak, if any. */
     subject: () => SummitPoint | null;
@@ -70,7 +71,7 @@ interface Options {
 
 export const layerZoom = (zoom: number) => zoom + 1; // Provider zoom is the native 256 px convention.
 
-export function createPeakMapOverlays({ renderer, customHost, client, subject, onView, previous, previousCustom }: Options) {
+export function createPeakMapOverlays({ renderer, list, client, subject, onView, previous, previousCustom }: Options) {
     const { map, maplibre } = renderer;
     let state = Schema.mapOverlayState(previous?.state);
     let landTypes = Schema.mapLandTypes(previous?.landTypes), carriers = Schema.mapCarriers(previous?.carriers), stravaSports = readStravaSports(previous?.stravaSports);
@@ -171,7 +172,7 @@ export function createPeakMapOverlays({ renderer, customHost, client, subject, o
         else if (type === 'customLayerStatus' && typeof detail.id === 'string') custom.status(detail.id, detail.status as Parameters<typeof custom.status>[1]);
         else if (type === 'customTaskReply') custom.taskReply(detail);
     } });
-    const custom = createCustomOverlayControl({ win: window, panel: customHost, readView: () => ({
+    const custom = createCustomOverlayControl({ win: window, list, readView: () => ({
         center: map.getCenter(), zoom: map.getZoom(), bounds: bounds() ?? undefined,
     }), onChange: () => { if (active) apply(); } });
     custom.mode(true);

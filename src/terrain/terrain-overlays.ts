@@ -20,7 +20,8 @@ import { createCustomParser } from '../maps/custom-overlay-parser.ts';
 import { readCustomRegistry } from '../maps/custom-overlay-schema.ts';
 import { createCustomClient, createCustomPool, customFailure } from '../maps/custom-overlay-client.ts';
 import { probeCustomSource } from '../maps/custom-overlay-probe.ts';
-import { overlayBefore, restackOverlays, type OverlayKind } from '../maps/maplibre-overlay-order.ts';
+import { DEFAULT_OVERLAY_ORDER } from '../maps/map-overlay-order.ts';
+import { overlayBefore, restackOverlays } from '../maps/maplibre-overlay-order.ts';
 
 // The authorized renderer searches its own catalog. No scene geometry, remote
 // tile URLs or executable styles cross the page/frame boundary.
@@ -41,6 +42,8 @@ const STRAVA_PAINTED_TILES = 384;
 export function createTerrainOverlays({ map, maplibre, document: doc, post, slopeSource: initialSlopeSource, onSlopeSourceRetry, includeBC = true, beforeLayer }: OverlayOptions) {
     let snapshot: Snapshot | null = null, scenes: OverlayScene[] = [], sceneRevision = 0, landRevision = 0, cellRevision = 0, stravaRevision = 0, slopeRevision = 0, sourceRevision = 0, disposed = false, registered = false;
     let slopeSource = initialSlopeSource, slopeSourceFailed = false;
+    let order: readonly string[] = DEFAULT_OVERLAY_ORDER;
+    const overlayOrder = () => order;
     let sentinelStatus: Record<string, unknown> = {}, wildfireStatus: Record<string, unknown> = {}, wildfire: ReturnType<typeof createTerrainWildfires> | null = null, avalanche: AvalancheRenderer | null = null, zones: readonly ForecastShape[] = [];
     const rasterStatus: Record<string, Record<string, unknown>> = {};
     let custom: ReturnType<typeof createCustomRenderer> | null = null, customParser: ReturnType<typeof createCustomParser> | null = null, customGeneration = 0, customSignature = '', customOpacitySignature = '', customApplied: { selected: never[]; preferences: Record<string, unknown> } | null = null;
@@ -66,7 +69,7 @@ export function createTerrainOverlays({ map, maplibre, document: doc, post, slop
             if (!registry) return;
             if (!custom) {
                 customParser = createCustomParser(runtime.getURL('custom-overlay/worker.js'));
-                custom = createCustomRenderer({ win: doc.defaultView, map, maplibre, beforeLayer, pool: customPool, parse: customParser.parse, onStatus(id: string, status: unknown) {
+                custom = createCustomRenderer({ win: doc.defaultView, map, maplibre, beforeLayer, overlayOrder, pool: customPool, parse: customParser.parse, onStatus(id: string, status: unknown) {
                     post('customLayerStatus', { id, status, revision: snapshot?.revision });
                 } });
             }
@@ -159,6 +162,7 @@ export function createTerrainOverlays({ map, maplibre, document: doc, post, slop
     };
     const beforeVectors = () => beforeLayer?.() ?? map.getLayersOrder().find(id => map.getLayer(id)?.type === 'symbol'
         || ['bpb-route', 'bpb-peaks', 'bpb-highlight'].some(prefix => id.startsWith(prefix)));
+    const restack = () => restackOverlays(map, map.getLayersOrder(), beforeVectors(), order);
     const paint = () => {
         if (!snapshot || disposed) return;
         for (const id of ['sentinel', 'land', 'cell', 'snow', 'slope', 'strava']) {
@@ -173,7 +177,7 @@ export function createTerrainOverlays({ map, maplibre, document: doc, post, slop
                     tileSize: 256, minzoom: id === 'slope' ? SLOPE_MIN_ZOOM : OVERLAY_MIN_ZOOM, maxzoom: id === 'sentinel' ? 14 : id === 'snow' ? SNOW_DEPTH_MAX_ZOOM : id === 'cell' ? CELL_MAX_TILE_ZOOM : OVERLAY_MAX_TILE_ZOOM,
                     attribution: id === 'sentinel' ? SENTINEL_ATTRIBUTION : overlayAttribution(id, slopeSource).split(' · ').filter(part => includeBC || !part.includes('ParcelMap BC')).join(' · ') });
                 // Rank, not toggle order, decides where a new overlay goes.
-                const before = overlayBefore(map.getLayersOrder(), id as OverlayKind, beforeVectors());
+                const before = overlayBefore(map.getLayersOrder(), source, beforeVectors(), order);
                 map.addLayer({ id: source, source, type: 'raster', paint: { 'raster-opacity': state.opacity / 100, 'raster-fade-duration': 0, ...(id === 'snow' || id === 'slope' ? { 'raster-resampling': 'nearest' } : {}) } }, before);
                 layers.set(id, source);
                 if (id !== 'sentinel') reportRaster(id, { pending: true, error: false, permission: false, retryAt: 0, retry: rasterStatus[id]?.retry === true, message: loadingMessage(id) });
@@ -233,6 +237,7 @@ export function createTerrainOverlays({ map, maplibre, document: doc, post, slop
             }
             next.cooldowns.slope = slopeSource && next.slopeCooldowns[slopeSource] || 0;
             snapshot = next;
+            if (next.order.join() !== order.join()) { order = next.order; restack(); }
             updateCustom(next);
             if (!wildfire && next.state.wildfire.enabled) wildfire = createTerrainWildfires({ map, maplibre, document: doc, beforeLayer, onStatus: status => {
                 wildfireStatus = status; post('layerStatus', { id: 'wildfire', revision: snapshot?.revision, ...status });
@@ -309,7 +314,7 @@ export function createTerrainOverlays({ map, maplibre, document: doc, post, slop
         avalanche(view: AvalancheView, shapes: readonly ForecastShape[] = zones) {
             if (disposed) return;
             zones = shapes;
-            if (view.visible) avalanche ??= createTerrainAvalanche({ map, anchor: beforeVectors });
+            if (view.visible) avalanche ??= createTerrainAvalanche({ map, anchor: beforeVectors, overlayOrder });
             avalanche?.update(view, shapes);
         },
         refresh() { custom?.refresh(); retainOverlays(); sentinel.refresh(); wildfire?.refresh(); paint(); }, // paint revives an overlay whose cooldown has passed.
@@ -319,8 +324,8 @@ export function createTerrainOverlays({ map, maplibre, document: doc, post, slop
         menuOpen: () => snapshot?.menuOpen === true,
         suspend() { cancelCustomTasks(); customGeneration++; customSignature = ''; customOpacitySignature = ''; customApplied = null; custom?.dispose(); custom = null; customParser?.dispose(); customParser = null; wildfire?.dispose(); wildfire = null; avalanche?.dispose(); avalanche = null; snapshot = null; sentinel.deactivate(); for (const id of [...layers.keys()]) remove(id); },
         // A swap inserts basemap layers around the band and may move the anchor; restack
-        // every overlay (rasters, zones, custom, fires) below it in rank order.
-        basemapChanged() { restackOverlays(map, map.getLayersOrder(), beforeVectors()); paint(); wildfire?.paint(); },
+        // every overlay (rasters, zones, custom, fires) below it in the saved order.
+        basemapChanged() { restack(); paint(); wildfire?.paint(); },
         dispose() { disposed = true; cancelCustomTasks(); if (taskListener) { map.off('movestart', cancelCustomTasks); taskListener = false; } customGeneration++; custom?.dispose(); customParser?.dispose(); wildfire?.dispose(); wildfire = null; avalanche?.dispose(); avalanche = null; sentinel.dispose(); for (const id of [...layers.keys()]) remove(id); tiles.dispose(); if (registered) maplibre.removeProtocol(protocol); },
     };
 }

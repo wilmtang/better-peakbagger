@@ -24,7 +24,7 @@ function paints(view: AvalancheView): Record<string, Record<string, ExpressionSp
 
 // Fill and line layers drape over 3D terrain. Clicks are the page's: it holds
 // the names and links, and answers from the same zones.
-export function createTerrainAvalanche({ map, anchor }: { map: MapLibreMap; anchor(): string | undefined }): AvalancheRenderer {
+export function createTerrainAvalanche({ map, anchor, overlayOrder }: { map: MapLibreMap; anchor(): string | undefined; overlayOrder(): readonly string[] }): AvalancheRenderer {
     let drawn: readonly ForecastShape[] | null = null, styled = '';
     const dispose = () => {
         for (const id of [OUTLINE, HALO, FILL]) if (map.getLayer(id)) map.removeLayer(id);
@@ -46,7 +46,7 @@ export function createTerrainAvalanche({ map, anchor }: { map: MapLibreMap; anch
             styled = key;
             for (const [id, paint] of Object.entries(paints(view))) {
                 if (map.getLayer(id)) for (const [name, value] of Object.entries(paint)) map.setPaintProperty(id, name as 'line-width', value as number);
-                else map.addLayer({ id, source: SOURCE, type: id === FILL ? 'fill' : 'line', paint } as AddLayerObject, overlayBefore(map.getLayersOrder(), 'avalanche', anchor()));
+                else map.addLayer({ id, source: SOURCE, type: id === FILL ? 'fill' : 'line', paint } as AddLayerObject, overlayBefore(map.getLayersOrder(), id, anchor(), overlayOrder()));
             }
         },
         dispose,

@@ -4,6 +4,7 @@ import { readStravaSports } from './strava-sports.ts';
 import { settingsSchema as Schema, type SlopeProvider } from '../settings/settings-schema.ts';
 import { FORECAST_COVERAGE } from '../avalanche/forecast-coverage.ts';
 import { readWildfireRecords } from './wildfire-core.ts';
+import { DEFAULT_OVERLAY_ORDER, readOverlayOrder } from './map-overlay-order.ts';
 import { sentinelTarget } from './sentinel-core.ts';
 import { readSnotelMapOcclusions, type SnotelMapOcclusion } from '../snow/snotel-map-data.ts';
 
@@ -61,6 +62,7 @@ export function readLayerSnapshot(input: unknown) {
     // confirmed setting itself; only per-provider deadlines travel.
     return { revision: value.revision, state: Schema.mapOverlayState(value.state), capture: sentinelTarget(value.capture), menuOpen: value.menuOpen === true, cooldowns,
         landCooldowns: readLandCooldowns(value.landCooldowns), slopeCooldowns: readSlopeCooldowns(value.slopeCooldowns), forecastCooldowns: readForecastCooldowns(value.forecastCooldowns), landTypes: Schema.mapLandTypes(value.landTypes), carriers: Schema.mapCarriers(value.carriers), stravaSports: readStravaSports(value.stravaSports), custom: Schema.customOverlay.selection(value.custom),
+        order: readOverlayOrder(value.order) ?? [...DEFAULT_OVERLAY_ORDER],
         customSession: typeof value.customSession === 'string' && /^[a-z0-9-]{1,80}$/i.test(value.customSession) ? value.customSession : '',
         customRevision: Number.isSafeInteger(value.customRevision) ? value.customRevision : 0,
         customOpacity: Object.fromEntries(Schema.customOverlay.selection(value.custom).filter(item => Number.isFinite(value.customOpacity?.[item.id]) && value.customOpacity![item.id]! >= 0 && value.customOpacity![item.id]! <= 100).map(item => [item.id, value.customOpacity![item.id]!])),

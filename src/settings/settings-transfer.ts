@@ -281,7 +281,7 @@ const signature = (settings: unknown, customLayers?: unknown): string => {
     if (customLayers === undefined) return JSON.stringify(pick(settings));
     const layers = readCustomLayerBackup(customLayers);
     if (!layers) throw new TypeError('Custom layers backup is invalid.');
-    if (!layers.sources.length) return JSON.stringify(pick(settings));
+    if (!layers.sources.length && !layers.order) return JSON.stringify(pick(settings));
     return JSON.stringify({ settings: pick(settings), customLayers: layers });
 };
 

@@ -1176,11 +1176,9 @@ async function mapCase(page: Page, origin: string, variant: LayoutVariant) {
             const checkbox = page.locator(`[data-layer="${id}"] input`);
             if (!await checkbox.isChecked()) { await checkbox.focus(); await page.keyboard.press('Space'); }
             await page.waitForFunction((id: string) => globalThis.__layoutSnapshot?.state[id].enabled, id);
-            const disclosure = page.locator(`[data-layer="${id}"] button`);
+            const disclosure = page.locator(`[data-layer="${id}"] .bpb-layers-disclosure`);
             if (await disclosure.getAttribute('aria-expanded') !== 'true') await disclosure.click();
-            // Details follow the schema's overlay order, which gains layers over time.
-            const detailIndex = await page.locator('.bpb-layers-row').evaluateAll((rows: FixtureElement[], id: string) => rows.findIndex((row: FixtureElement) => row.dataset.layer === id), id);
-            const detail = `.bpb-layers-detail:nth-child(${detailIndex + 1})`;
+            const detail = `[data-overlay="${id}"]`;
             const retry = `${detail} .bpb-layers-retry`;
             const status = async (failure: boolean) => {
                 await page.evaluate(({ id, failure }: { id: string; failure: boolean }) => {

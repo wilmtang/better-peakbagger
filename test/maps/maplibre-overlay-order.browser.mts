@@ -6,12 +6,14 @@ import assert from 'node:assert/strict';
 import { FixtureDom } from '../helpers/fixture-dom.mts';
 import { box as zoneBox } from '../helpers/avalanche-fixture.mts';
 import { wildfireFixture } from '../helpers/wildfire-fixture.mts';
+import { DEFAULT_OVERLAY_ORDER } from '../../src/maps/map-overlay-order.ts';
 import { createTerrainOverlays } from '../../src/terrain/terrain-overlays.ts';
 
 // Both MapLibre surfaces — the standalone peak map and the 3D terrain frame —
 // draw overlays through createTerrainOverlays. The stack must match Leaflet's
-// panes (sentinel 250 < avalanche 255 < land 260 < cell 262 < snow 265 < slope 270 < strava 275 <
-// custom 280 < wildfire 350) whatever order the user toggles in and across basemap swaps.
+// panes: the arranged order below wildfires, whatever order the user toggles in
+// and across basemap swaps. The default is sentinel < avalanche < land < cell <
+// snow < slope < strava < custom < wildfire.
 const createOverlays = (options: object) => (createTerrainOverlays as unknown as (options: object) => ReturnType<typeof createTerrainOverlays>)({ slopeSource: 'aws', ...options });
 type Kind = 'sentinel' | 'avalanche' | 'land' | 'cell' | 'snow' | 'slope' | 'strava' | 'custom' | 'wildfire';
 const STACK: Kind[] = ['sentinel', 'avalanche', 'land', 'cell', 'snow', 'slope', 'strava', 'custom', 'wildfire'];
@@ -96,11 +98,11 @@ function harness(t: test.TestContext, base: StyleLayer[], beforeLayer?: (style: 
         if (previous === undefined) delete (globalThis as Extension).chrome; else (globalThis as Extension).chrome = previous;
     });
     const enabled = new Set<Kind>();
-    let revision = 0;
+    let revision = 0, order: string[] | undefined;
     const zones = [{ level: 3 as const, polygons: [[zoneBox(-122, 46, -121, 47) as [number, number][]]] }];
     const present = () => new Set(style.ids().map(kindOf).filter(Boolean));
     const apply = async (label: string) => {
-        owner.update({ revision: ++revision, menuOpen: false,
+        owner.update({ revision: ++revision, menuOpen: false, order,
             state: Object.fromEntries(STACK.filter(id => id !== 'custom').map(id => [id, { enabled: enabled.has(id), opacity: 100 }])),
             custom: enabled.has('custom') ? [{ id: customSource.id, sourceRevision: 1, enabled: true }] : [], customSession: 'fixture' });
         owner.avalanche({ visible: enabled.has('avalanche'), opacity: 40, outlineOnly: false }, zones);
@@ -108,6 +110,7 @@ function harness(t: test.TestContext, base: StyleLayer[], beforeLayer?: (style: 
     };
     return {
         style, owner,
+        async arrange(next: string[]) { order = next; await apply('arranged'); },
         async toggle(kind: Kind, on: boolean) { if (on) enabled.add(kind); else enabled.delete(kind); await apply(`${kind} ${on ? 'on' : 'off'}`); },
         async set(kinds: Kind[]) { enabled.clear(); for (const kind of kinds) enabled.add(kind); await apply(kinds.join('+')); },
     };
@@ -115,11 +118,11 @@ function harness(t: test.TestContext, base: StyleLayer[], beforeLayer?: (style: 
 
 // Overlay layers must form one contiguous band, in stack order, directly
 // below the vector anchor (labels, route, peaks), whatever happened before.
-function assertStack(ids: string[], anchor: string, context: string) {
+function assertStack(ids: string[], anchor: string, context: string, stack = STACK) {
     const kinds = ids.map(kindOf), overlays = kinds.flatMap((kind, i) => kind ? [i] : []);
     if (!overlays.length) return;
     const observed = overlays.map(i => kinds[i]!).filter((kind, i, all) => kind !== all[i - 1]);
-    const expected = STACK.filter(kind => observed.includes(kind));
+    const expected = stack.filter(kind => observed.includes(kind));
     assert.deepEqual(observed, expected, `${context}: overlays stack bottom-to-top as ${expected.join(' < ')}; style is ${ids.join(', ')}`);
     assert.equal(overlays.at(-1)! - overlays[0] + 1, overlays.length, `${context}: overlays are contiguous; style is ${ids.join(', ')}`);
     assert.equal(ids[overlays.at(-1)! + 1], anchor, `${context}: overlays sit directly below ${anchor}; style is ${ids.join(', ')}`);
@@ -181,3 +184,16 @@ test('standalone map overlays keep the Leaflet stack across raster → vector �
     assertStack(env.style.ids(), 'bpb-search-pin-halo', 'after the raster swap');
     await env.toggle('snow', true); assertStack(env.style.ids(), 'bpb-search-pin-halo', 'after snow on over raster');
 });
+
+for (const [surface, base, anchor, name] of [['3D terrain', terrainBase, undefined, 'bpb-route-main'], ['standalone map', standaloneBase, standaloneAnchor, 'bpb-search-pin-halo']] as const) {
+    test(`${surface} overlays follow an arranged order that mixes custom and built-in layers`, async t => {
+        const env = harness(t, base(), anchor), arranged = ['snow', customSource.id, 'sentinel', 'strava', 'slope', 'cell', 'avalanche', 'land'];
+        const stack: Kind[] = ['land', 'avalanche', 'cell', 'slope', 'strava', 'sentinel', 'custom', 'snow', 'wildfire'];
+        await env.set([...STACK]); assertStack(env.style.ids(), name, 'by default');
+        await env.arrange(arranged); assertStack(env.style.ids(), name, 'once arranged', stack);
+        await env.toggle('slope', false); await env.toggle('slope', true); await env.toggle('custom', false); await env.toggle('custom', true); await env.toggle('avalanche', false); await env.toggle('avalanche', true);
+        assertStack(env.style.ids(), name, 'after toggling', stack);
+        env.owner.basemapChanged(); assertStack(env.style.ids(), name, 'after a basemap change', stack);
+        await env.arrange([...DEFAULT_OVERLAY_ORDER]); assertStack(env.style.ids(), name, 'after a reset');
+    });
+}

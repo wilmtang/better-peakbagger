@@ -14,6 +14,7 @@ import { avalancheReply } from '../../../scripts/verify-avalanche-layer.mts';
 import { cellCarrierOf } from '../../helpers/cell-tiles.mts';
 import { CELL_CARRIERS } from '../../../src/maps/cell-coverage.ts';
 import { slopePng, steepTerrain } from '../../helpers/slope-png.mts';
+import { snowDepthCatalogue, snowDepthLegend } from '../../helpers/snow-depth-fixture.mts';
 import { syntheticDemWebp } from '../../../scripts/terrain-dem-fixture.mts';
 import { fixtureContentType, waitForCondition } from '../../../scripts/browser-verification-fixtures.mts';
 import { LIVE_AREAS_DB, LIVE_AREAS_VERSION } from '../../../src/maps/standalone/peak-map-live-store.ts';
@@ -1866,6 +1867,57 @@ const reselectUnavailableMap = (limited: boolean): DomCase => ({
     },
 });
 
+// Solid blue snow over yellow avalanche zones: the pixels say which is on top.
+const arrangeOverlays: DomCase = {
+    name: 'moving an overlay changes what covers what, asks to save it, and keeps focus as a load settles',
+    viewport: { width: 1280, height: 800 },
+    async run(context) {
+        const { page } = context, cors = { 'access-control-allow-origin': '*' };
+        await prepare(context);
+        const blue = Buffer.from(await page.evaluate(() => { const tile = document.createElement('canvas'); tile.width = tile.height = 256; const draw = tile.getContext('2d')!; draw.fillStyle = '#0000ff'; draw.fillRect(0, 0, 256, 256); return tile.toDataURL().split(',')[1]; }), 'base64');
+        await page.route('https://mapservices.weather.noaa.gov/**', route => {
+            const { pathname } = new URL(route.request().url());
+            return route.fulfill(pathname.endsWith('/export') ? { headers: cors, contentType: 'image/png', body: blue }
+                : { headers: cors, contentType: 'application/json', body: JSON.stringify(pathname.endsWith('/legend') ? snowDepthLegend() : snowDepthCatalogue()) });
+        });
+        let release = () => {}; const held = new Promise<void>(resolve => { release = resolve; });
+        await page.route(/^https:\/\/api\.avalanche\.(?:ca|org)\//, async route => {
+            await held; const reply = avalancheReply(new URL(route.request().url()).pathname.split('/').at(-1)!, 'complete');
+            await route.fulfill({ status: reply.status, headers: cors, contentType: 'application/json', body: reply.body }).catch(() => {});
+        });
+        await context.open('/dist/map/peak-map.html');
+        await page.getByRole('button', { name: 'Load map' }).click(); await page.locator('[data-basemap=L_AG]').waitFor();
+        await page.locator('.bpb-layers-trigger').click();
+        const row = (id: string) => page.locator(`.bpb-layers-row[data-layer=${id}]`), focused = () => page.evaluate(() => document.activeElement?.getAttribute('aria-label') ?? '');
+        await row('avalanche').getByRole('checkbox').check(); await row('avalanche').getByRole('button', { name: 'Loading' }).focus();
+        release(); await row('avalanche').getByText('2 Moderate').waitFor(); assert.match(await focused(), /^Adjust Avalanche forecasts/, 'focus moves on when the word goes away');
+        for (const id of ['avalanche', 'snow']) {
+            if (id === 'snow') await row(id).getByRole('checkbox').check();
+            await row(id).locator('.bpb-layers-disclosure').click(); await page.locator(`[data-overlay=${id}]`).getByRole('slider').press('End');
+        }
+        const canvas = page.locator('canvas.maplibregl-canvas');
+        const shares = async () => page.evaluate(async data => {
+            const image = new Image(); image.src = 'data:image/png;base64,' + data; await image.decode();
+            const surface = new OffscreenCanvas(image.width, image.height), draw = surface.getContext('2d')!; draw.drawImage(image, 0, 0);
+            const pixels = draw.getImageData(0, 0, image.width, image.height).data; let blueCount = 0;
+            for (let i = 0; i < pixels.length; i += 4) if (pixels[i + 2] > 200 && pixels[i] < 60 && pixels[i + 1] < 60) blueCount++;
+            return blueCount / (pixels.length / 4);
+        }, (await canvas.screenshot()).toString('base64'));
+        const above = await waitForCondition(shares, { description: 'snow covering the zones', timeoutMs: 15000, isReady: share => share > .5 });
+        await page.locator('.bpb-layers-edit').click(); await row('avalanche').locator('.bpb-layers-grip').press('Home');
+        await waitForCondition(shares, { description: 'zones covering the snow', timeoutMs: 10000, isReady: share => share < above - .3 });
+        const asked = await page.evaluate(() => (globalThis as unknown as { __bpbDomTier: { messages: { type?: string; order?: string[] }[] } }).__bpbDomTier.messages.filter(message => message.type === 'CUSTOM_OVERLAYS_ARRANGE'));
+        assert.deepEqual(asked, [{ type: 'CUSTOM_OVERLAYS_ARRANGE', order: ['strava', 'avalanche', 'slope', 'snow', 'cell', 'land', 'sentinel'] }],
+            'real input in the menu lets the order be saved, and Strava keeps its place while its switch is off');
+        // This tier's idle worker does not confirm the save.
+        await page.getByText('Order not saved').waitFor(); assert.equal(await focused(), 'Move Avalanche forecasts, 1 of 6');
+        await page.getByRole('button', { name: 'Done' }).click();
+        const field = page.getByRole('searchbox', { name: 'Search overlays' }); await field.fill('snow');
+        await field.evaluate(node => node.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', isComposing: true, bubbles: true, cancelable: true })));
+        assert.equal(await field.inputValue(), 'snow', 'Escape while composing text belongs to the keyboard');
+    },
+};
+
 const avalancheZones = (narrow: boolean): DomCase => ({
     name: 'avalanche zones, ratings and forecast links work in 2D and 3D from one load' + (narrow ? ' at 200% text' : ''),
     viewport: narrow ? { width: 390, height: 844 } : { width: 1280, height: 800 },
@@ -1907,6 +1959,7 @@ const avalancheZones = (narrow: boolean): DomCase => ({
         await overlays.click();
         const box = page.getByRole('checkbox', { name: 'Avalanche forecasts', exact: true }), detail = page.getByRole('region', { name: 'Avalanche forecasts settings' });
         await box.check(); await row.getByText('Couldn’t load').waitFor(); assert.equal(requests, 4);
+        await row.getByRole('button', { name: 'Couldn’t load' }).click();
         const retry = detail.getByRole('button', { name: 'Retry' }), legend = detail.locator('.bpb-layers-legend'), slider = detail.getByRole('slider');
         const places = (...parts: Locator[]) => Promise.all(parts.map(async part => { const area = (await part.boundingBox())!; return [area.x, area.y, area.width, area.height]; }));
         // Whole pixels: enlarged text lands on fractions that settle either way.
@@ -1930,7 +1983,7 @@ const avalancheZones = (narrow: boolean): DomCase => ({
         await point.getByRole('button', { name: 'Close map location' }).click();
         await inspect(); assert.equal(await link.count(), 1, 'a loaded forecast answers at once'); await point.getByRole('button', { name: 'Close map location' }).click();
         await overlays.click(); await row.getByText('2 Moderate').waitFor(); assert.match(await row.innerText(), /Map center/);
-        await row.getByRole('button').click(); await detail.getByText(/^Map center: 2\sModerate until /).waitFor();
+        await row.locator('.bpb-layers-disclosure').click(); await detail.getByText(/^Map center: 2\sModerate until /).waitFor();
         assert.equal(await detail.getByRole('link', { name: 'West Slopes South forecast' }).getAttribute('href'), 'https://nwac.us/forecasts/avalanche/stevens-pass');
         assert.deepEqual(await page.locator('.bpb-layers-panel').evaluate(panel => [...panel.querySelectorAll('[data-layer=avalanche] *, [data-overlay=avalanche] *')].filter(node => node.scrollWidth > node.clientWidth + 1 && getComputedStyle(node).display !== 'inline' && !node.closest('.bpb-layers-value-label')).map(node => node.className)), [], 'the row and its details fit');
         await slider.scrollIntoViewIfNeeded(); await slider.focus(); const steady = await places(slider, legend); await slider.press('Home'); assert.equal(await slider.inputValue(), '0'); unmoved(await places(slider, legend), steady, 'the slider stays put at 0%');
@@ -1991,6 +2044,7 @@ const cellCoverage = (narrow: boolean): DomCase => ({
         await page.getByRole('button', { name: 'Refresh live peaks' }).waitFor();
         await page.getByRole('button', { name: 'Overlays' }).click();
         await page.getByRole('checkbox', { name: 'Cell coverage', exact: true }).check();
+        await page.getByRole('button', { name: /^Adjust Cell coverage/ }).click();
         const detail = page.getByRole('region', { name: 'Cell coverage settings' }), row = page.locator('.bpb-layers-row[data-layer=cell]');
         const boxes = () => detail.evaluate(element => { const top = element.getBoundingClientRect().top; return ['[data-carrier=att]', '[data-carrier=vzw]', 'input[type=range]', '.bpb-layers-feedback', '.map-layer-source'].map(part => {
             const box = element.querySelector(part)!.getBoundingClientRect(); return [box.top - top, box.height].map(Math.round); }); });
@@ -2019,7 +2073,7 @@ const cellCoverage = (narrow: boolean): DomCase => ({
 
 export const standaloneGpuSuite = defineDomSuite({
     name: 'standalone peak map GPU',
-    cases: mapOn(atDefaultStart([cellCoverage(false), cellCoverage(true), delayedMapSettings(false), delayedMapSettings(true), pointForecast(false), graphicsActions(false), graphicsActions(true), locateOnHardware, webGlDenial, statsForNerds(false), statsForNerds(true), avalancheZones(false), avalancheZones(true), liveSupplement(false), liveSupplement(true), liveSupplement(true, true), savedLiveAreas, ...outdoorSearchCases, {
+    cases: mapOn(atDefaultStart([cellCoverage(false), cellCoverage(true), delayedMapSettings(false), delayedMapSettings(true), pointForecast(false), graphicsActions(false), graphicsActions(true), locateOnHardware, webGlDenial, statsForNerds(false), statsForNerds(true), arrangeOverlays, avalancheZones(false), avalancheZones(true), liveSupplement(false), liveSupplement(true), liveSupplement(true, true), savedLiveAreas, ...outdoorSearchCases, {
         name: 'native overlay choices, exact search inspections and coverage reset',
         viewport: { width: 1280, height: 800 },
         stub: { settings: { rememberMapLayer: true, mapLastLayer: 'L_XX' } },
@@ -2041,11 +2095,12 @@ export const standaloneGpuSuite = defineDomSuite({
             const overlays = page.locator('.bpb-layers-trigger');
             await overlays.click();
             assert.deepEqual(await page.locator('.bpb-layers-row:not([hidden])').evaluateAll(rows =>
-                rows.map(row => (row as HTMLElement).dataset.layer)), ['sentinel', 'snow', 'slope', 'land', 'snotel', 'wildfire', 'avalanche', 'cell'],
+                rows.map(row => (row as HTMLElement).dataset.layer)), ['snotel', 'wildfire', 'slope', 'snow', 'cell', 'land', 'avalanche', 'sentinel'],
             'the experimental Strava heatmap is not offered until its switch is on');
             await page.getByRole('link', { name: 'Add custom layer…' }).waitFor();
             const slope = page.getByRole('checkbox', { name: 'Slope angle', exact: true });
             await slope.check();
+            await page.locator('[data-layer=slope] .bpb-layers-disclosure').click();
             // Status and Retry sit beside the angle list, not in a gap of their own.
             const slopeSettings = page.getByRole('region', { name: 'Slope angle settings' });
             await slopeSettings.getByRole('button', { name: 'Retry' }).waitFor();
@@ -2152,6 +2207,7 @@ export const standaloneGpuSuite = defineDomSuite({
             const slope = page.getByRole('checkbox', { name: 'Slope angle', exact: true });
             const slopeReady = page.waitForResponse('https://s3.amazonaws.com/elevation-tiles-prod/terrarium/**');
             await slope.check(); await slopeReady;
+            await page.locator('[data-layer=slope] .bpb-layers-disclosure').click();
             const detail = page.getByRole('region', { name: 'Slope angle settings' });
             await detail.waitFor();
             const zoom = page.getByRole('button', { name: 'Zoom in' });
@@ -2846,13 +2902,14 @@ export const standaloneGpuSuite = defineDomSuite({
             await page.getByRole('button', { name: 'Refresh live peaks' }).waitFor();
             await page.getByRole('button', { name: 'Overlays' }).click();
             await page.getByRole('checkbox', { name: 'Public lands', exact: true }).check();
+            await page.locator('[data-layer=land] .bpb-layers-disclosure').click();
             const allow = page.getByRole('button', { name: 'Allow BC land maps' });
             await allow.waitFor();
             const row = page.locator('.bpb-layers-row[data-layer=land]');
             const opacity = page.getByRole('slider', { name: 'Public lands opacity' });
             const recovery = page.locator('.bpb-layers-retry');
             const geometry = () => page.evaluate(() => [
-                scrollY, document.querySelector('.bpb-layers-panel')!.scrollTop,
+                scrollY, document.querySelector('.bpb-layers-scroller')!.scrollTop,
                 ...['.bpb-layers-panel', '.bpb-layers-feedback', '.bpb-layers-opacity'].map(selector =>
                     document.querySelector(selector)!.getBoundingClientRect().toJSON()),
             ]);
@@ -2917,7 +2974,7 @@ export const standaloneGpuSuite = defineDomSuite({
             await row.getByText(size === 'narrow' ? '100%' : '25%', { exact: true }).waitFor();
             await shot('loaded');
             assert.equal(await recovery.isVisible(), false, 'successful coverage has no Retry action');
-            const focus = size === 'narrow' ? opacity : row.getByRole('button');
+            const focus = size === 'narrow' ? opacity : row.locator('.bpb-layers-disclosure');
             assert.ok(await focus.evaluate(node => node === document.activeElement));
             assert.deepEqual(await geometry(), panel);
         },
@@ -2949,6 +3006,7 @@ export const standaloneGpuSuite = defineDomSuite({
             await page.getByRole('button', { name: 'Overlays' }).click();
             assert.equal(tiles.length, 0, 'the heatmap is off until chosen');
             await page.getByRole('checkbox', { name: 'Strava heatmap', exact: true }).check();
+            await page.getByRole('button', { name: /^Adjust Strava heatmap/ }).click();
             const shot = async (state: string) => {
                 const directory = process.env.BPB_VERIFY_ARTIFACTS;
                 if (directory) await page.screenshot({ path: join(directory, `${context.engine}-strava-${theme}-${state}.png`) });
@@ -2981,6 +3039,8 @@ export const standaloneGpuSuite = defineDomSuite({
             const visit = page.getByRole('button', { name: 'Open Strava’s heatmap page. Opens in a new tab.' });
             const place = (await visit.boundingBox())!;
             assert.deepEqual([place.x, place.y, place.width], [before.x, before.y, before.width], 'the action stays where Allow was');
+            // More tiles can still be on their way, and a busy action ignores the press.
+            await waitForCondition(() => visit.getAttribute('aria-disabled'), { description: 'Open Strava is ready', isReady: value => value === 'false' });
             await visit.press('Enter');
             assert.deepEqual(await page.evaluate(() => (window as unknown as { bpbOpened: unknown[] }).bpbOpened),
                 [['https://www.strava.com/maps/global-heatmap', '_blank', 'noopener,noreferrer']]);

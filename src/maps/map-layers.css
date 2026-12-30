@@ -19,6 +19,8 @@
     --bpb-layer-accent: #1f5597;
     --bpb-layer-focus: #1f5597;
     --bpb-layer-error: #912f2f;
+    /* White text needs a deeper fill than the dark theme's accent. */
+    --bpb-layer-done: #1f5597;
     color-scheme: light;
     position: absolute; z-index: 10005; pointer-events: auto;
     /* The Overlays trigger and any tool slots share one row. Panels are
@@ -37,6 +39,7 @@
     --bpb-layer-accent: #7ab6ff;
     --bpb-layer-focus: #7ab6ff;
     --bpb-layer-error: #ffaaaa;
+    --bpb-layer-done: #3b75bb;
     color-scheme: dark;
 }
 .bpb-map-layers *, .bpb-map-layers *::before, .bpb-map-layers *::after { box-sizing: border-box; }
@@ -56,20 +59,94 @@
 .bpb-layers-caret { width: 10px; height: 10px; flex: none; }
 .bpb-layers-trigger[aria-expanded='true'] .bpb-layers-caret { transform: rotate(180deg); }
 .bpb-layers-panel {
-    position: absolute; top: max(38px, calc(1.4em + 16px)); left: 0; padding: 6px 8px;
-    width: 232px; overflow: auto; overscroll-behavior: contain; container-type: inline-size;
+    position: absolute; top: max(38px, calc(1.4em + 16px)); left: 0; padding: 0;
+    width: 232px; display: flex; flex-direction: column; overflow: auto; overscroll-behavior: contain; container-type: inline-size;
     background: var(--bpb-layer-paper); border: 1px solid var(--bpb-layer-border);
     border-radius: 4px; box-shadow: 0 1px 4px rgb(0 0 0 / 30%);
 }
+/* Search and Edit stay in reach: only the list scrolls. On a map too short for
+   that, the list keeps three rows and the whole panel scrolls. */
+.bpb-layers-head, .bpb-layers-foot { flex: none; display: flex; align-items: center; }
+.bpb-layers-head { gap: 6px; padding: 8px; border-bottom: 1px solid var(--bpb-layer-border); }
+.bpb-layers-scroller {
+    position: relative; flex: 0 1 auto; min-height: min(100%, 116px); overflow: hidden auto; overscroll-behavior: contain;
+    padding: 4px 8px; scrollbar-width: thin; scrollbar-gutter: stable;
+}
+.bpb-layers-search {
+    flex: 1; min-width: 0; min-height: 28px; display: flex; align-items: center; gap: 6px; padding: 0 1px 0 7px;
+    border: 1px solid var(--bpb-layer-input-border); border-radius: 4px; background: var(--bpb-layer-input-bg);
+}
+.bpb-layers-search:focus-within { outline: 2px solid var(--bpb-layer-focus); outline-offset: -1px; }
+.bpb-map-layers .bpb-layers-search input {
+    flex: 1; width: 0; min-width: 0; margin: 0; padding: 0; border: 0; border-radius: 0; box-shadow: none; outline: none;
+    background: none; color: inherit; appearance: none;
+}
+.bpb-layers-search input::placeholder { color: var(--bpb-layer-muted); opacity: 1; }
+.bpb-layers-search input::-webkit-search-cancel-button { display: none; }
+.bpb-layers-glass { flex: none; width: 13px; height: 13px; color: var(--bpb-layer-muted); }
+.bpb-layers-clear { flex: none; display: grid; place-items: center; width: 24px; height: 24px; padding: 0; border: 0; border-radius: 4px; background: none; cursor: pointer; }
+.bpb-map-layers .bpb-layers-clear { color: var(--bpb-layer-muted); }
+.bpb-layers-clear svg { width: 10px; height: 10px; }
+.bpb-layers-hint { flex: 1; min-width: 0; min-height: 28px; display: flex; align-items: center; padding-left: 4px; color: var(--bpb-layer-muted); font-size: .92em; line-height: 1.2; }
+/* "Edit" and "Done" share one size, so the button never moves under a second press. */
+.bpb-layers-edit { flex: none; width: max(48px, 3.7em); min-height: 28px; padding: 0; border: 1px solid var(--bpb-layer-input-border); border-radius: 4px; background: var(--bpb-layer-input-bg); cursor: pointer; }
+.bpb-layers-edit:hover { border-color: var(--bpb-layer-accent); }
+.bpb-map-layers .bpb-layers-edit[data-done] { border-color: transparent; background: var(--bpb-layer-done); color: #fff; }
+.bpb-layers-foot { flex-wrap: wrap; gap: 0 8px; min-height: 34px; padding: 0 12px; border-top: 1px solid var(--bpb-layer-border); font-size: .92em; }
+.bpb-layers-notice { flex: 1; min-width: 0; color: var(--bpb-layer-muted); }
+.bpb-layers-notice:empty { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+.bpb-layers-notice[data-error] { color: var(--bpb-layer-error); }
+.bpb-layers-foot[data-notice] .bpb-layers-add { flex-basis: 100%; }
+.bpb-map-layers .bpb-layers-add { flex: 1; display: flex; align-items: center; min-height: 28px; color: var(--bpb-layer-accent); text-decoration: underline; text-underline-offset: 2px; }
+.bpb-layers-count { flex: none; color: var(--bpb-layer-muted); font-variant-numeric: tabular-nums; }
+.bpb-layers-link { flex: none; min-height: 28px; padding: 0; border: 0; background: none; text-decoration: underline; text-underline-offset: 2px; cursor: pointer; }
+.bpb-map-layers .bpb-layers-link { color: var(--bpb-layer-accent); }
+.bpb-map-layers .bpb-layers-link[aria-disabled='true'] { color: var(--bpb-layer-muted); text-decoration: none; cursor: default; }
+.bpb-layers-none { margin: 0; padding: 10px 4px; color: var(--bpb-layer-muted); overflow-wrap: anywhere; }
 .bpb-map-layers select { min-height: 28px; background: var(--bpb-layer-input-bg); border: 1px solid var(--bpb-layer-input-border); border-radius: 4px; padding: 3px 8px; }
-.bpb-layers-row { display: flex; align-items: center; min-height: 36px; gap: 2px; border-radius: 4px; }
+.bpb-layers-row {
+    display: grid; grid-template: 'name icon' auto 'summary icon' auto / minmax(0, 1fr) auto;
+    align-content: center; align-items: center; min-height: 36px; column-gap: 2px; border-radius: 4px;
+}
+.bpb-layers-choice { grid-area: name; }
+.bpb-layers-summary, .bpb-layers-word { grid-area: summary; padding-left: 28px; }
+.bpb-layers-disclosure, .bpb-layers-grip, .bpb-layers-list[data-editing] .bpb-layers-row::after { grid-area: icon; }
+/* Pinned rows have no grip; its place stays, so Edit moves nothing. */
+.bpb-layers-list[data-editing] .bpb-layers-row::after { content: ''; width: 28px; }
 .bpb-layers-row:hover { background: color-mix(in srgb, var(--bpb-layer-accent) 5%, transparent); }
 .bpb-layers-row[data-selected='true'] { background: color-mix(in srgb, var(--bpb-layer-accent) 8%, transparent); }
-.bpb-layers-choice { display: flex; align-items: center; align-self: stretch; flex: 1; gap: 8px; min-width: 0; padding: 3px 4px; margin: 0; cursor: pointer; }
+.bpb-layers-choice { display: flex; align-items: center; align-self: stretch; gap: 8px; min-width: 0; padding: 3px 4px; margin: 0; cursor: pointer; }
 .bpb-layers-choice input { margin: 0; width: 16px; height: 16px; flex: none; }
-.bpb-layers-disclosure { display: flex; align-items: center; justify-content: center; flex: none; width: 28px; height: 28px; padding: 6px; border: 1px solid transparent; border-radius: 4px; background: transparent; cursor: pointer; }
-.bpb-layers-disclosure:is(:hover, :active) { border-color: var(--bpb-layer-input-border); background: var(--bpb-layer-input-bg); }
-.bpb-layers-row-copy { display: flex; flex-direction: column; gap: 1px; min-width: 0; }
+.bpb-layers-disclosure, .bpb-layers-grip { display: flex; align-items: center; justify-content: center; flex: none; width: 28px; height: 28px; padding: 6px; border: 1px solid transparent; border-radius: 4px; background: transparent; cursor: pointer; }
+:is(.bpb-layers-disclosure, .bpb-layers-grip):is(:hover, :active) { border-color: var(--bpb-layer-input-border); background: var(--bpb-layer-input-bg); }
+.bpb-layers-grip { touch-action: none; user-select: none; cursor: grab; }
+.bpb-map-layers .bpb-layers-grip { color: var(--bpb-layer-muted); }
+.bpb-layers-grip::before { content: ''; width: 10px; height: 16px; background: radial-gradient(circle, currentColor 1.4px, transparent 1.6px) 0 0 / 5px 5px; }
+/* The word a search matched, or why a row looks as it does. Trouble comes first. */
+.bpb-layers-word { min-height: 1.2em; color: var(--bpb-layer-muted); font-size: max(11px, .85em); line-height: 1.2; }
+.bpb-layers-row[data-word]:is(:not([data-status]), [data-status=''], [data-status='remark']) .bpb-layers-summary,
+.bpb-layers-row:not([data-status=''], [data-status='remark'])[data-status] .bpb-layers-word { display: none; }
+.bpb-layers-list[data-editing] .bpb-layers-row-status { display: none; }
+/* As tall as the value it replaces, so trouble moves nothing. The hit area is taller. */
+.bpb-layers-row-status { position: relative; margin: 0; padding: 0; border: 0; background: none; text-align: right; cursor: pointer; }
+.bpb-layers-row-status::after { content: ''; position: absolute; inset: -6px -2px; }
+.bpb-map-layers .bpb-layers-row-status { color: inherit; font-size: inherit; line-height: inherit; }
+.bpb-layers-row-status:hover { text-decoration: underline; }
+.bpb-layers-covered { display: none; margin: 0; padding: 4px 4px 0; color: var(--bpb-layer-muted); font-size: .92em; }
+.bpb-layers-row[data-selected='true'] + .bpb-layers-covered { display: block; }
+.bpb-layers-list[data-editing] .bpb-layers-covered { display: none; }
+.bpb-layers-item[data-held] { position: relative; z-index: 1; background: var(--bpb-layer-paper); border-radius: 4px; box-shadow: 0 0 0 1px var(--bpb-layer-border), 0 1px 4px rgb(0 0 0 / 30%); }
+.bpb-layers-scroller[data-dragging], .bpb-layers-scroller[data-dragging] * { cursor: grabbing; }
+@media (prefers-reduced-motion: no-preference) {
+    .bpb-layers-scroller[data-dragging] .bpb-layers-item:not([data-held]) { transition: transform .15s ease-out; }
+}
+.bpb-layers-moves {
+    position: absolute; z-index: 2; right: 8px; min-width: 132px; padding: 4px; border: 1px solid var(--bpb-layer-border);
+    border-radius: 4px; background: var(--bpb-layer-paper); box-shadow: 0 1px 4px rgb(0 0 0 / 30%);
+}
+.bpb-layers-moves button { display: block; width: 100%; min-height: 28px; padding: 0 8px; border: 0; border-radius: 4px; background: none; text-align: left; cursor: pointer; }
+.bpb-layers-moves button:not(:disabled):hover { background: color-mix(in srgb, var(--bpb-layer-accent) 5%, transparent); }
+.bpb-map-layers .bpb-layers-moves button:disabled { color: var(--bpb-layer-muted); cursor: default; }
 .bpb-layers-row-name { font-weight: 400; line-height: 1.2; overflow-wrap: anywhere; }
 .bpb-layers-choice:has(input:checked) .bpb-layers-row-name { color: var(--bpb-layer-accent); }
 .bpb-layers-row[data-unavailable='true'] .bpb-layers-row-name,
@@ -78,16 +155,17 @@
 .bpb-layers-choice:has(input:disabled) { cursor: default; }
 .bpb-layers-summary { display: flex; align-items: center; gap: 4px; min-height: 1.2em; color: var(--bpb-layer-muted); font-size: max(11px, .85em); line-height: 1.2; }
 @container (min-width: 16em) {
-    .bpb-layers-row-copy { flex: 1; flex-direction: row; align-items: center; justify-content: space-between; gap: 4px; }
+    .bpb-layers-row:not([data-layer='avalanche']) { grid-template: 'name summary icon' auto / minmax(0, 1fr) auto auto; }
+    .bpb-layers-row:not([data-layer='avalanche']) :is(.bpb-layers-summary, .bpb-layers-word) { padding: 0 2px; }
     .bpb-layers-row-name { font-size: .92em; }
-    .bpb-layers-summary { flex: none; font-size: 11px; }
+    .bpb-layers-summary, .bpb-layers-word { font-size: 11px; }
     .bpb-layers-value-label { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
-    /* A rating needs its place said; an opacity column does not. */
-    .bpb-layers-row[data-layer='avalanche'] .bpb-layers-row-copy { flex-direction: column; align-items: flex-start; gap: 1px; }
-    .bpb-layers-row[data-layer='avalanche'][data-status=''] .bpb-layers-value-label { position: static; width: auto; height: auto; overflow: visible; clip-path: none; }
+    /* A rating needs its place said, so it gets a line; an opacity does not. */
+    .bpb-layers-row[data-layer='avalanche'] .bpb-layers-value-label { position: static; width: auto; height: auto; overflow: visible; clip-path: none; }
+    .bpb-layers-row[data-layer='avalanche'] .bpb-layers-choice { padding-block: 1px; }
 }
 .bpb-layers-value, .bpb-layers-opacity output { font-variant-numeric: tabular-nums; }
-.bpb-layers-value { display: flex; align-items: center; gap: 4px; }
+.bpb-layers-value { display: flex; align-items: center; gap: 4px; margin: 0; cursor: pointer; }
 .bpb-layers-value-label { color: var(--bpb-layer-muted); }
 /* With trouble elsewhere the rating stays, apart from the status beside it. */
 .bpb-layers-row[data-layer='avalanche'] .bpb-layers-value { color: var(--bpb-layer-muted); }
@@ -104,8 +182,7 @@
 @media (prefers-reduced-motion: reduce) {
     .bpb-layers-spinner { animation: none; }
 }
-.bpb-layers-details { border-top: 1px solid var(--bpb-layer-border); margin-top: 4px; padding-top: 8px; }
-.bpb-layers-detail-title { font-weight: 600; margin-bottom: 7px; }
+.bpb-layers-details { padding: 4px 4px 12px; }
 .bpb-layers-opacity { display: flex; align-items: center; justify-content: space-between; margin: 0; }
 .bpb-layers-opacity output { min-width: 4ch; text-align: right; }
 .bpb-layers-detail input[type='range'] { display: block; width: 100%; margin: 3px 0 7px; min-height: 24px; }
@@ -167,11 +244,20 @@ span.bpb-sports-more { cursor: default; }
 .bpb-layers-retry { width: 100%; border: 0; padding: 0; background: transparent; color: var(--bpb-layer-accent) !important; text-align: right; text-decoration: underline; cursor: pointer; }
 .bpb-layers-retry[aria-disabled='true'] { opacity: .6; cursor: default; }
 .bpb-map-layers :is(button, select, input, a, summary):focus-visible { outline: 2px solid var(--bpb-layer-focus); outline-offset: 2px; }
-.bpb-map-layers .bpb-layers-disclosure:focus-visible { outline-offset: -2px; }
+.bpb-map-layers .bpb-layers-search input:focus-visible { outline: none; }
+.bpb-map-layers .bpb-layers-edit:focus-visible { outline-offset: 1px; }
+.bpb-map-layers :is(.bpb-layers-disclosure, .bpb-layers-grip, .bpb-layers-clear, .bpb-layers-moves button):focus-visible { outline-offset: -2px; }
 .bpb-layers-live { position: absolute; width: 1px; height: 1px; padding: 0; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 @media (pointer: coarse) {
-    .bpb-layers-trigger, .bpb-layers-row, .bpb-layers-disclosure, .bpb-layers-choice { min-height: 44px; }
-    .bpb-layers-disclosure { width: 44px; }
+    .bpb-layers-trigger, .bpb-layers-row, .bpb-layers-disclosure, .bpb-layers-grip, .bpb-layers-choice, .bpb-layers-search, .bpb-layers-hint, .bpb-layers-edit,
+    .bpb-layers-clear, .bpb-layers-foot, .bpb-layers-link, .bpb-layers-moves button, .bpb-map-layers .bpb-layers-add { min-height: 44px; }
+    .bpb-layers-disclosure, .bpb-layers-grip, .bpb-layers-clear, .bpb-layers-list[data-editing] .bpb-layers-row::after { width: 44px; }
+    .bpb-layers-row-status::after { inset-block: -15px; }
+    /* Its rating line toggles too, so the two lines share one tall target. */
+    .bpb-layers-row[data-layer='avalanche'] .bpb-layers-choice { min-height: 26px; }
+    .bpb-layers-edit { width: 56px; }
+    /* iOS zooms the page into a smaller field. */
+    .bpb-map-layers .bpb-layers-search input { font-size: 16px; }
     .bpb-layers-panel { top: max(50px, calc(1.4em + 16px)); }
     .bpb-map-layers select { font-size: 16px; }
     .bpb-layers-land-all, .bpb-layers-land-type label, .bpb-layers-land-only { min-height: 44px; }
@@ -313,7 +399,7 @@ html:is([data-bpb-theme="dark"], [data-theme="dark"]) #bpb-peak-weather-menu:foc
 }
 
 /* Inserting incidents below Refresh must not scroll the panel to follow the legend. */
-.bpb-layers-panel:has(.bpb-layers-detail[data-overlay='wildfire']:not([hidden])) { overflow-anchor: none; }
+.bpb-layers-scroller:has(.bpb-layers-detail[data-overlay='wildfire']:not([hidden])) { overflow-anchor: none; }
 .bpb-map-layers .bpb-fire-list { border-block: 1px solid var(--bpb-layer-border); margin: 8px 0; }
 .bpb-map-layers .bpb-fire-list details { padding: 6px 0; }
 .bpb-map-layers .bpb-fire-list summary { cursor: pointer; overflow-wrap: anywhere; }
@@ -324,34 +410,21 @@ html:is([data-bpb-theme="dark"], [data-theme="dark"]) #bpb-peak-weather-menu:foc
 
 .bpb-layers-detail[data-overlay='wildfire'] .bpb-layers-feedback { grid-template-columns: minmax(0, 1fr) 4.8em; }
 
-/* Custom sources use the same row, opacity, status and chevron contract as
-   built-in overlays; the disclosure content stays with its source. */
-.bpb-custom-section { border-top:1px solid var(--bpb-layer-border);margin-top:8px;padding-top:8px; }
-.bpb-custom-header { display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:8px;min-height:28px; }
-.bpb-custom-header .bpb-layers-detail-title { margin:0;font-size:.85em;color:var(--bpb-layer-muted); }
-.bpb-map-layers .bpb-custom-section a { color:var(--bpb-layer-accent);text-decoration:underline;text-underline-offset:2px;font-size:.85em; }
-.bpb-custom-header a { white-space:nowrap; }
-.bpb-custom-section button { min-height:30px;border:1px solid var(--bpb-layer-input-border);border-radius:4px;padding:4px 8px;background:var(--bpb-layer-input-bg);cursor:pointer; }
-.bpb-custom-source { border:0;padding:0;margin:0; }
-.bpb-custom-source>summary { list-style:none;cursor:pointer; }
-.bpb-custom-source>summary::-webkit-details-marker { display:none; }
-.bpb-custom-source[open] .bpb-layers-disclosure { color:var(--bpb-layer-accent); }
-.bpb-custom-source[open] .bpb-layers-chevron { transform:none; }
-.bpb-custom-source>.bpb-layers-detail { padding:8px 4px;border-top:1px solid var(--bpb-layer-border); }
-.bpb-custom-source p { font-size:.85em;overflow-wrap:anywhere; }
+/* A custom layer's settings, under the same row as every other overlay. */
+.bpb-custom-source .bpb-custom-actions button { min-height:30px;border:1px solid var(--bpb-layer-input-border);border-radius:4px;padding:4px 8px;background:var(--bpb-layer-input-bg);cursor:pointer; }
+.bpb-map-layers .bpb-custom-actions a { color:var(--bpb-layer-accent);text-decoration:underline;text-underline-offset:2px;font-size:.85em; }
+.bpb-custom-source .bpb-layers-detail p { font-size:.85em;overflow-wrap:anywhere; }
 .bpb-custom-feedback { min-height:2.8em;color:var(--bpb-layer-muted); }
 .bpb-custom-source details { margin:6px 0 10px; }
 .bpb-custom-source details>summary { color:var(--bpb-layer-muted);font-size:.85em;cursor:pointer; }
 .bpb-custom-actions { display:flex;align-items:center;flex-wrap:wrap;gap:10px; }
 .bpb-custom-actions button:not([data-bpb-private-layer]) { min-inline-size:calc(6ch + 18px); }
 .bpb-custom-actions [aria-disabled=true] { opacity:.6;cursor:default; }
-.bpb-custom-live { position:absolute;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap; }
-.bpb-custom-live.bpb-custom-error { position:static;width:auto;height:auto;margin:6px 0;clip-path:none;white-space:normal;color:var(--bpb-layer-error); }
 
 .bpb-snow-depth-time { min-block-size: 2.8em; margin: 8px 0; color: var(--bpb-layer-muted); font-size: .85em; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
 .bpb-layers-detail[data-overlay='snow'] .bpb-layers-feedback { grid-template-columns: minmax(0, 1fr) 4em; min-height: 2.8em; font-size: .85em; }
 /* Enlarged text gets one column so depth ranges stay beside their swatches. */
-.bpb-layers-detail:is([data-overlay='snow'], [data-overlay='avalanche']) .bpb-layers-legend { grid-template-columns: repeat(auto-fit, minmax(min(100%, 9em), 1fr)); }
+.bpb-layers-detail:is([data-overlay='snow'], [data-overlay='avalanche']) .bpb-layers-legend { grid-template-columns: repeat(auto-fit, minmax(min(100%, 8.8em), 1fr)); }
 .bpb-layers-detail[data-overlay='snow'] .bpb-layers-legend-item { flex-direction: row; align-items: center; gap: 7px; white-space: nowrap; }
 /* NOAA's padded legend icons need their solid center to fill the square. */
 .bpb-layers-detail[data-overlay='snow'] .bpb-layers-legend-item i { width: 18px; height: 18px; flex: 0 0 18px; border-color: var(--bpb-layer-border); background-size: 200% 200%; background-position: center; background-repeat: no-repeat; }
@@ -365,8 +438,6 @@ html:is([data-bpb-theme="dark"], [data-theme="dark"]) #bpb-peak-weather-menu:foc
 
 /* Cell coverage: carrier rows reuse the land-type list with larger swatches,
    because each color must be matched against stripes on the map. */
-.bpb-layers-detail[data-overlay='cell'] .bpb-layers-detail-title { display: flex; justify-content: space-between; align-items: baseline; flex-wrap: wrap; gap: 0 8px; margin-bottom: 3px; }
-.bpb-cell-date { font-weight: 400; font-size: .85em; color: var(--bpb-layer-muted); }
 .bpb-map-layers .bpb-cell-note { margin: 0 0 4px; font-size: .92em; color: var(--bpb-layer-muted); }
 .bpb-layers-detail[data-overlay='cell'] .bpb-layers-land-types { margin: 0 0 6px; }
 .bpb-layers-detail[data-overlay='cell'] .bpb-layers-land-type i { width: 14px; height: 14px; border-color: #0009; }
@@ -421,9 +492,6 @@ html:is([data-bpb-theme="dark"], [data-theme="dark"]) #bpb-peak-weather-menu:foc
 #bpb-peak-weather-menu .bpb-map-location-layer dt { color: var(--bpb-location-muted); overflow-wrap: anywhere; }
 #bpb-peak-weather-menu .bpb-map-location-layer dd { margin: 0; text-align: right; font-weight: 400; overflow-wrap: anywhere; }
 
-.bpb-layers-detail[data-overlay='slope'] .bpb-layers-detail-title {
-    display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 4px;
-}
 /* Both provider names hold this space, so switching never moves the link. */
 .bpb-slope-source { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 2px 8px; margin: 4px 0 6px; }
 .bpb-slope-provider { display: grid; min-width: 0; color: var(--bpb-layer-muted); overflow-wrap: anywhere; }

@@ -1,6 +1,6 @@
 // Copyright (C) 2026 wilmtang <wilm.tang@outlook.com>
 // SPDX-License-Identifier: AGPL-3.0-or-later
-import { readCustomRegistry, readCustomSource, type CustomSource } from './custom-overlay-schema.ts';
+import { readCustomRegistry, readCustomSource, storedOverlayOrder, type CustomSource } from './custom-overlay-schema.ts';
 import { publicPrivateSource, readPrivateParameters, type PrivateParameter } from './custom-overlay-private.ts';
 import { storageValue as StorageValue } from '../storage/storage-value.ts';
 
@@ -8,10 +8,11 @@ export interface CustomLayerBackup {
     schemaVersion: 1;
     sources: CustomSource[];
     preferences: Record<string, number>;
+    order?: string[];
 }
 
 export interface CustomLayerSnapshot {
-    registry: { sources: readonly unknown[] };
+    registry: { sources: readonly unknown[]; order?: readonly string[] };
     preferences?: Record<string, unknown>;
 }
 
@@ -20,10 +21,10 @@ export interface PrivateLayerEntry {
     parameters: PrivateParameter[];
 }
 
-// Definitions and opacity travel; local revisions, selections and previews do not.
+// Definitions, opacity and the overlay order travel; local revisions, selections and previews do not.
 export function readCustomLayerBackup(value: unknown): CustomLayerBackup | null {
     if (!value || typeof value !== 'object' || Array.isArray(value)) return null;
-    const record = value as { schemaVersion?: unknown; preferences?: unknown; sources?: unknown };
+    const record = value as { schemaVersion?: unknown; preferences?: unknown; sources?: unknown; order?: unknown };
     if (record.schemaVersion !== 1 || !record.preferences || typeof record.preferences !== 'object' || Array.isArray(record.preferences)) return null;
     const registry = readCustomRegistry({ schemaVersion: 1, revision: 0, sources: record.sources });
     if (!registry) return null;
@@ -34,11 +35,11 @@ export function readCustomLayerBackup(value: unknown): CustomLayerBackup | null 
         if (typeof opacity !== 'number' || !Number.isFinite(opacity) || opacity < 0 || opacity > 100) return null;
         preferences[source.id] = opacity;
     }
-    return { schemaVersion: 1, sources: registry.sources.map(source => ({ ...source, revision: 1 })), preferences };
+    return { schemaVersion: 1, sources: registry.sources.map(source => ({ ...source, revision: 1 })), preferences, ...storedOverlayOrder(record.order, registry.sources) };
 }
 
 export function customLayerBackup(snapshot: CustomLayerSnapshot): CustomLayerBackup {
-    const result = readCustomLayerBackup({ schemaVersion: 1, sources: snapshot.registry.sources, preferences: snapshot.preferences });
+    const result = readCustomLayerBackup({ schemaVersion: 1, sources: snapshot.registry.sources, preferences: snapshot.preferences, order: snapshot.registry.order });
     if (!result) throw new Error('Saved custom layers could not be read.');
     return result;
 }

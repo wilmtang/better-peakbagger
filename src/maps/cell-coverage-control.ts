@@ -11,11 +11,8 @@ const builder = (doc: Document) => <K extends keyof HTMLElementTagNameMap>(tag: 
     return element;
 };
 
-/** The date beside the title, and the caveat that stays in every state. */
-export function createCellHeading(doc: Document) {
-    const node = builder(doc);
-    return { date: node('span', 'bpb-cell-date', CELL_DATE), note: node('p', 'bpb-cell-note', CELL_CAVEAT) };
-}
+/** What the map shows and how far to trust it, in every state. */
+export const createCellNote = (doc: Document) => builder(doc)('p', 'bpb-cell-note', `${CELL_DATE}. ${CELL_CAVEAT}`);
 export function createCellSource(doc: Document) {
     const node = builder(doc), element = node('p', 'map-layer-source'), link = node('a', '', 'FCC');
     link.href = CELL_SOURCE; link.target = '_blank'; link.rel = 'noopener noreferrer';

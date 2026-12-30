@@ -24,7 +24,7 @@ test('terrain cooldown verification reads the actual shared control and requires
         message: 'Satellite service is busy. Try again later.' } };
     control.render({ state, statuses, zoom: 13 });
     control.trigger.click();
-    doc.querySelector('[data-layer="sentinel"] button').click();
+    doc.querySelector('[data-layer="sentinel"] .bpb-layers-disclosure').click();
     // The verifier reads only the zoom.
     frame.__bpbTerrainTestMap = { getZoom: () => 13 } as unknown as typeof frame.__bpbTerrainTestMap;
     const read = () => dom.window.eval(`(${readSentinelCooldown})()`);

@@ -2007,7 +2007,7 @@ try {
         };
         const trigger = document.querySelector('.bpb-layers-trigger');
         if (trigger.getAttribute('aria-expanded') !== 'true') trigger.click();
-        const disclosure = document.querySelector('[data-layer="sentinel"] button');
+        const disclosure = document.querySelector('[data-layer="sentinel"] .bpb-layers-disclosure');
         if (disclosure.getAttribute('aria-expanded') !== 'true') disclosure.click();
         const checkbox = document.querySelector('[data-layer="sentinel"] input');
         checkbox.checked = true; checkbox.dispatchEvent(new Event('change'));

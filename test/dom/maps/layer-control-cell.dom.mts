@@ -37,7 +37,7 @@ const cellCase = (layout: LayerLayout): DomCase => ({
 
         const anchors = ['h1', '#map', 'h2', '.bpb-layers-trigger', '[data-layer="cell"]', ...CELL_CARRIERS.map(({ id }) => `${DETAIL} [data-carrier="${id}"]`),
             `${DETAIL} input[type=range]`, FEEDBACK, `${DETAIL} .map-layer-source`, DETAIL];
-        const settled = async (target: Page) => { await target.locator('.bpb-layers-panel').evaluate(panel => { panel.scrollTop = panel.scrollHeight; }); return readBoxes(target, anchors); };
+        const settled = async (target: Page) => { await target.locator('.bpb-layers-scroller').evaluate(list => { list.scrollTop = list.scrollHeight; }); return readBoxes(target, anchors); };
         const ready = await settled(page);
         const fits = async (label: string) => {
             assertBoxesWithin(ready, await settled(page), label);

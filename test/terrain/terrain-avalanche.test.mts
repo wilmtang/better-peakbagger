@@ -20,7 +20,7 @@ function setup() {
         addLayer(layer: { id: string; paint: Record<string, unknown> }, before: string) { order.splice(order.indexOf(before), 0, layer.id); paint.set(layer.id, { ...layer.paint }); },
         setPaintProperty(id: string, name: string, value: unknown) { counts.paint++; paint.get(id)![name] = value; },
         removeLayer(id: string) { order.splice(order.indexOf(id), 1); paint.delete(id); }, removeSource(id: string) { assert.equal(paint.size, 0, 'layers go before their source'); sources.delete(id); } };
-    const layer = createTerrainAvalanche({ map: map as unknown as MapLibreMap, anchor: () => 'bpb-route-main' });
+    const layer = createTerrainAvalanche({ map: map as unknown as MapLibreMap, anchor: () => 'bpb-route-main', overlayOrder: () => ['slope', 'snow', 'land', 'avalanche', 'sentinel'] });
     const read = (id: string, type: 'fill' | 'line', name: string, level: number, nativeZoom: number) => {
         const spec = (latest as unknown as Record<string, Record<string, StylePropertySpecification>>)[`paint_${type}`][name];
         const result = createExpression(paint.get(id)![name], name, spec); assert.equal(result.result, 'success', JSON.stringify(result.value));

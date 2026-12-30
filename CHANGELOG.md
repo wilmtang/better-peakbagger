@@ -12,6 +12,11 @@
   their name. "Longlastname, Morgan" copies as "Morgan Longlastname". Pressing on
   the name keeps the card open so you can select it by hand. A card no longer stays
   open after a quick move from the name onto it and away.
+- **Find and arrange map overlays.** Search the **Overlays** menu by name or by
+  what a layer shows, such as "BLM". Choose **Edit** to drag layers, or move them
+  with the keyboard; higher layers draw on top in 2D, 3D and on the standalone
+  map, and your order is kept. Custom layers can now sit among the built-in ones.
+  Turning a layer on no longer opens its settings; use the arrow beside it.
 - **See avalanche forecast zones on the map.** Turn on **Overlays → Avalanche
   forecasts** in Canada or the US. Zones use the standard danger colors in 2D, 3D
   and on the standalone map, and right-clicking inside one links straight to its

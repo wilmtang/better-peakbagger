@@ -22,7 +22,7 @@ const SCRIPT = `
     import { settingsSchema } from './src/settings/settings-schema.ts';
     const native = createMapLayerControl({ document });
     document.body.append(native.element);
-    const owner = createCustomOverlayControl({ win: window, panel: native.element.querySelector('.bpb-layers-panel'), readView: () => ({ zoom: 12 }) });
+    const owner = createCustomOverlayControl({ win: window, list: native.list, readView: () => ({ zoom: 12 }) });
     const id = 'custom:0537a032-271c-4d11-9b8c-0edc566b47c1';
     const source = { id, revision: 1, name: 'My topo', kind: 'raster',
         source: { tiles: ['https://tiles.example.com/{z}/{x}/{y}.png'], minNativeZoom: 0, maxNativeZoom: 18, scheme: 'xyz', tileSize: 256 },
@@ -57,10 +57,10 @@ const readRows = (page: DomContext['page']) => page.evaluate(() => {
         const node = row.querySelector(selector)!, box = node.getBoundingClientRect(), style = getComputedStyle(node);
         return { x: box.x, width: box.width, height: box.height, font: style.font, color: style.color };
     });
-    return { builtIn: read(document.querySelector('[data-layer=slope]')!), custom: read(document.querySelector('.bpb-custom-source>summary')!) };
+    return { builtIn: read(document.querySelector('[data-layer=slope]')!), custom: read(document.querySelector('.bpb-custom-source .bpb-layers-row')!) };
 });
 const readAnchors = (page: DomContext['page']) => page.evaluate(() => [
-    ...['.bpb-layers-trigger', '.bpb-custom-source>summary', '.bpb-custom-actions', '#after'].map(selector => {
+    ...['.bpb-layers-trigger', '.bpb-custom-source .bpb-layers-row', '.bpb-custom-actions', '#after'].map(selector => {
         const box = document.querySelector(selector)!.getBoundingClientRect();
         return [box.x, box.y, box.width, box.height];
     }), [window.scrollY]]);
@@ -71,7 +71,7 @@ const rowCase = (width: number, theme: 'light' | 'dark'): DomCase => ({
     async run(context) {
         const { page } = context;
         await page.emulateMedia({ colorScheme: theme, reducedMotion: 'reduce' });
-        const custom = await openMenu(context), summary = custom.locator('summary').first();
+        const custom = await openMenu(context), summary = custom.locator('.bpb-layers-row'), disclosure = custom.locator('.bpb-layers-disclosure');
         for (const scale of [1, 1.5]) {
             await page.evaluate(fontScale => {
                 document.querySelector<HTMLElement>('.bpb-map-layers')!.style.fontSize = `${13 * fontScale}px`;
@@ -88,9 +88,9 @@ const rowCase = (width: number, theme: 'light' | 'dark'): DomCase => ({
                 if (index === 0 || index === 3) assert.deepEqual([actual.width, actual.height], [expected.width, expected.height], `${label} size`);
             });
 
-            const isOpen = () => custom.evaluate(node => (node as HTMLDetailsElement).open);
-            await summary.focus();
-            await summary.press('Space');
+            const isOpen = () => custom.locator('.bpb-layers-details').isVisible();
+            await disclosure.focus();
+            await disclosure.press('Space');
             assert.equal(await isOpen(), true);
             const slider = custom.getByRole('slider', { name: 'My topo opacity' }), previous = Number(await slider.inputValue());
             await slider.focus();
@@ -111,7 +111,7 @@ const rowCase = (width: number, theme: 'light' | 'dark'): DomCase => ({
             assert.ok(!(await summary.innerText()).includes('Lower detail'));
             assert.ok((await custom.locator('.bpb-custom-feedback').innerText()).includes('enlarged tiles'));
             assert.equal(await custom.locator('[data-bpb-private-layer]').isVisible(), false);
-            await summary.press('Space');
+            await disclosure.press('Space');
             assert.equal(await isOpen(), false);
         }
         await page.evaluate(() => (window as unknown as FixtureWindow).fixture.name('A custom layer with a long descriptive name that needs room'));

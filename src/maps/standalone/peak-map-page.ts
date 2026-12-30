@@ -21,6 +21,7 @@ import { createLiveAreaStore } from './peak-map-live-store.ts';
 import { createPeakMapRenderer, isMapGPUError, type NamedMapSelection, type PeakMapCamera, type MapPoint } from './peak-map-renderer.ts';
 import { startingPeakBasemap, type PeakBasemap } from './peak-map-basemaps.ts';
 import { NARROW_LAYOUT, type MapControlActions, type PeakMapState } from './peak-map-state.ts';
+import type { OverlayList } from '../overlay-list.ts';
 import { layerZoom, createPeakMapOverlays } from './peak-map-overlays.ts';
 import { createPeakMapCards } from './peak-map-cards.ts';
 import { SEARCH_METADATA_LIMIT, createSummitSearch, normalizePlaceName, placeDistance, readSearchMetadata, validSearchEndpoint,
@@ -59,7 +60,7 @@ let overlays: ReturnType<typeof createPeakMapOverlays> | null = null;
 let customBridge: ReturnType<typeof installCustomOverlayBridge> | null = null;
 let catalog: ReturnType<typeof readPeakCatalog> | null = null;
 let host: HTMLElement | null = null, invoker: HTMLElement | null = null, forecastInvoker: HTMLElement | null = null;
-let customHost: HTMLElement | null = null, recoveryCamera: PeakMapCamera | null = null;
+let overlayList: OverlayList | null = null, recoveryCamera: PeakMapCamera | null = null;
 let recoveryBase: PeakBasemap | null = null;
 let previousCustom: unknown, rebuildTerrain = false, focusCanvas = false, noticeOnReady = false;
 let view: SettledView | null = null;
@@ -371,7 +372,7 @@ function basemapCommitted(choice: PeakBasemap, chosenAt: number | null) {
 }
 
 function startMap(takeFocus = true) {
-    if (!host || !customHost) return;
+    if (!host || !overlayList) return;
     if (!state.graphicsRetrying) state.webgl = 'starting';
     focusCanvas = takeFocus;
     const initialBasemap = recoveryBase ?? startingPeakBasemap(state.settings);
@@ -383,12 +384,12 @@ function startMap(takeFocus = true) {
             host, start: recoveryCamera?.center ?? state.start, zoom: recoveryCamera?.zoom,
             workerUrl: runtime.getURL('vendor/maplibre-gl-worker.mjs'), initialBasemap, baseCooldowns, terrainRetryAt: state.terrainRetryAt,
             onReady() {
-                if (!renderer || !customHost || lifecycle.state !== 'active') return;
+                if (!renderer || !overlayList || lifecycle.state !== 'active') return;
                 state.webgl = 'ready'; state.graphicsRetrying = false;
                 renderedBounds = ''; // A rebuilt renderer starts without peak markers.
                 if (!overlays) {
                     customBridge ??= installCustomOverlayBridge(window, { packagedPage: true });
-                    overlays = createPeakMapOverlays({ renderer, customHost, client: cards.stationClient,
+                    overlays = createPeakMapOverlays({ renderer, list: overlayList, client: cards.stationClient,
                         subject: () => state.selected, previous: state.layers, previousCustom,
                         onView(next) { state.layers = next; refreshPointActions(); render(); stats.update(); },
                     });
@@ -476,7 +477,7 @@ function startMap(takeFocus = true) {
 }
 
 function onLoad(event: MouseEvent) {
-    if (!event.isTrusted || !host || !customHost || state.settingsPending || state.authorized || lifecycle.state !== 'active') return;
+    if (!event.isTrusted || !host || !overlayList || state.settingsPending || state.authorized || lifecycle.state !== 'active') return;
     // Load map freezes the start: a fix still pending is abandoned.
     state.authorized = true; state.opening = false; startLocation.cancel();
     startMap(); loadCatalog();
@@ -487,7 +488,7 @@ function onLoad(event: MouseEvent) {
 // provider and for a visible tab, so a restored background tab reads nothing.
 // Load map or a search choice takes over; a read dropped by suspension restarts.
 function openNearby() {
-    if (!state.opening || !state.settings || document.hidden || !host || !customHost || lifecycle.state !== 'active') return;
+    if (!state.opening || !state.settings || document.hidden || !host || !overlayList || lifecycle.state !== 'active') return;
     // Revoked while this tab waited: a read would prompt, so offer the card instead.
     if (!startLocation.allowed) { state.opening = false; render(); return; }
     startLocation.request();
@@ -707,7 +708,7 @@ const controls: MapControlActions = {
     },
     north() { if (state.webgl === 'ready') renderer?.north(); },
     locate: onLocate,
-    customHost(target) { customHost = target; },
+    overlayList(list) { overlayList = list; },
     overlaysOpen(open) { overlays?.setOpen(open); void tick().then(stats.place); },
     layer(id, enabled) { overlays?.select(id, enabled); },
     opacity(id, value) { overlays?.opacity(id, value); },

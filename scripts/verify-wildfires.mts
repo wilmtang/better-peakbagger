@@ -159,7 +159,7 @@ export async function verifyWildfires({ origin, evaluate, evaluateTerrain, navig
         setMode('complete');
     }
     await open(); assert.equal(await evaluate(() => document.querySelector<HTMLInputElement>('[data-layer="wildfire"] input')!.checked), true);
-    await click('[data-layer="wildfire"] button');
+    await click('[data-layer="wildfire"] .bpb-layers-disclosure');
     await wait(() => document.querySelector('[data-overlay="wildfire"] .bpb-fire-list summary')?.textContent === 'Example Mountain Fire', '3D typed fire details');
     await wait(() => {
         const b = document.querySelector('[data-overlay="wildfire"] .bpb-layers-retry')!, panel = document.querySelector('.bpb-layers-panel')!, p = panel.getBoundingClientRect(), r = b.getBoundingClientRect();
