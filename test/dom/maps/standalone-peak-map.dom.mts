@@ -1759,7 +1759,12 @@ const statsForNerds = (narrow: boolean): DomCase => ({
         const button = page.getByRole('button', { name: 'Stats for nerds' }), zoom = panel.locator('strong');
         const row = (id: string) => panel.locator(`[data-stat="${id}"] dd`).textContent();
         const value = async () => Number(await zoom.textContent());
-        const extent = () => canvas.evaluate(node => [node.clientWidth, node.clientHeight]);
+        // The page resizes the canvas from a ResizeObserver, after the list or a sheet
+        // has already changed its container, so read it once it fills the container.
+        const settledExtent = async () => (await waitForCondition(() => canvas.evaluate(node => {
+            const host = node.closest('.map-canvas')!;
+            return { canvas: [node.clientWidth, node.clientHeight], host: [host.clientWidth, host.clientHeight] };
+        }), { description: 'the map canvas fills its container', isReady: ({ canvas: [width, height], host }) => width === host[0] && height === host[1] })).canvas;
         const shot = async (state: string) => {
             const directory = process.env.BPB_VERIFY_ARTIFACTS;
             if (directory) await page.screenshot({ path: join(directory, `${context.engine}-stats-${narrow ? 'narrow' : 'desktop'}-${state}.png`) });
@@ -1778,7 +1783,7 @@ const statsForNerds = (narrow: boolean): DomCase => ({
             assert.deepEqual(covered, [], state);
         };
         await afterRender(page);
-        const size = await extent();
+        const size = await settledExtent();
         await canvas.focus();
         await page.keyboard.press('Shift+F10');
         await button.waitFor();
@@ -1795,7 +1800,7 @@ const statsForNerds = (narrow: boolean): DomCase => ({
         assert.equal(await page.locator('.point-panel').count(), 0, 'Stats replaces the point panel');
         assert.equal(await panel.getByRole('button', { name: narrow ? /stats$/ : 'Collapse stats' }).first().evaluate(node => node === document.activeElement), true);
         assert.equal(await zoom.textContent(), label[1]);
-        assert.deepEqual(await extent(), size); await afterRender(page); assert.deepEqual(requests, [], 'opening Stats requests nothing');
+        assert.deepEqual(await settledExtent(), size); await afterRender(page); assert.deepEqual(requests, [], 'opening Stats requests nothing');
         await placed('opening in 2D'); await shot('2d');
         if (await panel.getByRole('button', { name: 'Expand stats' }).count()) { await panel.getByRole('button', { name: 'Expand stats' }).click(); await placed('expanded on a narrow map'); await shot('2d-expanded'); }
         assert.equal(await row('renderer'), 'MapLibre'); assert.equal(await row('status'), 'Off'); assert.equal(await row('source'), 'AWS Terrain Tiles');
