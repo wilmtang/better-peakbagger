@@ -1,7 +1,7 @@
 // Copyright (C) 2026 wilmtang <wilm.tang@outlook.com>
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-import { ADDED_BASEMAPS_LABEL, MAPTOOLKIT_BASEMAP, NATIVE_MAP_ACTIVE, NATIVE_PICKER_READY, RESTORE_MAPTOOLKIT, VECTOR_BASEMAPS, VECTOR_MESSAGE, readVectorView, readVectorPaint, vectorBasemap } from './vector-basemap.ts';
+import { ADDED_BASEMAPS_LABEL, MAPTOOLKIT_BASEMAP, NATIVE_MAP_ACTIVE, NATIVE_PICKER_READY, RESTORE_MAPTOOLKIT, VECTOR_BASEMAPS, VECTOR_FOOTER_EVENT, VECTOR_MESSAGE, readVectorView, readVectorPaint, vectorBasemap } from './vector-basemap.ts';
 import { REGIONAL_BASEMAPS } from './basemap-codes.ts';
 import type { VectorBasemap, VectorPaint } from './vector-basemap.ts';
 import { createPageLifecycle } from '../ui/page-lifecycle.ts';
@@ -118,6 +118,7 @@ export function bindVectorMap(win: LeafletWindow, map: LeafletMap, select: HTMLS
         const height = credits.offsetHeight, scale = corner?.offsetHeight ?? 0, meet = !credits.hidden && credits.offsetLeft < (corner?.offsetWidth ?? 0);
         if (corner) corner.style.marginBottom = meet ? `${height}px` : '';
         if (!credits.hidden) container.style.setProperty('--bpb-vector-logo-base', `${meet ? height + scale : Math.max(height, scale)}px`);
+        win.dispatchEvent(new win.CustomEvent(VECTOR_FOOTER_EVENT));
     };
     const creditResize = new win.ResizeObserver(placeCredits);
     creditResize.observe(credits); creditResize.observe(container); if (corner) creditResize.observe(corner);

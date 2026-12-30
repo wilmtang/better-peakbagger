@@ -611,7 +611,8 @@ checking progressive display, then reselects the provider and verifies renderer
 identity and a single style request. `--stats-only` checks the engine Stats for
 nerds names through loading, failure, recovery and a raster switch in the real
 extension, so it runs in Chrome only. `--credits-only` checks that the credits,
-logo, scale and zoom buttons stay apart down to a 320px map. The other modes
+logo, scale and zoom buttons stay apart down to a 320px map and, in Chrome, that
+the Overlays menu ends above the logo. The other modes
 accept `--firefox`. None can be combined with `--terrain` or another mode
 selection.
 `--zoom-only` checks 36 repeated button/wheel zooms across desktop/narrow,

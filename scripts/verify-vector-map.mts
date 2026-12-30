@@ -443,6 +443,24 @@ try {
         await page.setViewportSize(browserViewport);
         return cases;
     };
+    // The menu may already be open when the logo arrives with its basemap.
+    const verifyMenuClearance = async () => {
+        let cases = 0;
+        for (const [width, height, zoom] of [[1280, 300, 1], [375, 440, 1], [1280, 440, 2]] as const) for (const openFirst of [true, false]) {
+            mode = 'ready'; await page.setViewportSize({ width, height: 800 }); await open();
+            await page.evaluate(value => { document.body.style.zoom = String(value.zoom); document.getElementById('map')!.style.height = `${value.height}px`; mapsPlaceholder.invalidateSize(); }, { height, zoom });
+            const trigger = page.locator('.bpb-layers-trigger'), menu = page.locator('.bpb-layers-panel');
+            await trigger.waitFor(); if (openFirst) await trigger.click();
+            await page.locator('#selmap').focus(); await page.keyboard.type(chooseKeys);
+            await page.waitForFunction(() => document.querySelector<FixtureElement>('.bpb-vector-slot')?.style.opacity === '1');
+            if (!openFirst) await trigger.click();
+            await waitForCondition(async () => { const panel = await menu.boundingBox(), logo = await page.locator('.bpb-vector-maptoolkit-logo').boundingBox();
+                return !!panel && !!logo && panel.y + panel.height <= logo.y - 4; }, { description: `the Overlays menu ends above the logo: ${JSON.stringify({ width, height, zoom, openFirst })}` });
+            cases++;
+        }
+        await page.setViewportSize(browserViewport);
+        return cases;
+    };
     const verifyCameraAlignment = async () => {
         mode = 'ready'; await open();
         await page.locator('#selmap').focus(); await page.keyboard.type(chooseKeys);
@@ -1238,7 +1256,7 @@ try {
     else if (terrainMode) summary = await verifyTerrain();
     else if (args.includes('--layout-only')) summary = { verification: 'vector-picker-layout', cases: await verifyPickerLayouts(), renderer, browser: context.browser()!.version(), hidden: true };
     else if (args.includes('--performance-only')) summary = { verification: 'vector-progressive', ...await verifyProgressive(), renderer, browser: context.browser()!.version(), hidden: true };
-    else if (args.includes('--credits-only')) summary = { verification: 'vector-credits', cases: await verifyCreditFit(), renderer, browser: context.browser()!.version(), hidden: true, realExtension: !firefoxMode };
+    else if (args.includes('--credits-only')) summary = { verification: 'vector-credits', cases: await verifyCreditFit() + (firefoxMode ? 0 : await verifyMenuClearance()), renderer, browser: context.browser()!.version(), hidden: true, realExtension: !firefoxMode };
     else if (args.includes('--stats-only')) summary = { verification: 'vector-stats', cases: await verifyStats(), renderer, browser: context.browser()!.version(), hidden: true, realExtension: true };
     else if (args.includes('--zoom-only')) summary = { verification: 'vector-zoom', ...await verifyZoomContinuity(), renderer, browser: context.browser()!.version(), hidden: true };
     else if (preflight) summary = { preflight: true, cases: 1, renderer, browser: context.browser()!.version() };
@@ -1408,7 +1426,7 @@ try {
         const recoveryCases = await verifyProviderRecovery();
         const cooldownCases = await verifyProviderCooldown();
         const memoryCases = await verifyBasemapMemory();
-        const statsCases = firefoxMode ? 0 : await verifyStats(), creditCases = await verifyCreditFit();
+        const statsCases = firefoxMode ? 0 : await verifyStats(), creditCases = await verifyCreditFit() + (firefoxMode ? 0 : await verifyMenuClearance());
         assert.deepEqual(errors, []);
         summary = { verification: '2d-vector-map', hidden: true, browser: context.browser()!.version(), renderer, provider: basemap.provider,
             cases: cases + (firefoxMode ? 4 : 5) + cameraCases + recoveryCases + cooldownCases + memoryCases + statsCases + creditCases, viewports: '1280/375 × 800, light/dark, 200% CSS zoom', realExtension: !firefoxMode,

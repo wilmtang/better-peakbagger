@@ -24,6 +24,7 @@ import { createMapLocationMenu } from './map-location-menu.ts';
 import { bindMapLocationMenu } from './peak-weather-map.ts';
 import { createMapSearchTarget, type SearchBinding } from './map-search-target.ts';
 import { createMapStats, statsZoomLabel, type MapStatsReading, type StatsBox } from './map-stats.ts';
+import { VECTOR_FOOTER_EVENT } from './vector-basemap.ts';
 import { readPeakMapContext } from '../peakbagger/peak-map-context.ts';
 
 interface OverlayState { enabled: boolean; opacity: number; }
@@ -453,7 +454,7 @@ export function installMapLayers(win = window as MapOwnerWindow, { fixedMap = nu
         current.map.off('moveend', refresh);
         current.map.off('movestart', current.moveStarted);
         current.map.off('unload', current.unloaded);
-        current.win.removeEventListener('bpb-map-removed', current.removed);
+        current.win.removeEventListener('bpb-map-removed', current.removed); current.win.removeEventListener(VECTOR_FOOTER_EVENT, position);
         current.win.removeEventListener('change', current.nativeChange, true);
         current.nativeObserver?.disconnect(); current.win.clearTimeout(current.basemapTimer);
         current.map.getContainer().removeEventListener('pointerdown', activateMap);
@@ -555,6 +556,8 @@ export function installMapLayers(win = window as MapOwnerWindow, { fixedMap = nu
                 const nativeChange = (event: Event) => { if ((event.target as Element | null)?.id === 'selmap') basemapChanged(); };
                 const searchBinding = { map, L: owner.L, frame: candidate.frame } as unknown as SearchBinding;
                 binding = { ...candidate, map, engine, avalanche, sentinel, unbindLocation, moveStarted, unloaded, removed, nativeChange, searchBinding, moving: false };
+                // The open menu ends above the provider logo, which arrives with its map.
+                owner.addEventListener(VECTOR_FOOTER_EVENT, position);
                 owner.addEventListener('bpb-map-removed', removed); owner.addEventListener('change', nativeChange, true);
                 // MapChange restacks #map, #gmap and #bmap whenever Google or Bing
                 // takes over or hands back, including calls no picker event announces.

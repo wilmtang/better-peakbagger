@@ -3,6 +3,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import { readFile } from 'node:fs/promises';
 import { FixtureDom } from '../helpers/fixture-dom.mts';
 import { rect } from '../helpers/page-types.mts';
 import { settingsSchema as Schema } from '../../src/settings/settings-schema.ts';
@@ -68,6 +69,24 @@ test('overlay geometry retains its document anchor through scrolling and async s
     control.render({ state, theme: 'dark' });
     assert.equal(control.element.style.left, '44px'); assert.equal(control.element.style.top, '450px');
     control.dispose(); dom.window.close();
+});
+
+test('a zoomed page keeps the Overlays menu on its map and above the provider logo', async () => {
+    const css = await readFile(new URL('../../src/maps/map-layers.css', import.meta.url), 'utf8');
+    const dom = new FixtureDom('<body style="margin:0"><div id="map" style="width:300px;height:300px"></div></body>'), document = dom.window.document;
+    document.head.append(Object.assign(document.createElement('style'), { textContent: css }));
+    const map = document.getElementById('map')!, inset = 60;
+    for (const zoom of [1, 2]) {
+        document.body.style.zoom = String(zoom);
+        const control = createMapLayerControl({ document: document as unknown as Document, getFooterInset: () => inset * zoom });
+        document.body.append(control.element); control.render({ state: Schema.mapOverlayState() });
+        control.position(map.getBoundingClientRect()); control.trigger.click();
+        const area = map.getBoundingClientRect(), trigger = control.trigger.getBoundingClientRect(), menu = control.element.querySelector('.bpb-layers-panel')!.getBoundingClientRect();
+        assert.ok(Math.abs(trigger.left - area.left - 10 * zoom) <= 1 && Math.abs(trigger.top - area.top - 10 * zoom) <= 1, `the button keeps its corner at ${zoom}: ${JSON.stringify(trigger)}`);
+        assert.ok(menu.height > 40 * zoom && menu.bottom <= area.bottom - inset * zoom, `the menu ends above the logo at ${zoom}: ${JSON.stringify({ area, menu })}`);
+        control.dispose();
+    }
+    dom.window.close();
 });
 
 test('compact Overlays control separates collapse, enablement and one detail selection', () => {
