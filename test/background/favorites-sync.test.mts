@@ -212,3 +212,10 @@ test('a periodic check notices a membership conflict resolved on another device 
     assert.equal(required(fieldsOf(checked).state).phase, 'synced');
     assert.deepEqual((await a.store.read()).entries, [entry(3)]);
 });
+
+test('keeping a former buddy on one device survives an unchanged copy on the other', () => {
+    const buddy = { cid: 2, name: 'Buddy Two', addedAt: 7, source: 'buddy' as const };
+    const kept = { ...buddy, source: 'manual' as const };
+    assert.deepEqual(mergeFavoritesLists([buddy], [kept], [buddy]).entries, [kept]);
+    assert.deepEqual(mergeFavoritesLists([buddy], [buddy], [kept]).entries, [kept]);
+});

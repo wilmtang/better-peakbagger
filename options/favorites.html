@@ -67,6 +67,7 @@
                             <summary>Buddy List options</summary>
                             <div class="favorites-tools">
                                 <button id="favorites-merge-buddies" class="panel-button secondary" type="button">Add buddies to favorites</button>
+                                <button id="favorites-find-former" class="panel-button secondary" type="button">Find former buddies</button>
                                 <button id="favorites-mirror-buddies" class="panel-button secondary favorites-mirror-trigger" type="button">Mirror Buddy List…</button>
                             </div>
                             <p class="favorites-hint">Add keeps your existing favorites. Mirror replaces them with your Buddy List (up to 100 climbers).</p>
@@ -124,7 +125,7 @@
                             </button>
                             <button type="button" data-favorites-source-filter="buddy"
                                 aria-controls="favorites-list" aria-pressed="false">
-                                <span>From buddies</span>
+                                <span id="favorites-buddy-filter-label">From buddies</span>
                                 <span class="favorites-filter-count" data-favorites-source-count="buddy">0</span>
                             </button>
                             <button type="button" data-favorites-source-filter="manual"
@@ -132,6 +133,22 @@
                                 <span>Manual</span>
                                 <span class="favorites-filter-count" data-favorites-source-count="manual">0</span>
                             </button>
+                            <button type="button" data-favorites-source-filter="former"
+                                aria-controls="favorites-list" aria-pressed="false" hidden>
+                                <span>Not buddies now</span>
+                                <span class="favorites-filter-count" data-favorites-source-count="former">0</span>
+                            </button>
+                        </div>
+                        <!-- Confirmation, progress and Undo replace each other in
+                             this one row, so the list below never moves. -->
+                        <div class="favorites-review" id="favorites-review" role="group" aria-label="Favorites who aren't buddies now" hidden>
+                            <p class="favorites-review-message" id="favorites-review-message" role="status"></p>
+                            <div class="favorites-review-actions">
+                                <button id="favorites-review-remove" class="panel-button secondary favorites-mirror-trigger" type="button">Remove all…</button>
+                                <button id="favorites-review-cancel" class="panel-button secondary" type="button" hidden>Cancel</button>
+                                <button id="favorites-review-confirm" class="panel-button danger" type="button" hidden>Remove</button>
+                                <button id="favorites-review-undo" class="panel-button secondary" type="button" hidden>Undo</button>
+                            </div>
                         </div>
                         <p class="favorites-empty" id="favorites-empty">No favorite climbers yet.</p>
                         <ul class="favorites-list" id="favorites-list" hidden></ul>

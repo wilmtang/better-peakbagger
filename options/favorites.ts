@@ -9,7 +9,7 @@ import {
     type BuddyEntry,
     type FavoriteClimberEntry,
     type FavoriteClimbersList,
-    type FavoriteSourceKind,
+    type FavoriteGroup,
 } from '../src/favorites/favorite-climbers.ts';
 import { beginBuddyCacheRead, publishBuddyCache } from '../src/favorites/buddy-cache.ts';
 import { peakbaggerError as PeakbaggerError } from '../src/peakbagger/peakbagger-error.ts';
@@ -29,10 +29,12 @@ const UNDO_MS = 6000;
 // replaced it with a progress-extended budget on the assumption it was firing,
 // which measurement showed it was not.
 const SITE_TAB_REFRESH_MS = 8000;
-const SOURCE_FILTERS = ['all', 'buddy', 'manual'] as const;
+const SOURCE_FILTERS = ['all', 'buddy', 'manual', 'former'] as const;
 
 type FavoritesSource = 'buddies' | 'custom';
 type FavoritesSourceFilter = (typeof SOURCE_FILTERS)[number];
+type ReviewPhase = 'idle' | 'checking' | 'confirm' | 'removing';
+interface ReviewNotice { message: string; error?: unknown }
 
 export interface FavoritesFlashOptions {
     error?: boolean;
@@ -63,6 +65,7 @@ interface PendingDelete {
 interface PendingBulkReplacement {
     snapshot: FavoriteClimbersList;
     message: string;
+    review: boolean;
     timer: ReturnType<typeof globalThis.setTimeout> | undefined;
     appliedSignature: string | undefined;
 }
@@ -127,6 +130,14 @@ export const initFavorites = ({
     const countEl = document.getElementById('favorites-count') as HTMLElement;
     const mergeEl = document.getElementById('favorites-merge-buddies') as HTMLButtonElement;
     const mirrorEl = document.getElementById('favorites-mirror-buddies') as HTMLButtonElement;
+    const findFormerEl = document.getElementById('favorites-find-former') as HTMLButtonElement;
+    const buddyFilterLabelEl = document.getElementById('favorites-buddy-filter-label') as HTMLElement;
+    const reviewEl = document.getElementById('favorites-review') as HTMLElement;
+    const reviewMessageEl = document.getElementById('favorites-review-message') as HTMLElement;
+    const reviewRemoveEl = document.getElementById('favorites-review-remove') as HTMLButtonElement;
+    const reviewCancelEl = document.getElementById('favorites-review-cancel') as HTMLButtonElement;
+    const reviewConfirmEl = document.getElementById('favorites-review-confirm') as HTMLButtonElement;
+    const reviewUndoEl = document.getElementById('favorites-review-undo') as HTMLButtonElement;
     const removeWithBuddyEl = document.getElementById('favorites-remove-with-buddy') as HTMLInputElement;
     const importStatusEl = document.getElementById('favorites-import-status') as HTMLElement;
     const mirrorConfirmationEl = document.getElementById('favorites-mirror-confirmation') as HTMLElement;
@@ -157,6 +168,14 @@ export const initFavorites = ({
         'favorites-count': countEl,
         'favorites-merge-buddies': mergeEl,
         'favorites-mirror-buddies': mirrorEl,
+        'favorites-find-former': findFormerEl,
+        'favorites-buddy-filter-label': buddyFilterLabelEl,
+        'favorites-review': reviewEl,
+        'favorites-review-message': reviewMessageEl,
+        'favorites-review-remove': reviewRemoveEl,
+        'favorites-review-cancel': reviewCancelEl,
+        'favorites-review-confirm': reviewConfirmEl,
+        'favorites-review-undo': reviewUndoEl,
         'favorites-remove-with-buddy': removeWithBuddyEl,
         'favorites-import-status': importStatusEl,
         'favorites-mirror-confirmation': mirrorConfirmationEl,
@@ -190,6 +209,10 @@ export const initFavorites = ({
     let pendingBulk: PendingBulkReplacement | null = null;
     let pendingReplacement: PendingReplacementState | null = null;
     let replacementBusy = false;
+    let reviewPhase: ReviewPhase = 'idle';
+    let reviewNotice: ReviewNotice | null = null;
+    let reviewedKey = '';
+    let undoBusy = false;
     const pendingDeletes = new Map<number, PendingDelete>();
 
     const send = RuntimeMessage.bind(extensionApi);
@@ -209,6 +232,7 @@ export const initFavorites = ({
         refreshBuddiesEl.disabled = busy;
         mergeEl.disabled = busy;
         mirrorEl.disabled = busy;
+        findFormerEl.setAttribute('aria-disabled', String(busy));
     };
 
     const appendPeakbaggerLink = (target: HTMLElement, {
@@ -255,6 +279,7 @@ export const initFavorites = ({
             if (buddyErrorFlashToken != null) dismissStatus?.(buddyErrorFlashToken);
             buddyErrorFlashToken = null;
             if (importBuddyError === recoveredError) renderImportStatus();
+            if (reviewNotice?.error === recoveredError) reviewNotice = null;
         }
         buddyCache = next;
     };
@@ -323,7 +348,7 @@ export const initFavorites = ({
             return;
         }
         if (buddyCache) {
-            const count = buddyCache.entries.length;
+            const count = F.otherBuddies(buddyCache).length;
             buddyStatusEl.textContent = `${count} ${count === 1 ? 'buddy' : 'buddies'} · ${relativeAge(buddyCache.fetchedAt)}`;
             if (buddyError) {
                 buddyStatusEl.append(` · ${PeakbaggerError.message(buddyError)}`);
@@ -339,12 +364,25 @@ export const initFavorites = ({
         }
     };
 
-    const sourceLabel = (value: FavoriteSourceKind): string => value === 'buddy' ? 'Buddy' : 'Manual';
+    const groupLabel = (group: FavoriteGroup, cid: number): string => group === 'buddy' ? 'Buddy'
+        : group === 'manual' ? 'Manual'
+            : cid === buddyCache?.ownerCid ? 'You' : 'Former buddy';
+    const formerFavorites = (): FavoriteClimberEntry[] => {
+        const groupOf = F.favoriteGrouper(buddyCache);
+        return favorites.entries.filter(entry => groupOf(entry) === 'former');
+    };
+    // The whole comparison depends on whose list this is, so say so.
+    const buddyListOwner = (): string => {
+        const name = buddyCache?.entries.find(entry => entry.cid === buddyCache?.ownerCid)?.name;
+        return name || `climber #${buddyCache?.ownerCid}`;
+    };
+    const reviewKey = (): string =>
+        JSON.stringify([buddyCache?.ownerCid, formerFavorites().map(entry => entry.cid)]);
     const addedLabel = (addedAt: number): string => new Date(addedAt).toLocaleDateString([], {
         year: 'numeric', month: 'short', day: 'numeric',
     });
 
-    const renderFavoriteRow = (entry: FavoriteClimberEntry): HTMLLIElement => {
+    const renderFavoriteRow = (entry: FavoriteClimberEntry, group: FavoriteGroup): HTMLLIElement => {
         const item = document.createElement('li');
         item.className = 'favorite-item';
         item.dataset.cid = String(entry.cid);
@@ -360,7 +398,7 @@ export const initFavorites = ({
         meta.className = 'favorite-meta';
         const tag = document.createElement('span');
         tag.className = 'favorite-source-tag';
-        tag.textContent = sourceLabel(entry.source);
+        tag.textContent = groupLabel(group, entry.cid);
         meta.append(`#${entry.cid}`, ' · ', `Added ${addedLabel(entry.addedAt)}`, tag);
         body.append(name, meta);
         const remove = OptionsUtils.actionButton(
@@ -370,7 +408,17 @@ export const initFavorites = ({
         );
         remove.dataset.action = 'delete';
         remove.addEventListener('click', () => { void beginDelete(entry); });
-        item.append(body, remove);
+        if (sourceFilter !== 'former') {
+            item.append(body, remove);
+            return item;
+        }
+        const keep = OptionsUtils.actionButton('quiet', 'Keep', `Keep ${entry.name} as a manual favorite`);
+        keep.dataset.action = 'keep';
+        keep.addEventListener('click', () => { void keepFavorite(entry); });
+        const actions = document.createElement('div');
+        actions.className = 'favorite-actions';
+        actions.append(keep, remove);
+        item.append(body, actions);
         return item;
     };
 
@@ -391,16 +439,69 @@ export const initFavorites = ({
         return item;
     };
 
+    // One row carries the explanation, progress, confirmation and Undo for the
+    // former-buddy review. Focus follows whichever action replaces the last one.
+    const renderReview = (): void => {
+        const focused = document.activeElement as HTMLElement | null;
+        const active = sourceFilter === 'former';
+        const count = formerFavorites().length;
+        if (reviewPhase === 'confirm') {
+            if (!active || !count || source !== 'custom') reviewPhase = 'idle';
+            else if (reviewedKey !== reviewKey()) {
+                // Never let an open confirmation grow to cover other people.
+                reviewPhase = 'idle';
+                reviewNotice = { message: 'Your lists changed. Check who is listed, then choose Remove all… again.' };
+            }
+        }
+        const undo = reviewPhase === 'idle' && pendingBulk?.review ? pendingBulk : null;
+        const confirming = reviewPhase === 'confirm' || reviewPhase === 'removing';
+        const noun = count === 1 ? 'favorite' : 'favorites';
+        const notice = active && reviewPhase === 'idle' && !undo ? reviewNotice : null;
+        const message = reviewPhase === 'checking' ? 'Checking your Buddy List…'
+            : reviewPhase === 'removing' ? 'Removing…'
+                : reviewPhase === 'confirm' ? `Remove ${count} ${noun} who ${count === 1 ? "isn't a buddy" : "aren't buddies"} of ${buddyListOwner()}? You can undo for 6 seconds.`
+                    : undo ? undo.message
+                        : notice ? notice.message
+                            : `Added from buddies, but not buddies of ${buddyListOwner()} now (${relativeAge(buddyCache?.fetchedAt ?? 0)}). Keep makes one a manual favorite.`;
+        // A live region repeats whatever is rewritten, so leave unchanged text alone.
+        if (reviewMessageEl.dataset.message !== message) {
+            reviewMessageEl.dataset.message = message;
+            reviewMessageEl.textContent = message;
+            if (notice?.error) appendBuddyRecovery(notice.error, reviewMessageEl);
+        }
+        reviewEl.hidden = !undo && (!active || (reviewPhase === 'idle' && !count && !notice));
+        reviewRemoveEl.hidden = confirming || !!undo || (!count && reviewPhase === 'idle');
+        reviewCancelEl.hidden = !confirming;
+        reviewConfirmEl.hidden = !confirming;
+        reviewUndoEl.hidden = !undo;
+        reviewRemoveEl.setAttribute('aria-disabled', String(reviewPhase === 'checking' || buddyState === 'loading'));
+        for (const button of [reviewCancelEl, reviewConfirmEl]) {
+            button.setAttribute('aria-disabled', String(reviewPhase === 'removing'));
+        }
+        if (reviewPhase !== 'removing') {
+            reviewConfirmEl.textContent = `Remove ${count}`;
+            reviewConfirmEl.setAttribute('aria-label', `Remove ${count} ${noun}`);
+        }
+        if (focused && reviewEl.contains(focused) && focused.closest('[hidden]')) {
+            const next = [reviewUndoEl, reviewCancelEl, reviewRemoveEl].find(button => !button.closest('[hidden]'))
+                || sourceFilterEls[SOURCE_FILTERS.indexOf(sourceFilter)];
+            next.focus({ preventScroll: true });
+        }
+    };
+
     const renderList = (): void => {
         const restoreFocus = OptionsUtils.listFocusRestorer(listEl, 'cid', () =>
             customPanelEl.hidden ? sourceEls.find(radio => radio.checked) : searchEl);
         const compare = sortEl.value === 'name' ? F.byName : F.byAddedAtDesc;
         const query = searchEl.value.trim();
-        const matchesSource = (entry: FavoriteClimberEntry): boolean => sourceFilter === 'all' || entry.source === sourceFilter;
+        const groupOf = F.favoriteGrouper(buddyCache);
+        const compared = !!buddyCache && buddyCache.fetchedAt > 0;
+        const matchesSource = (entry: FavoriteClimberEntry): boolean => sourceFilter === 'all' || groupOf(entry) === sourceFilter;
         const sourceCounts = favorites.entries.reduce<Record<FavoritesSourceFilter, number>>((counts, entry) => {
-            counts[entry.source]++;
+            counts[groupOf(entry)]++;
             return counts;
-        }, { all: favorites.entries.length, buddy: 0, manual: 0 });
+        }, { all: favorites.entries.length, buddy: 0, manual: 0, former: 0 });
+        buddyFilterLabelEl.textContent = compared ? 'Buddies' : 'From buddies';
         for (const button of sourceFilterEls) {
             const value = button.dataset.favoritesSourceFilter as FavoritesSourceFilter;
             const count = sourceCounts[value];
@@ -410,11 +511,17 @@ export const initFavorites = ({
             const formattedCount = count.toLocaleString('en-US');
             const noun = count === 1 ? 'favorite' : 'favorites';
             const label = value === 'buddy'
-                ? `Show ${formattedCount} ${noun} added from buddies`
+                ? compared
+                    ? `Show ${formattedCount} ${noun} in your Buddy List`
+                    : `Show ${formattedCount} ${noun} added from buddies`
                 : value === 'manual'
                     ? `Show ${formattedCount} manually added ${noun}`
-                    : `Show all ${formattedCount} ${noun}`;
+                    : value === 'former'
+                        ? `Show ${formattedCount} ${noun} added from buddies but not in your Buddy List now`
+                        : `Show all ${formattedCount} ${noun}`;
             button.setAttribute('aria-label', label);
+            // Stay put while selected, even after the last one is dealt with.
+            if (value === 'former') button.hidden = !count && sourceFilter !== 'former';
         }
         const activeRows = favorites.entries
             .filter(entry => !pendingDeletes.has(entry.cid))
@@ -424,7 +531,7 @@ export const initFavorites = ({
         activeRows.sort((left, right) => query
             ? left.score - right.score || compare(left.entry, right.entry)
             : compare(left.entry, right.entry));
-        const rows = activeRows.map(({ entry }) => ({ entry, item: renderFavoriteRow(entry) }));
+        const rows = activeRows.map(({ entry }) => ({ entry, item: renderFavoriteRow(entry, groupOf(entry)) }));
         for (const pending of pendingDeletes.values()) {
             if (!matchesSource(pending.entry)) continue;
             if (F.fuzzyScore(pending.entry, query) == null) continue;
@@ -441,21 +548,20 @@ export const initFavorites = ({
         countEl.textContent = query || sourceFilter !== 'all'
             ? `${formattedMatches} of ${formattedTotal} ${noun}`
             : `${formattedTotal} ${noun}`;
-        const sourceDescription = sourceFilter === 'buddy' ? 'added from buddies'
-            : sourceFilter === 'manual' ? 'manually added'
-                : '';
-        emptyEl.textContent = query
-            ? sourceFilter === 'buddy'
-                ? `No favorites added from buddies match “${query}”.`
-                : `No ${sourceDescription ? `${sourceDescription} ` : ''}favorites match “${query}”.`
-            : sourceDescription
-                ? sourceFilter === 'buddy'
-                    ? 'No favorites added from buddies yet.'
-                    : `No ${sourceDescription} favorites yet.`
-                : 'No favorite climbers yet.';
+        const described = {
+            all: 'favorites',
+            buddy: compared ? 'current buddies' : 'favorites added from buddies',
+            manual: 'manually added favorites',
+            former: 'former buddies',
+        }[sourceFilter];
+        emptyEl.textContent = query ? `No ${described} match “${query}”.`
+            : sourceFilter === 'all' ? 'No favorite climbers yet.'
+                : sourceFilter === 'former' ? 'No favorites to review.'
+                    : `No ${described} yet.`;
         emptyEl.hidden = rows.length > 0;
-        undoAllEl.hidden = !pendingBulk;
+        undoAllEl.hidden = !pendingBulk || pendingBulk.review;
         restoreFocus();
+        renderReview();
     };
 
     const renderPanels = (): void => {
@@ -673,6 +779,7 @@ export const initFavorites = ({
         buddyFailure = null;
         setBusy(true);
         renderBuddyStatus();
+        renderReview();
         refreshPromise = (async (): Promise<BuddyCache | null> => {
             const snapshot = await beginBuddyCacheRead(extensionApi);
             const refreshed = await loadSignedInBuddies();
@@ -703,6 +810,7 @@ export const initFavorites = ({
             refreshPromise = null;
             setBusy(false);
             renderBuddyStatus();
+            renderList();
         });
         return refreshPromise;
     };
@@ -725,6 +833,17 @@ export const initFavorites = ({
         }
     };
 
+    const keepFavorite = async (entry: FavoriteClimberEntry): Promise<void> => {
+        if (reviewPhase === 'removing') return;
+        try {
+            await mutateFavorites({ kind: 'keep', cid: entry.cid });
+            if (favorites.entries.some(candidate => candidate.cid === entry.cid)) flash(`${entry.name} kept as a manual favorite`);
+            else flash(`${entry.name} is no longer in your favorites`, { error: true });
+        } catch {
+            flash("Couldn't keep the favorite", { error: true });
+        }
+    };
+
     const undoDelete = async (cid: number): Promise<void> => {
         const pending = pendingDeletes.get(cid);
         if (!pending) return;
@@ -744,11 +863,13 @@ export const initFavorites = ({
         next: FavoriteClimbersList,
         message: string,
         expectedSignature = favoritesSignature(),
+        review = false,
     ): Promise<boolean> => {
         const supersededPending = pendingBulk;
         const pending: PendingBulkReplacement = {
             snapshot: favorites,
             message,
+            review,
             timer: undefined,
             appliedSignature: undefined,
         };
@@ -778,8 +899,9 @@ export const initFavorites = ({
     };
 
     const undoReplacement = async (): Promise<void> => {
-        if (!pendingBulk) return;
+        if (!pendingBulk || undoBusy) return;
         const pending = pendingBulk;
+        undoBusy = true;
         try {
             await mutateFavorites({
                 kind: 'replace',
@@ -795,6 +917,8 @@ export const initFavorites = ({
             flash((err?.code === 'stale' || err?.code === 'list-conflict') && typeof err.message === 'string'
                 ? err.message
                 : "Couldn't restore favorites", { error: true });
+        } finally {
+            undoBusy = false;
         }
     };
 
@@ -834,6 +958,100 @@ export const initFavorites = ({
         }
     };
 
+    // Resolves why a fresh Buddy List can't be used to judge who has left, or
+    // null when it can. Peakbagger lists its owner, so an empty report means
+    // the page wasn't understood. Another account's list says nothing about
+    // these favorites until the user has seen whose it is.
+    const checkBuddyList = async (): Promise<ReviewNotice | null> => {
+        const previousOwner = buddyCache?.ownerCid;
+        const cache = await refreshBuddies();
+        const error = !cache || buddyError ? buddyError
+            : cache.entries.length ? null : PeakbaggerError.failure('parse', { resource: 'buddies' });
+        if (error || !cache) return { message: PeakbaggerError.message(error), error };
+        return previousOwner != null && previousOwner !== cache.ownerCid
+            ? { message: `Peakbagger is now signed in as ${buddyListOwner()}. If that's the right account, try again.` }
+            : null;
+    };
+
+    const removeFormerBuddies = async (): Promise<void> => {
+        // The saved list can be a week old. Compare against a fresh one before
+        // offering to remove anybody.
+        reviewPhase = 'checking';
+        reviewNotice = null;
+        searchEl.value = '';
+        dismissReplacementConfirmation();
+        renderList();
+        const notice = await checkBuddyList();
+        reviewPhase = 'idle';
+        if (sourceFilter === 'former') {
+            reviewNotice = notice;
+            if (!notice) {
+                reviewedKey = reviewKey();
+                reviewPhase = 'confirm';
+            }
+        }
+        renderList();
+    };
+
+    const confirmFormerRemoval = async (): Promise<void> => {
+        const former = new Set(formerFavorites().map(entry => entry.cid));
+        const next: FavoriteClimbersList = {
+            schemaVersion: F.SCHEMA_VERSION,
+            entries: favorites.entries.filter(entry => !former.has(entry.cid)),
+        };
+        reviewPhase = 'removing';
+        setBusy(true);
+        renderReview();
+        const changed = await beginReplacement(
+            next,
+            `${former.size} ${former.size === 1 ? 'favorite' : 'favorites'} removed`,
+            favoritesSignature(),
+            true,
+        );
+        reviewPhase = changed ? 'idle' : 'confirm';
+        setBusy(false);
+        renderList();
+    };
+
+    const cancelReview = (): void => {
+        reviewPhase = 'idle';
+        renderReview();
+    };
+
+    // aria-disabled keeps focus but not clicks out. The second half of a
+    // double-click must not reach the action that replaced the first.
+    const reviewAction = (button: HTMLButtonElement, phase: ReviewPhase, action: () => void): void => {
+        button.addEventListener('click', event => {
+            if (button.getAttribute('aria-disabled') !== 'true' && reviewPhase === phase
+                && !replacementBusy && event.detail <= 1) action();
+        });
+    };
+    reviewAction(reviewRemoveEl, 'idle', () => { void removeFormerBuddies(); });
+    reviewAction(reviewCancelEl, 'confirm', cancelReview);
+    reviewAction(reviewConfirmEl, 'confirm', () => { void confirmFormerRemoval(); });
+    reviewAction(reviewUndoEl, 'idle', () => { void undoReplacement(); });
+    findFormerEl.addEventListener('click', () => {
+        if (findFormerEl.getAttribute('aria-disabled') === 'true') return;
+        dismissReplacementConfirmation();
+        reviewNotice = null;
+        renderImportStatus('Checking your Buddy List…');
+        void checkBuddyList().then(notice => {
+            if (notice) {
+                renderImportStatus(notice.message, notice.error);
+                return;
+            }
+            if (!formerFavorites().length) {
+                renderImportStatus('Every favorite added from buddies is still in your Buddy List.');
+                return;
+            }
+            renderImportStatus();
+            sourceFilter = 'former';
+            searchEl.value = '';
+            renderList();
+            if (document.activeElement === findFormerEl) sourceFilterEls[SOURCE_FILTERS.indexOf('former')].focus();
+        });
+    });
+
     refreshBuddiesEl.addEventListener('click', () => {
         void refreshBuddies().then(cache => {
             if (cache && !buddyError) flash('Buddy List refreshed');
@@ -846,6 +1064,7 @@ export const initFavorites = ({
     for (const button of sourceFilterEls) {
         button.addEventListener('click', () => {
             sourceFilter = button.dataset.favoritesSourceFilter as FavoritesSourceFilter;
+            reviewNotice = null;
             renderList();
         });
     }
@@ -865,7 +1084,7 @@ export const initFavorites = ({
             try {
                 const response = await mutateFavorites({
                     kind: 'merge-buddies',
-                    entries: cache.entries,
+                    entries: F.otherBuddies(cache),
                 });
                 const added = response.details?.added || 0;
                 const skipped = response.details?.skipped || 0;
@@ -887,6 +1106,7 @@ export const initFavorites = ({
     });
     mirrorEl.addEventListener('click', () => {
         dismissReplacementConfirmation();
+        if (reviewPhase === 'confirm') cancelReview();
         renderImportStatus('Loading your Buddy List…');
         void refreshBuddies().then(cache => {
             if (!cache) {
@@ -898,7 +1118,7 @@ export const initFavorites = ({
             renderImportStatus();
             showReplacementConfirmation({
                 kind: 'mirror',
-                replacement: F.mirrorBuddies(cache.entries),
+                replacement: F.mirrorBuddies(F.otherBuddies(cache)),
             });
         });
     });
@@ -934,6 +1154,12 @@ export const initFavorites = ({
                 setReplacementBusy(false);
                 setBusy(false);
             });
+    });
+    reviewEl.addEventListener('keydown', event => {
+        if (event.key !== 'Escape' || reviewPhase !== 'confirm') return;
+        event.preventDefault();
+        event.stopPropagation();
+        cancelReview();
     });
     document.addEventListener('keydown', event => {
         if (event.key !== 'Escape' || mirrorConfirmationEl.hidden || replacementBusy) return;

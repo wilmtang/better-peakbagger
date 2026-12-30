@@ -124,6 +124,33 @@ or ID, search by name or ID, sort by name or newest, and remove entries with
 **Unignore**. Entry Undo preserves unrelated edits. Errors stay beside the action;
 a failed write does not display saved success.
 
+## Current and former buddies
+
+Custom favorites keep someone after you remove them from your Buddy List, unless
+**Keep Buddy removals in sync** is on. That setting covers later removals made in
+this browser; it doesn't look back.
+
+Once your Buddy List has been loaded, **Buddies** shows the favorites who are in
+it now, however you added them. **Manual** shows everyone else you added
+yourself. **Not buddies now** appears when favorites added from buddies are no
+longer in your Buddy List. There you can:
+
+- choose **Keep** to make someone a manual favorite, or **Remove**;
+- choose **Remove all…** to check your Buddy List again, then confirm. Current
+  buddies and manual favorites stay, and you can undo for six seconds. The
+  confirmation names whose Buddy List was used. If you have switched Peakbagger
+  accounts, it stops and asks you to check first.
+
+**Buddy List options → Find former buddies** loads your current list first. If
+that fails, nobody is removed. Until a complete list has been loaded, the page
+says **From buddies** and shows how each favorite was added.
+
+Peakbagger includes you in your own Buddy List. Adding or mirroring buddies
+leaves you out. If an earlier version added you, you appear under **Not buddies
+now**, labelled **You**. When Favorites follows your Buddy List, it still shows
+your own ascents. With a custom list it shows them only while you are in that
+list: choose **Keep**, or add yourself.
+
 ## Reports and ascents
 
 | Surface | What ignoring conceals | What stays available |

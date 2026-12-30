@@ -15,6 +15,12 @@
   their name. "Longlastname, Morgan" copies as "Morgan Longlastname". Pressing on
   the name keeps the card open so you can select it by hand. A card no longer stays
   open after a quick move from the name onto it and away.
+- **See which favorites are still buddies.** In **Climber lists**, **Buddies** now
+  counts the people in your Buddy List today. **Not buddies now** lists favorites
+  you added from it who have since left; keep or remove them one at a time, or
+  remove them all with Undo. Adding or mirroring buddies no longer adds you to
+  your own favorites, so with a custom list, add yourself to see your ascents
+  under Favorites.
 - **Find and arrange map overlays.** Search the **Overlays** menu by name or by
   what a layer shows, such as "BLM". Choose **Edit** to drag layers, or move them
   with the keyboard; higher layers draw on top in 2D, 3D and on the standalone

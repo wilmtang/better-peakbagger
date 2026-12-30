@@ -213,6 +213,86 @@ try {
     assert.equal(await page.locator('#favorites-mirror-confirmation').isVisible(), true, 'closing options concealed confirmation');
     await page.locator('#favorites-mirror-cancel').click();
     assert.equal(await summary.evaluate(node => document.activeElement === node), true, 'cancel focused a hidden import button');
-    console.log(`Hidden ${context.browser()!.version()}; static extension UI, 1024x900 / 390x844, light/dark, climber-list workspace and settings, list focus/Undo, keyboard disclosure, loading/offline/empty/conflict/1500-entry states and a 200% equivalent CSS viewport (DPR 2). Synthetic worker replies; no GitHub network writes.`);
+    // The former-buddy review swaps explanation, progress, confirmation and Undo
+    // inside one row. Nothing around it may move while it does.
+    const buddyRows = await readFile('test/fixtures/pages/report-buddy-list.html', 'utf8');
+    let buddyGate = Promise.resolve(), buddyStatus = 200;
+    await page.unroute('https://www.peakbagger.com/report/report.aspx*');
+    await page.route('https://www.peakbagger.com/report/report.aspx*', async route => {
+        await buddyGate;
+        await route.fulfill({ status: buddyStatus, contentType: 'text/html', body: buddyRows });
+    });
+    for (const theme of ['light', 'dark']) {
+        for (const [width, height] of [[1024, 900], [640, 900], [390, 844]]) {
+            await page.setViewportSize({ width, height });
+            await page.goto(`chrome-extension://${id}/options/favorites.html`);
+            await page.evaluate(async () => {
+                await chrome.storage.local.set({
+                    bpbFavoriteClimbers: { schemaVersion: 1, entries: [
+                        { cid: 710483, name: 'Casey Alpine', addedAt: 1, source: 'manual' },
+                        { cid: 900010, name: 'Alex Example with a long climber name that wraps without clipping', addedAt: 4, source: 'buddy' },
+                        { cid: 900011, name: 'Former Buddy', addedAt: 3, source: 'buddy' },
+                        { cid: 900001, name: 'Alex Doe', addedAt: 2, source: 'buddy' },
+                        { cid: 900099, name: 'Manual Favorite', addedAt: 1, source: 'manual' }] },
+                    bpbBuddyCache: { ownerCid: 900001, fetchedAt: Date.now() - 3 * 86400000, entries: [{ cid: 710483, name: 'Alpine, Casey' }] },
+                });
+            });
+            const former = page.locator('[data-favorites-source-filter="former"]');
+            await former.waitFor({ state: 'visible' });
+            await page.locator('html').evaluate((node, value) => { (node as HTMLElement).dataset.bpbTheme = value; }, theme);
+            await former.click();
+            const remove = page.locator('#favorites-review-remove');
+            await remove.waitFor({ state: 'visible' });
+            const layout = () => page.evaluate(() => ['favorites-source-filter', 'favorites-review', 'favorites-list']
+                .map(name => { const box = document.getElementById(name)!.getBoundingClientRect(); return [name, Math.round(box.top), name === 'favorites-review' ? Math.round(box.height) : 0]; }));
+            const shot = (state: string) => page.screenshot({ path: path.join(output, `former-${state}-${theme}-${width}.png`) });
+            const idle = await layout();
+            const removeBox = await remove.boundingBox();
+            await shot('idle');
+            buddyStatus = 500;
+            await remove.focus(); await page.keyboard.press('Enter');
+            await page.locator('#favorites-review-message a').waitFor({ state: 'visible' });
+            assert.deepEqual(await remove.boundingBox(), removeBox, `${width}: a failed check moved the button`);
+            await shot('error');
+            buddyStatus = 200;
+            let releaseBuddyList = () => {};
+            buddyGate = new Promise<void>(resolve => { releaseBuddyList = resolve; });
+            await page.keyboard.press('Enter');
+            await page.waitForFunction(() => document.getElementById('favorites-review-message')!.textContent === 'Checking your Buddy List…');
+            assert.deepEqual(await layout(), idle, `${width}: checking moved the review`);
+            assert.deepEqual(await remove.boundingBox(), removeBox, `${width}: checking moved the button`);
+            assert.equal(await remove.evaluate(node => document.activeElement === node), true, 'checking lost focus');
+            releaseBuddyList();
+            const confirm = page.locator('#favorites-review-confirm');
+            await confirm.waitFor({ state: 'visible' });
+            assert.deepEqual(await layout(), idle, `${width}: confirming moved the review`);
+            assert.equal(await page.evaluate(() => document.activeElement?.id), 'favorites-review-cancel');
+            assert.equal(await page.evaluate(() => document.documentElement.scrollWidth > globalThis.innerWidth), false, 'review overflows horizontally');
+            await shot('confirm');
+            await page.keyboard.press('Tab'); await page.keyboard.press('Enter');
+            await page.locator('#favorites-review-undo').waitFor({ state: 'visible' });
+            assert.deepEqual((await layout()).slice(0, 2), idle.slice(0, 2), `${width}: removal moved the review`);
+            await shot('removed');
+            const undo = page.locator('#favorites-review-undo');
+            if (theme === 'light') {
+                await undo.focus(); await page.keyboard.press('Enter');
+                await remove.waitFor({ state: 'visible' });
+                assert.equal(await remove.evaluate(node => document.activeElement === node), true, 'Undo lost focus');
+            } else {
+                // The emptied filter leaves once another is chosen; Undo stays.
+                const all = page.locator('[data-favorites-source-filter="all"]');
+                const allBox = await all.boundingBox();
+                await all.click();
+                assert.deepEqual(await all.boundingBox(), allBox, `${width}: changing filters moved them`);
+                await undo.focus(); await page.keyboard.press('Enter');
+                await page.locator('#favorites-review').waitFor({ state: 'hidden' });
+                assert.equal(await all.evaluate(node => document.activeElement === node), true, 'Undo lost focus');
+                await former.click();
+                await remove.waitFor({ state: 'visible' });
+            }
+            assert.deepEqual(await layout(), idle, `${width}: Undo moved the review`);
+        }
+    }
+    console.log(`Hidden ${context.browser()!.version()}; static extension UI, 1024x900 / 390x844, light/dark, climber-list workspace and settings, list focus/Undo, former-buddy review layout and focus (also 640x900), keyboard disclosure, loading/offline/empty/conflict/1500-entry states and a 200% equivalent CSS viewport (DPR 2). Synthetic worker replies; no GitHub network writes.`);
 } catch (error) { failure = error; }
 await resources.dispose(failure as null);

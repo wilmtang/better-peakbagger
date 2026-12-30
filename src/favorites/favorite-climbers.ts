@@ -9,6 +9,9 @@ import { PEAKBAGGER_HOSTS } from '../peakbagger/peakbagger-origin.ts';
 
 export type FavoriteSourceKind = 'buddy' | 'manual';
 
+// Where a favorite stands now. `source` only records how it was added.
+export type FavoriteGroup = FavoriteSourceKind | 'former';
+
 export interface FavoriteClimberEntry {
     cid: number;
     name: string;
@@ -296,6 +299,19 @@ const mergeBuddies = (favorites: unknown, buddies: unknown, now = Date.now()): F
     return result;
 };
 
+// Peakbagger's report also lists its owner. The cache keeps that row, so the
+// Buddy filter still shows your own ascents, but you are not your own buddy.
+const otherBuddies = (cache: BuddyCache): BuddyEntry[] =>
+    cache.entries.filter(entry => entry.cid !== cache.ownerCid);
+
+// A zero fetchedAt marks a cache built from single-profile confirmations. It
+// cannot show that anyone is absent, so entries keep their recorded source.
+const favoriteGrouper = (cache: BuddyCache | null): (entry: FavoriteClimberEntry) => FavoriteGroup => {
+    if (!cache || cache.fetchedAt <= 0) return entry => entry.source;
+    const buddies = new Set(otherBuddies(cache).map(entry => entry.cid));
+    return entry => buddies.has(entry.cid) ? 'buddy' : entry.source === 'buddy' ? 'former' : 'manual';
+};
+
 const mirrorBuddies = (buddies: unknown, now = Date.now()): FavoriteClimbersList => ({
     schemaVersion: SCHEMA_VERSION,
     entries: buddyEntries(buddies).map(entry => ({ ...entry, addedAt: now, source: 'buddy' })),
@@ -464,6 +480,8 @@ export const favoriteClimbers = {
     climberPageUrl,
     climberNameFromDocument,
     mergeBuddies,
+    otherBuddies,
+    favoriteGrouper,
     mirrorBuddies,
     favoriteSet,
     buddyMutationAction,

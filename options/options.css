@@ -352,6 +352,7 @@ button.secondary.favorites-mirror-trigger:focus-visible { outline-color: var(--d
     font-size: 12px;
     cursor: pointer;
 }
+.favorites-source-filter button[hidden] { display: none; }
 .favorites-source-filter button:hover:not([aria-pressed="true"]) { color: var(--text); border-color: var(--input-border); }
 .favorites-source-filter button[aria-pressed="true"] {
     color: var(--accent-fg);
@@ -359,6 +360,14 @@ button.secondary.favorites-mirror-trigger:focus-visible { outline-color: var(--d
     border-color: var(--accent);
 }
 .favorites-source-filter button:focus-visible { outline: 2px solid var(--focus); outline-offset: 1px; }
+.favorites-review { display: flex; align-items: center; justify-content: space-between; gap: 18px; min-height: 35px; margin-top: 11px; }
+.favorites-review[hidden] { display: none; }
+.favorites-review-message { margin: 0; color: var(--sub); font-size: 12px; line-height: 1.45; }
+.favorites-review-message a { color: var(--link); }
+.favorites-review-actions { display: flex; flex: 0 0 auto; align-items: center; gap: 7px; }
+.favorites-review-actions button.secondary { align-self: auto; }
+.favorites-review-actions button[hidden] { display: none; }
+.favorite-actions { display: flex; flex: 0 0 auto; align-items: center; gap: 7px; }
 .favorites-filter-count { font-variant-numeric: tabular-nums; }
 .favorites-empty { margin-top: 18px; }
 .favorites-list { list-style: none; margin: 12px 0 0; padding: 0; border-top: 1px solid var(--border); }
@@ -638,6 +647,10 @@ button.github-repo:focus-visible { outline: 2px solid var(--focus); outline-offs
     .backup-confirmation { align-items: stretch; flex-direction: column; gap: 10px; }
     .favorites-mirror-confirmation { align-items: stretch; flex-direction: column; gap: 10px; }
     .favorites-mirror-confirmation-actions { justify-content: flex-end; }
+    /* Actions first, so a longer message can only grow away from them. */
+    .favorites-review { align-items: stretch; flex-direction: column-reverse; gap: 8px; }
+    .favorites-review-message { min-height: 2.9em; }
+    .favorites-review-actions { justify-content: flex-end; }
     .favorites-list-toolbar { align-items: stretch; flex-direction: column; gap: 9px; }
     .favorites-list-controls { justify-content: flex-start; }
     .favorites-list-controls input[type="search"] { flex: 1 1 auto; width: auto; }

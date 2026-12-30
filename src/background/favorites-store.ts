@@ -30,6 +30,7 @@ export interface FavoritesMutationDetails {
 export type FavoritesMutation =
     | { kind: 'add'; entry: FavoriteClimberEntry }
     | { kind: 'remove'; cid: number | string }
+    | { kind: 'keep'; cid: number | string }
     | { kind: 'merge-buddies'; entries: BuddyEntry[] }
     | { kind: 'replace'; favorites: FavoriteClimbersList; expectedSignature: string };
 
@@ -158,6 +159,16 @@ export const applyFavoritesMutation = (
         details.removed = current.entries.length - next.entries.length;
         break;
     }
+    case 'keep': {
+        // Keeping a former buddy makes them an ordinary manual favorite.
+        const cid = cleanCid(rawMutation.cid);
+        if (cid == null) return invalid(current);
+        next = {
+            schemaVersion: F.SCHEMA_VERSION,
+            entries: current.entries.map(entry => entry.cid === cid ? { ...entry, source: 'manual' } : entry),
+        };
+        break;
+    }
     case 'merge-buddies': {
         const entries = cleanBuddyEntries(rawMutation.entries);
         if (!entries) return invalid(current);
@@ -206,11 +217,11 @@ export const createFavoritesStore = ({ storage, now = Date.now }: FavoritesStore
             if (kind === 'add' || kind === 'merge-buddies' || kind === 'replace') {
                 const currentIds = new Set(F.cleanFavorites(stored[F.FAVORITES_KEY]).entries.map(entry => entry.cid));
                 const added = kind === 'add' ? cleanAddedEntry(rawMutation?.entry) : null;
-                const candidates = added
-                    ? [added]
-                    : kind === 'replace'
-                        ? result.favorites.entries
-                        : result.favorites.entries.filter(entry => !currentIds.has(entry.cid));
+                // An old favorite/ignored overlap must not block a replacement
+                // that only removes people.
+                const incoming = result.favorites.entries.filter(entry => !currentIds.has(entry.cid));
+                const candidates = added ? [added]
+                    : kind === 'replace' && incoming.length ? result.favorites.entries : incoming;
                 await assertFavoriteMembership(storage, candidates);
             }
         }

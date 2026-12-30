@@ -1347,7 +1347,7 @@ sync must never acquire the third-party names stored in either local dataset.
 | `options/climber-list-backup.ts` | Settings → Backup & sync | GitHub backup, sync status, conflict review and restore/Undo for each climber list, plus shared device-local sync control | List rendering, source selection, or Buddy fetching |
 | `src/profile/profile-backup-core.ts` | Pure shared module | Signed-in owner discovery and numeric URL identity | Favorites persistence or request orchestration |
 | `src/peakbagger/peakbagger-request.ts`, `src/peakbagger/peakbagger-response.ts`, and `src/peakbagger/peakbagger-error.ts` | Shared request boundary | Authenticated fetch policy, response classification, parsing failures, and actionable error copy | Favorites schema or persistence |
-| `src/background/favorites-store.ts` and `src/background/background.ts` | Extension worker | Sender-gated, serialized device-local custom-list mutations; latest-value add/remove/merge operations; signature-gated replacements | Buddy-cache fetching, source selection, rendering, or GitHub transfer |
+| `src/background/favorites-store.ts` and `src/background/background.ts` | Extension worker | Sender-gated, serialized device-local custom-list mutations; latest-value add/remove/keep/merge operations; signature-gated replacements | Buddy-cache fetching, source selection, rendering, or GitHub transfer |
 | `src/background/github-routes.ts`, `src/github/github-write-queue.ts`, and `src/github/github-client.ts` | Extension worker | Shared GitHub write queue, connection/token/routes, fixed `favorite-climbers.json` path, repository validation, serialized writes, and restore reads | Interpreting or mutating the favorites schema |
 
 `options/favorites.ts` owns list management on its own page,
@@ -1370,9 +1370,20 @@ the local cache; the options page accepts only that newly validated cache and
 closes its tab before completing the import. Custom additions verify that the
 fetched public profile id matches the requested id. Delete is an id-based
 operation, merge is additive, and mirror and GitHub restore are complete
-replacements with a brief local Undo snapshot. The manager's
-Buddy/manual counts describe entry provenance in the authoritative custom list,
-and its source filter composes with the name/id search without changing storage.
+replacements with a brief local Undo snapshot. The manager's counts and tags
+come from `favoriteGrouper`: a favorite in the saved Buddy List is a buddy
+whatever its provenance, a `source: 'buddy'` entry outside it is a former buddy,
+and the rest are manual. Without a cache, or with `fetchedAt: 0` (assembled from
+single-profile confirmations, so it cannot prove absence), they fall back to
+provenance. The filter composes with the name/id search without changing storage.
+
+Removing all former buddies refreshes the report first, then sends a
+signature-gated replacement built from the latest list. It refuses to confirm
+when the report is empty or its owner changed, and drops an open confirmation if
+the reviewed people change. **Keep** is an id-based
+`keep` mutation that sets `source: 'manual'`. `otherBuddies` drops the owner's own
+report row from imports and counts; the cache retains it because Buddy-mode
+filtering has always included the owner's ascents.
 
 The standalone manager subscribes through shared settings so source selection
 and Buddy-removal preferences follow changes in other tabs. Revision checks
@@ -1436,7 +1447,7 @@ The Buddy cache is intentionally narrower and is not a custom-list snapshot:
 }
 ```
 
-`source` on a custom entry records provenance only. It says whether that entry
+`source` on a custom entry records provenance, not current Buddy membership. It says whether that entry
 was added manually or copied from a Buddy operation; it does not select the
 effective mode, opt the entry into removal synchronization, or make it part of
 the live Buddy cache. The global removal preference controls confirmed native
@@ -1773,7 +1784,7 @@ The focused automated evidence is deliberately split by boundary:
   and zero-network Buddy-page caching.
 - `test/options/options-favorites.browser.mts` covers source switching, provenance counts/filtering,
   identity-checked add, live totals and fuzzy search, reversible delete/mirror/restore,
-  Buddy refresh, merge, and the default-off removal preference.
+  Buddy refresh, merge, the former-buddy review, and the default-off removal preference.
 - `test/options/options-ui.browser.mts` covers distance-aware sidebar navigation;
   `test/options/options-github.browser.mts` covers the explicit GitHub messages.
 - `test/favorites/climber-favorite.browser.mts` covers manual add/remove, self exclusion,

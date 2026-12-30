@@ -1035,3 +1035,247 @@ test('closing Buddy List options keeps confirmation visible and restores focus t
     el(dom, 'favorites-mirror-cancel').click();
     assert.equal(dom.window.document.activeElement, disclosure.querySelector('summary'));
 });
+
+// Peakbagger lists the signed-in climber among their own buddies.
+const buddyPageWithOwner = buddyPageFixture.replace('climber.aspx?cid=710483">Alpine, Casey', 'climber.aspx?cid=900001">Doe, Alex');
+const currentBuddy = { cid: 710195, name: 'Rowan Example', addedAt: 50, source: 'manual' };
+const formerBuddies = [
+    { cid: 900010, name: 'Former One', addedAt: 40, source: 'buddy' },
+    { cid: 900011, name: 'Former Two', addedAt: 30, source: 'buddy' },
+];
+const ownEntry = { cid: 900001, name: 'Alex Doe', addedAt: 20, source: 'buddy' };
+const manualFavorite = { cid: 900099, name: 'Manual Favorite', addedAt: 10, source: 'manual' };
+const savedBuddies = { ownerCid: 900001, fetchedAt: Date.now() - 3 * 86400000,
+    entries: [{ cid: 900001, name: 'Doe, Alex' }, { cid: 710195, name: 'Example, Rowan' }] };
+const reviewList = [currentBuddy, ...formerBuddies, ownEntry, manualFavorite];
+const sourceFilterButton = (dom: OptionsPage, group: string) =>
+    dom.window.document.querySelector(`[data-favorites-source-filter="${group}"]`);
+const storedCids = (dom: OptionsPage) => dom.chrome._localStore[favoriteKey].entries.map(entry => entry.cid);
+const loadReview = async (options: Parameters<typeof loadFavoritesPage>[1] = {}) => {
+    const dom = await loadFavoritesPage({ favoritesSource: 'custom' }, {
+        prepareWindow: window => { window.fetch = async () => pageResponse(buddyPageWithOwner); },
+        ...options,
+        local: { [favoriteKey]: favoriteStore(reviewList), [buddyCacheKey]: savedBuddies, ...options.local },
+    });
+    await waitFor(dom, () => !sourceFilterButton(dom, 'former').hidden);
+    return dom;
+};
+
+test('buddy tags and counts follow the current Buddy List', async () => {
+    const dom = await loadReview();
+    const count = (group: string) => sourceFilterButton(dom, group).querySelector('[data-favorites-source-count]').textContent;
+    const tag = (cid: number) => favoriteRow(dom, cid)!.querySelector('.favorite-source-tag').textContent;
+    assert.deepEqual(['all', 'buddy', 'manual', 'former'].map(count), ['5', '1', '1', '3']);
+    assert.deepEqual([710195, 900010, 900001, 900099].map(tag), ['Buddy', 'Former buddy', 'You', 'Manual']);
+    assert.match(sourceFilterButton(dom, 'buddy').textContent, /^\s*Buddies/);
+    assert.equal(favoriteRow(dom, 900010)!.querySelector('[data-action="keep"]'), null, 'Keep belongs to the review');
+
+    await dom.chrome.storage.local.set({ [buddyCacheKey]: { ...savedBuddies, fetchedAt: 0 } });
+    await waitFor(dom, () => sourceFilterButton(dom, 'former').hidden);
+    assert.deepEqual(['all', 'buddy', 'manual'].map(count), ['5', '3', '2']);
+    assert.match(sourceFilterButton(dom, 'buddy').textContent, /From buddies/);
+});
+
+test('Buddy imports and the buddy count leave out your own row', async () => {
+    const dom = await loadFavoritesPage({ favoritesSource: 'custom' }, {
+        prepareWindow: window => { window.fetch = async () => pageResponse(buddyPageWithOwner); },
+    });
+    el(dom, 'favorites-merge-buddies').click();
+    await waitFor(dom, () => dom.chrome._localStore[favoriteKey]?.entries?.length === 5);
+    assert.equal(storedCids(dom).includes(900001), false);
+    assert.match(el(dom, 'favorites-buddy-status').textContent, /^5 buddies/);
+    assert.equal(dom.chrome._localStore[buddyCacheKey].entries.length, 6, 'the saved report stays complete');
+
+    el(dom, 'favorites-mirror-buddies').click();
+    await waitFor(dom, () => !el(dom, 'favorites-mirror-confirmation').hidden);
+    assert.match(el(dom, 'favorites-mirror-confirmation-detail').textContent, /exactly match your 5 current buddies/);
+});
+
+test('Keep turns a former buddy into a manual favorite and moves focus to the next one', async () => {
+    const dom = await loadReview();
+    sourceFilterButton(dom, 'former').click();
+    assert.deepEqual(Array.from(dom.window.document.querySelectorAll('.favorite-item'), row => row.dataset.cid),
+        ['900010', '900011', '900001']);
+    assert.match(el(dom, 'favorites-review-message').textContent, /not buddies of Doe, Alex now \(updated 3 days ago\)/);
+    const keep = favoriteRow(dom, 900010)!.querySelector('[data-action="keep"]');
+    assert.equal(keep.getAttribute('aria-label'), 'Keep Former One as a manual favorite');
+    keep.focus(); keep.click();
+    await waitFor(dom, () => !favoriteRow(dom, 900010));
+    assert.deepEqual(lastMutation(dom), { kind: 'keep', cid: 900010 });
+    assert.equal(dom.window.document.activeElement, favoriteRow(dom, 900011)!.querySelector('[data-action="keep"]'));
+    assert.deepEqual(dom.chrome._localStore[favoriteKey].entries.find(entry => entry.cid === 900010),
+        { ...formerBuddies[0], source: 'manual' });
+});
+
+test('former buddies are removed only after a fresh check and confirmation, and can be restored', async () => {
+    let reads = 0;
+    const dom = await loadReview({
+        // One of them is a buddy again since the saved copy was made.
+        prepareWindow: window => { window.fetch = async () => {
+            reads++;
+            return pageResponse(buddyPageWithOwner.replace('cid=710826">Fixture, Sol', 'cid=900011">Two, Former'));
+        }; },
+    });
+    const active = () => dom.window.document.activeElement;
+    sourceFilterButton(dom, 'former').click();
+    el(dom, 'favorites-search').value = 'one';
+    const remove = el(dom, 'favorites-review-remove');
+    remove.focus(); remove.click(); remove.click();
+    assert.equal(el(dom, 'favorites-review-message').textContent, 'Checking your Buddy List…');
+    assert.equal(remove.getAttribute('aria-disabled'), 'true');
+    assert.equal(active(), remove, 'checking keeps focus');
+    await waitFor(dom, () => !el(dom, 'favorites-review-confirm').hidden);
+    assert.equal(reads, 1);
+    assert.equal(el(dom, 'favorites-review-message').textContent, "Remove 2 favorites who aren't buddies of Doe, Alex? You can undo for 6 seconds.");
+    assert.deepEqual(Array.from(dom.window.document.querySelectorAll('.favorite-item'), row => row.dataset.cid),
+        ['900010', '900001'], 'everyone about to be removed is listed');
+    assert.equal(active(), el(dom, 'favorites-review-cancel'));
+
+    active().dispatchEvent(new dom.window.KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }));
+    assert.equal(el(dom, 'favorites-review-confirm').hidden, true);
+    assert.equal(active(), remove);
+    assert.equal(storedCids(dom).length, 5);
+
+    remove.click();
+    await waitFor(dom, () => !el(dom, 'favorites-review-confirm').hidden);
+    const confirm = el(dom, 'favorites-review-confirm');
+    confirm.dispatchEvent(new dom.window.MouseEvent('click', { bubbles: true, detail: 2 }));
+    assert.equal(storedCids(dom).length, 5, 'the second half of a double-click does not confirm');
+    confirm.focus(); confirm.click(); confirm.click();
+    await waitFor(dom, () => !el(dom, 'favorites-review-undo').hidden);
+    assert.deepEqual(storedCids(dom), [710195, 900011, 900099], 'current buddies and manual favorites stay');
+    assert.equal(el(dom, 'favorites-review-message').textContent, '2 favorites removed');
+    assert.equal(active(), el(dom, 'favorites-review-undo'));
+    assert.equal(el(dom, 'favorites-undo-all').hidden, true, 'Undo appears once');
+    assert.equal(sourceFilterButton(dom, 'former').hidden, false, 'the selected filter stays put');
+
+    sourceFilterButton(dom, 'all').click();
+    assert.equal(el(dom, 'favorites-undo-all').hidden, true);
+    assert.equal(el(dom, 'favorites-review-undo').hidden, false, 'Undo stays put under the other filters');
+    el(dom, 'favorites-review-undo').click(); el(dom, 'favorites-review-undo').click();
+    await waitFor(dom, () => storedCids(dom).length === 5 && el(dom, 'favorites-review').hidden);
+    assert.equal(el(dom, 'status-error').hidden, true, 'a second Undo press is ignored');
+    assert.deepEqual(dom.chrome._localStore[favoriteKey].entries, reviewList);
+});
+
+test('a failed check or save removes nobody from the former-buddy review', async () => {
+    let status = 500;
+    const dom = await loadReview({
+        prepareWindow: window => { window.fetch = async () => pageResponse(status === 200 ? buddyPageWithOwner : '', status); },
+    });
+    sourceFilterButton(dom, 'former').click();
+    el(dom, 'favorites-review-remove').click();
+    await waitFor(dom, () => el(dom, 'favorites-review-message').querySelector('a'));
+    assert.equal(el(dom, 'favorites-review-confirm').hidden, true);
+    assert.equal(el(dom, 'favorites-review-remove').getAttribute('aria-disabled'), 'false');
+
+    status = 200;
+    el(dom, 'favorites-review-remove').click();
+    await waitFor(dom, () => !el(dom, 'favorites-review-confirm').hidden);
+    const nativeSet = dom.chrome.storage.local.set;
+    dom.chrome.storage.local.set = async () => { throw new Error('storage unavailable'); };
+    el(dom, 'favorites-review-confirm').click();
+    await waitFor(dom, () => /Couldn't update favorites/.test(el(dom, 'status-error-text').textContent));
+    dom.chrome.storage.local.set = nativeSet;
+    assert.equal(storedCids(dom).length, 5);
+    await waitFor(dom, () => el(dom, 'favorites-review-confirm').getAttribute('aria-disabled') === 'false');
+    el(dom, 'favorites-review-confirm').click();
+    await waitFor(dom, () => storedCids(dom).length === 2);
+});
+
+test('a favorite added in another tab survives a former-buddy removal under review', async () => {
+    const dom = await loadReview();
+    const concurrent = { cid: 900100, name: 'Other Tab', addedAt: 60, source: 'manual' };
+    sourceFilterButton(dom, 'former').click();
+    el(dom, 'favorites-review-remove').click();
+    await waitFor(dom, () => !el(dom, 'favorites-review-confirm').hidden);
+    await dom.chrome.storage.local.set({ [favoriteKey]: favoriteStore([concurrent, ...reviewList]) });
+    el(dom, 'favorites-review-confirm').click();
+    await waitFor(dom, () => /changed in another tab/i.test(el(dom, 'status-error-text').textContent));
+    await waitFor(dom, () => el(dom, 'favorites-review-confirm').getAttribute('aria-disabled') === 'false');
+    assert.equal(storedCids(dom).length, 6);
+    el(dom, 'favorites-review-confirm').click();
+    await waitFor(dom, () => storedCids(dom).length === 3);
+    assert.deepEqual(storedCids(dom), [900100, 710195, 900099]);
+});
+
+test('Find former buddies opens the review, or says there is nobody to review', async () => {
+    const dom = await loadReview({ local: { [buddyCacheKey]: savedBuddies } });
+    await dom.chrome.storage.local.set({ [buddyCacheKey]: null });
+    await waitFor(dom, () => sourceFilterButton(dom, 'former').hidden);
+    const find = el(dom, 'favorites-find-former');
+    (find.closest('details') as HTMLDetailsElement).open = true;
+    find.focus(); find.click();
+    await waitFor(dom, () => sourceFilterButton(dom, 'former').getAttribute('aria-pressed') === 'true');
+    assert.equal(dom.window.document.activeElement, sourceFilterButton(dom, 'former'));
+    assert.equal(el(dom, 'favorites-review').hidden, false);
+
+    await dom.chrome.storage.local.set({ [favoriteKey]: favoriteStore([currentBuddy, manualFavorite]) });
+    await waitFor(dom, () => el(dom, 'favorites-review').hidden);
+    assert.equal(el(dom, 'favorites-empty').textContent, 'No favorites to review.');
+    find.click();
+    await waitFor(dom, () => /is still in your Buddy List/.test(el(dom, 'favorites-import-status').textContent));
+});
+
+test('an account change or an unreadable report never leads to a removal prompt', async () => {
+    const otherAccount = buddyPageFixture.replaceAll('900001', '900050');
+    const noRows = buddyPageFixture.replace(/climber\.aspx\?cid=71/g, 'unknown.aspx?cid=71');
+    for (const [body, message] of [[otherAccount, /now signed in as climber #900050/], [noRows, /./]] as const) {
+        const dom = await loadReview({ prepareWindow: window => { window.fetch = async () => pageResponse(body); } });
+        sourceFilterButton(dom, 'former').click();
+        el(dom, 'favorites-review-remove').click();
+        await waitFor(dom, () => el(dom, 'favorites-review-remove').getAttribute('aria-disabled') === 'false');
+        assert.equal(el(dom, 'favorites-review-confirm').hidden, true);
+        assert.match(el(dom, 'favorites-review-message').textContent, message);
+        assert.doesNotMatch(el(dom, 'favorites-review-message').textContent, /^Added from/);
+        assert.equal(storedCids(dom).length, 5);
+        if (body !== otherAccount) continue;
+        el(dom, 'favorites-review-remove').click();
+        await waitFor(dom, () => !el(dom, 'favorites-review-confirm').hidden);
+        assert.match(el(dom, 'favorites-review-message').textContent, /aren't buddies of climber #900050/, 'the prompt names the account');
+    }
+});
+
+test('an open removal prompt closes when the people it covers change', async () => {
+    const dom = await loadReview();
+    sourceFilterButton(dom, 'former').click();
+    el(dom, 'favorites-review-remove').click();
+    await waitFor(dom, () => !el(dom, 'favorites-review-confirm').hidden);
+    await dom.chrome.storage.local.set({ [buddyCacheKey]: { ...savedBuddies, fetchedAt: Date.now(), entries: savedBuddies.entries.slice(0, 1) } });
+    await dom.chrome.storage.local.set({ [favoriteKey]: favoriteStore([...reviewList, { ...formerBuddies[0], cid: 900012 }]) });
+    await waitFor(dom, () => el(dom, 'favorites-review-confirm').hidden);
+    assert.match(el(dom, 'favorites-review-message').textContent, /Your lists changed/);
+    el(dom, 'favorites-review-confirm').click();
+    assert.equal(storedCids(dom).length, 6);
+});
+
+test('a later successful Buddy List read clears the review error', async () => {
+    const dom = await loadReview({ prepareWindow: window => { window.fetch = async () => pageResponse('', 500); } });
+    sourceFilterButton(dom, 'former').click();
+    el(dom, 'favorites-review-remove').click();
+    await waitFor(dom, () => el(dom, 'favorites-review-message').querySelector('a'));
+    await dom.chrome.storage.local.set({ [buddyCacheKey]: { ...savedBuddies, fetchedAt: Date.now() + 1000 } });
+    await waitFor(dom, () => /^Added from buddies/.test(el(dom, 'favorites-review-message').textContent));
+});
+
+test('Keep does not claim success for a favorite removed in another tab', async () => {
+    const dom = await loadReview();
+    sourceFilterButton(dom, 'former').click();
+    const keep = favoriteRow(dom, 900010)!.querySelector('[data-action="keep"]');
+    dom.chrome._localStore[favoriteKey] = favoriteStore([currentBuddy]) as never;
+    keep.click();
+    await waitFor(dom, () => /Former One is no longer in your favorites/.test(el(dom, 'status-error-text').textContent));
+});
+
+test('Remove all waits while another Buddy List action is loading', async () => {
+    let release!: () => void;
+    const gate = new Promise<void>(resolve => { release = resolve; });
+    const dom = await loadReview({ prepareWindow: window => { window.fetch = async () => { await gate; return pageResponse(buddyPageWithOwner); }; } });
+    sourceFilterButton(dom, 'former').click();
+    el(dom, 'favorites-mirror-buddies').click();
+    assert.equal(el(dom, 'favorites-review-remove').getAttribute('aria-disabled'), 'true');
+    el(dom, 'favorites-review-remove').click();
+    release();
+    await waitFor(dom, () => !el(dom, 'favorites-mirror-confirmation').hidden);
+    assert.equal(el(dom, 'favorites-review-confirm').hidden, true, 'one destructive prompt at a time');
+});

@@ -66,6 +66,23 @@ test('an additive Buddy merge and a removal both apply to the latest list', asyn
     ]);
 });
 
+test('keeping a former buddy only changes how that favorite is recorded', async () => {
+    const buddy = { cid: 2, name: 'Buddy Two', addedAt: 7, source: 'buddy' as const };
+    const storage = createStorage(envelope([entry(1), buddy]));
+    const store = createFavoritesStore({ storage });
+
+    const [added, kept] = await Promise.all([
+        store.mutate({ kind: 'add', entry: entry(3) }),
+        store.mutate({ kind: 'keep', cid: 2 }),
+    ]);
+    assert.equal(added.ok && kept.ok, true);
+    assert.deepEqual(storage.read().entries, [entry(3), entry(1), { ...buddy, source: 'manual' }]);
+
+    const missing = await store.mutate({ kind: 'keep', cid: 99 });
+    assert.equal(missing.ok && !missing.changed, true, 'an entry removed elsewhere stays removed');
+    assert.equal((await store.mutate({ kind: 'keep', cid: 'x' })).ok, false);
+});
+
 test('a destructive replacement rejects a stale reviewed signature', async () => {
     const original = envelope([entry(1)]);
     const storage = createStorage(original);
@@ -128,6 +145,7 @@ test('ordinary edits and replacements preserve unreadable saved favorites exactl
     const mutations = [
         { kind: 'add', entry: entry(3) },
         { kind: 'remove', cid: 1 },
+        { kind: 'keep', cid: 1 },
         { kind: 'merge-buddies', entries: [{ cid: 3, name: 'Buddy Three' }] },
         { kind: 'replace', favorites: envelope([entry(3)]), expectedSignature: F.backupSignature(envelope([])) },
     ];

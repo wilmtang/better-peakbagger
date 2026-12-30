@@ -156,6 +156,22 @@ test('parses climber ids, builds canonical URLs, and extracts the profile name',
     assert.equal(F.climberNameFromDocument(dom.window.document), 'Alex Doe');
 });
 
+test('favorites are grouped by the current Buddy List, not by how they were added', () => {
+    const favorite = (cid: number, source: FavoriteSource) => ({ cid, name: `Climber ${cid}`, addedAt: 1, source });
+    const cache = { ownerCid: 900001, fetchedAt: 5, entries: [
+        { cid: 900001, name: 'Owner' }, { cid: 900002, name: 'Two' }, { cid: 900003, name: 'Three' },
+    ] };
+    assert.deepEqual(F.otherBuddies(cache).map(entry => entry.cid), [900002, 900003], 'you are not your own buddy');
+
+    const entries = [favorite(900002, 'buddy'), favorite(900003, 'manual'), favorite(900004, 'buddy'),
+        favorite(900005, 'manual'), favorite(900001, 'buddy')];
+    assert.deepEqual(entries.map(F.favoriteGrouper(cache)), ['buddy', 'buddy', 'former', 'manual', 'former']);
+    const recorded = ['buddy', 'manual', 'buddy', 'manual', 'buddy'];
+    assert.deepEqual(entries.map(F.favoriteGrouper(null)), recorded);
+    assert.deepEqual(entries.map(F.favoriteGrouper({ ...cache, fetchedAt: 0 })), recorded,
+        'a list assembled from single profiles cannot show that anyone is missing');
+});
+
 test('merge is additive while mirror replaces and marks buddy entries', () => {
     const favorites = {
         schemaVersion: 1,

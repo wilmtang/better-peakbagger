@@ -65,6 +65,16 @@ test('buddy imports and reviewed favorite replacements cannot add ignored IDs', 
     }
 });
 
+test('a replacement that only removes favorites is not blocked by an old overlap', async () => {
+    const list = (...cids: number[]) => ({ schemaVersion: 1 as const, entries: cids.map(cid => ({ ...favorite(cid), source: 'manual' as const })) });
+    const h = harness({ [F.FAVORITES_KEY]: list(2, 3),
+        [I.IGNORED_KEY]: { schemaVersion: 1, revision: 1, entries: [entry(2)] } });
+    const replace = (from: ReturnType<typeof list>, to: ReturnType<typeof list>) =>
+        h.lists.favorites.mutate({ kind: 'replace', favorites: to, expectedSignature: F.backupSignature(from) });
+    assert.equal((await replace(list(2, 3), list(2))).ok, true);
+    assert.equal((await replace(list(2), list(2, 4))).error?.code, 'list-conflict', 'adding still checks the whole list');
+});
+
 test('saved buddies and custom favorites protect ignored additions and replacements in either source mode', async () => {
     const h = harness({ [F.FAVORITES_KEY]: { schemaVersion: 1, entries: [favorite(2)] },
         [F.BUDDY_CACHE_KEY]: { ownerCid: 10, entries: [entry(3)], fetchedAt: Date.now() } });
