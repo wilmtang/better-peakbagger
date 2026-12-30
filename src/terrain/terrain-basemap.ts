@@ -37,7 +37,7 @@ export interface LeafletTileLayer {
 }
 export interface LeafletMapWindow { L?: { Browser?: { retina?: boolean } }; location?: { href: string }; [code: string]: unknown; }
 interface BasemapSelect {
-    value?: unknown; selectedIndex?: number;
+    value?: unknown; selectedIndex?: number; offsetWidth?: number;
     options?: ArrayLike<{ value?: unknown; textContent: string | null; dataset?: { bpbSentinelCapture?: string } }>;
 }
 export type ActiveBasemap = (BasemapDrape & { kind?: undefined; provider?: undefined; capture?: undefined })
@@ -191,10 +191,11 @@ const selectIn = (win: LeafletMapWindow | null | undefined): BasemapSelect | nul
 };
 
 // One read of a native map's drape state for every Peakbagger-page surface:
-// the active layer (needs the live Leaflet map) and the drape-able menu.
+// the active layer (needs the live Leaflet map), the drape-able menu, and the
+// picker's width, which its 2D-only choices can make wider than 3D's own list.
 const fromWindow = (win: LeafletMapWindow | null | undefined, map: BasemapMap | null | undefined) => {
     const select = selectIn(win);
-    return { basemap: win && map ? active(win, map, select) : null, basemaps: enumerate(select) };
+    return { basemap: win && map ? active(win, map, select) : null, basemaps: enumerate(select), pickerWidth: select?.offsetWidth || null };
 };
 
 export const terrainBasemap = { TERRAIN_DRAPE_LAYERS, drapeFromCode, fromLayer, enumerate, active, fromWindow };

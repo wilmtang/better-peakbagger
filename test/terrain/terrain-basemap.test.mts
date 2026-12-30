@@ -165,14 +165,15 @@ test('drape specs use the thrifty LOD for OpenTopoMap and unknown live layers', 
 
 test('fromWindow reads the active drape and menu from one native map window, failing closed', () => {
     const B = load();
-    const select = Object.assign(makeSelect([option('L_CT', 'CalTopo'), option('L_OT', 'OpenTopoMap')], 1), { tagName: 'SELECT' });
+    const select = Object.assign(makeSelect([option('L_CT', 'CalTopo'), option('L_OT', 'OpenTopoMap')], 1), { tagName: 'SELECT', offsetWidth: 184 });
     const win = { document: { getElementById: (id: string) => id === 'selmap' ? select : null }, L: { Browser: { retina: false } } };
     const read = B.fromWindow(win as never, { _layers: {}, hasLayer: () => true });
     assert.equal(read.basemap!.name, 'OpenTopoMap');
     assert.deepEqual(read.basemaps.map(drape => drape.name), ['CalTopo', 'OpenTopoMap']);
+    assert.equal(read.pickerWidth, 184, '3D can match the native picker, whose 2D-only names may be longer');
     assert.equal(B.fromWindow(win as never, null).basemap, null, 'without a live map there is no active drape');
     assert.deepEqual(B.fromWindow(win as never, null).basemaps.length, 2, 'the menu is still readable');
     const blocked = { get document(): never { throw new Error('cross-origin'); } };
-    assert.deepEqual(B.fromWindow(blocked as never, {}), { basemap: null, basemaps: [] });
-    assert.deepEqual(B.fromWindow(null, null), { basemap: null, basemaps: [] });
+    assert.deepEqual(B.fromWindow(blocked as never, {}), { basemap: null, basemaps: [], pickerWidth: null });
+    assert.deepEqual(B.fromWindow(null, null), { basemap: null, basemaps: [], pickerWidth: null });
 });

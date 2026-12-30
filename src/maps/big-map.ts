@@ -633,7 +633,7 @@ import { pageLifecycle as PageLifecycle } from '../ui/page-lifecycle.ts';
         } = collectRoute();
         const focusPeak = collectPeakFocus();
         if (!routeSegments.length && !focusPeak) return null;
-        const { basemap, basemaps } = terrainBasemaps();
+        const { basemap, basemaps, pickerWidth } = terrainBasemaps();
         return {
             ...(focusPeak ? {
                 focus: [focusPeak.lat, focusPeak.lon],
@@ -655,6 +655,7 @@ import { pageLifecycle as PageLifecycle } from '../ui/page-lifecycle.ts';
             theme: effectiveTheme(),
             basemap,
             basemaps,
+            pickerWidth,
             cacheLimitMb: Schema.terrainCacheLimitMb(terrainCacheLimitMb)
         };
     };

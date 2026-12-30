@@ -245,7 +245,7 @@ type NativeMapWindow = Window & {
     };
 
     const buildTerrainInit = () => {
-        const { basemap, basemaps } = terrainBasemaps();
+        const { basemap, basemaps, pickerWidth } = terrainBasemaps();
         return {
             focus: [lat, lon],
             focusZoom,
@@ -253,6 +253,7 @@ type NativeMapWindow = Window & {
             theme: effectiveTheme(),
             basemap,
             basemaps,
+            pickerWidth,
             cacheLimitMb: Schema.terrainCacheLimitMb(terrainCacheLimitMb),
             snowStations: []
         };

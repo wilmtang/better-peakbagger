@@ -789,7 +789,10 @@ try {
         const pickerGeometry = async (frame: Frame) => {
             const native = await page.evaluate(() => { const box = document.querySelector('#selboxdiv')!.getBoundingClientRect(), owner = document.querySelector('#map')!.getBoundingClientRect(); return { width: box.width, height: box.height, top: box.top - owner.top, right: owner.right - box.right }; });
             const framed = await frame.evaluate(() => { const box = document.querySelector('.bpb-terrain-picker-box')!.getBoundingClientRect(); return { width: box.width, height: box.height, top: box.top, right: window.innerWidth - box.right }; });
-            return { native, framed };
+            // The frame measures from inside its own border; place it on the page's map.
+            const edge = await page.evaluate(() => { const shell = document.getElementById('bpb-terrain-frame')!, box = shell.getBoundingClientRect(), owner = document.querySelector('#map')!.getBoundingClientRect();
+                return { top: box.top + shell.clientTop - owner.top, right: owner.right - (box.right - (shell.offsetWidth - shell.clientWidth - shell.clientLeft)) }; });
+            return { native, framed: { ...framed, top: framed.top + edge.top, right: framed.right + edge.right } };
         };
         const verifyTransition = async () => {
             await page.setViewportSize({ width: 1280, height: 800 }); mode = 'ready'; await open(); await readyToggle();

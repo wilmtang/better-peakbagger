@@ -713,7 +713,8 @@ export const startTerrainFrame = (maplibre: typeof MapLibre, { authorize = autho
     };
 
     // The same reservation the native picker uses (src/maps/vector-map.ts): the
-    // longest label plus its arrow, so a choice never resizes the control.
+    // longest label plus its arrow, so a choice never resizes the control. It is
+    // never narrower than the native picker, so neither does entering 3D.
     const renderPicker = () => {
         clearTimeout(vectorCooldownTimer!);
         const next = Math.min(...[...vectorCooldowns.values()].map(value => retryDeadline(value)).filter((value): value is number => !!value));
@@ -1022,6 +1023,7 @@ export const startTerrainFrame = (maplibre: typeof MapLibre, { authorize = autho
     // per-drape tile-check flags so the resolved layer is judged fresh. Used by
     // the initial boot and by resume (to reflect a 2D layer change).
     const resolveBasemaps = (data: FrameData & { basemap?: { kind?: string; provider?: string } | null; basemaps?: unknown }) => {
+        picker.match(data.pickerWidth);
         initialVectorBasemap = data.basemap?.kind === 'vector' ? vectorBasemap(data.basemap.provider) : null;
         const initialBasemap = validateBasemap(data.basemap);
         const offered = Array.isArray(data.basemaps) ? data.basemaps : [];

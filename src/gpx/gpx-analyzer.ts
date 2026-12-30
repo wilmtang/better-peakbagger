@@ -1040,6 +1040,7 @@ const run = async () => {
                 theme: effectiveTheme(BPB.get().theme),
                 basemap: getTerrainBasemap(),
                 basemaps: enumerateTerrainBasemaps(),
+                pickerWidth: overlay.nativePickerWidth(),
                 cacheLimitMb: resolveTerrainCacheLimitMb(BPB.get())
             };
         };
