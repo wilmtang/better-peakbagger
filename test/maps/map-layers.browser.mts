@@ -14,8 +14,8 @@ import { box as zoneBox, canadianFixture, currentUSFixture, usCollection } from 
 type OwnerWindow = NonNullable<Parameters<typeof installMapLayers>[0]>;
 // A message the layer owner posted, as the assertions read it.
 interface Posted {
-    type?: string; requestId: number; reveal?: boolean; occlusions?: number[][]; conditions: string[];
-    __bpbMapLayers?: boolean; __bpbPeakSnow?: boolean; preferences: { landTypes: string[] };
+    type?: string; id?: string; action?: string; requestId: number; reveal?: boolean; occlusions?: number[][]; conditions: string[];
+    __bpbMapLayers?: boolean; __bpbPeakSnow?: boolean; preferences: { landTypes: string[]; carriers: string[] };
     snapshot: { revision: number; state: Record<string, { enabled: boolean; opacity: number }>; cooldowns: Record<string, number>; slopeCooldowns: Record<string, number>; landTypes: string[] };
 }
 type MapHandler = (event: { target: object }) => void;
@@ -51,7 +51,7 @@ function setup(terrain = false, { preferences = true, fetchImpl = (async () => {
     const owner = installMapLayers(win as unknown as OwnerWindow);
     const send = (detail: Record<string, unknown>, kind = '__bpbMapLayers') => win.dispatchEvent(new win.MessageEvent('message', {
         source: win as unknown as Window, origin: win.location.origin, data: { [kind]: true, dir: 'toPage', ...detail } }));
-    if (preferences) send({ type: 'preferences', snotel: true, slopeSource: 'aws' });
+    if (preferences) send({ type: 'preferences', snotel: true, strava: true, slopeSource: 'aws' });
     if (terrain) { win.dispatchEvent(new win.MessageEvent('message', { source: win as unknown as Window, origin: win.location.origin, data: { __bpbTerrain: true, dir: 'toCS', type: 'init' } })); send({ type: 'loaded' }, '__bpbTerrain'); send({ type: 'layerView', bounds, zoom: 16 }, '__bpbTerrain'); }
     const toggle = () => win.document.querySelector('[data-layer="snotel"] input')!.click();
     const request = () => messages.filter(message => message.__bpbMapLayers && message.type === 'stations').at(-1);
@@ -89,27 +89,30 @@ for (const id of ['slope', 'sentinel']) test(`3D ${id} status updates cannot sho
     } finally { env.close(); }
 });
 
-test('the answer to the BC access prompt survives replayed tile errors until a retry or a load', () => {
-    const env = setup(true), doc = env.win.document;
+for (const { id, name, permission, prompt } of [
+    { id: 'land', name: 'BC', permission: 'bcPermission', prompt: 'Allow BC parcel maps.' },
+    { id: 'strava', name: 'Strava', permission: 'stravaPermission', prompt: 'Allow access to Strava’s map tiles.' },
+]) test(`the answer to the ${name} access prompt survives replayed tile errors until a retry or a load`, () => {
+    const env = setup(true), doc = env.win.document, denied = `${name} access not granted`;
     try {
         env.view([-123.12, 49.37, -123.08, 49.39]);
-        doc.querySelector('[data-layer="land"] input')!.click();
+        doc.querySelector(`[data-layer="${id}"] input`)!.click();
         const revision = () => env.messages.filter(message => message.type === 'handoffState').at(-1)!.snapshot.revision;
-        const tiles = (patch: object) => env.send({ type: 'layerStatus', revision: revision(), id: 'land', retryAt: 0, ...patch }, '__bpbTerrain');
-        const blocked = { pending: false, error: true, permission: true, retry: true, message: 'Allow BC parcel maps.' };
+        const tiles = (patch: object) => env.send({ type: 'layerStatus', revision: revision(), id, retryAt: 0, ...patch }, '__bpbTerrain');
+        const blocked = { pending: false, error: true, permission: true, retry: true, message: prompt };
         const shown = () => doc.querySelector('.bpb-layers-panel')!.textContent;
         tiles(blocked);
-        assert.match(shown(), /Allow BC parcel maps/);
-        env.send({ type: 'bcPermission', pending: true });
-        env.send({ type: 'bcPermission', ok: false });
-        assert.match(shown(), /BC access not granted/);
+        assert.ok(shown().includes(prompt));
+        env.send({ type: permission, pending: true });
+        env.send({ type: permission, ok: false });
+        assert.ok(shown().includes(denied));
         tiles(blocked);
-        assert.match(shown(), /BC access not granted/, 'a replayed tile error keeps the answer');
+        assert.ok(shown().includes(denied), 'a replayed tile error keeps the answer');
         tiles({ ...blocked, pending: true });
-        assert.match(shown(), /BC access not granted/, 'so does one reported while other tiles load');
-        env.send({ type: 'bcPermission', pending: true });
+        assert.ok(shown().includes(denied), 'so does one reported while other tiles load');
+        env.send({ type: permission, pending: true });
         tiles(blocked);
-        assert.doesNotMatch(shown(), /BC access not granted/, 'asking again retires the last answer');
+        assert.ok(!shown().includes(denied), 'asking again retires the last answer');
     } finally { env.close(); }
 });
 
@@ -306,6 +309,23 @@ for (const terrain of [false, true]) test(`${terrain ? '3D' : 'native'} land fil
     } finally { env.close(); }
 });
 
+
+for (const terrain of [false, true]) test(`${terrain ? '3D' : 'native'} cell carriers save and travel in validated renderer snapshots`, () => {
+    const env = setup(terrain), doc = env.win.document, last = (type: string) => env.messages.filter(message => message.type === type).at(-1)!;
+    try {
+        env.send({ type: 'preferences', snotel: true, preferences: { carriers: ['tmo', 'vzw'], cell: 35 } });
+        doc.querySelector('[data-layer="cell"] input')!.click();
+        const box = (id: string) => doc.querySelector(`[data-carrier="${id}"] input`)!;
+        assert.deepEqual(['att', 'tmo', 'vzw'].map(id => box(id).checked), [false, true, true]);
+        doc.querySelector('[aria-label="Only AT&T"]')!.click();
+        assert.deepEqual(last('save').preferences.carriers, ['att']);
+        assert.deepEqual((last('handoffState').snapshot as unknown as { carriers: string[] }).carriers, ['att']);
+        box('att').click(); assert.deepEqual(last('save').preferences.carriers, []);
+        assert.equal(doc.querySelector('[data-layer="cell"] input')!.checked, true, 'no carriers leaves the overlay on');
+        env.send({ type: 'preferences', snotel: true, preferences: { carriers: ['tmo'] } });
+        assert.equal(box('tmo').checked, false, 'late saved preferences cannot overwrite a new choice');
+    } finally { env.close(); }
+});
 
 for (const terrain of [false, true]) test(`${terrain ? '3D' : 'native'} navigation start cancels discovery before a late response can interrupt the gesture`, () => {
     const env = setup(terrain);
@@ -505,6 +525,144 @@ for (const how of ['picker', 'restack'] as const) test(`Google or Bing basemaps 
     } finally { env.close(); }
 });
 
+// Turns Strava on in 2D and answers its first tile as the worker would.
+const answerStrava = async (env: ReturnType<typeof setup>, reply: object) => {
+    env.win.document.querySelector<HTMLInputElement>('[data-layer="strava"] input')!.click();
+    env.rasterLayers.find(layer => layer.id === 'strava')!.createTile({ x: 5250, y: 11500, z: 15 }, () => {});
+    const request = () => env.messages.find(message => message.type === 'stravaTile') as unknown as { message: { requestId: string } } | undefined;
+    await waitFor({ window: env.win }, request);
+    env.send({ type: 'stravaTileReply', requestId: request()!.message.requestId, reply });
+};
+test('a Strava limit that ends with nothing missing leaves no error behind', async () => {
+    const env = setup(), doc = env.win.document, retryAt = Date.now() + 1500, text = () => stravaRow(env).text();
+    const asked = () => env.messages.filter(message => message.type === 'stravaTile') as unknown as { message: { requestId: string; sport: string } }[];
+    const winter = () => doc.querySelector<HTMLInputElement>('[data-overlay="strava"] [aria-label="Winter"]')!;
+    const failed = () => /Didn’t load/.test(winter().closest('.bpb-layers-land-type')!.textContent!);
+    try {
+        await answerStrava(env, { ok: true, image: '' }); await waitFor({ window: env.win }, () => !/Loading/.test(text())); winter().click();
+        const second = () => asked().find(({ message }) => message.sport === 'winter');
+        await waitFor({ window: env.win }, second);
+        env.send({ type: 'stravaTileReply', requestId: second()!.message.requestId, reply: { ok: false, code: 'rate-limit', retryAt } });
+        await waitFor({ window: env.win }, () => /Retry after/.test(text()) && failed());
+        winter().click(); await waitFor({ window: env.win }, () => !failed()); assert.match(text(), /Retry after/);
+        await waitFor({ window: env.win }, () => Date.now() > retryAt && !/Retry after/.test(text()));
+        assert.doesNotMatch(text(), /unavailable|couldn’t/); assert.equal(stravaRow(env).action.hidden, true);
+    } finally { env.close(); }
+});
+test('a Strava limit outlives a basemap that hides the overlay', async () => {
+    const env = setup(), page = env.win as unknown as NativePage, retryAt = Date.now() + 600000;
+    page.maptype = 'LL';
+    try {
+        await answerStrava(env, { ok: false, code: 'rate-limit', retryAt });
+        const panel = () => env.win.document.querySelector('.bpb-layers-panel')!.textContent!;
+        await waitFor({ window: env.win }, () => /Retry after/.test(panel()));
+        nativeSwitch(env, 'GG', 'picker'); await nativeSettled(env);
+        nativeSwitch(env, 'LL', 'picker'); await nativeSettled(env);
+        assert.match(panel(), /Retry after/, 'the pause is still shown');
+        assert.equal(env.messages.filter(message => message.type === 'handoffState').at(-1)!.snapshot.cooldowns.strava, retryAt);
+    } finally { env.close(); }
+});
+
+for (const terrain of [false, true]) test(`${terrain ? '3D' : 'native'} Strava sports save and travel in validated renderer snapshots`, () => {
+    const env = setup(terrain, { preferences: false }), doc = env.win.document;
+    const latest = (type: string) => env.messages.filter(message => message.type === type).at(-1)! as unknown as { preferences: { stravaSports: string[] }; snapshot: { stravaSports: string[] } };
+    const click = (name: string) => doc.querySelector<HTMLElement>(`[data-overlay="strava"] [aria-label="${name}"]`)!.click();
+    try {
+        env.send({ type: 'preferences', snotel: true, strava: true, preferences: { stravaSports: ['winter', '../x'], strava: 35 } });
+        doc.querySelector<HTMLElement>('[data-layer="strava"] input')!.click();
+        assert.equal(doc.querySelector<HTMLInputElement>('[data-overlay="strava"] [aria-label="Winter"]')!.checked, true);
+        click('Foot'); assert.deepEqual(latest('save').preferences.stravaSports, ['run', 'winter']);
+        assert.deepEqual(latest('handoffState').snapshot.stravaSports, ['run', 'winter']);
+        click('Show only cycling sports'); assert.deepEqual(latest('handoffState').snapshot.stravaSports, ['ride']);
+        const saves = env.messages.filter(message => message.type === 'save').length;
+        click('Show only cycling sports'); assert.equal(env.messages.filter(message => message.type === 'save').length, saves, 'the same choice is not saved again');
+        click('Cycling'); assert.deepEqual(latest('save').preferences.stravaSports, []);
+        assert.match(doc.querySelector('[data-overlay="strava"] .bpb-layers-feedback')!.textContent!, /Select a sport/);
+        env.send({ type: 'preferences', snotel: true, strava: true, preferences: { stravaSports: ['water'] } });
+        assert.equal(doc.querySelector<HTMLInputElement>('[data-overlay="strava"] [aria-label="Water"]')!.checked, false, 'late saved preferences cannot overwrite a new choice');
+    } finally { env.close(); }
+});
+for (const terrain of [false, true]) test(`${terrain ? '3D' : 'native'} turning the experimental switch off takes Strava off the map and out of the menu`, async () => {
+    const env = setup(terrain), doc = env.win.document, row = doc.querySelector<HTMLElement>('[data-layer="strava"]')!;
+    const drawn = () => (env.messages.filter(message => message.type === 'layers').at(-1) as unknown as { snapshot?: { state: { strava: { enabled: boolean } } } } | undefined)?.snapshot?.state.strava.enabled;
+    try {
+        assert.equal(row.parentElement!.hidden, false); row.querySelector<HTMLElement>('input')!.click();
+        doc.querySelector<HTMLElement>('[data-overlay="strava"] [aria-label="Show only winter sports"]')!.click();
+        if (terrain) await waitFor({ window: env.win }, () => drawn() === true);
+        env.send({ type: 'preferences', snotel: true, strava: false, slopeSource: 'aws' });
+        assert.equal(row.parentElement!.hidden, true); assert.equal(doc.querySelector<HTMLElement>('[data-overlay="strava"]')!.hidden, true);
+        if (terrain) await waitFor({ window: env.win }, () => drawn() === false); else assert.ok(env.removed.some(layer => (layer as { id?: string }).id === 'strava'));
+        env.send({ type: 'preferences', snotel: true, strava: true, slopeSource: 'aws' });
+        assert.equal(row.parentElement!.hidden, false); assert.equal(row.querySelector('input')!.checked, false, 'it comes back off');
+        assert.equal(doc.querySelector<HTMLInputElement>('[data-overlay="strava"] [aria-label="Winter"]')!.checked, true, 'the sports are kept');
+    } finally { env.close(); }
+});
+
+for (const on of [true, false]) test(`a handed-over Strava overlay waits for the switch, then ${on ? 'draws' : 'stays away'}`, () => {
+    const env = setup(false, { preferences: false }), doc = env.win.document, drawn = () => env.rasterLayers.some(layer => layer.id === 'strava');
+    try {
+        env.send({ type: 'handoff', snapshot: { revision: 1, state: { strava: { enabled: true, opacity: 60 } }, stravaSports: ['winter'] } });
+        assert.equal(drawn(), false, 'nothing is drawn before the switch is known');
+        env.send({ type: 'preferences', snotel: true, strava: on, slopeSource: 'aws' });
+        assert.equal(drawn(), on); const row = doc.querySelector<HTMLElement>('[data-layer="strava"]')!;
+        assert.equal(row.parentElement!.hidden, !on); assert.equal(row.querySelector('input')!.checked, on);
+        if (on) assert.equal(doc.querySelector<HTMLInputElement>('[data-overlay="strava"] [aria-label="Winter"]')!.checked, true);
+    } finally { env.close(); }
+});
+const stravaRow = (env: ReturnType<typeof setup>) => {
+    const doc = env.win.document, action = doc.querySelector<HTMLButtonElement>('[data-overlay="strava"] .bpb-layers-retry')!;
+    return { action, text: () => doc.querySelector('[data-overlay="strava"] .bpb-layers-feedback')!.textContent!, status: () => doc.querySelector('[data-layer="strava"] .bpb-layers-row-status')!.textContent };
+};
+test('a private window gets no action for Strava, because none can help', async () => {
+    const env = setup();
+    try {
+        await answerStrava(env, { ok: false, code: 'strava-private-window' });
+        const { action, text } = stravaRow(env);
+        await waitFor({ window: env.win }, () => text().includes('Not available in private windows.'));
+        assert.equal(action.hidden, true);
+    } finally { env.close(); }
+});
+test('Strava opens its own heatmap page instead of retrying, and loads once the user comes back', async () => {
+    const env = setup(), doc = env.win.document, opened: unknown[][] = [];
+    let hidden = false;
+    Object.defineProperty(doc, 'hidden', { configurable: true, get: () => hidden });
+    doc.hasFocus = () => true;
+    env.win.open = ((...args: unknown[]) => { opened.push(args); return null; }) as typeof env.win.open;
+    const visit = (value: boolean) => { hidden = value; doc.dispatchEvent(new env.win.Event('visibilitychange')); };
+    try {
+        await answerStrava(env, { ok: false, code: 'strava-sign-in-required' });
+        const { action, text, status } = stravaRow(env), loading = () => /Loading Strava activity/.test(text());
+        await waitFor({ window: env.win }, () => action.textContent === 'Open Strava');
+        assert.equal(action.hidden, false); assert.equal(status(), 'Needs Strava'); assert.match(text(), /Open Strava’s heatmap page/);
+        assert.equal(action.getAttribute('aria-label'), 'Open Strava’s heatmap page. Opens in a new tab.');
+        action.click();
+        assert.deepEqual(opened, [['https://www.strava.com/maps/global-heatmap', '_blank', 'noopener,noreferrer']]);
+        assert.equal(loading(), false, 'opening the page is not a retry');
+        // Focus moving into the 3D frame, or a stray focus event, is not a return.
+        env.win.dispatchEvent(new env.win.Event('blur')); await new Promise(resolve => setTimeout(resolve, 10)); env.win.dispatchEvent(new env.win.Event('focus'));
+        assert.equal(loading(), false);
+        visit(true); assert.equal(loading(), false, 'nothing loads while the page is away'); visit(false);
+        assert.equal(loading(), true, 'coming back reloads without a click');
+        assert.equal(action.textContent, 'Open Strava'); assert.equal(action.getAttribute('aria-disabled'), 'true');
+    } finally { env.close(); }
+});
+for (const on of [true, false]) test(`Strava ${on ? 'reloads' : 'stays off'} when another window gives focus back`, async () => {
+    const env = setup(), doc = env.win.document; let focused = true;
+    doc.hasFocus = () => focused;
+    const leaveAndReturn = async () => {
+        focused = false; env.win.dispatchEvent(new env.win.Event('blur')); await new Promise(resolve => setTimeout(resolve, 10));
+        focused = true; env.win.dispatchEvent(new env.win.Event('focus'));
+    };
+    try {
+        await answerStrava(env, { ok: false, code: 'strava-sign-in-required' });
+        const { action, text } = stravaRow(env), toggle = doc.querySelector<HTMLInputElement>('[data-layer="strava"] input')!;
+        await waitFor({ window: env.win }, () => action.textContent === 'Open Strava');
+        if (!on) toggle.click();
+        const paints = env.rasterPaints.length; await leaveAndReturn();
+        assert.match(text(), on ? /Loading Strava activity/ : /Turn on to show/); if (!on) assert.equal(env.rasterPaints.length, paints);
+    } finally { env.close(); }
+});
+
 test('a regional basemap that replaces the map rebinds overlays to the new map and holds them off its projection', async () => {
     const env = setup(), doc = env.win.document, page = env.win as unknown as NativePage;
     const mercator = {}; page.L.CRS = { EPSG3857: mercator }; page.maptype = 'LL';
@@ -567,6 +725,22 @@ test('the confirmed slope source drives an edited native map and never a guess',
         env.send({ type: 'mapSettings', ok: true }); assert.doesNotMatch(slopeText(doc), /Couldn’t open/);
     } finally { env.close(); }
 });
+test('3D opens Strava’s page and reloads in the frame when the user comes back', () => {
+    const env = setup(true), doc = env.win.document, opened: unknown[] = [];
+    let hidden = false; Object.defineProperty(doc, 'hidden', { configurable: true, get: () => hidden });
+    env.win.open = ((url: string) => { opened.push(url); return null; }) as typeof env.win.open;
+    const retries = () => env.messages.filter(message => message.type === 'layerAction' && message.id === 'strava' && message.action === 'retry').length;
+    try {
+        doc.querySelector<HTMLInputElement>('[data-layer="strava"] input')!.click();
+        const { revision } = env.messages.filter(message => message.type === 'handoffState').at(-1)!.snapshot;
+        env.send({ type: 'layerStatus', id: 'strava', revision, error: true, retry: true, stravaPage: true, message: 'Open Strava’s heatmap page.' }, '__bpbTerrain');
+        const { action } = stravaRow(env); assert.equal(action.textContent, 'Open Strava'); action.click();
+        assert.deepEqual(opened, ['https://www.strava.com/maps/global-heatmap']); assert.equal(retries(), 0);
+        for (hidden of [true, false]) doc.dispatchEvent(new env.win.Event('visibilitychange'));
+        assert.equal(retries(), 1); assert.equal(action.getAttribute('aria-disabled'), 'true');
+    } finally { env.close(); }
+});
+
 test('3D slope feedback from the previous source is ignored and each limit stays with its provider', () => {
     const env = setup(true), doc = env.win.document as unknown as Document, deadline = Date.now() + 120000;
     const snapshot = () => env.messages.filter(message => message.type === 'handoffState').at(-1)!.snapshot;

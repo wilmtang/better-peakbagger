@@ -247,6 +247,61 @@ unpacked extension, HTTPS fixtures, actual CORS enforcement, packaged parser
 workers and hardware-rendered 3D. Fixture map types exercise the shared adapter;
 they are not a fresh survey of every live Peakbagger host layout.
 
+## Cell coverage
+
+Choose **Overlays → Cell coverage** to see where AT&T, T-Mobile and Verizon
+reported 4G LTE to the FCC in 2021. Each carrier has a checkbox and an **Only**
+button. All three start on, and your choice is saved. With none selected the overlay
+stays on, draws nothing and makes no requests.
+
+A solid color means one selected carrier reported coverage there. Where several
+did, equal stripes show each one in its menu color. Stripes touch, so covered
+ground never has clear gaps. A clear area has no reported LTE from the selected
+carriers.
+
+The map shows what carriers filed, not what a phone will do. The filings model
+outdoor, stationary service at 5 Mbps down and 1 Mbps up. Terrain, the phone and
+network load all change real signal. **Do not plan on it for emergencies.**
+
+- **Date:** the data is from 2021 and is not updated. 5G and later changes are missing.
+- **Area:** the 50 states, Washington, DC, Puerto Rico and the US Virgin Islands.
+  Guam, the Northern Mariana Islands and American Samoa are not in the data. In
+  these filings T-Mobile reports nothing in Alaska, and only T-Mobile reports in
+  Puerto Rico.
+- **Detail:** the sharpest data is zoom 13. Closer views enlarge it. Some areas
+  have blocky gaps in the published data itself.
+
+If one carrier fails, the others stay on the map, the row says **Partly loaded** and
+the panel names what is missing. Retry requests only the missing carrier.
+
+### Source and rendering
+
+The [FCC filings](https://www.fcc.gov/BroadbandData/MobileMaps/mobile-map) are
+published as one tile set per carrier by the US Forest Service and the National
+Interagency Fire Center: [AT&T](https://www.arcgis.com/home/item.html?id=bcb0d12154e44d5e912034781a923391),
+[T-Mobile](https://www.arcgis.com/home/item.html?id=61ff363cff634dfb9e9c1a442e34736b) and
+[Verizon](https://www.arcgis.com/home/item.html?id=d466f8548aee4b9ab59783978e63081c).
+Their terms, read December 29, 2026, are a warranty disclaimer. They set no usage limits.
+
+Each source tile is one color, a little lighter along soft edges, and its alpha is the
+coverage mask.
+[src/maps/cell-coverage.ts](../src/maps/cell-coverage.ts) reads the masks and draws
+its own colors, chosen to stay apart from water, Forest Service land and each
+other. It refuses a tile in any other color: a browser that blocks canvas reading
+returns white, which would otherwise claim signal everywhere.
+
+The services answer 404 for tiles outside a carrier's published extent, and every
+tile inside it exists (checked at zooms 8, 10, 12 and 13 on December 29, 2026). The
+extension keeps those extents, so it asks for nothing beyond them and treats a 404
+inside one as a failure. Stripe position follows the whole map, so stripes meet at
+tile edges. Tiles are drawn to zoom 18 from the zoom-13 masks, keeping stripes one
+size on screen: 6 pixels along each axis, or 8 from zoom 12.
+
+The three colors are dark blue, pink and yellow because thin stripes blend unless
+they differ in lightness, and because that difference survives color blindness. The
+cost is that Verizon's yellow matches the 20–30° slope band, so turn one of those
+layers off to read the other.
+
 ## Snow depth
 
 Choose **Overlays → Snow depth** to put NOAA's modeled snow depth over your
@@ -318,7 +373,8 @@ Turning a layer off leaves its open settings in place, disabled. Provider
 updates do not open or close settings or move keyboard focus.
 Each row that is on has a compact status: opacity or station count when ready,
 **Loading** with a small spinner during work, **Couldn’t load** on failure, or
-**Needs access** for BC permission. Detailed explanations and **Retry**/**Allow**
+**Needs access** when BC parcels or Strava need permission. **Needs Strava**
+means [its heatmap page has to be opened first](#strava-heatmap). Detailed explanations and **Retry**/**Allow**
 stay in that layer's settings. Turning a layer off hides stale loading/errors.
 Spinner motion stops when reduced motion is requested.
 The [regional coverage table](map-overlay-coverage.md) lists which overlays are
@@ -327,14 +383,14 @@ offered in each region. Unsupported rows stay in place with disabled toggles and
 its work. Moving back makes it available without automatically enabling it.
 Opacity preferences remain intact; partial coverage, zoom requirements,
 permissions and temporary service failures keep their distinct feedback.
-Below their zoom limits, Sentinel, snow depth, slope and public lands say **Zoom in** instead
+Below their zoom limits, Sentinel, snow depth, slope, public lands, cell coverage and Strava say **Zoom in** instead
 of showing stale loading/errors or an ineffective Retry. Sentinel uses its
-existing capture-search limit. Slope starts at native tile zoom 11 and land at 8. Zooming
+existing capture-search limit. Slope starts at native tile zoom 11; land, cell coverage and Strava start at 8. Zooming
 back in restores provider feedback. Both renderers use equivalent tile zoom.
 
 Raster tiles get one automatic retry for a temporary network failure, timeout or
 HTTP 408/500/502/503/504. Other errors and provider rate limits need explicit
-recovery; rate-limit deadlines still apply. Partial slope, land and Sentinel
+recovery; rate-limit deadlines still apply. Partial slope, land, cell coverage and Sentinel
 failures say **Partly loaded** and keep available content visible. Native Retry
 requests only missing tiles; 3D refreshes its existing source while retaining
 painted tiles. Leaving a failed tile behind removes its warning when the native tile
@@ -369,9 +425,9 @@ settings.
 
 **Search overlays** filters the one list as you type. It matches names anywhere
 and contents from the start of a word, so `blm` finds Public lands and shows why
-it matched. Land types that are off say so. While you search, the footer counts
-the overlays that are on, including hidden rows. Each opening starts with the
-whole list.
+it matched. Land types, carriers and sports that are off say so. While you
+search, the footer counts the overlays that are on, including hidden rows. Each
+opening starts with the whole list.
 
 **Edit** swaps each checkbox row's chevron for a grip. Drag it with a mouse or
 finger, or focus it and use the arrow keys, Home and End. A tap, click or Enter
@@ -381,8 +437,10 @@ standalone map. SNOTEL stations and Wildfires are points that must stay
 readable, so they stay **On top** and have no grip. **Reset order** puts the
 built-in overlays back and custom layers above them, in their saved order.
 
-By default Sentinel-2 is last because its imagery covers whatever is below it.
-When it is fully solid and working, active overlays below it say **Hidden**.
+The default order is Strava heatmap, slope angle, snow depth, cell coverage,
+public lands, avalanche forecasts and Sentinel-2. Sentinel-2 is last because its
+imagery covers whatever is below it. When it is fully solid and working, active
+overlays below it say **Hidden**.
 
 `src/maps/map-overlay-order.ts` owns the order. It is saved with the custom
 layer library, only when it differs from the default, and applies to every map.
@@ -393,11 +451,18 @@ the latest order wins. A failed save keeps the order on the open map and shows
 seconds of real pointer or keyboard input in the menu, so page scripts cannot
 rearrange overlays by themselves, and they cannot change definitions this way.
 
+A layer switched off in Settings, such as the experimental Strava heatmap, is
+left out of the list, its counts and its moves. It keeps its place in the saved
+order and returns there when it is switched on. A new overlay needs an entry in
+`DEFAULT_OVERLAY_ORDER`, or every order that names it is refused.
+
 | Overlay | Default opacity | Coverage and meaning |
 | --- | --- | --- |
 | Sentinel-2 | 100% | Natural-color imagery from a selected satellite pass in the past 30 days. Clouds and gaps can obscure terrain. |
 | Slope angle | 60% | [Estimated slope](#slope-accuracy) from the [chosen source](#slope-source), AWS Terrain Tiles or USGS 3DEP. Yellow 20–30°, orange 30–35°, red 35–40°, purple 40–45°, dark purple ≥45°. Below 20° and missing data are clear. Resolution varies; this is not an avalanche forecast. |
 | Public lands | 25% | USGS PAD-US 4.1 fee ownership, ParcelMap BC ownership records and southwestern Alberta regional parcels. BLM and Canadian provincial Crown land are gold; USFS is deep blue; other recorded ownership uses muted colors. Canadian coverage is partial. Uncolored areas remain unknown. Ownership does not grant public access or camping permission; this is not a private-parcel map. |
+| Cell coverage | 50% | [4G LTE coverage reported to the FCC in 2021](#cell-coverage) by AT&T, T-Mobile and Verizon. US only. Modeled for outdoors; real signal may differ. |
+| Strava heatmap (experimental) | 60% | [Where people hike, run, ride, ski, climb and paddle](#strava-heatmap), from public Strava activities in the past year. Off in Settings by default. Needs the user's permission, a Strava sign-in and a visit to Strava's own heatmap page. |
 | SNOTEL stations | Fully opaque markers | Active NRCS stations in the visible map. If activation finds none, frame the nearest station within 50 km once. Unobscured visible stations keep the camera unchanged; more than 50 visible stations asks the user to zoom in. |
 
 The slope legend lists each angle range beside a compact square swatch, using
@@ -418,7 +483,7 @@ opens official regional guidance without adding another map preset.
 Opacity updates immediately and changes only the edited raster; station markers
 and unrelated overlays stay untouched. Unchanged legends are reused, and
 regional land metadata is recalculated only when the viewport changes.
-Opacity and public-land type preferences are saved with your portable settings. Startup waits for both saved
+Opacity, public-land type and cell carrier preferences are saved with your portable settings. Startup waits for both saved
 opacity and settings before announcing them, and a
 late startup read cannot replace a newer save.
 Unrelated map sessions start with overlays off. A native Full Screen link carries
@@ -633,7 +698,7 @@ a SHA-256 destination fingerprint, source/opener tab, window, expiry and
 one-use removal. Raw Full Screen URLs and their view/identity parameters are
 not retained in session storage.
 
-Native panes paint Sentinel, land, snow depth, then slope below native vectors. MapLibre
+Native panes follow the [saved order](#finding-and-arranging-overlays) below native vectors. MapLibre
 owns equivalent raster sources without resetting its terrain style. Imagery
 scenes are composited at full alpha into one transparent 256-pixel tile; opacity
 is applied once by the renderer, so overlaps do not become darker. A tile is
@@ -704,6 +769,104 @@ publishing a partial tile. Even-odd filling preserves polygon holes. Both
 Canadian sources compose into the same opaque working tile before the map
 applies opacity once. Coarse, packaged public-domain Natural Earth province
 outlines select providers only; parcel records determine every colored area.
+
+## Strava heatmap
+
+**Experimental and off by default.** Turn it on in **Settings → General →
+Experimental → Strava Heatmap**. Until then no map lists it and the worker
+refuses its tiles. Turning it off removes the heatmap from open maps, cancels
+requests in flight and gives the Strava permission back. The chosen sports and
+opacity are kept. Development installs always have it on. While it is off, a
+private custom layer cannot use `content-a.strava.com` either: the permission is
+the same one, and it is given back each time.
+
+The overlay colors Strava's Global Heatmap by sport. Dark lines are quiet, bright
+ones busy. Heat is relative within each sport, so the same brightness can mean
+different counts in different places or sports. A clear area does not mean nobody
+goes there, and heat does not mean a path is open or safe.
+
+| Group | Colors | Single sports |
+| --- | --- | --- |
+| Foot (starts on) | Violet, pink, yellow | Hike, trail run, run, walk |
+| Winter | Teal to pale mint | Backcountry ski, Nordic ski, snowshoe, alpine ski, snowboard |
+| Rock climbing | Black to white | None; Strava has one set |
+| Cycling | Navy to sky blue | Mountain bike, gravel, ride |
+| Water | Olive to pale lime | Kayak, canoe, paddleboard |
+
+Ticking a group shows all of its sports, including ones not listed, such as
+swimming. Its arrow opens the single sports; picking one replaces the group, and
+ticking the group replaces them. **Only** shows that group alone. Sports in one
+group share its colors. Each pick is one more tile for every tile in view, so at
+most six can be on. The list and its rules are in `src/maps/strava-sports.ts`.
+
+Sports are drawn into one layer, the widest networks first: cycling, foot, water,
+winter, climbing. Up to 1,600 loaded tiles stay in the page's memory, so ticking
+another sport requests only that sport. If one fails, the others stay and its row
+says **Didn’t load**; **Retry** asks only for what is missing. A rate limit or
+missing access stops the remaining sports, while loaded ones stay up. Turning the
+whole overlay off and on during a limit shows nothing until the limit ends.
+
+It needs two things from the user, and says which is missing:
+
+- **Allow** grants the optional `content-a.strava.com` origin. Nothing reaches
+  Strava before that. Refusing keeps Allow in place.
+- A visit to Strava's own heatmap page, signed in, in the same browser. Being
+  signed in to Strava is not enough: it lets the tiles through only after that
+  page has been opened, and that access runs out again. The row says **Needs
+  Strava** and the action is **Open Strava**. The overlay reloads by itself when
+  the user comes back to the map from another tab or window. Nothing polls while
+  they are away. If the page was opened without leaving the map, as in a
+  background tab, turn the overlay off and on.
+
+It is unavailable in private windows. Strava receives the viewed area together
+with the user's session; see [Privacy](../PRIVACY.md#browser-permissions).
+Strava does not offer these tiles to other apps, so they can stop working
+without notice. The [plan](plans/strava-heatmap.md) records that risk and what
+still needs a check with a real account.
+
+BC parcels and Strava share one bounded worker broker (`src/background/tile-broker.ts`,
+`src/maps/tile-broker-client.ts`). The page sends integer tile coordinates; the
+worker builds the address, checks the permission, refuses redirects, limits PNGs
+to 1 MiB and 512 square pixels and runs at most 16 jobs. Strava requests include
+the browser's own cookies; no code reads them. A 401 or 403 pauses requests for
+two seconds, so one refusal answers for the whole view. A 429 pauses them until
+the time Strava gives, for up to a day, kept in session storage so a worker restart cannot retry
+early. An empty reply is quiet ground; a 404 is a failure.
+
+## Go to coordinates on peak pages
+
+The magnifier beside **Overlays** opens **Go to coordinates** on `Peak.aspx`
+when the embedded map belongs to that peak. Enter a coordinate or paste a map
+link. The line below shows how it was read, and nothing moves until **Go**.
+The pin works in 2D and 3D and lasts until **Clear pin**, another search or
+leaving the page. The panel also shows the straight-line distance and direction
+from the summit. Other Peakbagger maps have no such control. The standalone map
+has [its own search](standalone-peak-markers.md#offline-place-search).
+
+`src/maps/coordinate-parse.ts` reads the text locally:
+
+- Decimal degrees, degrees and minutes, and degrees, minutes and seconds.
+  Minutes and seconds need hemisphere letters or `° ' "` marks.
+- Decimal commas, when a semicolon or space separates the two values.
+- Google Maps, OpenStreetMap, Peakbagger and `geo:` links. The link's zoom is
+  ignored. Google directions links are rejected because their `@` is a view
+  between stops.
+- Latitude comes first unless letters say otherwise. If only the second value
+  can be a latitude, the values are swapped and the panel says so.
+
+A point already in view leaves the map where it is. Otherwise the map frames
+the point and the summit if both fit at zoom 9 or closer, using at least zoom 13
+when that still fits and at most 16. Farther points are centered alone at zoom
+13 or closer. MapLibre uses the same limits one zoom lower.
+
+The Svelte panel runs in the isolated world. The pin, camera and location menu
+belong to `src/maps/map-search-target.ts` in the MAIN world. Keep Svelte out of
+MAIN-world bundles, because its runtime writes to the page's own prototypes.
+`test/project/svelte-bundles.test.mts` enforces this. Page scripts can forge
+the `__bpbMapSearch` messages between the two, so a move also needs live user
+activation and a trusted **Go** click or Enter within the last second, used
+once. The terrain relay keeps the latest pin and replays it when the 3D frame
+loads or resumes.
 
 ## Location menu
 
@@ -866,6 +1029,10 @@ per output, like [Cascade Climbers](https://cascadeclimbers.com/forum/uploads/cc
 Each 256 × 256 Terrarium PNG is limited to 1 MiB. The
 [local calculation](../src/maps/slope-grid.ts) decodes elevations in meters
 and applies Horn’s weighted 3 × 3 gradient using ground spacing at each row.
+Mapterhorn was not used for shading. In the [December 21 comparison](https://github.com/wilmtang/better-peakbagger/blob/283f170ca899462448f67d2cd47d733cb25230e2/docs/plans/local-slope-shading.md#terrain-accuracy)
+its median error at zoom 12 was 2.3–2.6°, against 0.4–0.6° for AWS, and
+tiles near Denali and in the Aleutians were missing. It was closer than AWS
+at zoom 15.
 Repeating edge pixels avoids extra downloads but can underestimate the
 across-edge gradient in the outermost row and column. BPB retains its
 regional limits, colors and opacity. Native tile zooms are 11–15. At higher
@@ -1118,10 +1285,17 @@ the row's tooltip and accessible reading; no extra action or disclosure is added
   selected manager categories locally. The eight-record bound and truncated-
   response rejection remain in force; incomplete results cannot become a
   misleading “No mapped parcel” reading.
+- **Strava heatmap** has no point reading and makes no request on right-click.
+  Strava publishes no value behind the colors.
 - **Slope angle** requests the same USGS `Slope Degrees` function used by
   USGS shading, validates 0–90 degrees, and labels it an estimate. The clicked
   point must fall inside a service coverage area even if the viewport
   overlaps that area. Both representations of the date line agree.
+- **Cell coverage** gives each selected carrier its own reading under
+  **4G LTE, 2021**: **Reported**, **Not reported** or **Didn’t load**. It reads the
+  clicked pixel of the sharpest published tile, so it can answer where a stripe is
+  too coarse to show a small patch. The request names a tile, not the point. A
+  point beyond the US says **No data**.
 - **Avalanche forecasts** answers from the zones already loaded, at any zoom and
   without a request. Its result is links, shown before the menu's other actions.
 - **Sentinel-2** has no scalar point value; its capture details stay in Overlays.

@@ -6,6 +6,7 @@
     import { MAP_LAYER_LABELS, mapLayerNeedsZoom } from '../map-layer-control.ts';
     import { createOverlayList } from '../overlay-list.ts';
     import { overlayWords } from '../overlay-search.ts';
+    import { cellSummary } from '../cell-coverage.ts';
     import type { PeakOverlayView } from './peak-map-overlays.ts';
     import type { MapControlActions } from './peak-map-state.ts';
     import MapOverlayDetail from './MapOverlayDetail.svelte';
@@ -18,7 +19,9 @@
     let expanded = $state<Record<string, boolean>>({});
     let now = $state(Date.now());
     const count = $derived(layers ? Object.values(layers.state).filter(layer => layer.enabled).length + layers.customCount : 0);
-    const failed = $derived(layers && Object.keys(layers.state).some(id => layers?.state[id].enabled && layers.statuses[id].error && !layers.statuses[id].permission && !zoomedOut(id)));
+    const failed = $derived(layers && Object.keys(layers.state).some(id => layers?.state[id].enabled && layers.statuses[id].error && !layers.statuses[id].permission && !layers.statuses[id].stravaPage && !zoomedOut(id) && !empty(id)));
+    // With no carrier chosen nothing is missing, even while the service is busy.
+    const empty = (id: string) => id === 'cell' && !layers?.carriers.length;
     const unavailable = (id: string) => layers?.coverage[id] === false || id === 'snotel' && !layers?.snotelAllowed;
     const zoomedOut = (id: string) => !!layers && mapLayerNeedsZoom(id, layers.zoom);
     // Trouble with one provider does not withdraw the other's rating.
@@ -31,19 +34,24 @@
     function trouble(id: string) {
         if (!layers) return '';
         const layer = layers.state[id], status = layers.statuses[id];
-        if (unavailable(id)) return id === 'snotel' && !layers.snotelAllowed ? 'Off in Settings' : 'Outside coverage';
+        if (unavailable(id)) return id === 'snotel' && !layers.snotelAllowed ? 'Off in Settings' : id === 'cell' ? 'US only' : 'Outside coverage';
         if (!layer.enabled) return '';
         if (id === 'land' && !layers.landTypes.length) return 'No types selected';
+        if (id === 'cell' && !layers.carriers.length) return cellSummary([]);
+        if (id === 'strava' && !layers.stravaSports.length) return 'No sports selected';
         if (zoomedOut(id) || status.overflow) return 'Zoom in';
         if (status.pending) return status.permission ? 'Waiting' : 'Loading';
         if (status.saved) return 'Refresh failed';
         if (status.permission) return status.partial ? 'Partly loaded' : 'Needs access';
+        if (status.stravaPage) return status.partial ? 'Partly loaded' : 'Needs Strava';
         if (status.error) return (status.retryAt ?? 0) > now ? 'Service busy' : status.partial ? 'Partly loaded' : 'Couldn’t load';
-        return id === 'avalanche' && layer.opacity ? status.note ?? '' : '';
+        if (id === 'avalanche' && layer.opacity) return status.note ?? '';
+        return '';
     }
     function amount(id: string) {
         const layer = layers?.state[id];
         if (!layers || !layer?.enabled || rating(id) || trouble(id)) return '';
+        if (id === 'cell' && layer.opacity) return cellSummary(layers.carriers);
         if (id !== 'snotel' && id !== 'wildfire') return layer.opacity + '%';
         const found = layers.statuses[id].count;
         return found == null ? 'On' : found + ' in view';
@@ -55,7 +63,7 @@
     const listed = (id: string) => (item: HTMLElement) => untrack(() => {
         const part = <T extends HTMLElement>(name: string) => item.querySelector<T>(name)!;
         list.add(id, { item, row: part('.bpb-layers-row'), checkbox: part<HTMLInputElement>('.bpb-layers-choice input'), disclosure: part('.bpb-layers-disclosure'),
-            name: () => MAP_LAYER_LABELS[id], words: () => overlayWords(id, layers?.landTypes), collapse() { expanded[id] = false; } });
+            name: () => MAP_LAYER_LABELS[id], words: () => overlayWords(id, layers ?? {}), collapse() { expanded[id] = false; } });
         list.refresh();
         return () => list.remove(id);
     });
@@ -70,6 +78,13 @@
     $effect(() => { if (layers) { const value = covering; untrack(() => list.setCover(value)); } });
     $effect(() => {
         if (open && !ready) setOpen(false);
+    });
+    $effect(() => { if (open) untrack(() => list.rewind()); });
+    // Before the row goes away with its switch, so focus is not lost with it.
+    $effect.pre(() => {
+        if (!layers || layers.stravaAllowed) return;
+        if (document.activeElement?.closest("[data-layer='strava'], [data-overlay='strava']")) trigger.focus({ preventScroll: true });
+        if (untrack(() => expanded.strava)) expanded.strava = false;
     });
     $effect(() => {
         const deadlines = Object.values(layers?.statuses ?? {}).map(status => status.retryAt ?? 0).filter(deadline => deadline > now);
@@ -112,14 +127,14 @@
     <div class="bpb-layers-panel" id={uid} hidden={!open} data-bpb-map-panel {@attach node => untrack(() => list.mount(node))}></div>
     {#if layers}
         <div hidden>
-            {#each Schema.MAP_OVERLAY_IDS as id (id)}
+            {#each Schema.MAP_OVERLAY_IDS.filter(id => id !== 'strava' || layers.stravaAllowed) as id (id)}
                 {@const status = layers.statuses[id]}
                 {@const current = layers.state[id]}
                 {@const problem = trouble(id)}
                 <div>
                     <div class="bpb-layers-item" role="listitem" {@attach listed(id)}>
                         <div class="bpb-layers-row" data-layer={id} data-unavailable={unavailable(id)} data-selected={!!expanded[id]}
-                            data-status={!problem ? '' : status.error && current.enabled ? 'error' : status.pending ? 'loading' : id === 'avalanche' && problem === status.note ? 'remark' : 'note'}>
+                            data-status={!problem ? '' : status.error && current.enabled && !status.stravaPage && !empty(id) ? 'error' : status.pending ? 'loading' : id === 'avalanche' && problem === status.note ? 'remark' : 'note'}>
                             <label class="bpb-layers-choice">
                                 <input type="checkbox" id={uid + '-' + id} checked={current.enabled} disabled={unavailable(id)} aria-label={MAP_LAYER_LABELS[id]}
                                     onchange={event => { list.say(''); actions.layer(id, event.currentTarget.checked); }}>

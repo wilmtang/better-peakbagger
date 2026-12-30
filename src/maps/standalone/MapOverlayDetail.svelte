@@ -4,6 +4,10 @@
     import { createSlopeSourceRow, mountSlopeAccuracy } from '../slope-accuracy.ts';
     import { SLOPE_SETTINGS_FAILED } from '../map-overlay-providers.ts';
     import { LAND_GUIDANCE, MAP_LAYER_LABELS } from '../map-layer-control.ts';
+    import { CELL_CLEAR, CELL_NO_CARRIERS, CELL_OUTSIDE } from '../cell-coverage.ts';
+    import { createCarrierList, createCellNote, createCellSource, type CarrierList } from '../cell-coverage-control.ts';
+    import { STRAVA_PAGE_ACTION, STRAVA_SCALE } from '../strava-heatmap.ts';
+    import { createStravaPicker, stravaLimitNote, type StravaPicker } from '../strava-sport-picker.ts';
     import { insetSelectArrow } from '../../ui/select-arrow.ts';
     import { opensIn } from '../map-point-actions.ts';
     import { createWildfireList, type WildfireList } from '../wildfire-details.ts';
@@ -28,26 +32,49 @@
     const showOpacity = $derived(!['snotel', 'wildfire'].includes(id));
     const eligible = $derived(current.enabled && !unavailable && !zoomedOut);
     const retryBlocked = $derived(status.pending || (status.retryAt ?? 0) > now);
-    const actionLabel = $derived(status.permission ? 'Allow' : ['wildfire', 'snow'].includes(id) && !status.error ? 'Refresh' : 'Retry');
+    const actionLabel = $derived(status.permission ? 'Allow' : status.stravaPage ? 'Open Strava' : ['wildfire', 'snow'].includes(id) && !status.error ? 'Refresh' : 'Retry');
     // Clear keeps the last answer's space, so the slider stays under the pointer at 0%.
     let answered = { text: '', links: [] as { label: string; href: string }[] };
     const place = $derived(current.opacity > 0 ? answered = { text: status.placeText ?? '', links: status.placeLinks ?? [] } : answered);
     let recovery = $state<HTMLButtonElement | null>(null);
-    const showRetry = $derived(eligible && (status.retry || status.pending && recovery !== null));
+    const noCarriers = $derived(id === 'cell' && !layers.carriers.length);
+    const showRetry = $derived(eligible && !noCarriers && (status.retry || status.pending && recovery !== null));
     // Hand keyboard focus back before hiding a completed recovery action.
     $effect.pre(() => {
         if (!showRetry && recovery && document.activeElement === recovery) {
             recovery.closest('.bpb-layers-item')?.querySelector<HTMLButtonElement>('.bpb-layers-disclosure')?.focus();
         }
     });
-    const said = $derived(id === 'slope' && layers.slopeSettingsFailed ? SLOPE_SETTINGS_FAILED : unavailable ? id === 'snotel' && !layers.snotelAllowed ? 'Turn on SNOTEL snow observations in Settings.' : 'Outside coverage'
-        : zoomedOut && current.enabled ? 'Zoom in to see this layer.' : status.message ?? '');
+    const said = $derived(id === 'slope' && layers.slopeSettingsFailed ? SLOPE_SETTINGS_FAILED : unavailable ? id === 'snotel' && !layers.snotelAllowed ? 'Turn on SNOTEL snow observations in Settings.' : id === 'cell' ? CELL_OUTSIDE : 'Outside coverage'
+        : zoomedOut && current.enabled ? 'Zoom in to see this layer.' : id === 'cell' && current.enabled ? cellMessage() : id !== 'strava' ? status.message ?? ''
+            : !current.enabled ? 'Turn on to show this overlay.' : !layers.stravaSports.length ? 'Select a sport.'
+                : status.message || stravaLimitNote(layers.stravaSports));
+    // How to read the map is no news, so it stays out of the live message.
+    const hint = $derived(id === 'strava' && !said ? STRAVA_SCALE : '');
+    function cellMessage() {
+        if (noCarriers) return CELL_NO_CARRIERS;
+        return !current.opacity ? 'Increase opacity to show this overlay.' : status.message || CELL_CLEAR;
+    }
     const busy = $derived(!!retryBlocked || !status.retry);
     let fireList = $state.raw<WildfireList | null>(null);
     $effect(() => { fireList?.update(status.fires ?? []); });
     function mountFires(node: HTMLElement) {
         const list = createWildfireList(node.ownerDocument); node.append(list.element); fireList = list;
         return () => { list.element.remove(); fireList = null; };
+    }
+    let carrierList = $state.raw<CarrierList | null>(null);
+    $effect(() => { carrierList?.update(layers.carriers, unavailable || !current.enabled); });
+    function mountCarriers(node: HTMLElement) {
+        const list = createCarrierList(node.ownerDocument, actions.carriers);
+        node.append(createCellNote(node.ownerDocument), list.element); carrierList = list;
+        return () => { node.replaceChildren(); carrierList = null; };
+    }
+    function mountCellSource(node: HTMLElement) { const source = createCellSource(node.ownerDocument); node.append(source); return () => source.remove(); }
+    let picker = $state.raw<StravaPicker | null>(null);
+    $effect(() => { picker?.update({ selected: layers.stravaSports, disabled: unavailable || !current.enabled, failed: status.failedSports }); });
+    function mountSports(node: HTMLElement) {
+        const list = createStravaPicker(node.ownerDocument, actions.stravaSports); node.append(list.element); picker = list;
+        return () => { list.element.remove(); picker = null; };
     }
     const settingsUrl = (globalThis.browser || chrome).runtime.getURL('options/options.html#map-chart-map');
     let provider = $state.raw<ReturnType<typeof createSlopeSourceRow> | null>(null);
@@ -66,11 +93,11 @@
 {#snippet feedback()}
     <!-- The avalanche rating has its own place above, so this shows only trouble.
          It stays rendered while empty, or a screen reader could miss the first message. -->
-    <div class="bpb-layers-feedback" data-empty={id === 'avalanche' && !said && !showRetry || undefined} data-kind={status.error ? 'error' : undefined}>
-        <span role="status">{said}</span>
+    <div class="bpb-layers-feedback" data-empty={id === 'avalanche' && !said && !showRetry || undefined} data-kind={status.error && !status.stravaPage && !noCarriers ? 'error' : undefined}>
+        <span class="bpb-layers-said"><span role="status">{said}</span>{hint}</span>
         <span class="bpb-layers-recovery">
             <button type="button" class="bpb-layers-retry" hidden={!showRetry} aria-disabled={busy}
-                aria-label={status.permission ? 'Allow BC land maps' : actionLabel}
+                aria-label={status.permission ? id === 'strava' ? 'Allow Strava access' : 'Allow BC land maps' : status.stravaPage ? STRAVA_PAGE_ACTION : actionLabel}
                 onfocus={event => { recovery = event.currentTarget; }} onblur={() => { recovery = null; }}
                 onclick={event => { if (!busy) actions.retryLayer(id, event); }}>{actionLabel}</button>
         </span>
@@ -91,6 +118,8 @@
 <section class="bpb-layers-detail" data-overlay={id} aria-label={MAP_LAYER_LABELS[id] + ' settings'}>
     {#if id === 'slope'}
         <div {@attach mountProvider}></div>
+    {:else if id === 'cell'}
+        <div {@attach mountCarriers}></div>
     {/if}
     {#if id === 'avalanche'}
         <!-- The answer and its link come before the controls that only style it. -->
@@ -103,12 +132,17 @@
                 </div>
             </div>
         {/if}
-    {:else if id !== 'slope'}{@render feedback()}{/if}
+    {:else if !['slope', 'cell', 'strava'].includes(id)}{@render feedback()}{/if}
     {#if showOpacity}
         <label class="bpb-layers-opacity" for={uid}>Opacity <output for={uid}>{current.opacity}%</output></label>
         <input id={uid} type="range" min="0" max="100" step="1" value={current.opacity} disabled={!eligible}
             aria-label={MAP_LAYER_LABELS[id] + ' opacity'}
             oninput={event => actions.opacity(id, event.currentTarget.valueAsNumber)} onchange={actions.saveLayers}>
+    {/if}
+    {#if id === 'strava'}
+        <!-- Above the list, so a message never moves the sport under the pointer. -->
+        {@render feedback()}
+        <div {@attach mountSports}></div>
     {/if}
     {#if id === 'sentinel'}
         <select {@attach insetSelectArrow} aria-label="Sentinel-2 capture" value={status.capture || 'latest'} disabled={!eligible || !!(status.capturePending ?? status.pending)}
@@ -139,7 +173,10 @@
     {:else if id === 'snow' && status.analysisTime}
         <p class="bpb-snow-depth-time">Analyzed {new Date(status.analysisTime).toLocaleString()}</p>
     {/if}
-    {#if id === 'land'}
+    {#if id === 'cell'}
+        {@render feedback()}
+        <div {@attach mountCellSource}></div>
+    {:else if id === 'land'}
         <details class="bpb-layers-sources"><summary>Sources</summary><p>{status.legend}</p></details>
         <div class="bpb-layers-guidance-links">
             {#each status.guidanceKeys ?? [] as key (key)}

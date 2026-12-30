@@ -5,7 +5,7 @@
 // and on MapLibre. Point markers stay above every area overlay, so they are
 // pinned and never part of it.
 export const PINNED_OVERLAYS: readonly string[] = Object.freeze(['snotel', 'wildfire']);
-export const DEFAULT_OVERLAY_ORDER: readonly string[] = Object.freeze(['slope', 'snow', 'land', 'avalanche', 'sentinel']);
+export const DEFAULT_OVERLAY_ORDER: readonly string[] = Object.freeze(['strava', 'slope', 'snow', 'cell', 'land', 'avalanche', 'sentinel']);
 const MAX_IDS = 64;
 const custom = (id: unknown): id is string => typeof id === 'string' && /^custom:[0-9a-f-]{36}$/.test(id);
 

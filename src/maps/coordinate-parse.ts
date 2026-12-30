@@ -3,8 +3,8 @@
 //
 // Local coordinate reading for the peak map's "Go to coordinates" search.
 // Pure: no DOM, no network. The text the user types never leaves this module.
-// The accepted forms and their precedence are specified in
-// docs/plans/coordinate-search.md; the tests pin each one.
+// The accepted forms are listed in docs/map-layers.md (Go to coordinates on
+// peak pages); the tests pin each one.
 
 import { gpxMetrics } from '../gpx/gpx-metrics.ts';
 import { units } from '../ui/units.ts';

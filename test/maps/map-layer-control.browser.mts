@@ -37,7 +37,7 @@ test('snow controls identify analysis time, preserve refresh focus and hide unav
 
 test('overlay schema bounds device-local alpha and fails closed on enablement', () => {
     const state = Schema.mapOverlayState({ sentinel: { enabled: 'true' as unknown as boolean, opacity: NaN }, slope: { enabled: true, opacity: 112 }, land: { opacity: -3 }, snotel: { enabled: true, opacity: 0 } });
-    assert.deepEqual(state, { sentinel: { enabled: false, opacity: 100 }, snow: { enabled: false, opacity: 60 }, slope: { enabled: true, opacity: 100 }, land: { enabled: false, opacity: 0 }, snotel: { enabled: true, opacity: 100 }, wildfire: { enabled: false, opacity: 100 }, avalanche: { enabled: false, opacity: 40 } });
+    assert.deepEqual(state, { sentinel: { enabled: false, opacity: 100 }, snow: { enabled: false, opacity: 60 }, slope: { enabled: true, opacity: 100 }, land: { enabled: false, opacity: 0 }, snotel: { enabled: true, opacity: 100 }, wildfire: { enabled: false, opacity: 100 }, avalanche: { enabled: false, opacity: 40 }, cell: { enabled: false, opacity: 50 }, strava: { enabled: false, opacity: 60 } });
     assert.deepEqual(Schema.mapOverlayState(state), state);
     assert.equal(Object.hasOwn(Schema.DEFAULTS, 'mapOverlays'), false, 'overlay enablement is not a synced preference');
 });
@@ -215,6 +215,7 @@ test('layer rows explain loading, failure and access without hiding controls or 
     assert.equal(doc.activeElement, retry, 'retry retains focus while its request is pending');
     render({ permission: true, error: true, retry: true, message: 'Allow BC parcel maps.' });
     assert.equal(row.querySelector('.bpb-layers-row-status').textContent, 'Needs access');
+    assert.equal(doc.querySelector('.bpb-layers-indicator').dataset.kind, 'active', 'waiting for the user is not a failure');
     state.land.enabled = false; render({ error: true, retry: true, message: 'Previous failure' });
     assert.equal(row.dataset.status, ''); assert.equal(row.querySelector('.bpb-layers-row-status').hidden, true);
     assert.equal(doc.querySelector('.bpb-layers-detail:not([hidden]) .bpb-layers-feedback').textContent.includes('Previous failure'), false);
@@ -430,8 +431,74 @@ test('land checkboxes support mixed selection, Only, empty selection and regiona
     all.click(); assert.equal((landTypes as string[]).includes('BLM'), false, 'select all applies to the visible region');
     region = null; paint(); assert.equal(all.indeterminate, true, 'shared federal/local choices persist across borders');
     state.land.enabled = false; paint();
-    assert.ok([...doc.querySelectorAll('.bpb-layers-land-types input, .bpb-layers-land-only')].every(input => input.disabled));
+    assert.ok([...doc.querySelectorAll('[data-overlay="land"] :is(.bpb-layers-land-types input, .bpb-layers-land-only)')].every(input => input.disabled));
     control.dispose(); dom.window.close();
+});
+
+test('cell carriers toggle independently, keep focus through every state and stay distinct from no coverage', () => {
+    const dom = new FixtureDom('<body></body>'), doc = dom.window.document;
+    let carriers: string[] = Schema.mapCarriers(), status: Record<string, unknown> = {}, coverage: Record<string, boolean> | undefined;
+    const state = Schema.mapOverlayState({ cell: { enabled: true } });
+    const paint = () => control.render({ state, carriers, statuses: { cell: status }, coverage, zoom: 10 });
+    const control = createMapLayerControl({ document: doc as unknown as Document, onCarriers(value) { carriers = value; paint(); } });
+    doc.body.append(control.element); paint(); control.trigger.click(); doc.querySelector('[data-layer="cell"] .bpb-layers-disclosure').click();
+    const detail = doc.querySelector('[data-overlay="cell"]'), row = () => doc.querySelector('[data-layer="cell"] .bpb-layers-summary').textContent;
+    const box = (id: string) => detail.querySelector(`[data-carrier="${id}"] input`), feedback = () => detail.querySelector('.bpb-layers-feedback span').textContent;
+    assert.match(row(), /3 carriers/); assert.equal(feedback(), 'Clear areas have no reported LTE.');
+    box('tmo').focus(); box('tmo').click(); assert.deepEqual(carriers, ['att', 'vzw']); assert.match(row(), /2 carriers/); assert.equal(doc.activeElement, box('tmo'));
+    const only = detail.querySelector('[aria-label="Only Verizon"]'); only.focus(); only.click();
+    assert.deepEqual(carriers, ['vzw']); assert.match(row(), /Verizon/);
+    for (const next of [{ pending: true, message: 'Loading coverage…' }, { error: true, retry: true, message: 'Coverage didn’t load.' }, {}]) {
+        status = next; paint(); assert.equal(doc.activeElement, only); assert.equal(feedback(), next.message ?? 'Clear areas have no reported LTE.');
+        assert.equal(detail.querySelector('.bpb-cell-note').textContent, '4G LTE, 2021. Carrier estimates for outdoors. Real signal may differ.', 'the caveat never gives way to a status');
+    }
+    status = { error: true, partial: true, retry: true }; paint(); assert.match(row(), /Partly loaded/);
+    box('vzw').click(); assert.deepEqual(carriers, []); assert.match(row(), /No carriers/); assert.equal(feedback(), 'Choose a carrier to show coverage.');
+    assert.equal(detail.querySelector('.bpb-layers-retry').hidden, true); assert.equal(state.cell.enabled, true);
+    box('att').click(); assert.deepEqual(carriers, ['att']);
+    box('att').focus(); coverage = { cell: false }; paint(); assert.match(row(), /US only/); assert.match(feedback(), /doesn’t cover this area/);
+    assert.equal(detail.querySelector('fieldset').disabled, true); assert.equal(doc.activeElement, doc.querySelector('[data-layer="cell"] .bpb-layers-disclosure'));
+    control.dispose(); dom.window.close();
+});
+
+test('sports work like land types: groups, single sports, Only and a limit that keeps focus', () => {
+    const dom = new FixtureDom('<body></body>'), doc = dom.window.document;
+    let sports: string[] = ['run'], status: Record<string, unknown> = {}, allowed = true;
+    const state = Schema.mapOverlayState({ strava: { enabled: true } });
+    const paint = () => control.render({ state, stravaSports: sports, stravaAllowed: allowed, statuses: { strava: status } });
+    const control = createMapLayerControl({ document: doc as unknown as Document, onStravaSports(value) { sports = value; paint(); } });
+    doc.body.append(control.element); paint(); control.trigger.click(); doc.querySelector('[data-layer="strava"] .bpb-layers-disclosure').click();
+    const find = (name: string) => doc.querySelector(`[data-overlay="strava"] [aria-label="${name}"]`);
+    const said = () => doc.querySelector('[data-overlay="strava"] .bpb-layers-feedback > span').textContent!, count = () => doc.querySelector('.bpb-sports-head span').textContent!;
+    const described = (box: { getAttribute(name: string): string | null }) => box.getAttribute('aria-describedby')!.split(' ').map(id => doc.getElementById(id)!.textContent).join(' ');
+    try {
+        assert.match(said(), /Dark lines are quiet/); assert.equal(count(), '1 on, up to 6');
+        const foot = find('Foot'), arrow = find('Show foot sports'), hike = find('Hike');
+        assert.equal(hike.closest('.bpb-sports-list')!.hidden, true); arrow.focus(); arrow.click();
+        assert.equal(hike.closest('.bpb-sports-list')!.hidden, false); assert.equal(arrow.getAttribute('aria-expanded'), 'true');
+        assert.equal(arrow.getAttribute('aria-label'), 'Hide foot sports'); assert.equal(find('All foot sports').checked, true);
+        hike.focus(); hike.click();
+        assert.deepEqual(sports, ['sport_Hike']); assert.equal(doc.activeElement, hike); assert.equal(foot.checked, false); assert.equal(foot.indeterminate, true);
+        assert.match(foot.closest('.bpb-layers-land-type')!.textContent!, /1 picked/);
+        foot.click(); assert.deepEqual(sports, ['run']); assert.equal(foot.indeterminate, false); assert.equal(foot.checked, true);
+        for (const name of ['Hike', 'Trail run', 'Run', 'Walk', 'Winter', 'Cycling']) find(name).click();
+        assert.equal(count(), '6 on, up to 6'); assert.match(said(), /Up to 6 at once/);
+        const water = find('Water'); water.focus(); water.click();
+        assert.equal(water.getAttribute('aria-disabled'), 'true'); assert.equal(water.checked, false); assert.equal(sports.length, 6);
+        assert.equal(doc.activeElement, water); assert.match(described(water), /Up to 6 at once/);
+        status = { pending: true, message: 'Loading Strava activity…' }; paint(); assert.match(described(water), /Up to 6 at once/, 'the reason does not depend on what else is said'); status = {}; paint();
+        assert.equal(find('Backcountry ski').getAttribute('aria-disabled'), 'false', 'a swap inside a group is no extra set');
+        const only = find('Show only winter sports'); only.focus(); only.click(); assert.deepEqual(sports, ['winter']); assert.equal(doc.activeElement, only);
+        status = { error: true, partial: true, retry: true, message: 'Some winter activity couldn’t load. The rest is still shown.', failedSports: ['winter'] }; paint();
+        assert.equal(only.hidden, true); assert.equal(doc.activeElement, find('Winter'), 'focus stays on the row that failed');
+        assert.match(find('Winter').closest('.bpb-layers-land-type')!.textContent!, /Didn’t load/);
+        assert.match(described(find('Winter')), /Didn’t load/); status = {};
+        sports = []; paint(); assert.equal(said(), 'Select a sport.'); assert.equal(doc.querySelector('.bpb-layers-indicator').textContent, '');
+        state.strava.enabled = false; paint(); assert.ok([...doc.querySelectorAll('.bpb-sports input, .bpb-sports .bpb-layers-land-only')].every(input => input.disabled));
+        assert.equal(arrow.disabled, false, 'the sports can still be looked through');
+        find('Winter').focus(); allowed = false; arrow.focus(); paint();
+        assert.equal(doc.querySelector('[data-layer="strava"]').closest('.bpb-layers-item')!.hidden, true); assert.equal(doc.querySelector('[data-overlay="strava"]').hidden, true); assert.equal(doc.activeElement, control.trigger);
+    } finally { control.dispose(); dom.window.close(); }
 });
 
 test('wildfire details omit raster opacity and preserve open source-link focus on report updates', () => {

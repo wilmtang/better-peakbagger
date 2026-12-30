@@ -1,6 +1,6 @@
 # Map overlay coverage by region
 
-Updated **December 28, 2026**. Applies to the **Overlays** menu in native 2D and
+Updated **December 29, 2026**. Applies to the **Overlays** menu in native 2D and
 supported 3D maps, including peak, ascent and Full Screen pages.
 
 **Available** means the region is eligible for the overlay. **Partial** means
@@ -33,7 +33,7 @@ include a neighboring coverage area and keep an overlay available.
 
 The 13 SNOTEL states are **Alaska, Arizona, California, Colorado, Idaho, Montana,
 Nevada, New Mexico, Oregon, South Dakota, Utah, Washington and Wyoming**. The
-public active-station catalog was checked on the date above. Coverage follows
+public active-station catalog was checked on December 28, 2026. Coverage follows
 those state outlines with a border buffer; actual station locations are filtered
 locally after activation. Nearby discovery still requires a station within
 50 km. [NRCS network](https://www.nrcs.usda.gov/programs-initiatives/sswsf-snow-survey-and-water-supply-forecasting-program),
@@ -58,6 +58,14 @@ forecasts, mostly in mountain areas. A clear area has no forecast zone; it is no
 area without avalanche danger. See
 [Avalanche forecasts](map-layers.md#avalanche-forecasts).
 
+## Cell coverage availability
+
+**Cell coverage** is offered in the 50 states, Washington, DC, Puerto Rico and the US
+Virgin Islands, from zoom 8. Elsewhere its row says **US only**, including in Guam, the
+Northern Mariana Islands and American Samoa, which the 2021 data omits. Each
+carrier's data covers less: T-Mobile has none in Alaska, and AT&T and Verizon have none
+in Puerto Rico. See [Cell coverage](map-layers.md#cell-coverage).
+
 ## Wildfire availability
 
 The **Wildfires** overlay is eligible inside US state and Washington, DC outlines
@@ -74,6 +82,8 @@ and available perimeters have independent reporting and mapping dates. See
 | Sentinel-2 imagery | Microsoft Planetary Computer Sentinel-2 L2A. Routine mission coverage includes continental land from 56° S to 82.8° N, coastal waters and qualifying islands. The extension uses a conservative 60° S–84° N eligibility envelope. | Only captures from the past 30 days; clouds, missing passes and incomplete scene footprints can leave gaps. The broad latitude envelope is not a promise of imagery. |
 | Slope angle | Shading comes from the source chosen in Settings: AWS Terrain Tiles for [local estimates](map-layers.md#slope-accuracy), or USGS 3DEP. Point readings always use USGS 3DEP. All use the existing regional limits. | A conservative North American/island envelope avoids disabling uncertain service edges. Resolution and completeness vary. Slopes below 20° and missing data are both clear. This is not an avalanche forecast. |
 | Public lands | USGS PAD-US 4.1 fee ownership in the US; ParcelMap BC ownership classifications; the southwestern Alberta regional ownership service. | BC and Alberta are partial. Alberta's approximate envelope is 49.14–53.65° N, 117.85–113.58° W; its provider excludes Calgary. A coarse extent cannot detect every internal gap. Unclassified/private/unknown records stay clear. Ownership does not establish access or camping permission. |
+| Cell coverage | AT&T, T-Mobile and Verizon 4G LTE filings to the FCC from 2021, as tiles by the US Forest Service. | Modeled outdoor coverage, not measured signal. Not updated since 2021, no 5G, and no detail past zoom 13. Clear areas have no reported LTE. |
+| Strava heatmap (experimental) | Strava's Global Heatmap by sport, worldwide. | Off in Settings by default. Needs the user's permission, a Strava sign-in and a visit to Strava's own heatmap page. A clear area means no public activity was recorded there, not missing coverage or a closed path. |
 | SNOTEL stations | Active NRCS SNOTEL stations in the 13 states above. Map filtering happens locally. | Being in a covered state does not mean a station is near the peak. Activation can frame the nearest station within 50 km, while keeping the prior map center in view. More than 50 visible stations requires a closer zoom. Conditions actions require membership in the peak's Nearby snow card. |
 
 Sources: [Copernicus mission coverage](https://sentiwiki.copernicus.eu/web/s2-mission),
@@ -88,12 +98,12 @@ Sources: [Copernicus mission coverage](https://sentiwiki.copernicus.eu/web/s2-mi
 
 | Situation | What the menu does |
 | --- | --- |
-| The peak's initial map region is outside an overlay's coverage | Keeps its row in place, disables its unchecked toggle and shows **No coverage**. Its disclosure still explains the state. |
+| The peak's initial map region is outside an overlay's coverage | Keeps its row in place, disables its unchecked toggle and shows **No coverage** (**US only** for Cell coverage). Its disclosure still explains the state. |
 | An enabled overlay leaves coverage after a pan or renderer change | Turns it off, removes its resources and cancels outstanding work. Late station results cannot restore it. |
 | The map returns to coverage | Makes the toggle available again. It stays off until explicitly enabled; opacity preferences are retained. |
 | The viewport is not known yet | Waits for a valid map region; it does not infer absence from missing bounds. |
 | The region is supported but the map is too far out | Shows **Zoom in**. The overlay remains an available choice. |
-| BC access is missing, a service fails, or a request is rate limited | Keeps the existing permission/recovery feedback. These are not treated as geographic absence. |
+| BC or Strava access is missing, a service fails, or a request is rate limited | Keeps the existing permission/recovery feedback. These are not treated as geographic absence. |
 
 Availability is computed offline from packaged outlines and provider envelopes.
 It adds no coverage-query requests, permissions or settings. Native and terrain

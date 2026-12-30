@@ -37,6 +37,12 @@ export const EXPERIMENTAL_FEATURES = defineFeatures({
         customerFacing: true,
         defaultOn: false,
     },
+    stravaHeatmap: {
+        name: 'Strava Heatmap',
+        description: 'See where people hike, run, ride and ski, under Overlays on any map. Uses your Strava sign-in, so Strava can see the areas you view. Strava doesn’t offer this map to other apps, so it could stop working or affect your Strava account.',
+        customerFacing: true,
+        defaultOn: false,
+    },
 });
 
 export type ExperimentalFeatureId = keyof typeof EXPERIMENTAL_FEATURES;

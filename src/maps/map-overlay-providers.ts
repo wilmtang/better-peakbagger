@@ -3,7 +3,10 @@
 import { forecastCoverage } from '../avalanche/forecast-coverage.ts';
 import { CANADIAN_LAND_CLASSES, landCoverage, bcLandTileUrl, albertaLandTileUrl, intersectsWrapped, regionCoverage, US_REGIONS, US_TERRITORY_BOUNDS } from './canadian-land.ts';
 import { SNOW_DEPTH_SERVICE, SNOW_DEPTH_BOUNDS } from './snow-depth.ts';
+import { cellCoverage, cellStatusText, CELL_SOURCE, type CellFailures } from './cell-coverage.ts';
 import { SENTINEL_LATITUDES } from './sentinel-core.ts';
+import { stravaGroupNames } from './strava-sports.ts';
+import { STRAVA_ATTRIBUTION, STRAVA_REASONS, type StravaReason } from './strava-heatmap.ts';
 import { settingsSchema as Schema, type SlopeProvider } from '../settings/settings-schema.ts';
 
 export const OVERLAY_MIN_ZOOM = 8;
@@ -27,7 +30,8 @@ export const slopeStatusText = (source: SlopeProvider, kind: SlopeStatusKind) =>
 export interface OverlayTile { z: number; x: number; y: number; }
 interface RasterActivity {
     pending?: boolean; error?: boolean; partial?: boolean; permission?: boolean;
-    retryAt?: number; providerCooldowns?: Record<string, number>;
+    retryAt?: number; providerCooldowns?: Record<string, number>; reason?: StravaReason; failedSports?: string[];
+    carriers?: CellFailures;
 }
 export const US_LAND_SERVICE = 'https://edits.nationalmap.gov/arcgis/rest/services/PAD-US/PAD_US_4_1/MapServer';
 const SNOW_REGIONS = ['ak', 'az', 'ca', 'co', 'id', 'mt', 'nm', 'nv', 'or', 'sd', 'ut', 'wa', 'wy'].map(state => `us_${state}`);
@@ -44,6 +48,7 @@ export function mapOverlayCoverage(value: unknown) {
     const longitudePadding = 0.55 / Math.max(0.08, Math.cos(Math.max(Math.abs(bounds[1]), Math.abs(bounds[3])) * Math.PI / 180));
     return {
         wildfire: regionCoverage(bounds, US_REGIONS),
+        cell: cellCoverage(bounds),
         avalanche: forecastCoverage(bounds),
         sentinel: bounds[3] >= SENTINEL_LATITUDES[0] && bounds[1] <= SENTINEL_LATITUDES[1],
         snow: intersectsWrapped(bounds, [SNOW_DEPTH_BOUNDS]),
@@ -51,6 +56,7 @@ export function mapOverlayCoverage(value: unknown) {
         land: landCoverage(bounds).length > 0,
         // Preserve nearby discovery across state/country borders within 50 km.
         snotel: regionCoverage(bounds, SNOW_REGIONS, 0.55, longitudePadding),
+        strava: true, // Worldwide. A quiet area is an answer, not missing coverage.
     };
 }
 
@@ -97,17 +103,36 @@ const federalRenderer = { type: 'uniqueValue', field1: 'Mang_Name',
     uniqueValueInfos: landAgencies.map(category => ({ value: category.value, symbol: LAND_RENDERER.defaultSymbol })) };
 
 export const OVERLAY_ATTRIBUTION = {
+    cell: `<a href="${CELL_SOURCE}">FCC LTE coverage, 2021</a> · US Forest Service`,
+    strava: STRAVA_ATTRIBUTION,
     snow: '<a href="https://www.nohrsc.noaa.gov/nsa/">NOAA NOHRSC</a>',
     land: '<a href="https://www.usgs.gov/programs/gap-analysis-project/science/pad-us-data-overview">USGS PAD-US 4.1</a> · <a href="https://catalogue.data.gov.bc.ca/dataset/parcelmap-bc-parcel-fabric">ParcelMap BC</a> · <a href="https://geospatial.alberta.ca/arcgis/rest/services/Hosted/Land_use_owndership_NN_project/FeatureServer/10">Alberta Crown parcels</a>',
 };
 export const overlayAttribution = (id: string, slope: SlopeProvider | null) => id === 'slope'
     ? slope ? `<a href="${SLOPE_PROVIDERS[slope].url}">${SLOPE_PROVIDERS[slope].name}</a>` : ''
     : OVERLAY_ATTRIBUTION[id as keyof typeof OVERLAY_ATTRIBUTION];
+/** What a raster row says while its first tiles are on their way. */
+export const rasterLoadingText = (id: string, slope: SlopeProvider | null) => id === 'land' ? 'Loading public lands' : id === 'snow' ? 'Loading snow depth'
+    : id === 'cell' ? cellStatusText({ pending: true }) : id === 'strava' ? 'Loading Strava activity' : slope ? slopeStatusText(slope, 'loading') : '';
+/** Whether a raster row offers Retry. No retry gets Strava into a private window. */
+export const offersRetry = (activity: { error?: boolean; pending?: boolean; reason?: StravaReason }, offered: unknown): boolean =>
+    activity.error ? activity.reason !== 'strava-private-window' : activity.pending === true && offered === true;
+/** Whether the action opens Strava's heatmap page, because Retry alone cannot help.
+ *  A reload keeps the answer, so the action does not change under the pointer. */
+export const needsStravaPage = (activity: { error?: boolean; pending?: boolean; reason?: StravaReason; retryAt?: number }, needed: unknown): boolean =>
+    activity.error ? activity.reason === 'strava-sign-in-required' && !activity.retryAt : activity.pending === true && needed === true;
+export const STRAVA_BUSY = 'Strava is busy. Try again later.';
 export function rasterTileStatus(id: string, activity: RasterActivity, slope: SlopeProvider | null = null) {
     const land = id === 'land';
+    if (id === 'cell') return { pending: activity.pending, error: activity.error, partial: activity.partial === true, permission: false, retryAt: 0, message: cellStatusText(activity) };
     if (id === 'slope') return { pending: activity.pending, error: activity.error, partial: activity.partial === true, permission: false, retryAt: 0,
         message: slope && (activity.error || activity.pending)
             ? slopeStatusText(slope, activity.error ? activity.partial ? 'partial' : 'failed' : 'loading') : '' };
+    if (id === 'strava') return { pending: activity.pending, error: activity.error, partial: activity.partial === true,
+        permission: activity.permission === true, retryAt: activity.retryAt || 0, failedSports: activity.failedSports ?? [],
+        message: activity.reason ? STRAVA_REASONS[activity.reason] : activity.retryAt ? STRAVA_BUSY
+            : activity.error ? activity.partial ? `${['Some', stravaGroupNames(activity.failedSports ?? []), 'activity'].filter(Boolean).join(' ')} couldn’t load. The rest is still shown.` : 'Strava’s heatmap couldn’t load. Try again.'
+                : activity.pending ? rasterLoadingText(id, slope) : '' };
     return { pending: activity.pending, error: activity.error, partial: activity.partial === true,
         permission: land && activity.permission === true, retryAt: land ? activity.retryAt || 0 : 0,
         ...(land ? { providerCooldowns: activity.providerCooldowns || {} } : {}),

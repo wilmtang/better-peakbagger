@@ -141,6 +141,7 @@ for (const { name, origin, host, excludedOptional } of [
     { name: 'Gaia import access is optional and scoped to the Gaia web app', origin: 'https://www.gaiagps.com/*', host: 'gaiagps.com' },
     { name: 'CalTopo import access is optional and scoped to its map host', origin: 'https://caltopo.com/*', host: 'caltopo.com' },
     { name: 'AllTrails import access is optional and scoped to its web app', origin: 'https://www.alltrails.com/*', host: 'alltrails.com' },
+    { name: 'Strava heatmap access is optional and scoped to its tile host', origin: 'https://content-a.strava.com/*', host: 'strava.com' },
     { name: 'onX import access is optional and excludes its identity service', origin: 'https://backcountry.onxmaps.com/*', host: 'onxmaps.com', excludedOptional: 'identity.onxmaps.com' },
 ]) {
     test(name, () => {

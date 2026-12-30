@@ -6,18 +6,19 @@ import assert from 'node:assert/strict';
 import { FixtureDom } from '../helpers/fixture-dom.mts';
 import { box as zoneBox } from '../helpers/avalanche-fixture.mts';
 import { wildfireFixture } from '../helpers/wildfire-fixture.mts';
+import { DEFAULT_OVERLAY_ORDER } from '../../src/maps/map-overlay-order.ts';
 import { createTerrainOverlays } from '../../src/terrain/terrain-overlays.ts';
 
 // Both MapLibre surfaces — the standalone peak map and the 3D terrain frame —
 // draw overlays through createTerrainOverlays. The stack must match Leaflet's
 // panes: the arranged order below wildfires, whatever order the user toggles in
-// and across basemap swaps. The default is sentinel < avalanche < land < snow <
-// slope < custom < wildfire.
+// and across basemap swaps. The default is sentinel < avalanche < land < cell <
+// snow < slope < strava < custom < wildfire.
 const createOverlays = (options: object) => (createTerrainOverlays as unknown as (options: object) => ReturnType<typeof createTerrainOverlays>)({ slopeSource: 'aws', ...options });
-type Kind = 'sentinel' | 'avalanche' | 'land' | 'snow' | 'slope' | 'custom' | 'wildfire';
-const STACK: Kind[] = ['sentinel', 'avalanche', 'land', 'snow', 'slope', 'custom', 'wildfire'];
+type Kind = 'sentinel' | 'avalanche' | 'land' | 'cell' | 'snow' | 'slope' | 'strava' | 'custom' | 'wildfire';
+const STACK: Kind[] = ['sentinel', 'avalanche', 'land', 'cell', 'snow', 'slope', 'strava', 'custom', 'wildfire'];
 const kindOf = (id: string): Kind | null => {
-    const raster = /^bpb-overlay-(sentinel|land|snow|slope)-/.exec(id);
+    const raster = /^bpb-overlay-(sentinel|land|cell|snow|slope|strava)-/.exec(id);
     return raster ? raster[1] as Kind : id.startsWith('bpb-custom-') ? 'custom' : id.startsWith('bpb-avalanche-') ? 'avalanche' : id.startsWith('bpb-fire-') ? 'wildfire' : null;
 };
 interface StyleLayer { id: string; type?: string; source?: string }
@@ -128,9 +129,9 @@ function assertStack(ids: string[], anchor: string, context: string, stack = STA
 }
 
 const TOGGLE_ORDERS: Kind[][] = [
-    ['wildfire', 'custom', 'slope', 'snow', 'land', 'avalanche', 'sentinel'],
-    ['avalanche', 'sentinel', 'wildfire', 'land', 'custom', 'snow', 'slope'],
-    ['custom', 'sentinel', 'slope', 'wildfire', 'land', 'snow', 'avalanche'],
+    ['wildfire', 'custom', 'strava', 'slope', 'snow', 'land', 'avalanche', 'sentinel'],
+    ['avalanche', 'strava', 'sentinel', 'wildfire', 'land', 'custom', 'snow', 'slope'],
+    ['custom', 'sentinel', 'slope', 'wildfire', 'land', 'snow', 'avalanche', 'strava'],
 ];
 
 // The 3D terrain frame has no beforeLayer; vector labels go above the route.
@@ -186,13 +187,13 @@ test('standalone map overlays keep the Leaflet stack across raster → vector �
 
 for (const [surface, base, anchor, name] of [['3D terrain', terrainBase, undefined, 'bpb-route-main'], ['standalone map', standaloneBase, standaloneAnchor, 'bpb-search-pin-halo']] as const) {
     test(`${surface} overlays follow an arranged order that mixes custom and built-in layers`, async t => {
-        const env = harness(t, base(), anchor), arranged = ['snow', customSource.id, 'sentinel', 'slope', 'avalanche', 'land'];
-        const stack: Kind[] = ['land', 'avalanche', 'slope', 'sentinel', 'custom', 'snow', 'wildfire'];
+        const env = harness(t, base(), anchor), arranged = ['snow', customSource.id, 'sentinel', 'strava', 'slope', 'cell', 'avalanche', 'land'];
+        const stack: Kind[] = ['land', 'avalanche', 'cell', 'slope', 'strava', 'sentinel', 'custom', 'snow', 'wildfire'];
         await env.set([...STACK]); assertStack(env.style.ids(), name, 'by default');
         await env.arrange(arranged); assertStack(env.style.ids(), name, 'once arranged', stack);
         await env.toggle('slope', false); await env.toggle('slope', true); await env.toggle('custom', false); await env.toggle('custom', true); await env.toggle('avalanche', false); await env.toggle('avalanche', true);
         assertStack(env.style.ids(), name, 'after toggling', stack);
         env.owner.basemapChanged(); assertStack(env.style.ids(), name, 'after a basemap change', stack);
-        await env.arrange(['slope', 'snow', 'land', 'avalanche', 'sentinel']); assertStack(env.style.ids(), name, 'after a reset');
+        await env.arrange([...DEFAULT_OVERLAY_ORDER]); assertStack(env.style.ids(), name, 'after a reset');
     });
 }

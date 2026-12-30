@@ -54,8 +54,8 @@ test('a slow save clears its own error, and a new owner does not inherit one', t
     const notice = () => panel.querySelector('.bpb-layers-notice').textContent, native = page.postMessage; page.postMessage = (() => {}) as typeof page.postMessage;
     const announce = (order?: readonly string[]) => win.dispatchEvent(new win.MessageEvent('message', { source: page, origin: win.location.origin,
         data: { __bpbCustomOverlays: true, dir: 'toPage', type: 'registry', registry: { schemaVersion: 1, revision: 1, sources: [], order }, preferences: {} } }));
-    for (const id of ['slope', 'snow', 'land', 'avalanche', 'sentinel']) { const row = createOverlayRow(page.document); row.row.dataset.layer = id; list.add(id, { ...row, name: () => id, collapse() {} }); }
-    const moved = ['land', 'slope', 'snow', 'avalanche', 'sentinel'], elsewhere = ['snow', 'land', 'slope', 'avalanche', 'sentinel'];
+    for (const id of ['strava', 'slope', 'snow', 'cell', 'land', 'avalanche', 'sentinel']) { const row = createOverlayRow(page.document); row.row.dataset.layer = id; list.add(id, { ...row, name: () => id, collapse() {} }); }
+    const moved = ['land', 'strava', 'slope', 'snow', 'cell', 'avalanche', 'sentinel'], elsewhere = ['snow', 'land', 'strava', 'slope', 'cell', 'avalanche', 'sentinel'];
     let owner = connect();
     const toTop = (id: string) => panel.querySelector(`[data-layer="${id}"] .bpb-layers-grip`).dispatchEvent(new win.KeyboardEvent('keydown', { key: 'Home', bubbles: true, cancelable: true }));
     try {
@@ -90,11 +90,11 @@ test('an arrangement stands at once, saves one request at a time and can be retr
     const press = (key: string) => panel.querySelector('[data-layer="snow"] .bpb-layers-grip').dispatchEvent(new win.KeyboardEvent('keydown', { key, bubbles: true, cancelable: true }));
     const retry = () => [...panel.querySelectorAll('.bpb-layers-link')].find(button => button.textContent === 'Retry')!;
     try {
-        announce(); assert.deepEqual(places(), ['custom', 'slope', 'snow', 'land', 'avalanche', 'sentinel']);
+        announce(); assert.deepEqual(places(), ['custom', 'strava', 'slope', 'snow', 'cell', 'land', 'avalanche', 'sentinel']);
         panel.querySelector('.bpb-layers-edit').click();
         press('ArrowUp'); press('ArrowUp'); press('End'); press('Home');
         assert.equal(sent.length, 1, 'a held key sends one request at a time');
-        assert.deepEqual(places().slice(0, 3), ['snow', 'custom', 'slope'], 'the map follows at once'); assert.deepEqual(owner.snapshot().order, [...owner.order()]);
+        assert.deepEqual(places().slice(0, 4), ['snow', 'custom', 'strava', 'slope'], 'the map follows at once'); assert.deepEqual(owner.snapshot().order, [...owner.order()]);
         announce(); assert.equal(places()[0], 'snow', 'another announcement does not undo an unsaved arrangement');
         answer('someone-else', false); assert.equal(retry().hidden, true);
         answer(sent[0].requestId, true); assert.equal(sent.length, 2); assert.equal(sent[1].order[0], 'snow', 'the latest arrangement follows');
@@ -102,7 +102,7 @@ test('an arrangement stands at once, saves one request at a time and can be retr
         announce(); assert.equal(places()[0], 'snow', 'a refused arrangement stays on this map');
         retry().click(); assert.equal(sent.length, 3); answer(sent[2].requestId, true);
         assert.equal(retry().hidden, true); assert.equal(panel.querySelector('.bpb-layers-notice').textContent, '');
-        announce(['slope', source.id, 'snow', 'land', 'avalanche', 'sentinel']); assert.deepEqual(places().slice(0, 2), ['slope', 'custom'], 'then another tab may rearrange');
+        announce(['slope', source.id, 'strava', 'snow', 'cell', 'land', 'avalanche', 'sentinel']); assert.deepEqual(places().slice(0, 2), ['slope', 'custom'], 'then another tab may rearrange');
         assert.equal(sent.length, 3, 'an announced order is never sent back');
     } finally { page.postMessage = native; owner.dispose(); list.dispose(); win.close(); }
 });

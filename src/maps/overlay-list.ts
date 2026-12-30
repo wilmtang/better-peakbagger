@@ -15,6 +15,8 @@ export interface OverlayRow {
     disclosure: HTMLElement;
     name(): string;
     words?(): readonly OverlayWord[];
+    /** False while something outside the menu, such as a switch in Settings, turns this layer off. */
+    offered?(): boolean;
     /** Close this row's settings. */
     collapse(): void;
 }
@@ -100,8 +102,11 @@ export function createOverlayList({ document: doc, onRefresh = () => {} }: { doc
 
     const text = (element: HTMLElement, value: string) => { if (element.textContent !== value) element.textContent = value; };
     const announce = (value: string) => { live.textContent = value; };
-    const isOn = (entry: OverlayRow) => entry.checkbox.checked && !entry.checkbox.disabled;
-    const movable = () => order.filter(id => rows.has(id));
+    // A layer that is switched off elsewhere, such as in Settings, keeps its
+    // place in the order but is not part of the list anyone sees or moves.
+    const offered = (entry: OverlayRow | undefined) => !!entry && entry.offered?.() !== false;
+    const isOn = (entry: OverlayRow) => offered(entry) && entry.checkbox.checked && !entry.checkbox.disabled;
+    const movable = () => order.filter(id => offered(rows.get(id)));
     const focusedInside = () => items.contains(doc.activeElement) ? doc.activeElement as HTMLElement : null;
     const place = () => {
         // Moving a node drops its focus, so put focus back where it was.
@@ -126,9 +131,11 @@ export function createOverlayList({ document: doc, onRefresh = () => {} }: { doc
     const refresh = () => {
         if (disposed) return;
         const query = editing ? '' : input.value.trim(), ids = movable(), cover = covering ? order.indexOf('sentinel') : -1;
+        if (drag && drag.ids.join() !== ids.join()) finish(false);
+        if (menuFor && !ids.includes(menuFor)) dropMenu();
         let shown = 0;
         for (const [id, entry] of rows) {
-            const match = matchOverlay(entry.name(), entry.words?.() ?? [], query), index = ids.indexOf(id);
+            const match = offered(entry) ? matchOverlay(entry.name(), entry.words?.() ?? [], query) : null, index = ids.indexOf(id);
             entry.item.hidden = !match; if (match) shown++;
             const covered = cover >= 0 && isOn(entry) && index >= 0 && order.indexOf(id) > cover;
             const word = editing && index < 0 ? 'On top' : match?.word ? match.word.text + (match.word.off ? ' off' : '') : covered ? 'Hidden' : '';
@@ -159,7 +166,12 @@ export function createOverlayList({ document: doc, onRefresh = () => {} }: { doc
     const move = (id: string, to: number) => {
         const ids = movable(), from = ids.indexOf(id), target = Math.max(0, Math.min(ids.length - 1, to));
         if (from < 0) return;
-        if (from !== target) { ids.splice(from, 1); ids.splice(target, 0, id); arrange(ids); reveal(id); }
+        if (from !== target) {
+            // Move past the row it lands on, so layers not listed stay put.
+            const next = order.filter(each => each !== id);
+            next.splice(next.indexOf(ids[target]) + (target > from ? 1 : 0), 0, id);
+            arrange(next); reveal(id);
+        }
         announce(`${rows.get(id)!.name()}, ${target + 1} of ${ids.length}`);
     };
 
@@ -168,6 +180,11 @@ export function createOverlayList({ document: doc, onRefresh = () => {} }: { doc
         const grip = rows.get(menuFor)?.grip;
         menu.hidden = true; menuFor = ''; grip?.setAttribute('aria-expanded', 'false');
         if (restore) grip?.focus({ preventScroll: true });
+    };
+    // Its row is going away, so focus in the menu has no grip to return to.
+    const dropMenu = () => {
+        const held = menu.contains(doc.activeElement);
+        closeMenu(); if (held) edit.focus({ preventScroll: true });
     };
     const openMenu = (id: string) => {
         closeMenu();
@@ -322,7 +339,7 @@ export function createOverlayList({ document: doc, onRefresh = () => {} }: { doc
         remove(id: string) {
             const entry = rows.get(id); if (!entry) return;
             if (drag) finish(false);
-            if (menuFor === id) closeMenu();
+            if (menuFor === id) dropMenu();
             entry.item.remove(); rows.delete(id);
         },
         /** A new owner starts from the stored order, so an old failure is not its own. */
@@ -355,8 +372,11 @@ export function createOverlayList({ document: doc, onRefresh = () => {} }: { doc
         /** The menu closed: the next open starts from the whole list. */
         close() {
             finish(false); closeMenu(); setEditing(false); win.clearTimeout(countTimer);
-            input.value = ''; message = { text: '', error: false, beside: false }; live.textContent = ''; collapse(); scroller.scrollTop = 0; refresh();
+            input.value = ''; message = { text: '', error: false, beside: false }; live.textContent = ''; collapse(); refresh();
         },
+        /** The menu opened: start at the top. Not on close, where the late scroll
+         *  event would dismiss a location menu that the same press opened. */
+        rewind() { scroller.scrollTop = 0; },
         dispose() {
             finish(false); disposed = true; win.clearTimeout(countTimer); doc.removeEventListener('pointerdown', outside, true);
             for (const part of [head, scroller, foot, menu, live, help]) part.remove();

@@ -5,6 +5,7 @@ import assert from 'node:assert/strict';
 import { readCustomSource, customUrl, readCustomRegistry, readCustomSelection, CUSTOM_REGISTRY_KEY, type CustomRegistry } from '../../src/maps/custom-overlay-schema.ts';
 import { createCustomOverlayStore, type CustomOverlayStorage, type CustomOverlayStoreOptions } from '../../src/background/custom-overlay-store.ts';
 import { customLayerBackup } from '../../src/maps/custom-overlay-transfer.ts';
+import { DEFAULT_OVERLAY_ORDER } from '../../src/maps/map-overlay-order.ts';
 import { required } from '../helpers/required.mts';
 
 const editor: chrome.runtime.MessageSender & { editor: true } = { editor: true };
@@ -86,7 +87,7 @@ test('a map arranges custom and built-in layers together, and a backup carries t
     const store = createCustomOverlayStore({ storage, canRead: sender => sender !== stranger, canEdit });
     const first = source(), second = { ...source(), id: 'custom:1537a032-271c-4d11-9b8c-0edc566b47c1', name: 'Second' };
     for (const item of [first, second]) await store.handle({ type: 'CUSTOM_OVERLAYS_SAVE', id: item.id, source: item, expectedRevision: 0 }, editor);
-    const before = await store.snapshot(), order = ['slope', second.id, 'snow', first.id, 'sentinel', 'land', 'avalanche'];
+    const before = await store.snapshot(), order = ['cell', 'slope', second.id, 'snow', first.id, 'strava', 'sentinel', 'land', 'avalanche'];
     const arrange = (value: unknown, sender: chrome.runtime.MessageSender = reader) => store.handle({ type: 'CUSTOM_OVERLAYS_ARRANGE', order: value }, sender);
     assert.equal((await arrange(order, stranger)).ok, false);
     for (const bad of [null, ['slope', 'slope'], ['wildfire'], [{}]]) assert.equal((await arrange(bad)).ok, false);
@@ -100,7 +101,7 @@ test('a map arranges custom and built-in layers together, and a backup carries t
     assert.equal((await arrange(['snow', first.id, 'slope', 'land', 'avalanche', 'sentinel'])).ok, true);
     assert.deepEqual((await store.snapshot()).registry.sources.map(item => item.id), [first.id, second.id]);
     await arrange(order); const backup = customLayerBackup(await store.snapshot()); assert.deepEqual(backup.order, order);
-    await arrange([first.id, second.id, 'slope', 'snow', 'land', 'avalanche', 'sentinel']);
+    await arrange([first.id, second.id, ...DEFAULT_OVERLAY_ORDER]);
     assert.equal('order' in (values[CUSTOM_REGISTRY_KEY] as object), false, 'the default order is not stored');
     assert.equal('order' in customLayerBackup(await store.snapshot()), false);
     assert.equal((await store.replaceIfCurrent(await store.snapshot(), backup)).replaced, true); assert.deepEqual((await store.snapshot()).registry.order, order);

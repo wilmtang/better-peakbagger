@@ -7,6 +7,8 @@ import test from 'node:test';
 import { BASEMAPS, RESERVED_BASEMAP_IDS, basemapById, basemapsFor, catalogMatch, creditsHtml, isCatalogTileUrl, rasterById } from '../../src/maps/catalog/basemaps.ts';
 import { settingsSchema as Schema } from '../../src/settings/settings-schema.ts';
 import { peakMapRequest, PEAK_BASEMAPS, initialPeakBasemap, startingPeakBasemap } from '../../src/maps/standalone/peak-map-basemaps.ts';
+import { overlayRank } from '../../src/maps/maplibre-overlay-order.ts';
+import { settingsSchema } from '../../src/settings/settings-schema.ts';
 import { MAPTOOLKIT_BASEMAP } from '../../src/maps/vector-basemap.ts';
 
 const tile = (template: string) => template.replace('{z}', '12').replace('{x}', '654').replace('{y}', '1432');
@@ -84,6 +86,14 @@ test('a retired Light Gray selection falls back to Esri Topographic and cannot r
     assert.throws(() => peakMapRequest('bpb-raster://L_XX/12/654/1432'), /Unapproved raster tile/);
 });
 
+test('the standalone map lets every raster overlay reach its tile protocol', () => {
+    for (const id of ['sentinel', 'land', 'snow', 'slope', 'strava']) {
+        const url = `bpb-overlay://${id}/0/12/654/1432`;
+        assert.deepEqual(peakMapRequest(url), { url });
+    }
+    assert.throws(() => peakMapRequest('bpb-overlay://other/0/12/654/1432'), /Unapproved/);
+});
+
 test('the standalone map fetches catalog rasters only through the raster protocol', () => {
     for (const entry of PEAK_BASEMAPS) {
         if (entry.kind !== 'raster') continue;
@@ -93,6 +103,15 @@ test('the standalone map fetches catalog rasters only through the raster protoco
     }
     assert.throws(() => peakMapRequest('bpb-raster://L_MT/12/654/1432'), /Unapproved raster tile/,
         'a drape-only provider is refused even through the protocol');
+});
+
+test('the standalone map lets every tiled overlay through', () => {
+    // MapLibre reports a refused address nowhere: the layer just loads forever.
+    for (const id of settingsSchema.MAP_OVERLAY_IDS) {
+        const url = `bpb-overlay://${id}/0/12/654/1432`;
+        if (overlayRank(`bpb-overlay-${id}-1`, []) === undefined) assert.throws(() => peakMapRequest(url), Error, `${id} draws no tiles`);
+        else assert.deepEqual(peakMapRequest(url), { url });
+    }
 });
 
 test('zoom ceilings, LOD policies and drape attribution are pinned', () => {

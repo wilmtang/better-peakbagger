@@ -7,12 +7,14 @@ import { createTerrainAvalanche } from './terrain-avalanche.ts';
 import { createTerrainWildfires } from './terrain-wildfires.ts';
 import { createOverlayTiles, type OverlayScene } from '../maps/map-overlay-tiles.ts';
 import { createSentinelSession } from '../maps/sentinel-session.ts';
+import { CELL_MAX_TILE_ZOOM } from '../maps/cell-coverage.ts';
 import { SNOW_DEPTH_MAX_ZOOM } from '../maps/snow-depth.ts';
 import { SENTINEL_ATTRIBUTION } from '../maps/sentinel-core.ts';
-import { overlayAttribution, OVERLAY_MAX_TILE_ZOOM, OVERLAY_MIN_ZOOM, SLOPE_MIN_ZOOM, rasterTileStatus, SLOPE_SOURCE_FAILED, slopeStatusText } from '../maps/map-overlay-providers.ts';
+import { overlayAttribution, OVERLAY_MAX_TILE_ZOOM, OVERLAY_MIN_ZOOM, SLOPE_MIN_ZOOM, needsStravaPage, offersRetry, rasterLoadingText, rasterTileStatus, SLOPE_SOURCE_FAILED, STRAVA_BUSY, slopeStatusText } from '../maps/map-overlay-providers.ts';
 import { readLayerSnapshot, mergeLandCooldowns, mergeSlopeCooldowns } from '../maps/map-layer-protocol.ts';
 import { settingsSchema as Schema, type SlopeProvider } from '../settings/settings-schema.ts';
 import { createBCTileFetch } from '../maps/bc-land-client.ts';
+import { createStravaTileFetch, type StravaReason } from '../maps/strava-heatmap.ts';
 import { createCustomRenderer } from '../maps/custom-overlay-render.ts';
 import { createCustomParser } from '../maps/custom-overlay-parser.ts';
 import { readCustomRegistry } from '../maps/custom-overlay-schema.ts';
@@ -35,8 +37,10 @@ interface OverlayOptions {
     beforeLayer?: () => string | undefined;
     post(type: string, detail?: Record<string, unknown>): void;
 }
+// More than a tilted 3D view shows at once. Each is one small PNG.
+const STRAVA_PAINTED_TILES = 384;
 export function createTerrainOverlays({ map, maplibre, document: doc, post, slopeSource: initialSlopeSource, onSlopeSourceRetry, includeBC = true, beforeLayer }: OverlayOptions) {
-    let snapshot: Snapshot | null = null, scenes: OverlayScene[] = [], sceneRevision = 0, landRevision = 0, slopeRevision = 0, sourceRevision = 0, disposed = false, registered = false;
+    let snapshot: Snapshot | null = null, scenes: OverlayScene[] = [], sceneRevision = 0, landRevision = 0, cellRevision = 0, stravaRevision = 0, slopeRevision = 0, sourceRevision = 0, disposed = false, registered = false;
     let slopeSource = initialSlopeSource, slopeSourceFailed = false;
     let order: readonly string[] = DEFAULT_OVERLAY_ORDER;
     const overlayOrder = () => order;
@@ -75,8 +79,8 @@ export function createTerrainOverlays({ map, maplibre, document: doc, post, slop
             custom.update(selected, { ...reply.preferences, ...snapshot?.customOpacity }, next.customReloads);
         }).catch(() => {});
     };
-    const loadingMessage = (id: string) => id === 'land' ? 'Loading public lands' : id === 'snow' ? 'Loading snow depth' : slopeSource ? slopeStatusText(slopeSource, 'loading') : '';
-    const busyMessage = (id: string) => id === 'slope' && slopeSource ? slopeStatusText(slopeSource, 'busy') : 'Map service is busy. Try again later.';
+    const loadingMessage = (id: string) => rasterLoadingText(id, slopeSource);
+    const busyMessage = (id: string) => id === 'slope' && slopeSource ? slopeStatusText(slopeSource, 'busy') : id === 'strava' ? STRAVA_BUSY : 'Map service is busy. Try again later.';
     const reportRaster = (id: string, patch: Record<string, unknown>) => {
         rasterStatus[id] = { ...rasterStatus[id], ...patch };
         post('layerStatus', { id, revision: snapshot?.revision, ...rasterStatus[id],
@@ -86,7 +90,8 @@ export function createTerrainOverlays({ map, maplibre, document: doc, post, slop
         if (!slopeSource && slopeSourceFailed) reportRaster('slope', { pending: false, error: true, retry: true, permission: false, retryAt: 0, message: SLOPE_SOURCE_FAILED });
     };
     const layers = new Map(), protocol = 'bpb-overlay';
-    const tileRevision = (id: string) => id === 'sentinel' ? sceneRevision : id === 'land' ? landRevision : id === 'slope' ? slopeRevision : 0;
+    const tileRevision = (id: string) => id === 'sentinel' ? sceneRevision : id === 'land' ? landRevision : id === 'cell' ? cellRevision : id === 'slope' ? slopeRevision : id === 'strava' ? stravaRevision : 0;
+    const nothingPicked = (id: string) => id === 'land' && !snapshot?.landTypes.length || id === 'cell' && !snapshot?.carriers.length || id === 'strava' && !snapshot?.stravaSports.length;
     const error = (id: string, failure: Failure) => {
         if (disposed || failure?.name === 'AbortError') return;
         if (snapshot && id === 'slope' && failure?.slopeSource && (failure.retryAt ?? 0) > Date.now()) {
@@ -97,37 +102,59 @@ export function createTerrainOverlays({ map, maplibre, document: doc, post, slop
         }
         if (snapshot && id !== 'land' && (failure?.retryAt ?? 0) > Date.now()) snapshot.cooldowns[id] = Math.max(snapshot.cooldowns[id], failure.retryAt!);
         if (id === 'sentinel') sentinel.tileError(failure);
-        else if (id === 'land') return; // Aggregate outcomes retain other providers.
+        else if (id === 'land' || ['cell', 'strava'].includes(id) && failure?.code !== 'rate-limit') return; // Aggregate outcomes say what is missing and why.
         else reportRaster(id, { pending: false, error: true, retry: true, retryAt: snapshot?.cooldowns[id] || failure?.retryAt,
-            permission: failure?.code === 'bc-permission-required',
+            permission: failure?.code === 'bc-permission-required', stravaPage: false,
             message: failure?.code === 'bc-permission-required' ? 'Allow BC parcel maps.'
                 : failure?.code === 'rate-limit' ? busyMessage(id) : id === 'slope' && slopeSource ? slopeStatusText(slopeSource, 'failed') : 'Some map tiles are unavailable. Retry.' });
     };
     // This packaged extension frame can call the worker. MAIN-world Leaflet
     // maps use the isolated bridge instead; privileged APIs stay out of them.
-    const fetchBCTile = createBCTileFetch((message: unknown) => ((globalThis as unknown as { browser?: typeof chrome }).browser || globalThis.chrome).runtime.sendMessage(message));
-    const tiles = createOverlayTiles({ document: doc, slopeSource, fetchBCTile, includeBC, onError: error, onActivity(id: string, activity: { error?: boolean; pending?: boolean; providerCooldowns?: Record<string, number>; retryAt?: number }) {
+    const askWorker = (message: unknown) => ((globalThis as unknown as { browser?: typeof chrome }).browser || globalThis.chrome).runtime.sendMessage(message);
+    const fetchBCTile = createBCTileFetch(askWorker), fetchStravaTile = createStravaTileFetch(askWorker);
+    const tiles = createOverlayTiles({ document: doc, slopeSource, fetchBCTile, fetchStravaTile, includeBC, onError: error, onActivity(id: string, activity: { error?: boolean; pending?: boolean; reason?: StravaReason; providerCooldowns?: Record<string, number>; retryAt?: number }) {
         if (disposed || !snapshot?.state[id]?.enabled || snapshot.state[id].opacity === 0) return;
         if (id === 'sentinel') sentinel.tileActivity(activity);
         else {
-            if (['slope', 'snow'].includes(id) && snapshot.cooldowns[id] > Date.now()) return;
+            if (['slope', 'snow', 'cell'].includes(id) && snapshot.cooldowns[id] > Date.now()) return;
             if (id === 'land') { snapshot.landCooldowns = activity.providerCooldowns || {}; snapshot.cooldowns.land = activity.retryAt || 0; }
+            if (id === 'strava') snapshot.cooldowns.strava = Math.max(snapshot.cooldowns.strava, activity.retryAt || 0);
             reportRaster(id, { ...rasterTileStatus(id, activity, slopeSource),
-                retry: activity.error || activity.pending && rasterStatus[id]?.retry === true });
+                retry: offersRetry(activity, rasterStatus[id]?.retry), stravaPage: needsStravaPage(activity, rasterStatus[id]?.stravaPage) });
         }
     } } as never);
-    const tileProtocol = async (request: { url: string }, controller: AbortController) => {
-        const match = /^bpb-overlay:\/\/(sentinel|snow|slope|land)\/(\d+)\/(\d+)\/(\d+)\/(\d+)$/.exec(request.url);
+    const drawTile = async (request: { url: string }, controller: AbortController) => {
+        const match = /^bpb-overlay:\/\/(sentinel|snow|slope|land|cell|strava)\/(\d+)\/(\d+)\/(\d+)\/(\d+)$/.exec(request.url);
         if (!match || disposed) throw new Error('Invalid overlay tile.');
         const [, id, revision, z, x, y] = match;
-        if (id === 'sentinel' && Number(revision) !== sceneRevision || id === 'land' && Number(revision) !== landRevision || id === 'slope' && Number(revision) !== slopeRevision) throw new DOMException('Cancelled.', 'AbortError');
+        if (Number(revision) !== tileRevision(id)) throw new DOMException('Cancelled.', 'AbortError');
         const canvas = tiles.canvas();
         await tiles.draw(id, { z: Number(z), x: Number(x), y: Number(y) }, canvas, controller.signal);
         const blob = await new Promise(resolve => canvas.toBlob(resolve, 'image/png'));
-        if (!blob || controller.signal.aborted || disposed || id === 'land' && Number(revision) !== landRevision || id === 'slope' && Number(revision) !== slopeRevision) throw new DOMException('Cancelled.', 'AbortError');
+        if (!blob || controller.signal.aborted || disposed || id !== 'sentinel' && Number(revision) !== tileRevision(id)) throw new DOMException('Cancelled.', 'AbortError');
         return { data: await (blob as Blob).arrayBuffer() };
     };
+    // MapLibre blanks a tile whose request fails, cancelled ones included. When a
+    // new sport overtakes a tile, answer with its last picture so the sports
+    // already shown stay up until the next request replaces it.
+    const stravaPainted = new Map<string, ArrayBuffer>();
+    const tileProtocol = async (request: { url: string }, controller: AbortController) => {
+        const key = /^bpb-overlay:\/\/strava\/\d+\/(.+)$/.exec(request.url)?.[1];
+        if (!key) return drawTile(request, controller);
+        try {
+            const tile = await drawTile(request, controller);
+            stravaPainted.delete(key); stravaPainted.set(key, tile.data.slice(0));
+            if (stravaPainted.size > STRAVA_PAINTED_TILES) stravaPainted.delete(stravaPainted.keys().next().value!);
+            return tile;
+        } catch (failure) {
+            const last = stravaPainted.get(key);
+            if (last && !disposed && !controller.signal.aborted && (failure as Failure).name === 'AbortError') return { data: last.slice(0) };
+            stravaPainted.delete(key);
+            throw failure;
+        }
+    };
     const remove = (id: string) => {
+        if (id === 'strava') stravaPainted.clear();
         const source = layers.get(id);
         if (source && map.getLayer(source)) map.removeLayer(source);
         if (source && map.getSource(source)) map.removeSource(source);
@@ -138,16 +165,16 @@ export function createTerrainOverlays({ map, maplibre, document: doc, post, slop
     const restack = () => restackOverlays(map, map.getLayersOrder(), beforeVectors(), order);
     const paint = () => {
         if (!snapshot || disposed) return;
-        for (const id of ['sentinel', 'land', 'snow', 'slope']) {
+        for (const id of ['sentinel', 'land', 'cell', 'snow', 'slope', 'strava']) {
             const state = snapshot.state[id];
-            if (!state.enabled || state.opacity === 0 || id === 'land' && !snapshot.landTypes.length || id === 'sentinel' && !scenes.length || id === 'slope' && !slopeSource) { remove(id); continue; }
+            if (!state.enabled || state.opacity === 0 || nothingPicked(id) || id === 'sentinel' && !scenes.length || id === 'slope' && !slopeSource) { remove(id); continue; }
             let source = layers.get(id);
             if (snapshot.cooldowns[id] > Date.now() && !source && !(id === 'land' && Object.keys(snapshot.landCooldowns).length)) continue;
             if (!source) {
                 if (!registered) { maplibre.addProtocol(protocol, tileProtocol); registered = true; }
                 source = `bpb-overlay-${id}-${++sourceRevision}`;
                 map.addSource(source, { type: 'raster', tiles: [`${protocol}://${id}/${tileRevision(id)}/{z}/{x}/{y}`],
-                    tileSize: 256, minzoom: id === 'slope' ? SLOPE_MIN_ZOOM : OVERLAY_MIN_ZOOM, maxzoom: id === 'sentinel' ? 14 : id === 'snow' ? SNOW_DEPTH_MAX_ZOOM : OVERLAY_MAX_TILE_ZOOM,
+                    tileSize: 256, minzoom: id === 'slope' ? SLOPE_MIN_ZOOM : OVERLAY_MIN_ZOOM, maxzoom: id === 'sentinel' ? 14 : id === 'snow' ? SNOW_DEPTH_MAX_ZOOM : id === 'cell' ? CELL_MAX_TILE_ZOOM : OVERLAY_MAX_TILE_ZOOM,
                     attribution: id === 'sentinel' ? SENTINEL_ATTRIBUTION : overlayAttribution(id, slopeSource).split(' · ').filter(part => includeBC || !part.includes('ParcelMap BC')).join(' · ') });
                 // Rank, not toggle order, decides where a new overlay goes.
                 const before = overlayBefore(map.getLayersOrder(), source, beforeVectors(), order);
@@ -173,8 +200,8 @@ export function createTerrainOverlays({ map, maplibre, document: doc, post, slop
         onCapture: ((target: Snapshot['capture']) => { if (snapshot) snapshot.capture = target; post('layerCapture', { target }); }) as never,
     });
     const retainOverlays = () => {
-        for (const id of ['slope', 'land', 'snow', 'sentinel']) if (snapshot?.state[id].enabled && map.coveringTiles) tiles.retain(id,
-            map.coveringTiles({ tileSize: 256, roundZoom: id === 'slope', minzoom: id === 'slope' ? SLOPE_MIN_ZOOM : OVERLAY_MIN_ZOOM, maxzoom: id === 'sentinel' ? 14 : id === 'snow' ? SNOW_DEPTH_MAX_ZOOM : OVERLAY_MAX_TILE_ZOOM }).map(tile => tile.canonical));
+        for (const id of ['slope', 'land', 'cell', 'snow', 'sentinel', 'strava']) if (snapshot?.state[id].enabled && map.coveringTiles) tiles.retain(id,
+            map.coveringTiles({ tileSize: 256, roundZoom: ['slope', 'strava'].includes(id), minzoom: id === 'slope' ? SLOPE_MIN_ZOOM : OVERLAY_MIN_ZOOM, maxzoom: id === 'sentinel' ? 14 : id === 'snow' ? SNOW_DEPTH_MAX_ZOOM : id === 'cell' ? CELL_MAX_TILE_ZOOM : OVERLAY_MAX_TILE_ZOOM }).map(tile => tile.canonical));
     };
     return {
         async customTask(data: { requestId: string; mapId: string; action: string; id: string; sourceRevision: number }) {
@@ -204,7 +231,7 @@ export function createTerrainOverlays({ map, maplibre, document: doc, post, slop
             const next = readLayerSnapshot(value); if (!next || snapshot && next.revision < snapshot.revision) return;
             const first = snapshot === null;
             if (snapshot) {
-                for (const id of ['snow', 'sentinel']) next.cooldowns[id] = Math.max(snapshot.cooldowns[id], next.cooldowns[id]);
+                for (const id of ['snow', 'cell', 'sentinel', 'strava']) next.cooldowns[id] = Math.max(snapshot.cooldowns[id], next.cooldowns[id]);
                 next.landCooldowns = mergeLandCooldowns(snapshot.landCooldowns, next.landCooldowns);
                 next.slopeCooldowns = mergeSlopeCooldowns(snapshot.slopeCooldowns, next.slopeCooldowns);
             }
@@ -218,10 +245,20 @@ export function createTerrainOverlays({ map, maplibre, document: doc, post, slop
             wildfire?.update({ ...next.state.wildfire, retryAt: next.cooldowns.wildfire });
             if (next.state.wildfire.enabled && Object.keys(wildfireStatus).length) post('layerStatus', { id: 'wildfire', revision: next.revision, ...wildfireStatus });
             tiles.landCooldowns(next.landCooldowns);
-            tiles.cooldown('snow', next.cooldowns.snow);
+            for (const id of ['snow', 'cell', 'strava']) tiles.cooldown(id, next.cooldowns[id]);
             for (const source of Schema.SLOPE_SOURCES) tiles.cooldown('slope', next.slopeCooldowns[source], source);
             if (tiles.setLandTypes(next.landTypes)) { landRevision++; remove('land'); rasterStatus.land = {}; }
-            for (const id of ['land', 'snow', 'slope']) if (!next.state[id].enabled || next.state[id].opacity === 0) rasterStatus[id] = {};
+            if (tiles.setCarriers(next.carriers)) { cellRevision++; remove('cell'); rasterStatus.cell = {}; }
+            if (tiles.setStravaSports(next.stravaSports)) {
+                stravaRevision++; rasterStatus.strava = {};
+                // Current textures stay until each redrawn tile is ready.
+                const source = layers.get('strava');
+                if (source && next.stravaSports.length) {
+                    map.getSource<RasterTileSource>(source)?.setTiles([`${protocol}://strava/${stravaRevision}/{z}/{x}/{y}`]);
+                    rasterStatus.strava = { pending: true, error: false, permission: false, retryAt: 0, retry: false, message: loadingMessage('strava') };
+                }
+            }
+            for (const id of ['land', 'cell', 'snow', 'slope', 'strava']) if (!next.state[id].enabled || next.state[id].opacity === 0) rasterStatus[id] = {};
             sentinel.cooldown(next.cooldowns.sentinel);
             if (next.state.sentinel.enabled && next.state.sentinel.opacity > 0) sentinel.activate(next.capture);
             else sentinel.deactivate();
@@ -232,8 +269,8 @@ export function createTerrainOverlays({ map, maplibre, document: doc, post, slop
             // revision so the outer menu cannot remain stuck in pending.
             post('layerStatus', { id: 'sentinel', revision: next.revision, ...sentinelStatus });
             if (next.state.slope.enabled) reportSlopeSource();
-            for (const id of ['land', 'snow', 'slope']) if (next.state[id].enabled) {
-                if (next.cooldowns[id] > Date.now()) reportRaster(id, { pending: false, error: true, permission: false, retry: true,
+            for (const id of ['land', 'cell', 'snow', 'slope', 'strava']) if (next.state[id].enabled) {
+                if (next.cooldowns[id] > Date.now()) reportRaster(id, { pending: false, error: true, permission: false, stravaPage: false, retry: true,
                     retryAt: next.cooldowns[id], message: busyMessage(id) });
                 else if (Object.keys(rasterStatus[id] || {}).length) reportRaster(id, {});
             }
@@ -261,8 +298,8 @@ export function createTerrainOverlays({ map, maplibre, document: doc, post, slop
             if (action === 'retry' && (id === 'sentinel' ? sentinelStatus.pending : rasterStatus[id]?.pending)) return;
             // Access was just granted. A load already in flight started without
             // it and would only ask again, so restart that one too.
-            const retry = action === 'retry' || action === 'granted' && id === 'land';
-            if (retry && snapshot?.state[id]?.enabled && !(id === 'land' && !snapshot.landTypes.length) && snapshot.cooldowns[id] <= Date.now()) {
+            const retry = action === 'retry' || action === 'granted' && ['land', 'strava'].includes(id);
+            if (retry && snapshot?.state[id]?.enabled && !nothingPicked(id) && snapshot.cooldowns[id] <= Date.now()) {
                 if (id === 'sentinel') sentinel.retry(); else if (tiles.retry(id)) {
                     reportRaster(id, { pending: true, error: false, permission: false, retry: true, message: loadingMessage(id) });
                     const mounted = layers.get(id);

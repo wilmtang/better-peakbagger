@@ -1,6 +1,9 @@
 // Copyright (C) 2026 wilmtang <wilm.tang@outlook.com>
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
+import { CELL_CARRIERS } from './cell-coverage.ts';
+import { STRAVA_GROUPS } from './strava-sports.ts';
+
 /** What an overlay shows, for people who search by content, not by its name. */
 export interface OverlayWord { text: string; off?: boolean; }
 
@@ -12,14 +15,24 @@ const WORDS: Record<string, readonly string[]> = {
     avalanche: ['Danger', 'NWAC', 'CAIC'],
     sentinel: ['Satellite', 'Imagery'],
     land: ['Camping', 'Ownership'],
+    cell: ['4G', 'LTE', 'Signal', 'Phone', 'FCC'],
+    strava: ['Popular routes', 'Activities'],
 };
-// Land types can be off on their own, and a search for one has to say so.
+// Land types, carriers and sports can be off on their own, and a search for one
+// has to say so.
 const LAND: readonly (readonly [type: string, ...words: string[]])[] = [
     ['BLM', 'BLM'], ['USFS', 'USFS', 'Forest Service', 'National forest'], ['FED', 'Federal'], ['STAT', 'State'], ['LOC', 'Local'],
     ['TRIB', 'Tribal'], ['CROWN', 'Crown'], ['FIRST_NATIONS', 'First Nations'],
 ];
-export const overlayWords = (id: string, landTypes: readonly string[] = []): OverlayWord[] => [
-    ...id === 'land' ? LAND.flatMap(([type, ...words]) => words.map(text => ({ text, ...landTypes.includes(type) ? {} : { off: true } }))) : [],
+export interface OverlayChoices { landTypes?: readonly string[]; carriers?: readonly string[]; stravaSports?: readonly string[]; }
+const part = (text: string, on: boolean): OverlayWord => on ? { text } : { text, off: true };
+export const overlayWords = (id: string, { landTypes = [], carriers = [], stravaSports = [] }: OverlayChoices = {}): OverlayWord[] => [
+    ...id === 'land' ? LAND.flatMap(([type, ...words]) => words.map(text => part(text, landTypes.includes(type)))) : [],
+    ...id === 'cell' ? CELL_CARRIERS.map(carrier => part(carrier.label, carriers.includes(carrier.id))) : [],
+    ...id === 'strava' ? STRAVA_GROUPS.flatMap(group => {
+        const all = stravaSports.includes(group.id), any = group.sports.some(sport => stravaSports.includes(sport.id));
+        return [part(group.name, all || any), ...group.sports.map(sport => part(sport.label, all || stravaSports.includes(sport.id)))];
+    }) : [],
     ...(WORDS[id] ?? []).map(text => ({ text })),
 ];
 

@@ -13,7 +13,7 @@ import { defineDomSuite, type DomCase, type DomContext } from '../../../scripts/
 import { bundleFixtureScript } from '../source-module.mts';
 import { readBoxes } from './layer-control-fixture.mts';
 
-interface ListFixture { sent: string[][]; ok: boolean; submits: number; escapes: number; state: Record<string, { enabled: boolean; opacity: number }>; order(): string[]; paint(): void }
+interface ListFixture { sent: string[][]; ok: boolean; submits: number; escapes: number; state: Record<string, { enabled: boolean; opacity: number }>; strava: boolean; order(): string[]; paint(): void }
 type ListWindow = Window & { fixture: ListFixture };
 const HTML = `<!doctype html><meta name="viewport" content="width=device-width"><link rel="stylesheet" href="/dist/css/map-layers.css"><style>
     body{margin:0;font:12px Tahoma}#map{height:600px;background:#dce6d7}label{color:inherit}input{padding:0}</style>
@@ -32,9 +32,9 @@ const SCRIPT = `
         approvedOrigins: ['https://tiles.example.com'], attribution: { text: '' }, appearance: { opacity: 70, rules: [] } });
     const owner = createCustomOverlayControl({ win: window, list: native.list, readView: () => ({ zoom: 12 }) });
     const reply = data => window.postMessage({ __bpbCustomOverlays: true, dir: 'toPage', ...data }, location.origin);
-    const fixture = window.fixture = { sent: [], ok: true, submits: 0, escapes: 0, state, order: () => owner.order().map(id => id.replace(/^custom:(\\d).*/, 'custom$1')),
+    const fixture = window.fixture = { sent: [], ok: true, strava: true, submits: 0, escapes: 0, state, order: () => owner.order().map(id => id.replace(/^custom:(\\d).*/, 'custom$1')),
         paint() {
-            native.render({ state, statuses: { snow: { error: true }, avalanche: { rating: '3 Considerable', placeLabel: 'Summit' } }, landTypes: ['BLM'], zoom: 12, theme: matchMedia('(prefers-color-scheme:dark)').matches ? 'dark' : 'light' });
+            native.render({ state, statuses: { snow: { error: true }, avalanche: { rating: '3 Considerable', placeLabel: 'Summit' } }, landTypes: ['BLM'], stravaAllowed: fixture.strava, zoom: 12, theme: matchMedia('(prefers-color-scheme:dark)').matches ? 'dark' : 'light' });
             native.position(document.getElementById('map').getBoundingClientRect());
         } };
     window.addEventListener('message', event => {
@@ -49,7 +49,7 @@ const SCRIPT = `
     fixture.paint();
 `;
 const GRIP = '.bpb-layers-grip', EDIT = '.bpb-layers-edit', PANEL = '.bpb-layers-panel', NOTICE = '.bpb-layers-notice', DISCLOSURE = '.bpb-layers-disclosure';
-const DEFAULT = ['custom1', 'custom2', 'custom3', 'custom4', 'slope', 'snow', 'land', 'avalanche', 'sentinel'];
+const DEFAULT = ['custom1', 'custom2', 'custom3', 'custom4', 'strava', 'slope', 'snow', 'cell', 'land', 'avalanche', 'sentinel'];
 
 const open = async (context: DomContext) => {
     const { page } = context;
@@ -126,7 +126,7 @@ const dragCase = (theme: 'light' | 'dark', touch: boolean): DomCase => ({
         assert.ok(Math.abs((await at('Public lands')).y - target.y) <= 3, 'the row follows the pointer'); assert.deepEqual(await order(page), DEFAULT, 'the map waits for the drop');
         assert.ok((await at('Slope angle')).y > target.y + 20, 'the others make room');
         await pointer.up();
-        const moved = ['custom1', 'custom2', 'custom3', 'custom4', 'land', 'slope', 'snow', 'avalanche', 'sentinel'];
+        const moved = ['custom1', 'custom2', 'custom3', 'custom4', 'strava', 'land', 'slope', 'snow', 'cell', 'avalanche', 'sentinel'];
         assert.deepEqual(await order(page), moved); await page.waitForFunction(() => (window as unknown as ListWindow).fixture.sent.length === 1); assert.equal(await page.locator('.bpb-layers-moves').isVisible(), false, 'a drop opens no menu');
         const list = await page.locator('.bpb-layers-item').evaluateAll(items => items.map(item => (item as HTMLElement).style.transform)); assert.ok(list.every(value => !value));
         // Escape puts a held row back.
@@ -143,7 +143,7 @@ const dragCase = (theme: 'light' | 'dark', touch: boolean): DomCase => ({
         assert.ok(box.y >= panel.y && box.y + box.height <= panel.y + panel.height, `the menu opens inside the panel: ${JSON.stringify({ box, panel })}`);
         assert.equal(await menu.getByRole('button', { name: 'Move down' }).isDisabled(), true); assert.equal(await focused(page), 'Move up');
         await menu.getByRole('button', { name: 'Move to top' }).click();
-        assert.equal((await order(page))[0], 'sentinel'); assert.equal(await focused(page), 'Move Sentinel-2, 1 of 9');
+        assert.equal((await order(page))[0], 'sentinel'); assert.equal(await focused(page), 'Move Sentinel-2, 1 of 11');
         await page.getByRole('button', { name: 'Reset order' }).click(); assert.deepEqual(await order(page), DEFAULT);
         if (touch) {
             assert.equal(await page.evaluate(() => matchMedia('(pointer: coarse)').matches), true);
@@ -162,8 +162,8 @@ const keyboardCase: DomCase = {
         const page = await open(context), foot = () => readBoxes(page, ['.bpb-layers-foot', EDIT]);
         await page.locator(EDIT).press('Enter');
         const grip = row(page, 'Snow depth').locator(GRIP), rest = await foot();
-        await grip.focus(); await grip.press('ArrowUp'); assert.equal((await order(page)).indexOf('snow'), 4);
-        assert.equal(await focused(page), 'Move Snow depth, 5 of 9'); assert.equal(await page.locator(`${PANEL} > [role=status]`).textContent(), 'Snow depth, 5 of 9');
+        await grip.focus(); await grip.press('ArrowUp'); assert.equal((await order(page)).indexOf('snow'), 5);
+        assert.equal(await focused(page), 'Move Snow depth, 6 of 11'); assert.equal(await page.locator(`${PANEL} > [role=status]`).textContent(), 'Snow depth, 6 of 11');
         await grip.press('End'); assert.equal((await order(page)).at(-1), 'snow'); await grip.press('ArrowDown'); assert.equal((await order(page)).at(-1), 'snow');
         await grip.press('Home'); assert.equal((await order(page))[0], 'snow'); assert.equal(await grip.evaluate(node => node === document.activeElement), true);
         assert.equal(await grip.evaluate(node => { const box = node.getBoundingClientRect(), view = document.querySelector('.bpb-layers-scroller')!.getBoundingClientRect(); return box.top >= view.top - 1 && box.bottom <= view.bottom + 1; }), true, 'the moved row stays in view');
@@ -177,9 +177,58 @@ const keyboardCase: DomCase = {
         await page.locator(NOTICE).filter({ hasText: 'Order not saved' }).waitFor(); assert.equal(await focused(page), 'Retry', 'a failed reset leaves focus on Retry');
         await page.evaluate(() => { (window as unknown as ListWindow).fixture.ok = true; }); await grip.press('Home'); await grip.press('ArrowDown'); await retry.waitFor({ state: 'hidden' });
         // Escape: Move menu, Edit, then the panel.
-        await grip.press('Enter'); await page.keyboard.press('Escape'); assert.equal(await page.locator('.bpb-layers-moves').isVisible(), false); assert.equal(await focused(page), 'Move Snow depth, 2 of 9');
+        await grip.press('Enter'); await page.keyboard.press('Escape'); assert.equal(await page.locator('.bpb-layers-moves').isVisible(), false); assert.equal(await focused(page), 'Move Snow depth, 2 of 11');
         await page.keyboard.press('Escape'); assert.equal(await page.locator(EDIT).innerText(), 'Edit'); assert.equal(await focused(page), 'Edit');
         await page.keyboard.press('Escape'); assert.equal(await page.locator(PANEL).isVisible(), false); assert.equal(await read(page, 'escapes'), 0);
+    },
+};
+
+const switchedOffCase: DomCase = {
+    name: 'a layer switched off in Settings leaves the list but keeps its place',
+    viewport: { width: 736, height: 800 },
+    async run(context) {
+        const page = await open(context), offer = (on: boolean) => page.evaluate(value => { const { fixture } = window as unknown as ListWindow; fixture.strava = value; fixture.paint(); }, on);
+        const strava = page.locator('.bpb-layers-item').filter({ has: page.locator('[data-layer="strava"]') }), count = page.locator('.bpb-layers-count');
+        await row(page, 'Strava heatmap').getByRole('checkbox').check(); await search(page).fill('s'); assert.equal(await count.innerText(), '3 on');
+        await offer(false);
+        assert.equal(await count.innerText(), '2 on', 'it no longer counts as on'); assert.equal((await names(page)).includes('Strava heatmap'), false);
+        await search(page).fill('strava'); assert.deepEqual(await names(page), []); await search(page).press('Escape');
+        assert.equal(await strava.evaluate(node => node.getBoundingClientRect().height), 0, 'no empty list item stays behind');
+        await page.locator(EDIT).click(); const grip = row(page, 'Slope angle').locator(GRIP); await grip.focus(); assert.equal(await focused(page), 'Move Slope angle, 5 of 10');
+        await grip.press('ArrowUp'); assert.equal(await focused(page), 'Move Slope angle, 4 of 10', 'one press moves past one row the user can see');
+        const moved = ['custom1', 'custom2', 'custom3', 'slope', 'custom4', 'strava', 'snow', 'cell', 'land', 'avalanche', 'sentinel'];
+        assert.deepEqual(await order(page), moved, 'the arrangement keeps the place of the layer that is away');
+        await grip.press('ArrowDown'); assert.deepEqual(await order(page), ['custom1', 'custom2', 'custom3', 'custom4', 'slope', 'strava', 'snow', 'cell', 'land', 'avalanche', 'sentinel']);
+        // Dragging measures only the rows that are there.
+        const middle = async (name: string, part: string) => { const box = (await row(page, name).locator(part).boundingBox())!; return { x: box.x + box.width / 2, y: box.y + box.height / 2 }; };
+        const from = await middle('Snow depth', GRIP), to = await middle('Slope angle', GRIP);
+        await page.mouse.move(from.x, from.y); await page.mouse.down(); await page.mouse.move(from.x, to.y - 2, { steps: 4 }); await page.mouse.up();
+        assert.deepEqual((await order(page)).slice(4, 7), ['snow', 'slope', 'strava']);
+        await offer(true); assert.equal(await row(page, 'Slope angle').locator(GRIP).getAttribute('aria-label'), 'Move Slope angle, 6 of 11');
+        assert.deepEqual((await names(page)).slice(6, 9), ['Snow depth', 'Slope angle', 'Strava heatmap'], 'it comes back where it was');
+        await page.waitForFunction(() => (window as unknown as ListWindow).fixture.sent.at(-1)?.includes('strava'));
+        // Leaving while its own grip has the Move menu open closes the menu.
+        await row(page, 'Strava heatmap').locator(GRIP).press('Enter'); await offer(false);
+        assert.equal(await page.locator('.bpb-layers-moves').isVisible(), false); await page.evaluate(() => new Promise(requestAnimationFrame)); assert.equal(await focused(page), 'Done', 'focus moves to a control that stays');
+    },
+};
+
+const rewindCase: DomCase = {
+    name: 'closing a scrolled menu scrolls nothing, and it opens again at the top',
+    viewport: { width: 736, height: 420 },
+    async run(context) {
+        const page = await open(context), list = page.locator('.bpb-layers-scroller'), top = () => list.evaluate(node => node.scrollTop);
+        await list.evaluate(node => { node.scrollTop = node.scrollHeight; }); assert.ok(await top() > 50, 'the list scrolls here');
+        await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+        // A location menu on the map closes on any scroll, even one it is not in.
+        const late = await page.evaluate(async trigger => {
+            let count = 0; const heard = () => { count++; }; window.addEventListener('scroll', heard, true);
+            document.querySelector<HTMLElement>(trigger)!.click();
+            for (let frame = 0; frame < 4; frame++) await new Promise(requestAnimationFrame);
+            window.removeEventListener('scroll', heard, true); return count;
+        }, '.bpb-layers-trigger');
+        assert.equal(await page.locator(PANEL).isVisible(), false); assert.equal(late, 0);
+        await page.locator('.bpb-layers-trigger').click(); assert.equal(await top(), 0);
     },
 };
 
@@ -204,4 +253,4 @@ const limitCase: DomCase = {
     },
 };
 
-export default defineDomSuite({ name: 'overlay list', cases: [searchCase, dragCase('light', false), dragCase('dark', false), dragCase('light', true), keyboardCase, limitCase] });
+export default defineDomSuite({ name: 'overlay list', cases: [searchCase, dragCase('light', false), dragCase('dark', false), dragCase('light', true), keyboardCase, switchedOffCase, rewindCase, limitCase] });

@@ -14,6 +14,8 @@ import { publicLandInfo } from '../../../src/maps/map-overlay-providers.ts';
 import { assertBoxesWithin, isFocused, layerLayouts, layoutName, openLayerControl, patchStatus, readBoxes, readFixture, setEnabled, setStatus,
     SLOPE_INFO, type LayerLayout, type LayerWindow } from './layer-control-fixture.mts';
 
+// Every enlarged row fits, so a click or focus never scrolls the list itself.
+const windowHeight = (scale: number) => scale === 1 ? 800 : 1000;
 const BODY = `<style>body{margin:16px;font:14px system-ui}#map{height:240px;margin-top:36px;background:#c4cdc3}</style>
     <div id="map"></div><h2>Following native content</h2>`;
 const PANEL = '.bpb-layers-panel', SCROLLER = '.bpb-layers-scroller', TRIGGER = '.bpb-layers-trigger', OPEN_DETAIL = '.bpb-layers-detail:not([hidden])';
@@ -72,7 +74,7 @@ const openMenu = async (page: Page, layout: LayerLayout): Promise<Menu> => {
     const lastBox = (await last.boundingBox())!;
     assert.ok(lastBox.y >= 0 && lastBox.y + lastBox.height <= 241, `the last row is reachable in a short window: ${JSON.stringify(lastBox)}`);
     await scrollPanelToTop(page);
-    await page.setViewportSize({ width, height: 800 });
+    await page.setViewportSize({ width, height: windowHeight(scale) });
     await reposition(page);
     const [map, button] = await readBoxes(page, ['#map', TRIGGER]);
     assert.ok(Math.abs(button![0]! - map![0]! - 10) <= 1 && Math.abs(panel![0]! - button![0]!) <= 1, 'button and menu share the map’s left inset');
@@ -429,7 +431,7 @@ const checkStationPopup = async ({ page, layout }: Menu) => {
 
 const menuCase = (layout: LayerLayout): DomCase => ({
     name: `the Overlays menu keeps its place through every layer state at ${layoutName(layout)}`,
-    viewport: { width: layout.width, height: 800 },
+    viewport: { width: layout.width, height: windowHeight(layout.scale) },
     async run(context) {
         await openLayerControl(context, BODY, layout);
         const menu = await openMenu(context.page, layout);

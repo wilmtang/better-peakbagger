@@ -12,7 +12,7 @@
 export function overlayRank(layer: string, order: readonly string[]): number | undefined {
     if (layer.startsWith('bpb-fire-')) return order.length + 1;
     const rank = (index: number) => index < 0 ? order.length : order.length - 1 - index;
-    const raster = /^bpb-overlay-(sentinel|land|snow|slope)-/.exec(layer);
+    const raster = /^bpb-overlay-(sentinel|land|cell|snow|slope|strava)-/.exec(layer);
     if (raster) return rank(order.indexOf(raster[1]));
     if (layer.startsWith('bpb-avalanche-')) return rank(order.indexOf('avalanche'));
     if (layer.startsWith('bpb-custom-')) return rank(order.findIndex(id => id.startsWith('custom:') && layer.startsWith(`bpb-custom-${id.slice(7)}-`)));

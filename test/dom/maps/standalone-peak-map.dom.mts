@@ -11,6 +11,8 @@ import type { Locator } from 'playwright';
 import { defineDomSuite, type DomCase, type DomContext } from '../../../scripts/dom-tier.mts';
 import { terrainCache } from '../../../src/terrain/terrain-cache.ts';
 import { avalancheReply } from '../../../scripts/verify-avalanche-layer.mts';
+import { cellCarrierOf } from '../../helpers/cell-tiles.mts';
+import { CELL_CARRIERS } from '../../../src/maps/cell-coverage.ts';
 import { slopePng, steepTerrain } from '../../helpers/slope-png.mts';
 import { snowDepthCatalogue, snowDepthLegend } from '../../helpers/snow-depth-fixture.mts';
 import { syntheticDemWebp } from '../../../scripts/terrain-dem-fixture.mts';
@@ -33,6 +35,7 @@ declare global {
         bpbReleaseMapFrames(): void;
         bpbReleaseMapSettings(): void;
         bpbLandFixture(action: 'permission' | 'tile'): Promise<unknown>;
+        bpbStravaFixture(action: 'permission' | 'tile', detail?: unknown): Promise<unknown>;
     }
 }
 
@@ -689,9 +692,9 @@ const atDefaultStart = (cases: DomCase[]) => cases.map(item => ({ timezoneId: 'U
 
 // The page loads the map only while its experimental switch is on.
 const mapOn = (cases: DomCase[]) => cases.map((item): DomCase => {
-    const record = item.stub?.local?.bpbDeviceSettings as { settings?: object } | undefined;
+    const record = item.stub?.local?.bpbDeviceSettings as { settings?: { experimentalFeatures?: object } } | undefined;
     return { ...item, stub: { ...item.stub, local: { ...item.stub?.local,
-        bpbDeviceSettings: { schemaVersion: 1, settings: { ...record?.settings, experimentalFeatures: { peakMap: true } } } } } };
+        bpbDeviceSettings: { schemaVersion: 1, settings: { ...record?.settings, experimentalFeatures: { ...record?.settings?.experimentalFeatures, peakMap: true } } } } } };
 });
 
 const gateProbe = (page: DomContext['page']) => {
@@ -1904,9 +1907,10 @@ const arrangeOverlays: DomCase = {
         await page.locator('.bpb-layers-edit').click(); await row('avalanche').locator('.bpb-layers-grip').press('Home');
         await waitForCondition(shares, { description: 'zones covering the snow', timeoutMs: 10000, isReady: share => share < above - .3 });
         const asked = await page.evaluate(() => (globalThis as unknown as { __bpbDomTier: { messages: { type?: string; order?: string[] }[] } }).__bpbDomTier.messages.filter(message => message.type === 'CUSTOM_OVERLAYS_ARRANGE'));
-        assert.deepEqual(asked, [{ type: 'CUSTOM_OVERLAYS_ARRANGE', order: ['avalanche', 'slope', 'snow', 'land', 'sentinel'] }], 'real input in the menu lets the order be saved');
+        assert.deepEqual(asked, [{ type: 'CUSTOM_OVERLAYS_ARRANGE', order: ['strava', 'avalanche', 'slope', 'snow', 'cell', 'land', 'sentinel'] }],
+            'real input in the menu lets the order be saved, and Strava keeps its place while its switch is off');
         // This tier's idle worker does not confirm the save.
-        await page.getByText('Order not saved').waitFor(); assert.equal(await focused(), 'Move Avalanche forecasts, 1 of 5');
+        await page.getByText('Order not saved').waitFor(); assert.equal(await focused(), 'Move Avalanche forecasts, 1 of 6');
         await page.getByRole('button', { name: 'Done' }).click();
         const field = page.getByRole('searchbox', { name: 'Search overlays' }); await field.fill('snow');
         await field.evaluate(node => node.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', isComposing: true, bubbles: true, cancelable: true })));
@@ -2016,9 +2020,60 @@ const avalancheZones = (narrow: boolean): DomCase => ({
     },
 });
 
+const cellCoverage = (narrow: boolean): DomCase => ({
+    name: `cell coverage choices, one failed carrier and point readings${narrow ? ' at narrow enlarged text' : ''}`,
+    viewport: narrow ? { width: 390, height: 844 } : { width: 1280, height: 800 },
+    async run(context) {
+        const { page } = context;
+        await prepare(context);
+        const masks = new Map<string, Buffer>();
+        let failing = 'tmo'; const requests: string[] = [];
+        await page.route('https://tiles.arcgis.com/**', async route => {
+            const id = cellCarrierOf(route.request().url())!; requests.push(id);
+            await route.fulfill({ status: id === failing ? 404 : 200, headers: { 'access-control-allow-origin': '*' }, contentType: 'image/png', body: id === failing ? '' : masks.get(id) }).catch(() => {});
+        });
+        await context.open('/dist/map/peak-map.html');
+        for (const { id, source } of CELL_CARRIERS) masks.set(id, Buffer.from(await page.evaluate(({ color, clear }) => {
+            const canvas = document.createElement('canvas'); canvas.width = canvas.height = 256;
+            const ink = canvas.getContext('2d')!; ink.fillStyle = `rgb(${color.join(',')})`; if (!clear) ink.fillRect(0, 0, 256, 256);
+            return canvas.toDataURL().split(',')[1];
+        }, { color: [...source], clear: id === 'vzw' }), 'base64'));
+        if (narrow) await page.evaluate(() => { document.documentElement.style.fontSize = '20px'; });
+        await page.getByRole('button', { name: 'Load map' }).click();
+        await page.locator('[data-basemap=L_AG]').waitFor();
+        await page.getByRole('button', { name: 'Refresh live peaks' }).waitFor();
+        await page.getByRole('button', { name: 'Overlays' }).click();
+        await page.getByRole('checkbox', { name: 'Cell coverage', exact: true }).check();
+        await page.getByRole('button', { name: /^Adjust Cell coverage/ }).click();
+        const detail = page.getByRole('region', { name: 'Cell coverage settings' }), row = page.locator('.bpb-layers-row[data-layer=cell]');
+        const boxes = () => detail.evaluate(element => { const top = element.getBoundingClientRect().top; return ['[data-carrier=att]', '[data-carrier=vzw]', 'input[type=range]', '.bpb-layers-feedback', '.map-layer-source'].map(part => {
+            const box = element.querySelector(part)!.getBoundingClientRect(); return [box.top - top, box.height].map(Math.round); }); });
+        await detail.getByText('T-Mobile coverage didn’t load.').waitFor();
+        await row.getByText('Partly loaded').waitFor();
+        const before = await boxes();
+        failing = ''; await detail.getByRole('button', { name: 'Retry' }).click();
+        await row.getByText('3 carriers').waitFor(); assert.deepEqual(await boxes(), before, 'recovery moves nothing in the panel');
+        await detail.getByRole('button', { name: 'Only T-Mobile' }).click(); await row.getByText('T-Mobile').waitFor();
+        assert.deepEqual(await detail.getByRole('checkbox').evaluateAll(items => items.map(item => (item as HTMLInputElement).checked)), [false, true, false]);
+        await detail.getByRole('checkbox', { name: 'T-Mobile' }).uncheck(); await detail.getByText('Choose a carrier to show coverage.').waitFor();
+        assert.deepEqual(await boxes(), before, 'an empty choice moves nothing in the panel');
+        for (const { label } of CELL_CARRIERS) await detail.getByRole('checkbox', { name: label }).check();
+        await row.getByText('3 carriers').waitFor();
+        assert.equal(await page.locator('.bpb-layers-panel').evaluate(panel => panel.scrollWidth > panel.clientWidth), false);
+        if (process.env.BPB_VERIFY_ARTIFACTS) await page.screenshot({ path: join(process.env.BPB_VERIFY_ARTIFACTS, `${context.engine}-cell-${narrow ? 'narrow' : 'wide'}.png`) });
+        await page.getByRole('button', { name: 'Overlays' }).click();
+        const map = (await page.locator('canvas.maplibregl-canvas').boundingBox())!;
+        await page.mouse.click(map.x + map.width * 0.6, map.y + map.height * 0.35, { button: 'right' });
+        const point = page.getByRole('dialog', { name: 'Map location' }); await point.waitFor();
+        await point.getByText('4G LTE, 2021').waitFor(); await point.getByText('Not reported').waitFor();
+        assert.equal(await point.getByText('Reported', { exact: true }).count(), 2, 'AT&T and T-Mobile report here, Verizon does not');
+        if (process.env.BPB_VERIFY_ARTIFACTS) await page.screenshot({ path: join(process.env.BPB_VERIFY_ARTIFACTS, `${context.engine}-cell-point-${narrow ? 'narrow' : 'wide'}.png`) });
+    },
+});
+
 export const standaloneGpuSuite = defineDomSuite({
     name: 'standalone peak map GPU',
-    cases: mapOn(atDefaultStart([delayedMapSettings(false), delayedMapSettings(true), pointForecast(false), graphicsActions(false), graphicsActions(true), locateOnHardware, webGlDenial, statsForNerds(false), statsForNerds(true), arrangeOverlays, avalancheZones(false), avalancheZones(true), liveSupplement(false), liveSupplement(true), liveSupplement(true, true), savedLiveAreas, ...outdoorSearchCases, {
+    cases: mapOn(atDefaultStart([cellCoverage(false), cellCoverage(true), delayedMapSettings(false), delayedMapSettings(true), pointForecast(false), graphicsActions(false), graphicsActions(true), locateOnHardware, webGlDenial, statsForNerds(false), statsForNerds(true), arrangeOverlays, avalancheZones(false), avalancheZones(true), liveSupplement(false), liveSupplement(true), liveSupplement(true, true), savedLiveAreas, ...outdoorSearchCases, {
         name: 'native overlay choices, exact search inspections and coverage reset',
         viewport: { width: 1280, height: 800 },
         stub: { settings: { rememberMapLayer: true, mapLastLayer: 'L_XX' } },
@@ -2040,7 +2095,8 @@ export const standaloneGpuSuite = defineDomSuite({
             const overlays = page.locator('.bpb-layers-trigger');
             await overlays.click();
             assert.deepEqual(await page.locator('.bpb-layers-row:not([hidden])').evaluateAll(rows =>
-                rows.map(row => (row as HTMLElement).dataset.layer)), ['snotel', 'wildfire', 'slope', 'snow', 'land', 'avalanche', 'sentinel']);
+                rows.map(row => (row as HTMLElement).dataset.layer)), ['snotel', 'wildfire', 'slope', 'snow', 'cell', 'land', 'avalanche', 'sentinel'],
+            'the experimental Strava heatmap is not offered until its switch is on');
             await page.getByRole('link', { name: 'Add custom layer…' }).waitFor();
             const slope = page.getByRole('checkbox', { name: 'Slope angle', exact: true });
             await slope.check();
@@ -2921,6 +2977,134 @@ export const standaloneGpuSuite = defineDomSuite({
             const focus = size === 'narrow' ? opacity : row.locator('.bpb-layers-disclosure');
             assert.ok(await focus.evaluate(node => node === document.activeElement));
             assert.deepEqual(await geometry(), panel);
+        },
+    })), ...(['light', 'dark'] as const).map((theme): DomCase => ({
+        name: 'the Strava heatmap asks for its one origin, explains a sign-in and loads each sport in ' + theme,
+        viewport: theme === 'light' ? { width: 1280, height: 875 } : { width: 390, height: 844 },
+        stub: { settings: { theme }, local: { bpbDeviceSettings: { schemaVersion: 1, settings: { experimentalFeatures: { stravaHeatmap: true } } } } },
+        async run(context) {
+            const { page } = context;
+            await prepare(context);
+            const image = (await readFile(new URL('../../../scripts/showcase/terrain-basemap-tile.png', import.meta.url))).toString('base64');
+            const permissions: unknown[] = [], tiles: Record<string, unknown>[] = [];
+            let answer = false, granted = false, signedIn = false;
+            await page.exposeBinding('bpbStravaFixture', async (_source, action: string, detail: unknown) => {
+                if (action === 'permission') { permissions.push(detail); return granted = answer; }
+                tiles.push(detail as Record<string, unknown>);
+                return !granted ? { ok: false, code: 'strava-permission-required' }
+                    : signedIn ? { ok: true, image } : { ok: false, code: 'strava-sign-in-required' };
+            });
+            await context.open('/dist/map/peak-map.html');
+            await page.evaluate(() => {
+                const api = chrome.runtime, send = api.sendMessage.bind(api);
+                api.sendMessage = ((message: { type?: string }) => message.type === 'STRAVA_TILE_GET'
+                    ? window.bpbStravaFixture('tile', message) : send(message)) as typeof api.sendMessage;
+                Object.assign(chrome.permissions, { request: (detail: unknown) => window.bpbStravaFixture('permission', detail) });
+            });
+            await page.getByRole('button', { name: 'Load map' }).click();
+            await page.locator('[data-basemap=L_AG]').waitFor();
+            await page.getByRole('button', { name: 'Overlays' }).click();
+            assert.equal(tiles.length, 0, 'the heatmap is off until chosen');
+            await page.getByRole('checkbox', { name: 'Strava heatmap', exact: true }).check();
+            await page.getByRole('button', { name: /^Adjust Strava heatmap/ }).click();
+            const shot = async (state: string) => {
+                const directory = process.env.BPB_VERIFY_ARTIFACTS;
+                if (directory) await page.screenshot({ path: join(directory, `${context.engine}-strava-${theme}-${state}.png`) });
+            };
+            const allow = page.getByRole('button', { name: 'Allow Strava access' });
+            await allow.waitFor();
+            assert.equal(permissions.length, 0, 'choosing the overlay prompts for nothing');
+            await allow.scrollIntoViewIfNeeded();
+            await shot('permission');
+            const before = (await allow.boundingBox())!;
+            assert.ok(before.width >= 44 && before.height >= 44, 'Allow target ' + JSON.stringify(before));
+            await allow.press('Enter');
+            await page.getByText('Strava access not granted.').waitFor();
+            assert.deepEqual(permissions, [{ origins: ['https://content-a.strava.com/*'] }]);
+            assert.deepEqual(await allow.boundingBox(), before, 'a refusal keeps the action in place');
+            answer = true;
+            await allow.press('Enter');
+            const guidance = page.getByText('Open Strava’s heatmap page, sign in if asked, then come back here.');
+            await guidance.waitFor();
+            const link = page.getByRole('link', { name: 'View on Strava', exact: true });
+            assert.equal(await link.getAttribute('href'), 'https://www.strava.com/maps/global-heatmap');
+            assert.equal(await allow.count(), 0, 'granted access is not asked for again');
+            await shot('sign-in');
+            const row = page.locator('.bpb-layers-row[data-layer=strava]');
+            await row.getByText('Needs Strava', { exact: true }).waitFor();
+            await page.evaluate(() => {
+                const opened: unknown[][] = []; Object.assign(window, { bpbOpened: opened });
+                window.open = (...args) => { opened.push(args); return null; };
+            });
+            const visit = page.getByRole('button', { name: 'Open Strava’s heatmap page. Opens in a new tab.' });
+            const place = (await visit.boundingBox())!;
+            assert.deepEqual([place.x, place.y, place.width], [before.x, before.y, before.width], 'the action stays where Allow was');
+            await visit.press('Enter');
+            assert.deepEqual(await page.evaluate(() => (window as unknown as { bpbOpened: unknown[] }).bpbOpened),
+                [['https://www.strava.com/maps/global-heatmap', '_blank', 'noopener,noreferrer']]);
+            const leaveAndReturn = () => page.evaluate(() => {
+                for (const hidden of [true, false]) {
+                    Object.defineProperty(document, 'hidden', { configurable: true, get: () => hidden });
+                    document.dispatchEvent(new Event('visibilitychange'));
+                }
+            });
+            // Coming back too soon asks again and keeps the way to Strava in place.
+            const asked = tiles.length;
+            await leaveAndReturn();
+            await waitForCondition(async () => tiles.length > asked && await visit.getAttribute('aria-disabled') === 'false', { description: 'an early return is answered' });
+            assert.deepEqual(await visit.boundingBox(), place); assert.ok(await visit.evaluate(node => node === document.activeElement));
+            signedIn = true;
+            await leaveAndReturn();
+            await row.getByText('60%', { exact: true }).waitFor();
+            await page.getByRole('link', { name: 'Strava Global Heatmap' }).first().waitFor();
+            await shot('loaded');
+            assert.ok(tiles.every(tile => !Object.hasOwn(tile, 'url')), 'the page never names an address');
+            assert.equal(permissions.length, 2);
+            assert.ok(tiles.every(tile => tile.sport === 'run'), 'only the picked sport is asked for');
+            const sport = (name: string) => page.locator('.bpb-sports').getByRole('checkbox', { name, exact: true });
+            const loaded = tiles.length, settled = () => page.locator('.bpb-layers-feedback').getByText('Dark lines are quiet trails, bright ones are busy.').waitFor();
+            await settled();
+            const winter = sport('Winter'); await winter.focus(); await afterRender(page);
+            const at = (await winter.boundingBox())!;
+            await winter.press('Space'); await waitForCondition(async () => tiles.length > loaded, { description: 'the new sport loads' }); await settled();
+            assert.deepEqual([...new Set(tiles.slice(loaded).map(tile => tile.sport))], ['winter'], 'sports already on the map are not asked for again');
+            assert.deepEqual(await winter.boundingBox(), at, 'loading does not move the list'); assert.ok(await winter.evaluate(node => node === document.activeElement));
+            const arrow = page.getByRole('button', { name: 'Show foot sports', exact: true }), target = (await arrow.boundingBox())!;
+            assert.ok(target.width >= 44 && target.height >= 44, 'arrow target ' + JSON.stringify(target));
+            await arrow.press('Enter'); await sport('Hike').press('Space'); await sport('Trail run').press('Space'); await settled();
+            assert.equal(await sport('Foot').evaluate(node => (node as HTMLInputElement).indeterminate), true);
+            for (const name of ['Run', 'Walk', 'Cycling']) await sport(name).press('Space');
+            await page.locator('.bpb-layers-feedback').getByText('Up to 6 at once. Untick one to add another.').waitFor();
+            const water = sport('Water'); await water.press('Space');
+            assert.equal(await water.isChecked(), false); assert.ok(await water.evaluate(node => node === document.activeElement), 'a full list keeps focus');
+            assert.equal(await page.locator('.bpb-layers-panel').evaluate(node => node.scrollWidth > node.clientWidth), false, 'nothing is cut off sideways');
+            await sport('Foot').scrollIntoViewIfNeeded(); await shot('sports');
+            // The switch can be turned off in Settings while this map is open.
+            await sport('Foot').focus();
+            const total = tiles.length;
+            await page.evaluate(() => chrome.storage.local.set({ bpbDeviceSettings: { schemaVersion: 1, settings: { experimentalFeatures: { peakMap: true, stravaHeatmap: false } } } }));
+            await row.waitFor({ state: 'detached' });
+            assert.ok(await page.locator('.bpb-layers-trigger').evaluate(node => node === document.activeElement), 'focus moves to the button that is left');
+            assert.equal(await page.locator('.bpb-sports').count(), 0); assert.equal(await page.getByRole('link', { name: 'Strava Global Heatmap' }).count(), 0, 'its credit leaves with it');
+            assert.equal(tiles.length, total);
+            await page.evaluate(() => chrome.storage.local.set({ bpbDeviceSettings: { schemaVersion: 1, settings: { experimentalFeatures: { peakMap: true, stravaHeatmap: true } } } }));
+            await row.waitFor(); assert.equal(await page.getByRole('checkbox', { name: 'Strava heatmap', exact: true }).isChecked(), false, 'it comes back off');
+            // A page frozen for Back/Forward misses changes and learns them by reading.
+            await page.evaluate(() => {
+                const local = chrome.storage.local, get = local.get;
+                dispatchEvent(new PageTransitionEvent('pagehide', { persisted: true }));
+                local.get = (async () => ({ bpbDeviceSettings: { schemaVersion: 1, settings: { experimentalFeatures: { peakMap: true, stravaHeatmap: false } } } })) as unknown as typeof local.get;
+                Object.assign(window, { restoreStorage: () => { local.get = get; } });
+                dispatchEvent(new PageTransitionEvent('pageshow', { persisted: true }));
+            });
+            await row.waitFor({ state: 'detached' });
+            await page.locator('.bpb-layers-row[data-layer=slope]').waitFor();
+            // Back to the last value this page was told about, which is still news to it.
+            await page.evaluate(() => {
+                (window as unknown as { restoreStorage(): void }).restoreStorage();
+                return chrome.storage.local.set({ bpbDeviceSettings: { schemaVersion: 1, settings: { experimentalFeatures: { peakMap: true, stravaHeatmap: true } } } });
+            });
+            await row.waitFor();
         },
     })), {
         name: 'graphics recovery retains public-land backoff after a partial load',
