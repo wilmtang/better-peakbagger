@@ -782,6 +782,8 @@ html:has(.bpb-terrain-frame-body),
 #bpb-terrain-map .bpb-terrain-peak-marker:focus-visible {
     outline: 2px solid #fff;
     outline-offset: 2px;
+    /* MapLibre fades a dot behind terrain inline; its focus ring must not fade. */
+    opacity: 1 !important;
 }
 
 /* Native-style name/link bubbles for peak markers and clickable routes. */

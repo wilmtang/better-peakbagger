@@ -1310,7 +1310,23 @@ try {
     // registered and the tilted checks below would silently re-test pitch 60.
     await waitForCondition(() => peakFeedRequests.length > peakFeedBeforeTilt,
         () => 'Tilting the camera settled into no new peak-feed request — the right-drag pitch gesture did not register');
-    const tiltedRing = await waitForStableClimbedRing(cdp, 'Ascent 3D tilted peaks');
+    // At this pitch the fixture's stepped mountain stands about 200 m above
+    // the sightline to the ring, so it must fade yet stay usable. It is too
+    // faint to find by color; read its resting place from the marker instead.
+    const tiltedRing: { x: number; y: number } = await waitForPageState(cdp, `(() => {
+        const frame = document.getElementById('bpb-terrain-frame');
+        const ring = frame?.contentDocument?.querySelector('.bpb-terrain-peak-marker[aria-label="Iron Mountain"]');
+        if (!ring) return { ready: false, found: false };
+        const outer = frame.getBoundingClientRect(), box = ring.getBoundingClientRect();
+        const x = Math.round(outer.left + box.left + box.width / 2), y = Math.round(outer.top + box.top + box.height / 2);
+        const opacity = frame.contentWindow.getComputedStyle(ring).opacity;
+        const last = window.__bpbTiltedRing;
+        window.__bpbTiltedRing = x + ',' + y;
+        return { ready: opacity === '0.2' && last === window.__bpbTiltedRing, x, y, opacity };
+    })()`).catch(error => {
+        throw new Error('Ascent 3D tilted peaks: the covered ring did not settle at 0.2 opacity', { cause: error });
+    });
+    await capture(cdp, path.join(outputDir, 'terrain-peaks-tilted-covered.png'));
     await cdp.call('Input.dispatchMouseEvent', { type: 'mouseMoved', x: tiltedRing.x, y: tiltedRing.y });
     await waitForPageState(cdp, `(() => {
         const frame = document.getElementById('bpb-terrain-frame');

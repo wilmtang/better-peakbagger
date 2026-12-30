@@ -222,10 +222,14 @@ behavior and the rise leash below.
    reaches the feed's size limit first, so dots stop at a box 0.99° by 0.44°
    around the camera center and the far edges have none. Panning re-requests,
    so the near field is always populated.
-3. **No terrain occlusion.** Summit dots are navigational overlays like the
-   native feed, so the Marker uses the same opacity when MapLibre classifies
-   its anchor as covered. This also avoids losing a summit ring when a coarse
-   terrain depth sample and its geographic anchor are nearly coplanar.
+3. **Covered dots fade; they do not disappear.** A dot whose summit is behind
+   terrain drops to 0.2 opacity and stays clickable, here and on the standalone
+   map. MapLibre tests the anchor against the loaded elevation data and ignores
+   terrain within the last 1% of the camera distance, so a summit snapped as
+   above rarely fades itself. The standalone map does not snap: a dot placed
+   tens of meters behind its crest can fade when you zoom in on a summit that
+   is in plain view. A keyboard-focused dot stays opaque to keep its focus ring
+   readable. The circle fallback has no such state: terrain can hide its rings.
 4. **A capped feed keeps the most prominent peaks.** The native map renders
    everything the feed returns; the 3D view caps at 400 markers (prominence
    priority) as a defensive budget, same spirit as the route point budget.
@@ -247,7 +251,8 @@ behavior and the rise leash below.
   native parameters only after entering 3D, climbed ring found on the
   composited page output by pixel color, click on the found ring opens the
   correct popup, then a right-drag pitches the camera past the 80° clamp and
-  the re-settled ring must show the pointer cursor on hover and open the
+  the re-settled ring, now behind the synthetic mountain, must fade to 0.2,
+  show the pointer cursor on hover and open the
   correct popup from a click on its upper half — the pixels whose
   behind-the-billboard terrain is farthest away, where layer-scoped events
   failed hardest. Zooming out clears dots and popup, and a group BigMap

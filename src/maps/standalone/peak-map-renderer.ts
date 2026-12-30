@@ -155,7 +155,8 @@ export function createPeakMapRenderer(options: RendererOptions) {
                 element.setAttribute('aria-hidden', 'true');
                 // Use the native terrain map's billboard approach. A coplanar
                 // circle can vanish into the mesh while layer queries still hit it.
-                marker = new maplibre.Marker({ element, opacityWhenCovered: 1, subpixelPositioning: true })
+                // A dot behind a mountain fades, as it does there.
+                marker = new maplibre.Marker({ element, opacityWhenCovered: 0.2, subpixelPositioning: true })
                     .setLngLat([peak.longitude, peak.latitude]).addTo(map);
                 peakMarkers.set(peak.id, marker);
             } else {

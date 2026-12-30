@@ -194,7 +194,7 @@ export const startTerrainFrame = (maplibre: typeof MapLibre, { authorize = autho
         fallbackState: 'unknown',
         // Hollow ring like the 16x16 2D marker gifs: transparent fill keeps
         // the terrain visible through the center.
-        ring: { radius: 6, strokeWidth: 2.5, opacity: 0.95 },
+        ring: { radius: 6, strokeWidth: 2.5, opacity: 0.95, coveredOpacity: 0.2 },
         // Extra pixels beyond the drawn ring edge that still count as a hit —
         // a small touch allowance that also absorbs the slight offset between
         // the shader's terrain sample and map.project()'s at high pitch.
@@ -1280,11 +1280,10 @@ export const startTerrainFrame = (maplibre: typeof MapLibre, { authorize = autho
                     element,
                     anchor: 'center',
                     opacity: PEAK_MARKERS.ring.opacity,
-                    // Peakbagger's summit dots are navigational overlays, not
-                    // ground objects. Keep them readable like the native 2D
-                    // feed even when a coarse terrain depth sample classifies
-                    // their exact summit anchor as covered.
-                    opacityWhenCovered: PEAK_MARKERS.ring.opacity,
+                    // A summit behind a mountain stays faintly visible and
+                    // clickable. MapLibre ignores terrain within 1% of the
+                    // camera distance, so a snapped summit rarely fades itself.
+                    opacityWhenCovered: PEAK_MARKERS.ring.coveredOpacity,
                     subpixelPositioning: true
                 })
                     .setLngLat(feature.geometry.coordinates)

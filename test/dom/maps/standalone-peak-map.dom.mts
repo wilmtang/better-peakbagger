@@ -15,7 +15,7 @@ import { cellCarrierOf } from '../../helpers/cell-tiles.mts';
 import { CELL_CARRIERS } from '../../../src/maps/cell-coverage.ts';
 import { slopePng, steepTerrain } from '../../helpers/slope-png.mts';
 import { snowDepthCatalogue, snowDepthLegend } from '../../helpers/snow-depth-fixture.mts';
-import { syntheticDemWebp } from '../../../scripts/terrain-dem-fixture.mts';
+import { syntheticDemWebp, wallDemWebp } from '../../../scripts/terrain-dem-fixture.mts';
 import { fixtureContentType, waitForCondition } from '../../../scripts/browser-verification-fixtures.mts';
 import { LIVE_AREAS_DB, LIVE_AREAS_VERSION } from '../../../src/maps/standalone/peak-map-live-store.ts';
 import { LIVE_PEAKS_CANCEL, LIVE_PEAKS_REQUEST, livePeakBoxes, type LivePeakReply, type LivePeakViewport } from '../../../src/maps/standalone/peak-map-markers.ts';
@@ -688,6 +688,52 @@ const locateOnHardware: DomCase = {
         await waitForCondition(async () => await page.getByText('Map centred near your location').count() === 1, { description: 'a second fix' });
         await afterRender(page);
         assert.equal(await needle(), 'rotate(0deg)', 'the map faces north after the jump');
+    },
+};
+
+const coveredDots: DomCase = {
+    name: 'a dot behind a mountain fades in 3D, stays selectable, and recovers in 2D',
+    viewport: { width: 1280, height: 800 },
+    async run(context) {
+        const { page } = context;
+        await prepare(context);
+        await page.route('https://tiles.mapterhorn.com/**', route => {
+            const tile = /\/(\d+)\/(\d+)\/(\d+)\.webp$/.exec(new URL(route.request().url()).pathname);
+            // A wall just south of Rainier, between it and the north-facing camera.
+            return tile ? route.fulfill({ headers: { 'access-control-allow-origin': '*' }, contentType: 'image/webp',
+                body: wallDemWebp(+tile[1], +tile[2], +tile[3], { south: 46.825, north: 46.835, heightM: 6000 }) }).catch(() => {})
+                : route.fulfill({ status: 404, body: '' });
+        });
+        await context.open('/dist/map/peak-map.html');
+        await page.getByRole('button', { name: 'Load map' }).click();
+        const dot = page.locator('.map-peak-dot[data-peak-id="2296"]');
+        await dot.waitFor();
+        const opacities = () => page.locator('.map-peak-dot').evaluateAll(nodes =>
+            nodes.map(node => [(node as HTMLElement).dataset.peakId, getComputedStyle(node).opacity]));
+        assert.ok((await opacities()).every(([, opacity]) => opacity === '1'), 'every dot is opaque in 2D');
+        await page.getByRole('button', { name: 'Show 3D terrain' }).click();
+        await page.getByRole('dialog', { name: 'Turn on 3D maps?' }).getByRole('button', { name: 'Enable and open 3D' }).click();
+        await page.getByRole('button', { name: 'Switch to 2D' }).waitFor();
+        await waitForCondition(opacities, {
+            description: 'the covered summit dot fading',
+            isReady: dots => dots.some(([id, opacity]) => id === '2296' && opacity === '0.2'),
+        });
+        await afterRender(page);
+        // MapLibre skips dots outside the view, so check one that is on screen.
+        const front = page.locator('.map-peak-dot[data-peak-id="25797"]');
+        const at = (await front.boundingBox())!, view = (await page.locator('canvas.maplibregl-canvas').boundingBox())!;
+        assert.ok(at.x > view.x && at.x + at.width < view.x + view.width && at.y > view.y && at.y + at.height < view.y + view.height,
+            `Alta Vista is on screen: ${JSON.stringify({ at, view })}`);
+        assert.equal(await front.evaluate(node => getComputedStyle(node).opacity), '1', 'a dot in front of the wall stays opaque');
+        const directory = process.env.BPB_VERIFY_ARTIFACTS;
+        if (directory) await page.screenshot({ path: join(directory, `${context.engine}-covered-dots.png`) });
+        const box = (await dot.boundingBox())!;
+        await page.mouse.click(box.x + box.width / 2, box.y + box.height / 2);
+        await page.getByRole('heading', { name: 'Mount Rainier', exact: true }).waitFor();
+        await page.getByRole('button', { name: 'Switch to 2D' }).click();
+        await waitForCondition(opacities, {
+            description: 'every dot opaque again in 2D', isReady: dots => dots.every(([, opacity]) => opacity === '1'),
+        });
     },
 };
 
@@ -2174,7 +2220,7 @@ const cellCoverage = (narrow: boolean): DomCase => ({
 
 export const standaloneGpuSuite = defineDomSuite({
     name: 'standalone peak map GPU',
-    cases: mapOn(atDefaultStart([cellCoverage(false), cellCoverage(true), delayedMapSettings(false), delayedMapSettings(true), pointForecast(false), graphicsActions(false), graphicsActions(true), locateOnHardware, sunFollowsMap, webGlDenial, statsForNerds(false), statsForNerds(true), arrangeOverlays, avalancheZones(false), avalancheZones(true), liveSupplement(false), liveSupplement(true), liveSupplement(true, true), savedLiveAreas, ...outdoorSearchCases, {
+    cases: mapOn(atDefaultStart([cellCoverage(false), cellCoverage(true), delayedMapSettings(false), delayedMapSettings(true), pointForecast(false), graphicsActions(false), graphicsActions(true), locateOnHardware, sunFollowsMap, coveredDots, webGlDenial, statsForNerds(false), statsForNerds(true), arrangeOverlays, avalancheZones(false), avalancheZones(true), liveSupplement(false), liveSupplement(true), liveSupplement(true, true), savedLiveAreas, ...outdoorSearchCases, {
         name: 'native overlay choices, exact search inspections and coverage reset',
         viewport: { width: 1280, height: 800 },
         stub: { settings: { rememberMapLayer: true, mapLastLayer: 'L_XX' } },

@@ -1575,8 +1575,9 @@ test('3D terrain frame validates coordinate-only routes before loading public DE
     const focusMarker = markers.findLast(marker => !marker.removed);
     assert.ok(focusMarker, 'the summit ring uses MapLibre terrain-aware marker placement');
     assert.deepEqual(JSON.parse(JSON.stringify(focusMarker.lngLat)), [-121.60214, 48.83115]);
-    assert.equal(focusMarker.options.opacityWhenCovered, 0.95,
-        'coarse terrain depth cannot hide a navigational summit dot');
+    assert.equal(focusMarker.options.opacityWhenCovered, 0.2, 'a dot behind terrain fades but stays visible');
+    assert.match(terrainCss, /\.bpb-terrain-peak-marker:focus-visible\s*\{[^}]*opacity:\s*1\s*!important/s,
+        'a focused dot keeps a readable focus ring behind terrain');
     assert.equal(focusMarker.options.element.tagName, 'BUTTON');
     assert.equal(focusMarker.options.element.getAttribute('aria-label'), 'Mount Shuksan');
     assert.equal(focusMarker.options.element.style.getPropertyValue('--bpb-peak-color'), '#ff6699');

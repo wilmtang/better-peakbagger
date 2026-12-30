@@ -43,3 +43,18 @@ export function syntheticDemPixels(z: number, x: number, y: number): DemPixels {
 
 export const syntheticDemWebp = (z: number, x: number, y: number): Buffer =>
     encodeWebp(syntheticDemPixels(z, x, y), { lossless: true });
+
+// Flat 500 m ground with one straight east-west wall, which hides points just
+// north of it from a tilted camera to the south.
+export function wallDemWebp(z: number, x: number, y: number, wall: { south: number; north: number; heightM: number }): Buffer {
+    const data = Buffer.alloc(SIZE * SIZE * 4);
+    for (let row = 0; row < SIZE; row++) {
+        const mercator = Math.PI * (1 - 2 * (y + (row + 0.5) / SIZE) / 2 ** z);
+        const latitude = Math.atan(Math.sinh(mercator)) * 180 / Math.PI;
+        const value = 32768 + (latitude > wall.south && latitude < wall.north ? wall.heightM : 500);
+        for (let column = 0; column < SIZE; column++) {
+            data.set([value >> 8, value & 0xff, 0, 255], (row * SIZE + column) * 4);
+        }
+    }
+    return encodeWebp({ width: SIZE, height: SIZE, data }, { lossless: true });
+}
