@@ -5,6 +5,7 @@
 
 import { applyLod } from '../maps/engine/tile-lod.ts';
 import { createEngineMap } from '../maps/engine/create-map.ts';
+import { PEAK_FEED_SPAN } from '../maps/peak-feed-limit.ts';
 import { BASEMAPS, type RasterBasemap } from '../maps/catalog/basemaps.ts';
 import { createRasterRequest, rasterSourceTemplate, RASTER_PROTOCOL } from '../maps/engine/raster-protocol.ts';
 import { isPeakbaggerPageOrigin } from '../peakbagger/peakbagger-origin.ts';
@@ -1529,7 +1530,8 @@ export const startTerrainFrame = (maplibre: typeof MapLibre, { authorize = autho
     };
 
     // The visible bounds, clamped to boundsFactor × the straight-down viewport
-    // around the camera center so a pitched camera never asks for the horizon.
+    // around the camera center so a pitched camera never asks for the horizon,
+    // and to the largest box Peakbagger's feed answers.
     const peakRequestBounds = () => {
         const rawBounds = map!.getBounds();
         const center = map!.getCenter();
@@ -1538,9 +1540,9 @@ export const startTerrainFrame = (maplibre: typeof MapLibre, { authorize = autho
         const height = canvas ? (canvas.clientHeight || canvas.height) : 0;
         if (!rawBounds || !center || !(width > 0) || !(height > 0)) return null;
         const degreesPerPixel = 360 / (512 * Math.pow(2, map!.getZoom()));
-        const halfLon = (width * degreesPerPixel * PEAK_MARKERS.boundsFactor) / 2;
-        const halfLat = (height * degreesPerPixel * PEAK_MARKERS.boundsFactor) / 2
-            * Math.cos(center.lat * Math.PI / 180);
+        const halfLon = Math.min(width * degreesPerPixel * PEAK_MARKERS.boundsFactor, PEAK_FEED_SPAN.width) / 2;
+        const halfLat = Math.min(height * degreesPerPixel * PEAK_MARKERS.boundsFactor
+            * Math.cos(center.lat * Math.PI / 180), PEAK_FEED_SPAN.height) / 2;
         const round = (value: number) => Math.round(value * 1e4) / 1e4;
         const bounds = {
             miny: round(Math.max(rawBounds.getSouth(), center.lat - halfLat)),

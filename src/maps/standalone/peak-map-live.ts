@@ -6,10 +6,11 @@
 // The page owns the camera, the catalog and what is painted.
 
 import { createRetryCooldown } from '../../ui/retry-cooldown.ts';
+import { PEAK_FEED_SPAN } from '../peak-feed-limit.ts';
 import { PEAK_MAP_ZOOM, peakQueryBounds, type MapPeak, type readPeakCatalog } from './peak-catalog.ts';
 import { createLivePeakCache } from './peak-map-live-cache.ts';
 import type { LiveAreaStore } from './peak-map-live-store.ts';
-import { LIVE_LOOKUP_SPAN, LIVE_PEAKS_CANCEL, LIVE_PEAKS_REQUEST, readLiveAreas, type LivePeakReply, type LivePeakViewport } from './peak-map-markers.ts';
+import { LIVE_PEAKS_CANCEL, LIVE_PEAKS_REQUEST, readLiveAreas, type LivePeakReply, type LivePeakViewport } from './peak-map-markers.ts';
 import type { PeakMapState } from './peak-map-state.ts';
 
 type PeakList = { peaks: MapPeak[]; total: number };
@@ -19,7 +20,7 @@ export interface SettledView extends LivePeakViewport { center: { lat: number; l
 
 // The part of a view that one lookup can ask about. The rest of a wide or
 // tilted view keeps its bundled and saved peaks.
-const lookup = ({ zoom, bounds, center }: SettledView): LivePeakViewport => ({ zoom, bounds: peakQueryBounds(bounds, center, LIVE_LOOKUP_SPAN) });
+const lookup = ({ zoom, bounds, center }: SettledView): LivePeakViewport => ({ zoom, bounds: peakQueryBounds(bounds, center, PEAK_FEED_SPAN) });
 
 export const viewKey = ({ bounds }: LivePeakViewport) => Object.values(bounds).map(value => value.toFixed(6)).join('/');
 

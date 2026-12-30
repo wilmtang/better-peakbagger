@@ -1,17 +1,13 @@
 // Copyright (C) 2026 wilmtang <wilm.tang@outlook.com>
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
+import { PEAK_FEED_SPAN } from '../peak-feed-limit.ts';
 import { peakMarkers } from '../peak-markers.ts';
 import { PEAK_MAP_ZOOM, peakViewportBoxes, type PeakBounds } from './peak-catalog.ts';
 import type { LivePeakArea } from './peak-map-live-cache.ts';
 
 export const LIVE_PEAKS_REQUEST = 'PEAK_MAP_MARKERS';
 export const LIVE_PEAKS_CANCEL = 'PEAK_MAP_MARKERS_CANCEL';
-
-// Peakbagger answers a box 1° wide or 0.45° tall, or larger, with a valid but
-// empty list (measured 2026-12-29). Stay below both, or an empty reply would
-// read as ground without peaks.
-export const LIVE_LOOKUP_SPAN = { width: .99, height: .44 };
 
 export interface LivePeakViewport { zoom: number; bounds: PeakBounds }
 export type LivePeakReply =
@@ -24,7 +20,7 @@ export function livePeakBoxes(value: unknown) {
     if (typeof view?.zoom !== 'number' || !Number.isFinite(view.zoom) || view.zoom < PEAK_MAP_ZOOM
         || !view.bounds || typeof view.bounds !== 'object') return [];
     const boxes = peakViewportBoxes(view.bounds);
-    if (boxes.some(box => box.east - box.west > LIVE_LOOKUP_SPAN.width || box.north - box.south > LIVE_LOOKUP_SPAN.height)) return [];
+    if (boxes.some(box => box.east - box.west > PEAK_FEED_SPAN.width || box.north - box.south > PEAK_FEED_SPAN.height)) return [];
     return boxes.flatMap(box => {
         const url = peakMarkers.standaloneUrl({ miny: box.south, maxy: box.north, minx: box.west, maxx: box.east });
         return url ? [{ ...box, url }] : [];

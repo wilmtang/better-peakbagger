@@ -61,7 +61,8 @@ the extension-origin frame never contacts peakbagger.com itself:
    below MapLibre zoom 11 — the same ground area as Leaflet 12 (512px vs
    256px tiles) — and the dots are cleared instead. A pitched camera's raw
    bounds stretch to the horizon, so the request is clamped to a multiple of
-   the straight-down viewport around the camera center.
+   the straight-down viewport around the camera center, and never exceeds
+   0.99° by 0.44° (`PEAK_FEED_SPAN`), just under the feed's size limit.
 2. **Bridge** (`src/terrain/terrain-map.ts`): forwards `peaksRequest` to the page and
    the `peaks` reply back — nothing else.
 3. **Coordinators** (`src/gpx/gpx-analyzer.ts`, `src/maps/big-map.ts`,
@@ -202,8 +203,10 @@ behavior and the rise leash below.
    view; it is a known, accepted artifact of streamed terrain.
 2. **The clamped far field.** At high pitch, dots load for roughly 3× the
    straight-down viewport around the camera center, not all the way to the
-   horizon (where they would be sub-pixel anyway). Panning re-requests, so
-   the near field is always populated.
+   horizon (where they would be sub-pixel anyway). A large window near zoom 11
+   reaches the feed's size limit first, so dots stop at a box 0.99° by 0.44°
+   around the camera center and the far edges have none. Panning re-requests,
+   so the near field is always populated.
 3. **No terrain occlusion.** Summit dots are navigational overlays like the
    native feed, so the Marker uses the same opacity when MapLibre classifies
    its anchor as covered. This also avoids losing a summit ring when a coarse

@@ -2171,6 +2171,38 @@ test('a repeated peak feed row is one dot and leaves nothing behind', async () =
     } finally { dispatch({ type: 'destroy' }); dom.window.close(); }
 });
 
+test('a zoomed-out 3D view asks only for ground near the camera that Peakbagger will answer', async () => {
+    const dom = createFrameDom('<body></body>', { url: 'https://www.peakbagger.com/map/BigMap.aspx?t=P', runScripts: 'outside-only' });
+    const { window } = dom, messages: TestMessage[] = [], maps: { handlers: Map<string, Handler> }[] = [];
+    // Views measured in a 2048x1006 full-screen map tilted 60 degrees.
+    const camera = { zoom: 13, center: { lng: -121.60214, lat: 48.83115 }, west: -121.8101, east: -121.3942, south: 48.796, north: 48.9144 };
+    class MapStub {
+        declare layers: StubLayer[]; declare sources: Map<string, StubSource>; declare handlers: Map<string, Handler>;
+        constructor(options: StubOptions) { Object.assign(this, { layers: [...options.style.layers], sources: new Map(Object.entries(options.style.sources)), handlers: new Map() }); maps.push(this); }
+        addControl() {} removeControl() {} once(type: string, callback: Handler) { if (type === 'load') window.queueMicrotask(callback); }
+        on(type: string, callback: Handler) { this.handlers.set(type, callback); } off() {} fitBounds() {} jumpTo() {} resize() {} remove() {} setTerrain() {} setLayoutProperty() {} setPaintProperty() {} setFilter() {}
+        getCanvas() { return { clientWidth: 2048, clientHeight: 1006, width: 2048, height: 1006 }; }
+        getBounds() { return { getWest: () => camera.west, getSouth: () => camera.south, getEast: () => camera.east, getNorth: () => camera.north }; }
+        getZoom() { return camera.zoom; } getBearing() { return 0; } getPitch() { return 60; } getCenter() { return { ...camera.center, wrap() { return this; } }; }
+        addSource(id: string, source: StubSource) { this.sources.set(id, { ...source, setData() {} }); } getSource(id: string) { return this.sources.get(id); }
+        addLayer(layer: StubLayer) { this.layers.push(layer); } getLayer(id: string) { return this.layers.find(layer => layer.id === id); } queryTerrainElevation() { return null; }
+    }
+    const dispatch = bootTerrainFrame(window, MapStub, { messages });
+    const asked = () => messages.filter(message => message.type === 'peaksRequest').map(message => message.bounds as Record<string, number>);
+    try {
+        dispatch({ type: 'init', routeSegments: [[[48.83, -121.6], [48.84, -121.61]]] });
+        await waitFor(dom, () => asked().length === 1);
+        assert.deepEqual({ ...asked()[0] }, { miny: 48.796, maxy: 48.9144, minx: -121.8101, maxx: -121.3942 }, 'a view within the limit is asked for whole');
+        Object.assign(camera, { zoom: 11, west: -122.4339, east: -120.7703, south: 48.6, north: 49.1641 });
+        maps[0].handlers.get('moveend')!();
+        await waitFor(dom, () => asked().length === 2);
+        const { miny, maxy, minx, maxx } = asked()[1];
+        assert.ok(maxx - minx < 1 && maxy - miny < .45, `Peakbagger answers this box with an empty list: ${JSON.stringify(asked()[1])}`);
+        assert.ok(maxx - minx > .98 && Math.abs((minx + maxx) / 2 - camera.center.lng) < .001, 'the box stays as wide as allowed, around the camera');
+        assert.ok(miny < camera.center.lat && maxy > camera.center.lat, 'the ground at the camera center is always included');
+    } finally { dispatch({ type: 'destroy' }); dom.window.close(); }
+});
+
 test('the bridge forwards peak-feed requests to the page and replies to the frame', async () => {
     const dom = createBridgeDom(`<!doctype html><body>
       <div id="bpb-map-viewport">
