@@ -33,3 +33,9 @@ test('land type snapshots preserve empty choices and normalize only known types'
     assert.deepEqual(readLayerSnapshot({ revision: 1, landTypes: 'BLM' })!.landTypes, []);
     assert.ok(readLayerSnapshot({ revision: 1 })!.landTypes.includes('BLM'), 'legacy snapshots retain existing all-types behavior');
 });
+
+test('an overlay order crossing the frame boundary is whole or the default', () => {
+    const order = ['sentinel', 'custom:0537a032-271c-4d11-9b8c-0edc566b47c1', 'slope', 'snow', 'land', 'avalanche'];
+    assert.deepEqual(readLayerSnapshot({ revision: 1, order })!.order, order);
+    for (const bad of [undefined, ['slope', 'slope'], ['javascript:1'], 'slope']) assert.deepEqual(readLayerSnapshot({ revision: 1, order: bad })!.order, ['slope', 'snow', 'land', 'avalanche', 'sentinel']);
+});

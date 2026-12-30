@@ -5,6 +5,7 @@ import { createLeafletWildfires } from './wildfire-leaflet.ts';
 import { createOverlayTiles, type OverlayActivityState, type OverlayScene, type OverlayTileError } from './map-overlay-tiles.ts';
 import { createPageBCTileFetch } from './bc-land-client.ts';
 import { overlayAttribution, OVERLAY_MAX_TILE_ZOOM, OVERLAY_MIN_ZOOM, SLOPE_MIN_ZOOM, type OverlayTile } from './map-overlay-providers.ts';
+import { DEFAULT_OVERLAY_ORDER, overlayPaneZ } from './map-overlay-order.ts';
 import { SNOW_DEPTH_MAX_ZOOM } from './snow-depth.ts';
 import { SENTINEL_ATTRIBUTION } from './sentinel-core.ts';
 import { creditLeafletLayer, type CreditedMap } from './leaflet-credit.ts';
@@ -72,6 +73,7 @@ export interface LeafletOverlaysOptions {
     onActivity?: (id: string, state: OverlayActivityState) => void;
     bridgeWindow?: Pick<LeafletOverlayWindow, 'document' | 'location' | 'addEventListener' | 'removeEventListener' | 'postMessage'>;
     onWildfireStatus?: (status: Record<string, unknown>) => void;
+    overlayOrder?: () => readonly string[];
 }
 
 export interface LeafletOverlays {
@@ -93,12 +95,11 @@ interface TileRecord {
     loaded: boolean;
 }
 
-export function createLeafletOverlays({ win, map, onError, onActivity, slopeSource: initialSlopeSource, bridgeWindow = win, onWildfireStatus = () => {} }: LeafletOverlaysOptions): LeafletOverlays {
+export function createLeafletOverlays({ win, map, onError, onActivity, slopeSource: initialSlopeSource, bridgeWindow = win, onWildfireStatus = () => {}, overlayOrder = () => DEFAULT_OVERLAY_ORDER }: LeafletOverlaysOptions): LeafletOverlays {
     const L = win.L, layers = new Map<string, LeafletGridLayer>(), controllers = new Map<HTMLCanvasElement, AbortController>();
     const records = new Map<HTMLCanvasElement, TileRecord>(), states = new Map<string, LeafletOverlayState>();
     const fetchBCTile = createPageBCTileFetch(bridgeWindow as unknown as Parameters<typeof createPageBCTileFetch>[0]);
     const tiles = createOverlayTiles({ document: win.document, fetchImpl: win.fetch.bind(win), fetchBCTile, onError, onActivity, slopeSource: initialSlopeSource });
-    const z: Record<string, number> = { sentinel: 250, land: 260, snow: 265, slope: 270 };
     let wildfire: ReturnType<typeof createLeafletWildfires> | null = null;
     let stations: LeafletLayerGroup | null = null, stationPopups: { station: SnotelMapStation; content: HTMLDivElement }[] = [];
     let stationKey = '', hasScenes = false, slopeSource = initialSlopeSource;
@@ -138,7 +139,7 @@ export function createLeafletOverlays({ win, map, onError, onActivity, slopeSour
     };
     const add = (id: string): LeafletGridLayer => {
         const pane = `bpb-overlay-${id}`;
-        if (!map.getPane(pane)) { map.createPane(pane); map.getPane(pane)!.style.cssText = `z-index:${z[id]};pointer-events:none`; }
+        if (!map.getPane(pane)) { map.createPane(pane); map.getPane(pane)!.style.cssText = `z-index:${overlayPaneZ(overlayOrder(), id)};pointer-events:none`; }
         const Grid = L.GridLayer.extend({
             createTile(coordinates: OverlayTile, done: (error: unknown, tile: HTMLCanvasElement) => void) {
                 const canvas = tiles.canvas(), record: TileRecord = { id, coordinates, canvas, done, failed: false, loaded: false };

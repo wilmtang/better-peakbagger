@@ -110,7 +110,7 @@ export async function verifySnowMapCases({ origin, evaluate, evaluateTerrain, na
     const image = async (name: string) => { if (output) await screenshotPage(path.join(output, `${browser}-${name}.png`)); };
     const open = async (detail: boolean) => {
         if (!await evaluate(() => document.querySelector('.bpb-layers-trigger')?.getAttribute('aria-expanded') === 'true')) await originalClick('.bpb-layers-trigger');
-        if (detail && !await evaluate(() => document.querySelector('[data-layer="snotel"] button')!.getAttribute('aria-expanded') === 'true')) await originalClick('[data-layer="snotel"] button');
+        if (detail && !await evaluate(() => document.querySelector('[data-layer="snotel"] .bpb-layers-disclosure')!.getAttribute('aria-expanded') === 'true')) await originalClick('[data-layer="snotel"] .bpb-layers-disclosure');
     };
     const click = async (selector: string) => {
         if (selector === '#bpb-snow-map-toggle') { await open(false); return originalClick('[data-layer="snotel"] input'); }

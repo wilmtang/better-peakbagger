@@ -29,7 +29,7 @@ function setup() {
         getContainer: () => container,
         getBounds: () => ({ getWest: () => -122, getEast: () => -121, getSouth: () => 46, getNorth: () => 47 }),
         getCenter: () => ({ lat: 46.85, lng: -121.75 }), getZoom: () => 14,
-        getSize: () => ({ x: 500, y: 200 }), eachLayer() {}, removeLayer() {},
+        getSize: () => ({ x: 500, y: 200 }), getPane: () => undefined, eachLayer() {}, removeLayer() {},
         on(type: string, listener: (event?: unknown) => void) { if (!events.has(type)) events.set(type, new Set()); events.get(type)!.add(listener); },
         off(type: string, listener: (event?: unknown) => void) { events.get(type)?.delete(listener); },
     };

@@ -81,12 +81,12 @@ try {
                 const source = { id: 'custom:0537a032-271c-4d11-9b8c-0edc566b47c1', revision: 1, name: 'Fixture', kind: sourceKind,
                     source: sourceKind === 'geojson' ? { dataUrl: 'https://tiles.example.com/data.geojson' } : { tiles: [], metadataUrl: 'https://tiles.example.com/meta.json', minNativeZoom: 0, maxNativeZoom: 18, scheme: 'xyz', tileSize: 256 },
                     approvedOrigins: ['https://tiles.example.com'], attribution: { text: '' }, appearance: { opacity: 60, rules: sourceKind === 'raster' ? [] : (sourceKind === 'geojson' ? ['point', 'line', 'polygon'] : ['point']).map(geometry => ({ sourceLayer: 'trails', geometry, color: '#26734d', radius: 5, width: 2, fillOpacity: .3 })) } };
-                const ownership = () => ({ layers: Object.keys(map._layers).length, listeners: map._events.moveend.length, canvases: document.querySelectorAll('.leaflet-bpb-custom-overlays-pane canvas').length });
+                const ownership = () => ({ layers: Object.keys(map._layers).length, listeners: map._events.moveend.length, canvases: document.querySelectorAll('[class*="leaflet-bpb-custom-overlay-"] canvas').length });
                 const baseline = ownership();
                 const wait = async (condition: () => boolean) => { const cutoff = performance.now() + 10000; while (!condition()) { if (performance.now() > cutoff) throw new Error('State timeout: ' + JSON.stringify(statuses.at(-1))); await new Promise(resolve => window.requestAnimationFrame(resolve)); } };
                 const renderer = fixtureWindow.lifecycleRenderer({ win: window, map, parse: async (job: unknown) => fixtureWindow.lifecycleParse(job), onStatus: (_id: string, status: CustomStatus) => statuses.push(status) });
                 try {
-                    if (map.getPane('bpb-custom-overlays')) throw new Error('Fixture already has custom pane.');
+                    if (map.getPane('bpb-custom-overlay-0537a032-271c-4d11-9b8c-0edc566b47c1')) throw new Error('Fixture already has custom pane.');
                     renderer.update([source]); renderer.update([source]);
                     release();
                     const end = performance.now() + 10000;
@@ -102,7 +102,7 @@ try {
                             await wait(() => !statuses.at(-1)!.pending);
                             if (JSON.stringify(ownership()) !== active) throw new Error('Reload retained extra renderers: ' + JSON.stringify(ownership()));
                         }
-                        fail = true; const canvases = [...document.querySelectorAll('.leaflet-bpb-custom-overlays-pane canvas')];
+                        fail = true; const canvases = [...document.querySelectorAll('[class*="leaflet-bpb-custom-overlay-"] canvas')];
                         renderer.update([source], {}, { [source.id]: 4 }); await wait(() => !statuses.at(-1)!.pending);
                         if (!statuses.at(-1)!.error || canvases.some(node => !node.isConnected)) throw new Error('Failed refresh discarded usable geometry.');
                         fail = false;
@@ -122,7 +122,7 @@ try {
                         return { loaded: true, canvases: 1 };
                     }
                     fixtureWindow.lifecycleDispose = () => renderer.dispose();
-                    return { loaded: true, canvases: document.querySelectorAll('.leaflet-bpb-custom-overlays-pane canvas').length };
+                    return { loaded: true, canvases: document.querySelectorAll('[class*="leaflet-bpb-custom-overlay-"] canvas').length };
                 } catch (error) { renderer.dispose(); throw error; }
             }, { kind, theme, mvt, selection });
             assert.ok(result.loaded && result.canvases > 0, `${theme}/${width}/${kind} paints on a fresh map`);
@@ -182,7 +182,7 @@ async function verifyCache(context: BrowserContext, state: CacheState, origin: s
                         rules: sourceKind === 'raster' ? [] : [{ sourceLayer: 'trails', geometry: 'polygon', color: '#26734d', radius: 5, width: 2, fillOpacity: .8 }] } };
                 fixtureWindow.cacheRenderer = fixtureWindow.lifecycleRenderer({ win: window, map: fixtureWindow.mapsPlaceholder, parse: async (job: unknown) => fixtureWindow.lifecycleParse(job),
                     onStatus: (_id: string, status: CustomStatus) => fixtureWindow.cacheStatuses.push(status) });
-                fixtureWindow.cachePixels = () => [...document.querySelectorAll<HTMLCanvasElement>('.leaflet-bpb-custom-overlays-pane canvas')].map(canvas => {
+                fixtureWindow.cachePixels = () => [...document.querySelectorAll<HTMLCanvasElement>('[class*="leaflet-bpb-custom-overlay-"] canvas')].map(canvas => {
                     const bytes = canvas.getContext('2d')!.getImageData(0, 0, canvas.width, canvas.height).data;
                     let hash = 2166136261, painted = 0, red = 0, blue = 0;
                     for (let i = 0; i < bytes.length; i++) {

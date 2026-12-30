@@ -111,7 +111,7 @@ try {
         await page.getByRole('button', { name: /^Overlays/ }).click();
         const addLink = page.getByRole('link', { name: 'Add custom layer…', exact: true });
         await addLink.waitFor();
-        assert.ok((await box(page.locator('.bpb-custom-section'))).height <= 40, 'empty custom section is one compact row');
+        assert.ok((await box(page.locator('.bpb-layers-foot'))).height <= 40, 'the link for adding a layer takes one compact row');
         await addLink.click();
         await admin.waitForURL('**/options/options.html#custom-map-layers');
         await admin.getByRole('heading', { name: 'Custom map layers', level: 3, exact: true }).waitFor();
@@ -147,9 +147,9 @@ try {
         await editor.locator('#save').click(); await editor.locator('#feedback').filter({ hasText: 'Saved on this device' }).waitFor();
         await editor.locator('#cancel').click();
         const raster = page.getByRole('checkbox', { name: 'Custom raster', exact: true }); await raster.check();
-        await page.waitForFunction(() => [...document.querySelectorAll<HTMLElement>('.bpb-custom-source summary')].some(element => element.innerText.includes('Custom raster') && element.innerText.includes('60%')));
+        await page.waitForFunction(() => [...document.querySelectorAll<HTMLElement>('.bpb-custom-source .bpb-layers-row')].some(element => element.innerText.includes('Custom raster') && element.innerText.includes('60%')));
         assert.ok(requests.length > 0, 'enabled raster fetches directly');
-        const nativePaint = await page.evaluate(() => Object.values(window.mapsPlaceholder._layers).filter(layer => layer.options?.pane === 'bpb-custom-overlays').flatMap(layer => Object.values(layer._tiles || {}).map(tile => [...tile.el.getContext('2d')!.getImageData(128, 128, 1, 1).data])));
+        const nativePaint = await page.evaluate(() => Object.values(window.mapsPlaceholder._layers).filter(layer => layer.options?.pane?.startsWith('bpb-custom-overlay-')).flatMap(layer => Object.values(layer._tiles || {}).map(tile => [...tile.el.getContext('2d')!.getImageData(128, 128, 1, 1).data])));
         assert.ok(nativePaint.some(pixel => pixel[0] > 200 && pixel[3] > 0), 'custom raster actually painted');
         await raster.uncheck(); const stopped = requests.length;
         for (const [name, kind, url] of [['Custom polygons', 'geojson', `${providerOrigin}/data.geojson`], ['Custom MVT', 'mvt', `${providerOrigin}/{z}/{x}/{y}.pbf`]]) {
@@ -160,19 +160,19 @@ try {
             await editor.locator('[id$="-geometry"]').selectOption('polygon');
             await editor.locator('#save').click(); await editor.locator('#feedback').filter({ hasText: 'Saved on this device' }).waitFor(); await editor.locator('#cancel').click();
             await page.getByRole('checkbox', { name, exact: true }).check();
-            await page.waitForFunction(layerName => [...document.querySelectorAll<HTMLElement>('.bpb-custom-source summary')].some(element => element.innerText.includes(layerName) && element.innerText.includes('60%')), name);
+            await page.waitForFunction(layerName => [...document.querySelectorAll<HTMLElement>('.bpb-custom-source .bpb-layers-row')].some(element => element.innerText.includes(layerName) && element.innerText.includes('60%')), name);
         }
         assert.ok(requests.length > stopped, 'vector requests loaded through packaged workers');
         denied = true;
-        const mvtRow = page.locator('.bpb-custom-source').filter({ hasText: 'Custom MVT' }); await mvtRow.locator('summary .bpb-layers-disclosure').first().click();
+        const mvtRow = page.locator('.bpb-custom-source').filter({ hasText: 'Custom MVT' }); await mvtRow.locator('.bpb-layers-disclosure').click();
         await mvtRow.locator('.bpb-custom-actions button:not([data-bpb-private-layer])').click();
         await mvtRow.locator('.bpb-custom-feedback').filter({ hasText: /Check the URL or provider CORS/ }).waitFor();
         denied = false; held = true;
         const retry = mvtRow.locator('.bpb-custom-actions button:not([data-bpb-private-layer])'); const before = await box(retry);
-        await retry.click(); await page.waitForFunction(() => [...document.querySelectorAll<HTMLElement>('.bpb-custom-source summary')].some(element => element.innerText.includes('Custom MVT') && element.innerText.includes('Loading')));
+        await retry.click(); await page.waitForFunction(() => [...document.querySelectorAll<HTMLElement>('.bpb-custom-source .bpb-layers-row')].some(element => element.innerText.includes('Custom MVT') && element.innerText.includes('Loading')));
         const during = await box(retry); assert.ok(Math.abs(before.y - during.y) <= 1, 'Retry stays anchored while pending');
         held = false; releases.splice(0).forEach(resolve => resolve());
-        await page.waitForFunction(() => [...document.querySelectorAll<HTMLElement>('.bpb-custom-source summary')].some(element => element.innerText.includes('Custom MVT') && element.innerText.includes('60%')));
+        await page.waitForFunction(() => [...document.querySelectorAll<HTMLElement>('.bpb-custom-source .bpb-layers-row')].some(element => element.innerText.includes('Custom MVT') && element.innerText.includes('60%')));
         assert.deepEqual(errors, []);
         const screenshots = process.env.BPB_CUSTOM_SCREENSHOTS;
         await admin.goto(`chrome-extension://${extension.id}/options/options.html#custom-map-layers`);
@@ -215,8 +215,8 @@ try {
         assert.equal(await up.getAttribute('aria-disabled'), 'true');
         await page.waitForFunction(() => document.querySelector('.bpb-custom-source .bpb-layers-row-name')?.textContent === 'Custom MVT');
         await page.getByRole('checkbox', { name: 'Custom raster', exact: true }).check();
-        await page.waitForFunction(() => [...document.querySelectorAll<HTMLElement>('.bpb-custom-source summary')].filter(element => element.innerText.includes('60%')).length === 3);
-        await page.waitForFunction(() => [...document.querySelectorAll('.leaflet-bpb-custom-overlays-pane .leaflet-tile')].every(tile => +getComputedStyle(tile).opacity >= .999));
+        await page.waitForFunction(() => [...document.querySelectorAll<HTMLElement>('.bpb-custom-source .bpb-layers-row')].filter(element => element.innerText.includes('60%')).length === 3);
+        await page.waitForFunction(() => [...document.querySelectorAll('[class*="leaflet-bpb-custom-overlay-"] .leaflet-tile')].every(tile => +getComputedStyle(tile).opacity >= .999));
         const composedPixel = async () => {
             const data = (await page.screenshot({ clip: { x: 700, y: 500, width: 1, height: 1 } })).toString('base64');
             return page.evaluate(async value => {
@@ -227,18 +227,22 @@ try {
         };
         const matches = (pixel: number[], expected: number[]) => expected.every((value, index) => Math.abs(pixel[index] - value) <= 5);
         const initialPixel = await composedPixel(); assert.ok(matches(initialPixel, [185, 108, 89]), `composited pixels follow MVT over raster over GeoJSON: ${initialPixel}`);
-        await page.evaluate(() => { for (const element of window.mapsPlaceholder.getPane('bpb-custom-overlays').children) element.style.zIndex = element.tagName === 'CANVAS' ? '200' : '1'; });
+        // Each layer owns a pane. Canvas vectors above every tile grid was the old fault.
+        const restack = (faulty: boolean) => page.evaluate(broken => { for (const pane of document.querySelectorAll<HTMLElement>('[class*="leaflet-bpb-custom-overlay-"]')) {
+            if (broken) { pane.dataset.stacked = pane.style.zIndex; pane.style.zIndex = pane.querySelector(':scope > canvas') ? '299' : '250'; } else pane.style.zIndex = pane.dataset.stacked!;
+        } }, faulty);
+        await restack(true);
         assert.equal(matches(await composedPixel(), [185, 108, 89]), false, 'pixel assertion detects the prior mixed Leaflet canvas/grid stacking');
-        await page.evaluate(() => { for (const element of window.mapsPlaceholder.getPane('bpb-custom-overlays').children) element.style.zIndex = '0'; });
+        await restack(false);
         const topPixel = () => page.evaluate(() => {
-            const top = window.mapsPlaceholder.getPane('bpb-custom-overlays').lastElementChild;
-            const canvas = (top.tagName === 'CANVAS' ? top : top.querySelector('canvas')) as HTMLCanvasElement;
+            const top = [...document.querySelectorAll<HTMLElement>('[class*="leaflet-bpb-custom-overlay-"]')].filter(pane => pane.querySelector('canvas')).sort((a, b) => +b.style.zIndex - +a.style.zIndex)[0];
+            const canvas = top.querySelector('canvas')!;
             return [...canvas.getContext('2d')!.getImageData(Math.floor(canvas.width / 2), Math.floor(canvas.height / 2), 1, 1).data];
         });
         assert.ok((await topPixel())[0] < 100, 'first saved MVT layer sits above the red raster');
         await library.locator('li').filter({ hasText: 'Custom raster' }).getByRole('button', { name: 'Move Custom raster up', exact: true }).click();
         await admin.waitForFunction(() => document.querySelector('#custom-layer-list li strong')?.textContent === 'Custom raster');
-        await page.waitForFunction(() => { const pane = window.mapsPlaceholder.getPane('bpb-custom-overlays'); return (pane.lastElementChild.querySelector('canvas')?.getContext('2d')!.getImageData(128, 128, 1, 1).data[0] ?? 0) > 200; });
+        await waitForCondition(topPixel, { description: 'the raster pane moves to the top', isReady: pixel => pixel[0] > 200 });
         assert.ok((await topPixel())[0] > 200, 'reordering places raster pixels above the vector layer');
         assert.ok(matches(await composedPixel(), [207, 100, 83]), 'composited pixels follow raster over MVT over GeoJSON');
         await up.click(); await admin.waitForFunction(() => document.querySelector('#custom-layer-list li strong')?.textContent === 'Custom MVT');
@@ -362,7 +366,7 @@ try {
             assert.equal(await page.locator('.bpb-map-layers').count(), 1);
             assert.equal(await page.getByRole('checkbox', { name: 'Custom raster', exact: true }).isChecked(), false, 'unrelated maps start off');
             for (const name of ['Custom raster', 'Custom polygons', 'Custom MVT']) await page.getByRole('checkbox', { name, exact: true }).check();
-            await page.waitForFunction(() => [...document.querySelectorAll<HTMLElement>('.bpb-custom-source summary')].filter(element => element.innerText.includes('60%')).length === 3);
+            await page.waitForFunction(() => [...document.querySelectorAll<HTMLElement>('.bpb-custom-source .bpb-layers-row')].filter(element => element.innerText.includes('60%')).length === 3);
         }
         await page.evaluate(() => {
             const first = window.mapsPlaceholder.getContainer(); first.style.width = '50%'; window.mapsPlaceholder.invalidateSize();
@@ -378,6 +382,8 @@ try {
         await page.evaluate(() => { document.documentElement.dataset.bpbTheme = 'dark'; });
         assert.equal(await page.locator('html').evaluate(root => getComputedStyle(root).overscrollBehaviorY), 'none', 'dark Peakbagger page disables vertical bounce');
         await page.getByRole('button', { name: /^Overlays/ }).click(); await page.getByRole('checkbox', { name: 'Custom raster', exact: true }).check();
+        // The open menu covers the links below a short map.
+        await page.getByRole('button', { name: /^Overlays/ }).click();
         await page.getByRole('link', { name: 'Click Here for a Full Screen Map' }).click();
         await page.getByRole('button', { name: /^Overlays/ }).click();
         await page.getByRole('checkbox', { name: 'Custom raster', exact: true }).waitFor();
@@ -393,7 +399,7 @@ try {
         if (await page.locator('.bpb-terrain-consent-primary').count()) await page.locator('.bpb-terrain-consent-primary').click();
         const terrain = page.frameLocator('#bpb-terrain-frame');
         await terrain.locator('canvas.maplibregl-canvas').waitFor();
-        await page.waitForFunction(() => [...document.querySelectorAll<HTMLElement>('.bpb-custom-source summary')].filter(element => element.innerText.includes('60%')).length === 3, null, { timeout: 30000 });
+        await page.waitForFunction(() => [...document.querySelectorAll<HTMLElement>('.bpb-custom-source .bpb-layers-row')].filter(element => element.innerText.includes('60%')).length === 3, null, { timeout: 30000 });
         const renderer = await terrain.locator('canvas.maplibregl-canvas').evaluate((canvas: HTMLCanvasElement) => { const gl = canvas.getContext('webgl2')!; const debugInfo = gl.getExtension('WEBGL_debug_renderer_info'); return debugInfo && gl.getParameter(debugInfo.UNMASKED_RENDERER_WEBGL); });
         assert.ok(renderer && !/swiftshader|software|llvmpipe/i.test(renderer), `hardware renderer required: ${renderer}`);
         assert.ok(origins.has(origin) && origins.has(`chrome-extension://${extension.id}`), 'provider receives both actual renderer origins');
@@ -570,11 +576,11 @@ async function verifyFirefox({ temporaryRoot, origin, providerOrigin, setPng, de
     await wait(() => driver.findElements(By.css('.bpb-layers-trigger')).then(elements => elements.length === 1), 'native overlay control');
     await click('.bpb-layers-trigger');
     for (const source of definitions) await click(`input[aria-label="${source.name}"]`);
-    const ready = () => evaluate(() => [...document.querySelectorAll<HTMLElement>('.bpb-custom-source summary')].filter(element => element.innerText.includes('60%')).length === 3);
+    const ready = () => evaluate(() => [...document.querySelectorAll<HTMLElement>('.bpb-custom-source .bpb-layers-row')].filter(element => element.innerText.includes('60%')).length === 3);
     await wait(ready, 'all native custom overlays loaded');
-    assert.ok(await evaluate(() => [...document.querySelectorAll<HTMLCanvasElement>('.leaflet-bpb-custom-overlays-pane canvas')].some(canvas => [...canvas.getContext('2d')!.getImageData(Math.floor(canvas.width / 2), Math.floor(canvas.height / 2), 1, 1).data].at(-1)! > 0)), 'native overlay pixels');
+    assert.ok(await evaluate(() => [...document.querySelectorAll<HTMLCanvasElement>('[class*="leaflet-bpb-custom-overlay-"] canvas')].some(canvas => [...canvas.getContext('2d')!.getImageData(Math.floor(canvas.width / 2), Math.floor(canvas.height / 2), 1, 1).data].at(-1)! > 0)), 'native overlay pixels');
     const row = '.bpb-custom-source:has(input[aria-label="Custom mvt"])';
-    await evaluate(selector => { document.querySelector<HTMLDetailsElement>(selector)!.open = true; }, row);
+    await click(`${row} .bpb-layers-disclosure`);
     deny(true); await click(`${row} .bpb-custom-actions button:not([data-bpb-private-layer])`);
     await wait(() => evaluate(selector => document.querySelector(`${selector} .bpb-custom-feedback`)!.textContent!.includes('CORS'), row), 'actual missing CORS header is reported');
     const geometry = () => evaluate(selector => { const rect = document.querySelector(`${selector} .bpb-custom-actions`)!.getBoundingClientRect(); return { x: rect.x, y: rect.y, width: rect.width, height: rect.height, scroll: scrollY }; }, row);
@@ -584,7 +590,7 @@ async function verifyFirefox({ temporaryRoot, origin, providerOrigin, setPng, de
     for (const key of Object.keys(before) as (keyof typeof before)[]) assert.ok(Math.abs(before[key] - after[key]) <= 1, `Firefox retry ${key} remains stable`);
     await evaluate(() => { document.documentElement.dataset.bpbTheme = 'dark'; });
     const mapWindow = await driver.getWindowHandle(), beforeWindows = await driver.getAllWindowHandles();
-    await click('.bpb-custom-header a');
+    await click('.bpb-layers-add');
     await wait(async () => (await driver.getAllWindowHandles()).length > beforeWindows.length, 'map link opens Settings');
     const settingsWindow = (await driver.getAllWindowHandles()).find(handle => !beforeWindows.includes(handle))!;
     await driver.switchTo().window(settingsWindow);
@@ -610,7 +616,7 @@ async function verifyFirefox({ temporaryRoot, origin, providerOrigin, setPng, de
     await driver.switchTo().defaultContent();
     await click('#bpb-terrain-toggle');
     if ((await driver.findElements(By.css('.bpb-terrain-consent-primary'))).length) await click('.bpb-terrain-consent-primary');
-    await waitFor(() => evaluate(() => [...document.querySelectorAll<HTMLElement>('.bpb-custom-source summary')].map(element => element.innerText)), {
+    await waitFor(() => evaluate(() => [...document.querySelectorAll<HTMLElement>('.bpb-custom-source .bpb-layers-row')].map(element => element.innerText)), {
         description: 'all custom overlays loaded in real Firefox terrain', timeoutMs: 30000,
         isReady: rows => rows.filter(text => text.includes('60%')).length === 3,
     });

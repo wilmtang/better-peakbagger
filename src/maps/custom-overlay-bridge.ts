@@ -6,6 +6,7 @@ import {
     CUSTOM_PREFERENCES_KEY,
     CUSTOM_LIMITS,
 } from './custom-overlay-schema.ts';
+import { readOverlayOrder } from './map-overlay-order.ts';
 import { createPageLifecycle } from '../ui/page-lifecycle.ts';
 import { trustedAction } from '../ui/trusted-action.ts';
 import { installSettingsLink } from '../ui/settings-link.ts';
@@ -38,6 +39,7 @@ interface BridgeMessageData {
     message?: unknown;
     mapId?: unknown;
     job?: unknown;
+    order?: unknown;
 }
 
 const closestElement = (target: EventTarget | null, selector: string): HTMLElement | null =>
@@ -143,6 +145,14 @@ export function installCustomOverlayBridge(win: Window = window, { packagedPage 
             && /^[a-z0-9-]{1,80}$/i.test(data.mapId) && (maps.has(data.mapId) || maps.size < 32)) {
             maps.add(data.mapId);
             void announce(data.mapId);
+        }
+        if (data.type === 'arrange' && typeof data.mapId === 'string' && maps.has(data.mapId)
+            && typeof data.requestId === 'string' && data.requestId.length < 100) {
+            const { mapId, requestId } = data, order = readOverlayOrder(data.order);
+            if (!order) return;
+            void ext.runtime.sendMessage<Record<string, unknown>, BridgeReply | undefined>({ type: 'CUSTOM_OVERLAYS_ARRANGE', order })
+                .then(reply => reply?.ok === true, () => false)
+                .then(ok => post({ type: 'arranged', mapId, requestId, ok }));
         }
         const job = data.job as { bytes?: unknown } | null | undefined;
         if (data.type === 'parse' && typeof data.requestId === 'string' && data.requestId.length < 100

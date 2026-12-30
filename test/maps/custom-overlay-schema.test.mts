@@ -81,3 +81,28 @@ test('saved order is an authorized, revision-checked permutation without changin
     assert.equal((await store.handle(message, editor)).ok, false, 'stale reorder cannot overwrite a concurrent edit');
     assert.notDeepEqual(customLayerBackup(snapshot).sources, customLayerBackup({ registry, preferences }).sources, 'backup preserves the saved order');
 });
+test('a map arranges custom and built-in layers together, and a backup carries that order', async () => {
+    const { values, storage } = localStorageFixture(), reader = {}, stranger = { url: 'https://example.com/' };
+    const store = createCustomOverlayStore({ storage, canRead: sender => sender !== stranger, canEdit });
+    const first = source(), second = { ...source(), id: 'custom:1537a032-271c-4d11-9b8c-0edc566b47c1', name: 'Second' };
+    for (const item of [first, second]) await store.handle({ type: 'CUSTOM_OVERLAYS_SAVE', id: item.id, source: item, expectedRevision: 0 }, editor);
+    const before = await store.snapshot(), order = ['slope', second.id, 'snow', first.id, 'sentinel', 'land', 'avalanche'];
+    const arrange = (value: unknown, sender: chrome.runtime.MessageSender = reader) => store.handle({ type: 'CUSTOM_OVERLAYS_ARRANGE', order: value }, sender);
+    assert.equal((await arrange(order, stranger)).ok, false);
+    for (const bad of [null, ['slope', 'slope'], ['wildfire'], [{}]]) assert.equal((await arrange(bad)).ok, false);
+    assert.deepEqual(await store.snapshot(), before, 'a refused arrangement writes nothing');
+    assert.equal((await arrange(order)).ok, true);
+    const saved = await store.snapshot();
+    assert.deepEqual(saved.registry.order, order); assert.deepEqual(saved.registry.sources.map(item => item.id), [second.id, first.id], 'Settings lists custom layers in the same order');
+    assert.deepEqual(saved.registry.sources.map(item => item.revision), [1, 1]); assert.equal(saved.registry.revision, before.registry.revision + 1);
+    // A map that has not heard of every layer cannot drop one.
+    assert.equal((await arrange(['snow', first.id, 'slope', 'land', 'avalanche', 'sentinel'])).ok, true);
+    assert.deepEqual((await store.snapshot()).registry.sources.map(item => item.id), [first.id, second.id]);
+    await arrange(order); const backup = customLayerBackup(await store.snapshot()); assert.deepEqual(backup.order, order);
+    await arrange([first.id, second.id, 'slope', 'snow', 'land', 'avalanche', 'sentinel']);
+    assert.equal('order' in (values[CUSTOM_REGISTRY_KEY] as object), false, 'the default order is not stored');
+    assert.equal('order' in customLayerBackup(await store.snapshot()), false);
+    assert.equal((await store.replaceIfCurrent(await store.snapshot(), backup)).replaced, true); assert.deepEqual((await store.snapshot()).registry.order, order);
+    values[CUSTOM_REGISTRY_KEY] = { ...(values[CUSTOM_REGISTRY_KEY] as object), order: ['nonsense'] };
+    assert.equal((await store.snapshot()).registry.order, undefined, 'a damaged order falls back to the default and keeps the layers'); assert.equal((await store.snapshot()).registry.sources.length, 2);
+});

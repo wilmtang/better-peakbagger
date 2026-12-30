@@ -16,6 +16,8 @@ import {
     type CustomRendererWindow,
     type CustomRenderSource,
 } from './custom-overlay-render.ts';
+import { resolveOverlayOrder } from './map-overlay-order.ts';
+import { createOverlayRow, type OverlayList, type OverlayRowElements } from './overlay-list.ts';
 import { PRIVATE_LIMITS } from './custom-overlay-private.ts';
 import type { CustomGeoJsonCollection, CustomMvtResult, CustomParseRequest } from './custom-overlay-data.ts';
 
@@ -39,7 +41,8 @@ export interface CustomControlStatus {
 
 export interface CustomOverlayControlOptions {
     win: CustomRendererWindow;
-    panel: Element | null;
+    /** The Overlays menu's list, which this owner adds its rows to. */
+    list: OverlayList;
     onChange?: () => void;
     readView: () => CustomControlView | null | undefined;
 }
@@ -52,6 +55,7 @@ interface CustomControlRegistry {
     schemaVersion: number;
     revision: number;
     generation?: number;
+    order?: string[];
     sources: CustomControlSource[];
 }
 
@@ -61,32 +65,24 @@ interface ParseJobEntry {
     done(): void;
 }
 
-interface ControlRow {
-    element: HTMLDetailsElement;
-    heading: HTMLElement;
-    checkbox: HTMLInputElement;
-    name: HTMLSpanElement;
-    summary: HTMLSpanElement;
-    amount: HTMLSpanElement;
-    state: HTMLSpanElement;
-    value: HTMLSpanElement;
-    spinner: HTMLSpanElement;
+interface ControlRow extends OverlayRowElements {
     slider: HTMLInputElement;
     output: HTMLOutputElement;
     attribution: HTMLParagraphElement;
     message: HTMLParagraphElement;
     retry: HTMLButtonElement;
     approve: HTMLButtonElement;
+    settings: HTMLAnchorElement;
+    open: boolean;
     intent: string;
 }
 
 export function createCustomOverlayControl({
     win,
-    panel,
+    list,
     onChange = () => {},
     readView,
 }: CustomOverlayControlOptions) {
-    if (!panel) throw new Error('Custom overlay control requires a panel.');
     const tag = '__bpbCustomOverlays';
     const mapId = crypto.randomUUID();
     const selected = new Map<string, number>();
@@ -146,27 +142,46 @@ export function createCustomOverlayControl({
         return element;
     };
 
-    const section = node('section');
-    const header = node('div');
-    const title = node('div', 'Custom layers');
-    const list = node('div');
-    const add = node('a', 'Add custom layer…');
-    section.className = 'bpb-custom-section';
-    header.className = 'bpb-custom-header';
-    title.className = 'bpb-layers-detail-title';
+    let settingsUrl = '#custom-map-layers';
     const settingsLink = (link: HTMLAnchorElement): void => {
-        link.href = '#custom-map-layers';
+        link.href = settingsUrl;
         link.target = '_blank';
         link.rel = 'noopener noreferrer';
         link.dataset.bpbCustomSettings = '';
     };
-    settingsLink(add);
-    const live = node('p');
-    live.className = 'bpb-custom-live';
-    live.setAttribute('role', 'status');
-    header.append(title, add);
-    section.append(header, list, live);
-    panel.append(section);
+    settingsLink(list.addLink);
+
+    // The worker owns the saved order. What the user just arranged stands until
+    // it answers, and stays, unsaved, when it refuses. One request at a time
+    // carries the latest arrangement, so holding an arrow key cannot race.
+    let savedOrder: string[] | undefined;
+    let arranged: string[] | null = null;
+    let arranging: { requestId: string; order: string[]; timer: ReturnType<typeof setTimeout> } | null = null;
+    const customIds = (): string[] => sources.map(source => source.id);
+    const saveOrder = (): void => {
+        if (!arranged || arranging) return;
+        const requestId = crypto.randomUUID();
+        arranging = { requestId, order: arranged, timer: setTimeout(() => orderSaved(requestId, false), 10000) };
+        send({ type: 'arrange', mapId, requestId, order: arranged });
+    };
+    const orderSaved = (requestId: unknown, ok: boolean): void => {
+        if (arranging?.requestId !== requestId) return;
+        const { order, timer } = arranging!;
+        clearTimeout(timer);
+        arranging = null;
+        if (order !== arranged) { saveOrder(); return; }
+        if (ok) { savedOrder = order; arranged = null; }
+        list.setSaved(ok);
+    };
+    const disconnect = list.connect({
+        arrange(order) {
+            arranged = order;
+            sources = [...sources].sort((a, b) => order.indexOf(a.id) - order.indexOf(b.id));
+            publish();
+            saveOrder();
+        },
+        retry: saveOrder,
+    });
 
     const currentSources = (): CustomControlSource[] =>
         sources.filter(source => selected.get(source.id) === source.revision).slice(0, CUSTOM_LIMITS.active);
@@ -177,66 +192,19 @@ export function createCustomOverlayControl({
     };
 
     const paint = (): void => {
-        for (const [id, row] of rows) {
+        for (const id of rows.keys()) {
             if (!sources.some(source => source.id === id)) {
-                row.element.remove();
+                list.remove(id);
                 rows.delete(id);
             }
         }
         for (const source of sources) {
             let row = rows.get(source.id);
             if (!row) {
-                const element = node('details');
-                const heading = node('summary');
-                const label = node('label');
-                const checkbox = node('input');
-                const name = node('span');
-                const summary = node('span');
-                const copy = node('span');
-                element.className = 'bpb-custom-source';
-                heading.className = 'bpb-layers-row';
-                label.className = 'bpb-layers-choice';
-                name.className = 'bpb-layers-row-name';
-                copy.className = 'bpb-layers-row-copy';
-                summary.className = 'bpb-layers-summary';
-                const spinner = node('span');
-                const amount = node('span');
-                const state = node('span');
-                const value = node('span');
-                const valueLabel = node('span', 'Opacity');
-                spinner.className = 'bpb-layers-spinner';
-                spinner.setAttribute('aria-hidden', 'true');
-                spinner.hidden = true;
-                amount.className = 'bpb-layers-value-number';
-                value.className = 'bpb-layers-value';
-                valueLabel.className = 'bpb-layers-value-label';
-                state.className = 'bpb-layers-row-status';
-                value.append(valueLabel, amount);
-                summary.append(spinner, value, state);
-                copy.append(name, summary);
-                checkbox.type = 'checkbox';
-                checkbox.setAttribute('form', '');
-                label.append(checkbox, copy);
-                const disclosure = node('span');
-                disclosure.className = 'bpb-layers-disclosure';
-                disclosure.setAttribute('aria-hidden', 'true');
-                const chevron = win.document.createElementNS('http://www.w3.org/2000/svg', 'svg');
-                const path = win.document.createElementNS('http://www.w3.org/2000/svg', 'path');
-                chevron.setAttribute('class', 'bpb-layers-chevron');
-                chevron.setAttribute('viewBox', '0 0 12 12');
-                chevron.setAttribute('focusable', 'false');
-                for (const [key, attribute] of Object.entries({
-                    d: 'm2 4 4 4 4-4',
-                    fill: 'none',
-                    stroke: 'currentColor',
-                    'stroke-width': '1.5',
-                    'stroke-linecap': 'round',
-                    'stroke-linejoin': 'round',
-                })) path.setAttribute(key, attribute);
-                chevron.append(path);
-                disclosure.append(chevron);
-                heading.append(label, disclosure);
-                element.append(heading);
+                const parts = createOverlayRow(win.document);
+                const { checkbox } = parts;
+                parts.item.classList.add('bpb-custom-source');
+                parts.row.dataset.customLayer = source.id;
                 const slider = node('input');
                 slider.type = 'range';
                 slider.min = '0';
@@ -262,7 +230,6 @@ export function createCustomOverlayControl({
                 approve.dataset.bpbPrivateLayer = source.id;
                 retry.type = 'button';
                 settingsLink(edit);
-                if (add.href) edit.href = add.href;
                 message.className = 'bpb-custom-feedback';
                 const help = node('details');
                 const helpTitle = node('summary', 'Troubleshooting');
@@ -276,38 +243,47 @@ export function createCustomOverlayControl({
                 const detail = node('section');
                 detail.className = 'bpb-layers-detail';
                 detail.append(opacity, slider, ends, attribution, actions, message, help);
-                element.append(detail);
-                list.append(element);
+                parts.details.append(detail);
                 row = {
-                    element,
-                    heading,
-                    checkbox,
-                    name,
-                    summary,
-                    amount,
-                    state,
-                    value,
-                    spinner,
+                    ...parts,
                     slider,
                     output,
                     attribution,
                     message,
                     retry,
                     approve,
+                    settings: edit,
+                    open: false,
                     intent: crypto.randomUUID(),
                 };
                 rows.set(source.id, row);
-                checkbox.addEventListener('click', event => event.stopPropagation());
+                const added = row;
+                const setOpen = (open: boolean): void => {
+                    if (added.open === open) return;
+                    added.open = open;
+                    paint();
+                };
+                parts.disclosure.addEventListener('click', () => setOpen(!added.open));
+                parts.status.addEventListener('click', () => setOpen(!added.open));
+                list.add(source.id, {
+                    item: parts.item,
+                    row: parts.row,
+                    checkbox,
+                    disclosure: parts.disclosure,
+                    name: () => sources.find(item => item.id === source.id)?.name ?? source.name,
+                    collapse: () => setOpen(false),
+                });
                 checkbox.addEventListener('change', () => {
                     const latest = sources.find(item => item.id === source.id);
                     if (!latest) return;
                     if (checkbox.checked && selected.size >= CUSTOM_LIMITS.active) {
                         checkbox.checked = false;
-                        live.textContent = 'Enable up to three custom overlays at a time.';
+                        list.say(`Up to ${CUSTOM_LIMITS.active} custom layers at once`);
                         return;
                     }
+                    list.say('');
                     refreshes.delete(source.id);
-                    row!.intent = crypto.randomUUID();
+                    added.intent = crypto.randomUUID();
                     if (checkbox.checked) selected.set(source.id, latest.revision);
                     else selected.delete(source.id);
                     statuses[source.id] = {};
@@ -334,6 +310,10 @@ export function createCustomOverlayControl({
             const enabled = selected.has(source.id);
             row.name.textContent = source.name;
             row.checkbox.setAttribute('aria-label', source.name);
+            row.details.hidden = !row.open;
+            row.row.dataset.selected = String(row.open);
+            row.disclosure.setAttribute('aria-expanded', String(row.open));
+            row.settings.href = settingsUrl;
             row.checkbox.checked = enabled;
             row.checkbox.disabled = row.slider.disabled = held;
             row.slider.value = String(preferences[source.id] ?? source.appearance.opacity);
@@ -341,7 +321,7 @@ export function createCustomOverlayControl({
             row.output.value = row.amount.textContent = `${row.slider.value}%`;
             row.spinner.hidden = !enabled || !status.pending;
             row.value.hidden = !enabled || Boolean(status.pending) || Boolean(status.error);
-            row.state.textContent = enabled
+            row.status.textContent = enabled
                 ? status.pending
                     ? 'Loading'
                     : status.error
@@ -349,9 +329,8 @@ export function createCustomOverlayControl({
                             ? 'Partly loaded'
                             : status.code === 'approval' || status.code === 'permission' ? 'Needs access' : 'Couldn’t load'
                         : ''
-                : 'Off';
-            row.heading.dataset.selected = String(enabled);
-            row.heading.dataset.status = status.pending ? 'loading' : status.error ? 'error' : '';
+                : '';
+            row.row.dataset.status = !enabled ? '' : status.pending ? 'loading' : status.error ? 'error' : '';
             const view = readView();
             const zoom = view?.zoom;
             const zoomedOut = source.kind !== 'geojson'
@@ -361,15 +340,18 @@ export function createCustomOverlayControl({
             if (enabled && zoomedOut) {
                 row.value.hidden = true;
                 row.spinner.hidden = true;
-                row.state.textContent = 'Zoom in';
+                row.status.textContent = 'Zoom in';
+                row.row.dataset.status = 'zoom';
             }
             if (held) {
                 row.value.hidden = true;
                 row.spinner.hidden = true;
-                row.state.textContent = 'Not on this map';
-                row.heading.dataset.status = '';
+                row.status.textContent = 'Not on this map';
+                row.row.dataset.status = 'basemap';
             }
-            row.state.hidden = !row.state.textContent;
+            row.disclosure.setAttribute('aria-label', `Adjust ${source.name} opacity, ${row.slider.value} percent${row.status.textContent ? `: ${row.status.textContent}` : ''}`);
+            row.status.hidden = !row.status.textContent;
+            if (row.status.hidden && win.document.activeElement === row.status) list.focusRow(source.id);
             row.attribution.textContent = [{ raster: 'Raster tiles', mvt: 'Vector tiles', geojson: 'GeoJSON' }[source.kind], source.attribution.text]
                 .filter(Boolean).join(' · ');
             row.message.textContent = enabled
@@ -397,12 +379,7 @@ export function createCustomOverlayControl({
                 row.message.textContent = `Approve access in BPB, then Retry. Each approval allows up to ${PRIVATE_LIMITS.grantRequests.toLocaleString('en-US')} requests for ${PRIVATE_LIMITS.grantMs / 3600000} hours.`;
             }
         }
-        const focused = list.contains(win.document.activeElement) ? win.document.activeElement as HTMLElement | null : null;
-        sources.forEach((source, index) => {
-            const row = rows.get(source.id);
-            if (row && list.children[index] !== row.element) list.insertBefore(row.element, list.children[index] || null);
-        });
-        if (focused?.isConnected && win.document.activeElement === win.document.body) focused.focus({ preventScroll: true });
+        list.setOrder(resolveOverlayOrder(arranged ?? savedOrder, customIds()));
     };
 
     const onStatus = (id: string, nextStatus: CustomControlStatus | CustomOverlayStatus): void => {
@@ -410,7 +387,7 @@ export function createCustomOverlayControl({
         statuses[id] = nextStatus;
         paint();
         if (!nextStatus.pending && nextStatus.message && nextStatus.message !== before) {
-            live.textContent = `${sources.find(source => source.id === id)?.name || 'Overlay'}: ${nextStatus.error ? customFailure(nextStatus) : nextStatus.message}`;
+            list.announce(`${sources.find(source => source.id === id)?.name || 'Overlay'}: ${nextStatus.error ? customFailure(nextStatus) : nextStatus.message}`);
         }
     };
 
@@ -435,7 +412,7 @@ export function createCustomOverlayControl({
             if (data.mapId && data.mapId !== mapId) return;
             const registry = readCustomRegistry(data.registry) as CustomControlRegistry | null;
             if (!registry) {
-                live.textContent = 'Saved overlays are unavailable. Retry by reopening the map.';
+                list.say('Saved custom layers are unavailable. Reload the page to try again.', { error: true, beside: true });
                 return;
             }
             if (libraryGeneration !== null && libraryGeneration !== (registry.generation || 0)) {
@@ -447,10 +424,16 @@ export function createCustomOverlayControl({
             try {
                 const url = new URL(String(data.settingsUrl ?? ''));
                 if (['chrome-extension:', 'moz-extension:'].includes(url.protocol) && url.pathname === '/options/options.html') {
-                    for (const link of section.querySelectorAll<HTMLAnchorElement>('[data-bpb-custom-settings]')) link.href = url.href;
+                    settingsUrl = url.href;
+                    list.addLink.href = settingsUrl;
                 }
             } catch { /* Wait for the isolated bridge's packaged destination. */ }
             sources = registry.sources;
+            savedOrder = registry.order;
+            if (arranged) {
+                const order = arranged;
+                sources = [...sources].sort((a, b) => (order.indexOf(a.id) + 1 || 99) - (order.indexOf(b.id) + 1 || 99));
+            }
             preferences = (data.preferences as Record<string, number>) || {};
             registryVersion++;
             refreshes.clear();
@@ -471,8 +454,7 @@ export function createCustomOverlayControl({
             paint();
         }
         if (data.type === 'settingsError') {
-            live.textContent = String(data.message ?? '');
-            live.classList.add('bpb-custom-error');
+            list.say(String(data.message ?? ''), { error: true, beside: true });
         }
         if (data.type === 'parsed') {
             const requestId = data.requestId as string;
@@ -485,6 +467,7 @@ export function createCustomOverlayControl({
             else entry.reject(new Error('Invalid or oversized vector data.'));
         }
         if (data.mapId !== mapId) return;
+        if (data.type === 'arranged') { orderSaved(data.requestId, data.ok === true); return; }
         const messageId = data.id as string;
         if (data.type === 'refreshPending' && selected.get(messageId) === data.revision && rows.get(messageId)?.intent === data.intent) {
             refreshes.set(messageId, data.requestId as string);
@@ -598,8 +581,9 @@ export function createCustomOverlayControl({
     void getRegistry();
 
     return {
-        section,
         mapId,
+        /** Every area overlay, top first, as the map should draw it now. */
+        order: (): readonly string[] => resolveOverlayOrder(arranged ?? savedOrder, customIds()),
         credits: () => currentSources().filter(source => preferences[source.id] !== 0)
             .map(source => ({ id: source.id, ...source.attribution })),
         snapshot: () => ({
@@ -608,6 +592,7 @@ export function createCustomOverlayControl({
             customRevision: registryVersion,
             customOpacity: { ...preferences },
             customReloads: { ...reloads },
+            order: resolveOverlayOrder(arranged ?? savedOrder, customIds()),
         }),
         adopt(value: unknown): void {
             pendingAdoption = readCustomSelection(value);
@@ -631,6 +616,7 @@ export function createCustomOverlayControl({
                 pool,
                 onStatus,
                 requestWindow: win,
+                overlayOrder: () => resolveOverlayOrder(arranged ?? savedOrder, customIds()),
             } as CustomRendererOptions);
             publish();
             paint();
@@ -687,7 +673,9 @@ export function createCustomOverlayControl({
             cancelTasks();
             win.removeEventListener('message', handle);
             win.document.removeEventListener('visibilitychange', visibility);
-            section.remove();
+            if (arranging) clearTimeout(arranging.timer);
+            disconnect();
+            for (const id of rows.keys()) list.remove(id);
         },
     };
 }

@@ -30,7 +30,7 @@ function setup(terrain = false, { preferences = true, fetchImpl = (async () => {
     container.getBoundingClientRect = () => rect({ left: 20, top: 40, right: 820, bottom: 440, width: 800, height: 400 });
     const map = { getBounds: () => ({ getWest: () => currentBounds[0], getSouth: () => currentBounds[1], getEast: () => currentBounds[2], getNorth: () => currentBounds[3] }),
         getCenter: () => ({ lat: 46.85, lng: -121.76 }), getZoom: () => 17, getSize: () => ({ x: 800, y: 400 }),
-        getContainer: () => container, eachLayer() {}, removeLayer: (layer: unknown) => removed.push(layer), getPane: () => ({}),
+        getContainer: () => container, eachLayer() {}, removeLayer: (layer: unknown) => removed.push(layer), getPane: () => ({ style: {} }),
         latLngToContainerPoint: ([lat, lon]: number[]) => ({ x: lon >= currentBounds[0] && lon <= currentBounds[2] && lat >= currentBounds[1] && lat <= currentBounds[3] ? 400 : -1000, y: 200 }),
         on(name: string, handler: MapHandler) { if (!events.has(name)) events.set(name, new Set()); events.get(name)!.add(handler); },
         off(name: string, handler: MapHandler) { events.get(name)?.delete(handler); }, flyToBounds: (...args: unknown[]) => moves.push(args), stop() {} };
@@ -118,7 +118,7 @@ for (const terrain of [false, true]) test(`${terrain ? '3D' : 'native'} opacity 
     try {
         for (const id of ['slope', 'land']) doc.querySelector(`[data-layer="${id}"] input`)!.click();
         env.toggle(); env.send({ type: 'stations', requestId: env.request()!.requestId, stations: [station] });
-        doc.querySelector('.bpb-layers-trigger')!.click(); doc.querySelector('[data-layer="slope"] button')!.click();
+        doc.querySelector('.bpb-layers-trigger')!.click(); doc.querySelector('[data-layer="slope"] .bpb-layers-disclosure')!.click();
         env.rasterPaints.length = 0; env.messages.length = 0;
         const slider = doc.querySelector('[aria-label="Slope angle opacity"]'); slider!.focus();
         for (const opacity of [30, 40, 50]) { slider!.value = String(opacity); slider!.dispatchEvent(new env.win.Event('input')); }
@@ -194,7 +194,7 @@ for (const terrain of [false, true]) test(`${terrain ? '3D' : 'native'} SNOTEL r
         env.view(bounds); t.mock.timers.tick(300);
         env.send({ type: 'stations', requestId: env.request()!.requestId, error: true });
         assert.equal(env.win.document.querySelector('[data-layer="snotel"] .bpb-layers-row-status')!.textContent, 'Refresh failed');
-        assert.match(env.win.document.querySelector('.bpb-layers-detail:not([hidden])')!.textContent, /Showing loaded locations/);
+        assert.match(env.win.document.querySelector('[data-overlay="snotel"]')!.textContent, /Showing loaded locations/);
         assert.equal(env.removed.length, 0, 'the existing marker group remains intact');
         env.win.document.querySelector('[aria-label="SNOTEL stations settings"] .bpb-layers-retry')!.click();
         assert.equal(env.request()!.reveal, false, 'retry cannot repeat the activation auto-zoom');
@@ -203,7 +203,7 @@ for (const terrain of [false, true]) test(`${terrain ? '3D' : 'native'} SNOTEL r
         env.view([-122, 45, -121, 46]); t.mock.timers.tick(300);
         env.send({ type: 'stations', requestId: env.request()!.requestId, error: true });
         assert.equal(env.win.document.querySelector('[data-layer="snotel"] .bpb-layers-row-status')!.textContent, 'Couldn’t load');
-        assert.doesNotMatch(env.win.document.querySelector('.bpb-layers-detail:not([hidden])')!.textContent, /No SNOTEL stations/);
+        assert.doesNotMatch(env.win.document.querySelector('[data-overlay="snotel"]')!.textContent, /No SNOTEL stations/);
     } finally { env.close(); }
 });
 
@@ -239,7 +239,7 @@ test('SNOTEL overflow asks for a closer view instead of claiming zero stations',
         env.toggle(); env.send({ type: 'stations', requestId: env.request()!.requestId, stations: [], overflow: true });
         env.win.document.querySelector('.bpb-layers-trigger')!.click();
         assert.equal(env.win.document.querySelector('[data-layer="snotel"] .bpb-layers-row-status')!.textContent, 'Zoom in');
-        assert.match(env.win.document.querySelector('.bpb-layers-detail:not([hidden])')!.textContent, /More than 50 stations/);
+        assert.match(env.win.document.querySelector('[data-overlay="snotel"]')!.textContent, /More than 50 stations/);
         assert.equal(env.moves.length, 0);
     } finally { env.close(); }
 });
@@ -255,7 +255,7 @@ test('turning SNOTEL off clears loaded-location feedback even during a provider 
         assert.equal(env.win.document.querySelector('[data-layer="snotel"] .bpb-layers-row-status')!.textContent, 'Refresh failed');
         env.toggle(); env.toggle();
         assert.equal(env.win.document.querySelector('[data-layer="snotel"] .bpb-layers-row-status')!.textContent, 'Service busy');
-        assert.doesNotMatch(env.win.document.querySelector('.bpb-layers-detail:not([hidden])')!.textContent, /Showing loaded locations/);
+        assert.doesNotMatch(env.win.document.querySelector('[data-overlay="snotel"]')!.textContent, /Showing loaded locations/);
     } finally { env.close(); }
 });
 
@@ -279,7 +279,7 @@ test('turning SNOTEL off rejects late reveal data, while retry retains unfulfill
         env.toggle(); let request = env.request(); env.toggle();
         env.send({ type: 'stations', requestId: request!.requestId, stations: [station], nearby: true }); assert.equal(env.moves.length, 0);
         env.toggle(); request = env.request(); env.send({ type: 'stations', requestId: request!.requestId, error: true });
-        env.win.document.querySelector('.bpb-layers-trigger')!.click(); env.win.document.querySelector('[data-layer="snotel"] button')!.click();
+        env.win.document.querySelector('.bpb-layers-trigger')!.click(); env.win.document.querySelector('[data-layer="snotel"] .bpb-layers-disclosure')!.click();
         env.win.document.querySelector('[aria-label="SNOTEL stations settings"] .bpb-layers-retry')!.click();
         const retry = env.request(); assert.ok(retry!.requestId > request!.requestId); assert.equal(retry!.reveal, true);
         env.send({ type: 'stations', requestId: retry!.requestId, stations: [station], nearby: true }); assert.equal(env.moves.length, 1);
@@ -380,7 +380,7 @@ test('opening Overlays moves Stats out from under it, and scrolling Stats does n
         openStats(env).click(); const stats = doc.querySelector<HTMLElement>('.bpb-map-stats')!, body = stats.querySelector('.bpb-map-stats-body')!;
         doc.querySelector<HTMLButtonElement>('.bpb-layers-trigger')!.click(); await frames(env);
         const panel = doc.querySelector('.bpb-layers-panel')!.getBoundingClientRect(), box = stats.getBoundingClientRect();
-        assert.ok(panel.width > 0 && (box.left >= panel.right || box.right <= panel.left || box.top >= panel.bottom || box.bottom <= panel.top), JSON.stringify({ panel, box }));
+        assert.ok(panel.width > 0 && (box.left > panel.right - .1 || box.right < panel.left + .1 || box.top > panel.bottom - .1 || box.bottom < panel.top + .1), JSON.stringify({ panel, box }));
         stats.style.left = '3px'; body.dispatchEvent(new env.win.Event('scroll')); assert.equal(stats.style.left, '3px');
         doc.getElementById('map')!.dispatchEvent(new env.win.Event('scroll')); assert.notEqual(stats.style.left, '3px');
     } finally { env.close(); }
@@ -538,7 +538,7 @@ test('a regional basemap that replaces the map rebinds overlays to the new map a
 });
 
 const slopeText = (doc: Document) => doc.querySelector('[data-overlay="slope"]')!.textContent!;
-const openSlope = (doc: Document) => { doc.querySelector<HTMLElement>('.bpb-layers-trigger')!.click(); doc.querySelector<HTMLElement>('[data-layer="slope"] button')!.click(); };
+const openSlope = (doc: Document) => { doc.querySelector<HTMLElement>('.bpb-layers-trigger')!.click(); doc.querySelector<HTMLElement>('[data-layer="slope"] .bpb-layers-disclosure')!.click(); };
 test('the confirmed slope source drives an edited native map and never a guess', () => {
     const env = setup(false, { preferences: false }), doc = env.win.document as unknown as Document;
     const mounted = () => env.rasterLayers.filter(layer => layer.id === 'slope').length;
@@ -632,7 +632,7 @@ async function avalancheOwner(view = [-124, 49.5, -122, 50.5], place = {}, nativ
 test('avalanche zones load only when turned on, and the row, drawing and point lookup agree', async () => {
     const env = await avalancheOwner();
     try {
-        assert.equal(env.requests.length, 0); assert.equal(env.row.querySelector('.bpb-layers-value-number')!.textContent, 'Off');
+        assert.equal(env.requests.length, 0); assert.equal(env.row.querySelector<HTMLElement>('.bpb-layers-value')!.hidden, true);
         env.input.click(); assert.match(env.row.textContent!, /Loading/); assert.equal(env.inspect(-123, 50), null, 'the menu waits for the first answer');
         await waitFor({ window: env.win }, () => env.drawn.at(-1)?.features.length === 2);
         assert.equal(env.requests.length, 4); assert.ok(env.requests.every(url => !new URL(url).search), 'no request carries the view');

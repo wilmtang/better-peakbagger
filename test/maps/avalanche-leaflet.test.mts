@@ -54,7 +54,7 @@ test('zones draw below land and slope, ignore pointers, and carry a credit only 
     const { layer, drawn, panes, credits, shown } = setup();
     layer.update({ ...view, visible: false }, zones); assert.equal(drawn.length, 0);
     layer.update(view, zones); assert.equal(drawn.length, 1); assert.equal(drawn[0].options.interactive, false);
-    assert.match(panes.get('bpb-avalanche')!.style.cssText, /z-index:255;pointer-events:none/); assert.match(credits.join(), /Avalanche Canada<\/a>, .*Avalanche\.org<\/a>/); assert.equal(credits.join().match(/target="_blank" rel="noopener noreferrer"/g)!.length, 2, 'a credit never replaces the 3D frame');
+    assert.match(panes.get('bpb-avalanche')!.style.cssText, /z-index:251;pointer-events:none/); assert.match(credits.join(), /Avalanche Canada<\/a>, .*Avalanche\.org<\/a>/); assert.equal(credits.join().match(/target="_blank" rel="noopener noreferrer"/g)!.length, 2, 'a credit never replaces the 3D frame');
     layer.update({ ...view, opacity: 0 }, zones); assert.equal(shown.size, 0); assert.equal(credits.length, 0);
 });
 test('opacity, zoom and expiry restyle in place; new data and another world redraw once', () => {

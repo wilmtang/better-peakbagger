@@ -1,6 +1,7 @@
 // Copyright (C) 2026 wilmtang <wilm.tang@outlook.com>
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
+import type { OverlayList } from '../overlay-list.ts';
 import type { SettingsData } from '../../settings/settings.ts';
 import type { InspectionPoint, LayerReading } from '../map-layer-inspection.ts';
 import type { ElevationReading } from '../map-point-readings.ts';
@@ -87,7 +88,7 @@ export interface MapControlActions {
     dismissTerrainConsent(): void;
     north(): void;
     locate(event: MouseEvent): void;
-    customHost(host: HTMLElement): void;
+    overlayList(list: OverlayList): void;
     overlaysOpen(open: boolean): void;
     layer(id: string, enabled: boolean): void;
     opacity(id: string, value: number): void;

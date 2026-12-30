@@ -4,6 +4,7 @@ import { createCustomClient } from './custom-overlay-client.ts';
 import { createPagePrivateFetch, createPrivateLayerFetch } from './custom-private-client.ts';
 import { creditLeafletLayer, type CreditedMap } from './leaflet-credit.ts';
 import type { CustomMvtFeature, CustomParseRequest } from './custom-overlay-data.ts';
+import { customOverlayPane, overlayPaneZ, resolveOverlayOrder } from './map-overlay-order.ts';
 import { overlayBefore } from './maplibre-overlay-order.ts';
 
 export type CustomGeometryKind = 'point' | 'line' | 'polygon';
@@ -82,6 +83,7 @@ export interface CustomRendererOptions {
     onStatus: (id: string, status: CustomOverlayStatus) => void;
     requestWindow?: CustomRendererWindow | null;
     beforeLayer?: () => string | undefined;
+    overlayOrder?: () => readonly string[];
 }
 
 interface CustomErrorFields {
@@ -304,6 +306,7 @@ export function createCustomRenderer({
     onStatus,
     requestWindow = initialWin,
     beforeLayer,
+    overlayOrder,
 }: CustomRendererOptions) {
     if (!initialWin) throw new Error('Custom overlay renderer requires a window.');
     const win = initialWin;
@@ -333,22 +336,24 @@ export function createCustomRenderer({
     let canvasBytes = 0;
     let lastUpdate: [readonly CustomRenderSource[], Record<string, unknown>, Record<string, number | undefined>] | null = null;
 
-    // Custom layers sit on top of the raster overlays and below wildfires.
-    const before = (): string | undefined => {
+    // Every surface with the Overlays menu supplies its order. Without one, custom
+    // layers keep their saved order above the built-in area overlays.
+    const stack = (): readonly string[] => overlayOrder?.() ?? resolveOverlayOrder(null, (lastUpdate?.[0] || []).map(source => source.id));
+    const before = (layer: string): string | undefined => {
         const layers = terrainMap.getStyle().layers;
-        return overlayBefore(layers.map(layer => layer.id), 'custom', beforeLayer?.() ??
-            layers.find(layer => layer.type === 'symbol' || /^(bpb-(?:route|peaks|highlight|fire|snotel))/.test(layer.id))?.id);
+        return overlayBefore(layers.map(({ id }) => id), layer, beforeLayer?.() ??
+            layers.find(({ id, type }) => type === 'symbol' || /^(bpb-(?:route|peaks|highlight|fire|snotel))/.test(id))?.id, stack());
     };
 
     const order = (): void => {
-        // The first saved row is the topmost custom overlay in either renderer.
-        for (const source of (lastUpdate?.[0] || []).slice().reverse()) {
-            const entry = entries.get(source.id);
+        for (const id of stack().slice().reverse()) {
+            const entry = entries.get(id);
             if (!entry) continue;
             if (terrain) {
-                for (const id of entry.layers) if (terrainMap.getLayer(id)) terrainMap.moveLayer(id, before());
+                for (const layer of entry.layers) if (terrainMap.getLayer(layer)) terrainMap.moveLayer(layer, before(layer));
             } else {
-                const pane = leafletMap.getPane('bpb-custom-overlays');
+                const pane = leafletMap.getPane(customOverlayPane(id));
+                if (pane) pane.style.zIndex = String(overlayPaneZ(stack(), id));
                 for (const container of entry.renderers?.map(item => item._container) || [entry.layer?._container]) {
                     if (pane && container && container.parentNode === pane) {
                         container.style.zIndex = '0';
@@ -694,11 +699,11 @@ export function createCustomRenderer({
             }
             if (!terrain) {
                 const L = win.L as unknown as LeafletApi;
-                const pane = 'bpb-custom-overlays';
+                const pane = customOverlayPane(source.id);
                 if (!leafletMap.getPane(pane)) {
                     leafletMap.createPane(pane);
                     const paneEl = leafletMap.getPane(pane);
-                    if (paneEl) paneEl.style.cssText = 'z-index:280;pointer-events:none';
+                    if (paneEl) paneEl.style.cssText = `z-index:${overlayPaneZ(stack(), source.id)};pointer-events:none`;
                 }
                 if (data) {
                     const renderers = source.appearance.rules.map(() => L.canvas({ pane }));
@@ -928,7 +933,7 @@ export function createCustomRenderer({
                                     }];
                         });
                     for (const spec of specs) {
-                        terrainMap.addLayer({ ...spec, source: key }, before());
+                        terrainMap.addLayer({ ...spec, source: key }, before(spec.id as string));
                         entry.layers.push(spec.id as string);
                     }
                 } catch (error) {

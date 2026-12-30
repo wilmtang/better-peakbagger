@@ -142,10 +142,13 @@ time. Selection survives supported 2D/3D switches and the one-use Full Screen
 handoff. Separate maps have separate selections.
 
 The saved list also determines display order: the first row is the topmost
-custom overlay. Reordering updates both renderers while retaining sources and
+custom overlay. New layers draw above every built-in area overlay until you
+[arrange them](#finding-and-arranging-overlays) in the map menu. Moving a layer
+in Settings swaps it with its neighbor and leaves the built-in overlays where
+they are. Reordering updates both renderers while retaining sources and
 selection. The order travels in settings-file and GitHub backups. Native routes
-and markers remain above custom layers. The map menu keeps a compact header
-link and layer controls; adding or editing sources happens in Settings.
+and markers remain above custom layers. The map menu ends with a link to
+Settings, where sources are added and edited.
 
 To add an overlay, enter its **Name** and **URL**, then **Save**. BPB recognizes
 common tile-template suffixes locally and reads JSON source details when you
@@ -302,20 +305,18 @@ Firefox 157 on Apple M3 Pro Metal at 1440×900 and 375×900.
 The **Overlays** button at the upper-left of ascent, peak, Full Screen and
 standalone native maps opens one compact overlay menu. The basemap selector
 stays at the upper-right in both 2D and 3D. Enable any combination of overlays;
-closing the menu leaves them visible. Toggling a layer selects its matching
-settings below the rows, with a tinted row and downward chevron identifying the
-selected detail. Each row's disclosure also opens or closes those settings
-without changing enablement; only one detail is open at a time. The
-layer name and checkbox form one large visibility toggle; the separate chevron
-opens settings without changing visibility. Checkbox Space activation uses the
-same path as clicking the name. The menu uses BPB's warm panel palette, green
+closing the menu leaves them visible. The layer name and checkbox form one
+large visibility toggle, and turning a layer on leaves its settings closed. The
+chevron opens settings directly under the row without changing visibility, and
+several can be open at once. A trouble word such as **Couldn’t load** opens them
+too. Checkbox Space activation uses the same path as clicking the name. The menu uses BPB's warm panel palette, green
 accents and 8px controls, with immediate hover/pressed feedback and no reflow
 animation.
 Raster percentages are explicitly labelled **Opacity**. The slider runs from
 **Clear** (see the base map) to **Solid** (show the overlay at full strength).
-Turning a layer off leaves its own disabled settings selected. Provider updates
-do not change the selected detail or move keyboard focus.
-Each row has a compact status: opacity or station count when ready,
+Turning a layer off leaves its open settings in place, disabled. Provider
+updates do not open or close settings or move keyboard focus.
+Each row that is on has a compact status: opacity or station count when ready,
 **Loading** with a small spinner during work, **Couldn’t load** on failure, or
 **Needs access** for BC permission. Detailed explanations and **Retry**/**Allow**
 stay in that layer's settings. Turning a layer off hides stale loading/errors.
@@ -358,8 +359,37 @@ imagery loading are tracked separately so Sentinel's dated picker is usable
 while tiles load. Other layers, opacity and the Overlays disclosure remain usable.
 The caret points down when collapsed and up when expanded. Only activating the
 **Overlays** button toggles the menu, including Enter or Space while it has focus.
-Map/page clicks, basemap changes and Escape leave it expanded. Switching between
-2D and 3D also preserves the open menu and selected detail.
+Map/page clicks and basemap changes leave it expanded, as does Escape on the map.
+Escape inside the menu undoes one thing at a time: a row being dragged, the Move
+menu, the search, Edit, and then the menu itself, which returns focus to
+**Overlays**. Switching between 2D and 3D also preserves the open menu and
+settings.
+
+### Finding and arranging overlays
+
+**Search overlays** filters the one list as you type. It matches names anywhere
+and contents from the start of a word, so `blm` finds Public lands and shows why
+it matched. Land types that are off say so. While you search, the footer counts
+the overlays that are on, including hidden rows. Each opening starts with the
+whole list.
+
+**Edit** swaps each checkbox row's chevron for a grip. Drag it with a mouse or
+finger, or focus it and use the arrow keys, Home and End. A tap, click or Enter
+on the grip offers **Move up**, **Move down**, **Move to top** and **Move to
+bottom**. A higher row draws above the rows under it in 2D, 3D and on the
+standalone map. SNOTEL stations and Wildfires are points that must stay
+readable, so they stay **On top** and have no grip. **Reset order** puts the
+built-in overlays back and custom layers above them, in their saved order.
+
+By default Sentinel-2 is last because its imagery covers whatever is below it.
+When it is fully solid and working, active overlays below it say **Hidden**.
+
+`src/maps/map-overlay-order.ts` owns the order. It is saved with the custom
+layer library, only when it differs from the default, and applies to every map.
+The map changes at once; the page sends the whole list to the isolated bridge,
+which validates it before the background saves it. One save runs at a time and
+the latest order wins. A failed save keeps the order on the open map and shows
+**Order not saved** with **Retry**. The page cannot change definitions this way.
 
 | Overlay | Default opacity | Coverage and meaning |
 | --- | --- | --- |

@@ -3,6 +3,7 @@
 
 import type { ForecastShape } from '../avalanche/forecast-shapes.ts';
 import { AVALANCHE_CREDIT, avalancheHalo, avalancheStyle, type AvalancheRenderer, type AvalancheStyle, type AvalancheView } from './avalanche-style.ts';
+import { DEFAULT_OVERLAY_ORDER, overlayPaneZ } from './map-overlay-order.ts';
 import { creditLeafletLayer, type CreditedMap } from './leaflet-credit.ts';
 
 interface ZoneProperties { index: number; halo: boolean; }
@@ -17,7 +18,7 @@ export interface AvalancheMap extends CreditedMap {
 }
 
 // Takes no pointer events: native clicks, drags and right-clicks pass through.
-export function createLeafletAvalanche({ L, map }: { L: AvalancheLeaflet; map: AvalancheMap }): AvalancheRenderer {
+export function createLeafletAvalanche({ L, map, overlayOrder = () => DEFAULT_OVERLAY_ORDER }: { L: AvalancheLeaflet; map: AvalancheMap; overlayOrder?: () => readonly string[] }): AvalancheRenderer {
     const pane = 'bpb-avalanche';
     let group: ZoneGroup | null = null, drawn: readonly ForecastShape[] = [], shift = 0, styled = '';
     let zones: readonly ForecastShape[] = [], view: AvalancheView = { visible: false, opacity: 0, outlineOnly: false };
@@ -32,7 +33,7 @@ export function createLeafletAvalanche({ L, map }: { L: AvalancheLeaflet; map: A
         const key = JSON.stringify([styles, halos]), extreme = (zone: ForecastShape) => zone.level === 5;
         const same = drawn.length === zones.length && drawn.every((zone, i) => zone.polygons === zones[i].polygons && extreme(zone) === extreme(zones[i]));
         if (group && same && world === shift) { if (key !== styled) { group.setStyle(style); styled = key; } return; }
-        if (!map.getPane(pane)) { map.createPane(pane); map.getPane(pane)!.style.cssText = 'z-index:255;pointer-events:none'; }
+        if (!map.getPane(pane)) { map.createPane(pane); map.getPane(pane)!.style.cssText = `z-index:${overlayPaneZ(overlayOrder(), 'avalanche')};pointer-events:none`; }
         const feature = (zone: ForecastShape, index: number, halo: boolean) => ({ type: 'Feature', properties: { index, halo },
             geometry: { type: 'MultiPolygon', coordinates: world ? zone.polygons.map(polygon => polygon.map(ring => ring.map(([lon, lat]) => [lon + world, lat]))) : zone.polygons } });
         const next = L.geoJSON({ type: 'FeatureCollection', features: [...zones.flatMap((zone, index) => extreme(zone) ? [feature(zone, index, true)] : []), ...zones.map((zone, index) => feature(zone, index, false))] },

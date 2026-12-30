@@ -37,7 +37,7 @@
     // Hand keyboard focus back before hiding a completed recovery action.
     $effect.pre(() => {
         if (!showRetry && recovery && document.activeElement === recovery) {
-            recovery.closest('.bpb-layers-panel')?.querySelector<HTMLButtonElement>('.bpb-layers-disclosure[aria-expanded=true]')?.focus();
+            recovery.closest('.bpb-layers-item')?.querySelector<HTMLButtonElement>('.bpb-layers-disclosure')?.focus();
         }
     });
     const said = $derived(id === 'slope' && layers.slopeSettingsFailed ? SLOPE_SETTINGS_FAILED : unavailable ? id === 'snotel' && !layers.snotelAllowed ? 'Turn on SNOTEL snow observations in Settings.' : 'Outside coverage'
@@ -49,13 +49,13 @@
         const list = createWildfireList(node.ownerDocument); node.append(list.element); fireList = list;
         return () => { list.element.remove(); fireList = null; };
     }
-    const accuracy = (node: HTMLElement) => mountSlopeAccuracy(node, () => layers.zoom);
     const settingsUrl = (globalThis.browser || chrome).runtime.getURL('options/options.html#map-chart-map');
     let provider = $state.raw<ReturnType<typeof createSlopeSourceRow> | null>(null);
     $effect(() => { provider?.update(layers.slopeSource, settingsUrl); });
     function mountProvider(node: HTMLElement) {
         const row = createSlopeSourceRow(node.ownerDocument); node.append(row.element); provider = row;
-        return () => { row.element.remove(); provider = null; };
+        const removeAccuracy = mountSlopeAccuracy(row.element, () => layers.zoom);
+        return () => { removeAccuracy(); row.element.remove(); provider = null; };
     }
     const toggleType = (values: string[], on: boolean) => actions.landTypes(on
         ? [...new Set([...layers.landTypes, ...values])] : layers.landTypes.filter(value => !values.includes(value)));
@@ -90,10 +90,7 @@
 
 <section class="bpb-layers-detail" data-overlay={id} aria-label={MAP_LAYER_LABELS[id] + ' settings'}>
     {#if id === 'slope'}
-        <div class="bpb-layers-detail-title" {@attach accuracy}>{MAP_LAYER_LABELS[id]}</div>
         <div {@attach mountProvider}></div>
-    {:else if id !== 'land'}
-        <div class="bpb-layers-detail-title">{MAP_LAYER_LABELS[id]}</div>
     {/if}
     {#if id === 'avalanche'}
         <!-- The answer and its link come before the controls that only style it. -->

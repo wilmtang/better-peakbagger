@@ -1904,6 +1904,7 @@ const avalancheZones = (narrow: boolean): DomCase => ({
         await overlays.click();
         const box = page.getByRole('checkbox', { name: 'Avalanche forecasts', exact: true }), detail = page.getByRole('region', { name: 'Avalanche forecasts settings' });
         await box.check(); await row.getByText('Couldn’t load').waitFor(); assert.equal(requests, 4);
+        await row.getByRole('button', { name: 'Couldn’t load' }).click();
         const retry = detail.getByRole('button', { name: 'Retry' }), legend = detail.locator('.bpb-layers-legend'), slider = detail.getByRole('slider');
         const places = (...parts: Locator[]) => Promise.all(parts.map(async part => { const area = (await part.boundingBox())!; return [area.x, area.y, area.width, area.height]; }));
         // Whole pixels: enlarged text lands on fractions that settle either way.
@@ -1927,7 +1928,7 @@ const avalancheZones = (narrow: boolean): DomCase => ({
         await point.getByRole('button', { name: 'Close map location' }).click();
         await inspect(); assert.equal(await link.count(), 1, 'a loaded forecast answers at once'); await point.getByRole('button', { name: 'Close map location' }).click();
         await overlays.click(); await row.getByText('2 Moderate').waitFor(); assert.match(await row.innerText(), /Map center/);
-        await row.getByRole('button').click(); await detail.getByText(/^Map center: 2\sModerate until /).waitFor();
+        await row.locator('.bpb-layers-disclosure').click(); await detail.getByText(/^Map center: 2\sModerate until /).waitFor();
         assert.equal(await detail.getByRole('link', { name: 'West Slopes South forecast' }).getAttribute('href'), 'https://nwac.us/forecasts/avalanche/stevens-pass');
         assert.deepEqual(await page.locator('.bpb-layers-panel').evaluate(panel => [...panel.querySelectorAll('[data-layer=avalanche] *, [data-overlay=avalanche] *')].filter(node => node.scrollWidth > node.clientWidth + 1 && getComputedStyle(node).display !== 'inline' && !node.closest('.bpb-layers-value-label')).map(node => node.className)), [], 'the row and its details fit');
         await slider.scrollIntoViewIfNeeded(); await slider.focus(); const steady = await places(slider, legend); await slider.press('Home'); assert.equal(await slider.inputValue(), '0'); unmoved(await places(slider, legend), steady, 'the slider stays put at 0%');
@@ -1988,10 +1989,11 @@ export const standaloneGpuSuite = defineDomSuite({
             const overlays = page.locator('.bpb-layers-trigger');
             await overlays.click();
             assert.deepEqual(await page.locator('.bpb-layers-row:not([hidden])').evaluateAll(rows =>
-                rows.map(row => (row as HTMLElement).dataset.layer)), ['sentinel', 'snow', 'slope', 'land', 'snotel', 'wildfire', 'avalanche']);
+                rows.map(row => (row as HTMLElement).dataset.layer)), ['snotel', 'wildfire', 'slope', 'snow', 'land', 'avalanche', 'sentinel']);
             await page.getByRole('link', { name: 'Add custom layer…' }).waitFor();
             const slope = page.getByRole('checkbox', { name: 'Slope angle', exact: true });
             await slope.check();
+            await page.locator('[data-layer=slope] .bpb-layers-disclosure').click();
             // Status and Retry sit beside the angle list, not in a gap of their own.
             const slopeSettings = page.getByRole('region', { name: 'Slope angle settings' });
             await slopeSettings.getByRole('button', { name: 'Retry' }).waitFor();
@@ -2098,6 +2100,7 @@ export const standaloneGpuSuite = defineDomSuite({
             const slope = page.getByRole('checkbox', { name: 'Slope angle', exact: true });
             const slopeReady = page.waitForResponse('https://s3.amazonaws.com/elevation-tiles-prod/terrarium/**');
             await slope.check(); await slopeReady;
+            await page.locator('[data-layer=slope] .bpb-layers-disclosure').click();
             const detail = page.getByRole('region', { name: 'Slope angle settings' });
             await detail.waitFor();
             const zoom = page.getByRole('button', { name: 'Zoom in' });
@@ -2792,13 +2795,14 @@ export const standaloneGpuSuite = defineDomSuite({
             await page.getByRole('button', { name: 'Refresh live peaks' }).waitFor();
             await page.getByRole('button', { name: 'Overlays' }).click();
             await page.getByRole('checkbox', { name: 'Public lands', exact: true }).check();
+            await page.locator('[data-layer=land] .bpb-layers-disclosure').click();
             const allow = page.getByRole('button', { name: 'Allow BC land maps' });
             await allow.waitFor();
             const row = page.locator('.bpb-layers-row[data-layer=land]');
             const opacity = page.getByRole('slider', { name: 'Public lands opacity' });
             const recovery = page.locator('.bpb-layers-retry');
             const geometry = () => page.evaluate(() => [
-                scrollY, document.querySelector('.bpb-layers-panel')!.scrollTop,
+                scrollY, document.querySelector('.bpb-layers-scroller')!.scrollTop,
                 ...['.bpb-layers-panel', '.bpb-layers-feedback', '.bpb-layers-opacity'].map(selector =>
                     document.querySelector(selector)!.getBoundingClientRect().toJSON()),
             ]);
@@ -2863,7 +2867,7 @@ export const standaloneGpuSuite = defineDomSuite({
             await row.getByText(size === 'narrow' ? '100%' : '25%', { exact: true }).waitFor();
             await shot('loaded');
             assert.equal(await recovery.isVisible(), false, 'successful coverage has no Retry action');
-            const focus = size === 'narrow' ? opacity : row.getByRole('button');
+            const focus = size === 'narrow' ? opacity : row.locator('.bpb-layers-disclosure');
             assert.ok(await focus.evaluate(node => node === document.activeElement));
             assert.deepEqual(await geometry(), panel);
         },

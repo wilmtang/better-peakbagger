@@ -16,12 +16,12 @@ import { assertBoxesWithin, isFocused, layerLayouts, layoutName, openLayerContro
 
 const BODY = `<style>body{margin:16px;font:14px system-ui}#map{height:240px;margin-top:36px;background:#c4cdc3}</style>
     <div id="map"></div><h2>Following native content</h2>`;
-const PANEL = '.bpb-layers-panel', TRIGGER = '.bpb-layers-trigger', OPEN_DETAIL = '.bpb-layers-detail:not([hidden])';
+const PANEL = '.bpb-layers-panel', SCROLLER = '.bpb-layers-scroller', TRIGGER = '.bpb-layers-trigger', OPEN_DETAIL = '.bpb-layers-detail:not([hidden])';
 const row = (layer: string, part = '') => `[data-layer="${layer}"]${part && ` ${part}`}`;
 const STATUS = '.bpb-layers-row-status';
 const isOn = (locator: Locator) => locator.evaluate(element => element === document.activeElement);
-const panelScroll = (page: Page) => page.locator(PANEL).evaluate(panel => panel.scrollTop);
-const scrollPanelToTop = (page: Page) => page.locator(PANEL).evaluate(panel => { panel.scrollTop = 0; });
+const panelScroll = (page: Page) => page.locator(SCROLLER).evaluate(scroller => scroller.scrollTop);
+const scrollPanelToTop = (page: Page) => page.locator(SCROLLER).evaluate(scroller => { scroller.scrollTop = 0; });
 /** The owner repositions the menu after each window resize. */
 const reposition = (page: Page) => page.evaluate(() =>
     (window as unknown as LayerWindow).layers.control.position(document.querySelector('#map')!.getBoundingClientRect()));
@@ -34,8 +34,10 @@ interface Menu {
     closedTrigger: number[];
     /** Trigger, rows, map and following content. */
     read(): Promise<number[][]>;
-    /** Fails if any of them moved since the menu opened, or since `from`. */
+    /** Fails if any of them moved since settings last opened or closed, or since `from`. */
     still(label: string, from?: number[][]): Promise<void>;
+    /** Opens one overlay's settings, or none. Only rows below them may move. */
+    show(layer?: string): Promise<void>;
 }
 
 const caretTurn = (page: Page) => page.locator(`${TRIGGER} .bpb-layers-caret`).evaluate(caret => getComputedStyle(caret).transform);
@@ -51,14 +53,14 @@ const openMenu = async (page: Page, layout: LayerLayout): Promise<Menu> => {
     assert.equal(await caretTurn(page), 'matrix(-1, 0, 0, -1, 0, 0)');
     // The open panel floats over a short map's neighbours.
     assert.deepEqual(await readBoxes(page, [TRIGGER, 'h2']), closed, 'opening moves neither the button nor page content');
-    // One compact row per overlay and only the panel's own padding, so the limit
-    // follows the overlay list instead of pinning how many overlays exist. Only
-    // enlarged names may wrap, which depends on how wide the system font is.
+    // One compact row per overlay between the search field and the footer, so the
+    // limit follows the overlay list instead of pinning how many overlays exist.
+    // Only enlarged names may wrap, which depends on how wide the system font is.
     const rows = await page.locator('.bpb-layers-row').evaluateAll(elements => elements.map(element => (element as HTMLElement).dataset.layer!));
     const wrappedNames = scale === 1 ? 0 : await page.locator('.bpb-layers-row-name').evaluateAll(names => names.reduce((extra, name) =>
         extra + name.getBoundingClientRect().height - parseFloat(getComputedStyle(name).lineHeight), 0));
     const [panel] = await readBoxes(page, [PANEL]);
-    assert.ok(panel![2]! <= 233 && panel![3]! <= (rows.length * 36 + 16) * scale + wrappedNames,
+    assert.ok(panel![2]! <= 233 && panel![3]! <= (rows.length * 36 + 8 + 46 + 36) * scale + wrappedNames,
         `the overview is compact: ${JSON.stringify({ panel, rows, wrappedNames })}`);
 
     // Every row stays reachable when the window itself is short.
@@ -76,12 +78,27 @@ const openMenu = async (page: Page, layout: LayerLayout): Promise<Menu> => {
     assert.ok(Math.abs(button![0]! - map![0]! - 10) <= 1 && Math.abs(panel![0]! - button![0]!) <= 1, 'button and menu share the map’s left inset');
     assert.equal(await page.locator(`${PANEL} [aria-label="Base map"]`).count(), 0);
 
-    const read = () => readBoxes(page, [TRIGGER, ...rows.map(id => row(id)), '#map', 'h2']), opened = await read();
-    return { page, layout, trigger, closedTrigger: closed[0]!, read, still: async (label, from = opened) => assertBoxesWithin(from, await read(), label) };
+    // Enlarged settings grow with a longer message, which moves the rows below them.
+    let shown: string | undefined;
+    const read = () => readBoxes(page, [TRIGGER, ...rows.filter((_, index) => scale === 1 || !shown || index <= rows.indexOf(shown)).map(id => row(id)), '#map', 'h2']);
+    const opened = await read();
+    let base = opened;
+    const show = async (layer?: string) => {
+        for (const id of rows) if (id !== layer && await page.locator(row(id)).getAttribute('data-selected') === 'true') await page.locator(row(id, '.bpb-layers-disclosure')).click();
+        await scrollPanelToTop(page);
+        shown = undefined;
+        assertBoxesWithin(opened, await read(), 'closing settings restores the overview; it');
+        const through = [TRIGGER, ...rows.slice(0, layer ? rows.indexOf(layer) + 1 : rows.length).map(id => row(id)), '#map', 'h2'], before = await readBoxes(page, through);
+        if (layer) await page.locator(row(layer, '.bpb-layers-disclosure')).click();
+        assertBoxesWithin(before, await readBoxes(page, through), `${layer} settings`);
+        shown = layer;
+        base = await read();
+    };
+    return { page, layout, trigger, closedTrigger: closed[0]!, read, show, still: async (label, from = base) => assertBoxesWithin(from, await read(), label) };
 };
 
 const checkRows = async ({ page, still }: Menu) => {
-    for (const id of ['sentinel', 'slope', 'land']) {
+    for (const id of ['slope']) {
         const caption = page.locator(row(id, '.bpb-layers-value-label'));
         assert.equal(await caption.textContent(), 'Opacity');
         assert.equal(await caption.evaluate(element => {
@@ -95,10 +112,12 @@ const checkRows = async ({ page, still }: Menu) => {
     await name.click();
     assert.equal(await toggle.isChecked(), true);
     await still('turning a layer on');
+    assert.equal(await page.locator(OPEN_DETAIL).count(), 0, 'turning a layer on opens no settings');
     const toggles = await readFixture(page, 'toggles');
-    await page.locator(row('land', 'button')).click();
+    await page.locator(row('land', '.bpb-layers-disclosure')).click();
     assert.equal(await toggle.isChecked(), true, 'opening settings never toggles the layer');
     assert.equal(await readFixture(page, 'toggles'), toggles);
+    await page.locator(row('land', '.bpb-layers-disclosure')).click();
     await name.click();
     assert.equal(await toggle.isChecked(), false);
     await still('turning a layer off');
@@ -163,10 +182,9 @@ const checkLandPermission = async (page: Page) => {
     await scrollPanelToTop(page);
 };
 
-const checkDetails = async ({ page, still }: Menu) => {
+const checkDetails = async ({ page, show }: Menu) => {
     for (const id of ['sentinel', 'slope', 'land', 'snotel', 'slope']) {
-        await page.locator(row(id, 'button')).click();
-        await still(`${id} settings`);
+        await show(id);
         assert.equal(await page.locator(OPEN_DETAIL).count(), 1);
         if (id !== 'land') continue;
         const guidance = page.getByRole('link', { name: 'BLM camping rules', exact: true });
@@ -255,26 +273,24 @@ const checkSlopeRecovery = async ({ page, layout, read }: Menu) => {
     await scrollPanelToTop(page);
 };
 
-const checkKeyboardToggles = async ({ page, still }: Menu) => {
+const checkKeyboardToggles = async ({ page, still, show }: Menu) => {
+    await show();
     for (const id of ['land', 'sentinel', 'snotel', 'slope']) {
-        const toggle = page.locator(row(id, 'input')), disclosure = page.locator(row(id, 'button'));
+        const toggle = page.locator(row(id, 'input')), disclosure = page.locator(row(id, '.bpb-layers-disclosure'));
         await toggle.focus();
         await toggle.press('Space');
         await still(`toggling ${id} by keyboard`);
-        assert.equal(await disclosure.getAttribute('aria-expanded'), 'true', 'a keyboard toggle opens its own settings');
-        assert.equal(await page.locator(row(id)).getAttribute('data-selected'), 'true');
-        assert.equal(await page.locator('.bpb-layers-row[data-selected="true"]').count(), 1);
-        assert.equal(await page.locator(OPEN_DETAIL).getAttribute('aria-label'), `${await toggle.getAttribute('aria-label')} settings`);
+        assert.equal(await disclosure.getAttribute('aria-expanded'), 'false', 'a toggle opens no settings');
         await patchStatus(page, 'sentinel', { pending: true });
         assert.equal(await isOn(toggle), true, 'another layer’s feedback keeps focus');
-        assert.equal(await disclosure.getAttribute('aria-expanded'), 'true');
         await still('another layer’s feedback');
     }
     await setEnabled(page, 'slope', true);
     await patchStatus(page, 'sentinel', { pending: false });
 };
 
-const checkSlopeStates = async ({ page, read, still }: Menu) => {
+const checkSlopeStates = async ({ page, read, still, show }: Menu) => {
+    await show('slope');
     const slider = page.getByRole('slider', { name: 'Slope angle opacity' });
     await slider.focus();
     await slider.press('Home');
@@ -301,11 +317,13 @@ const checkSlopeStates = async ({ page, read, still }: Menu) => {
     await scrollPanelToTop(page);
 };
 
-const checkClosing = async ({ page, layout, trigger, closedTrigger, still }: Menu) => {
+const checkClosing = async ({ page, layout, trigger, closedTrigger, still, show }: Menu) => {
     const panel = page.locator(PANEL), slider = page.getByRole('slider', { name: 'Slope angle opacity' });
     await slider.press('Escape');
-    assert.equal(await panel.isVisible(), true, 'Escape leaves the menu open');
-    assert.equal(await isOn(slider), true, 'Escape keeps focus');
+    assert.equal(await panel.isVisible(), false, 'with nothing else to undo, Escape closes the menu');
+    assert.equal(await isOn(trigger), true, 'Escape returns to the button');
+    await trigger.press('Enter');
+    await show();
     assert.equal(await page.evaluate(() => (window as unknown as LayerWindow).layers.state.slope!.enabled), true);
     await page.mouse.click(layout.width - 15, 320);
     assert.equal(await panel.isVisible(), true, 'the menu stays open beside the page');
@@ -319,16 +337,15 @@ const checkClosing = async ({ page, layout, trigger, closedTrigger, still }: Men
     assert.deepEqual((await readBoxes(page, [TRIGGER]))[0], closedTrigger, 'closing leaves the button in place');
     await trigger.press('Enter');
     assert.equal(await panel.isVisible(), true);
-    assert.equal(await page.locator('.bpb-layers-details').isVisible(), false, 'reopening starts with the compact overview');
+    assert.equal(await page.locator(OPEN_DETAIL).count(), 0, 'reopening starts with the compact overview');
     await trigger.press('Space');
     assert.equal(await panel.isVisible(), false);
     await trigger.click();
 };
 
-const checkCaptures = async ({ page, still }: Menu) => {
+const checkCaptures = async ({ page, still, show }: Menu) => {
     await page.locator(row('sentinel', 'input')).check();
-    const disclosure = page.locator(row('sentinel', 'button'));
-    if (await disclosure.getAttribute('aria-expanded') !== 'true') await disclosure.click();
+    await show('sentinel');
     const capture = page.getByRole('combobox', { name: 'Sentinel-2 capture' });
     for (const id of ['latest', 'older', 'unknown']) {
         await capture.selectOption(id);
@@ -343,8 +360,8 @@ const checkCaptures = async ({ page, still }: Menu) => {
     }
 };
 
-const checkStations = async ({ page, read: readMenu, still }: Menu) => {
-    await page.locator(row('snotel', 'button')).click();
+const checkStations = async ({ page, read: readMenu, still, show }: Menu) => {
+    await show('snotel');
     await setEnabled(page, 'snotel', true);
     await patchStatus(page, 'snotel', { error: true, saved: true, retry: true, count: 3, message: 'Showing loaded locations.' });
     const action = page.getByRole('button', { name: /^(Retry|Reload)$/ }), rowStatus = page.locator(row('snotel', STATUS));
@@ -389,7 +406,7 @@ const checkCoverage = async ({ page, read }: Menu) => {
             if (!supported) assert.equal(await page.locator(row(id, STATUS)).textContent(), 'No coverage');
         }
         assert.deepEqual(await readAll(), before, 'coverage changes move nothing');
-        assert.equal(await isFocused(page, row('snotel', 'button')), true, 'a disabled toggle hands focus to its own row');
+        assert.equal(await isFocused(page, row('snotel', '.bpb-layers-disclosure')), true, 'a disabled toggle hands focus to its own row');
     }
 };
 

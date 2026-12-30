@@ -35,7 +35,7 @@ export async function verifySlopeSourceSwitch({ evaluate, click, wait, choose, r
     };
     await only('aws', '3D', async () => {
         await click('[data-layer="slope"] input');
-        const button = '[data-layer="slope"] button';
+        const button = '[data-layer="slope"] .bpb-layers-disclosure';
         if (await evaluate(selector => document.querySelector(selector)!.getAttribute('aria-expanded') !== 'true', button)) await click(button);
     });
     await only('usgs', '3D', () => choose('usgs'));

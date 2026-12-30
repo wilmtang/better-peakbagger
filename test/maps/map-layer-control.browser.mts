@@ -19,7 +19,7 @@ test('snow controls identify analysis time, preserve refresh focus and hide unav
     const control = createMapLayerControl({ document: doc as unknown as Document, onRetry: id => retries.push(id) }); doc.body.append(control.element);
     const render = (extra?: Record<string, unknown>) => control.render({ state, statuses, ...extra });
     try {
-        render(); control.trigger.click(); doc.querySelector('[data-layer="snow"] button').click();
+        render(); control.trigger.click(); doc.querySelector('[data-layer="snow"] .bpb-layers-disclosure').click();
         const detail = doc.querySelector('[data-overlay="snow"]'), time = detail.querySelector('.bpb-snow-depth-time'), retry = detail.querySelector('.bpb-layers-retry');
         assert.equal(time.textContent, 'Checking analysis time…'); assert.equal(retry.textContent, 'Refresh');
         statuses.snow = { retry: true, analysisTime: Date.UTC(2026, 9, 30), legendEntries: readSnowDepthLegend(snowDepthLegend()) }; render();
@@ -89,7 +89,7 @@ test('a zoomed page keeps the Overlays menu on its map and above the provider lo
     dom.window.close();
 });
 
-test('compact Overlays control separates collapse, enablement and one detail selection', () => {
+test('compact Overlays control separates collapse, enablement and settings', () => {
     const dom = new FixtureDom('<body></body>'), document = dom.window.document;
     const changes: [string, boolean][] = [], opacity: [string, number][] = [];
     const control = createMapLayerControl({ document: document as unknown as Document, onToggle: (...args) => changes.push(args), onOpacity: (...args) => opacity.push(args) });
@@ -99,47 +99,46 @@ test('compact Overlays control separates collapse, enablement and one detail sel
     control.render(model);
     assert.equal(control.trigger.textContent, 'Overlays');
     assert.equal(control.trigger.getAttribute('aria-label'), 'Overlays, 1 active');
-    const panel = document.querySelector('.bpb-layers-panel'), well = document.querySelector('.bpb-layers-details');
+    const panel = document.querySelector('.bpb-layers-panel'), well = document.querySelector('[data-layer="slope"]').closest('.bpb-layers-item')!.querySelector('.bpb-layers-details'), open = () => document.querySelectorAll('.bpb-layers-detail:not([hidden])').length;
     assert.equal(panel.hidden, true);
     control.trigger.click(); assert.equal(panel.hidden, false); assert.equal(well.hidden, true);
     const row = (id: string) => document.querySelector(`[data-layer='${id}']`);
-    row('land').querySelector('input').click(); assert.deepEqual(changes, [['land', true]]); assert.equal(well.hidden, false);
-    row('slope').querySelector('button').click(); assert.equal(well.hidden, false);
-    assert.equal(document.querySelectorAll('.bpb-layers-detail:not([hidden])').length, 1);
+    row('land').querySelector('input').click(); assert.deepEqual(changes, [['land', true]]); assert.equal(open(), 0, 'turning a layer on opens no settings');
+    row('slope').querySelector('.bpb-layers-disclosure').click(); assert.equal(well.hidden, false);
+    assert.equal(open(), 1);
     const slider = document.querySelector('input[aria-label="Slope angle opacity"]');
     slider.value = '43'; slider.dispatchEvent(new dom.window.Event('input')); assert.deepEqual(opacity, [['slope', 43]]);
     slider.focus(); control.render({ ...model, statuses: { slope: { pending: true, message: 'Loading slope…' } } });
     assert.equal(document.activeElement, slider, 'async status preserves the active slider');
-    row('sentinel').querySelector('button').click(); assert.equal(document.querySelectorAll('.bpb-layers-detail:not([hidden])').length, 1);
-    assert.equal(slider.closest('section')!.hidden, true);
+    row('sentinel').querySelector('.bpb-layers-disclosure').click(); assert.equal(open(), 2);
+    assert.equal(slider.closest('section')!.hidden, false, 'opening one layer leaves another open, so no row jumps');
     control.trigger.click(); assert.equal(panel.hidden, true); assert.equal(state.slope.enabled, true);
     control.trigger.click(); assert.equal(well.hidden, true, 'reopen is the compact overview');
     assert.equal(panel.querySelector('[aria-label="Base map"]'), null, 'basemap stays outside the overlay menu');
-    control.trigger.dispatchEvent(new dom.window.KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
-    assert.equal(panel.hidden, false, 'Escape does not collapse the disclosure');
+    const escape = new dom.window.KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true });
+    control.trigger.dispatchEvent(escape); assert.equal(panel.hidden, true); assert.equal(escape.defaultPrevented, true, 'the page does not also act on this Escape');
     control.dispose(); assert.equal(document.querySelector('.bpb-map-layers'), null); dom.window.close();
 });
 
-test('toggling a layer selects its matching details without changing other layers or following async updates', () => {
+test('settings stay with their own row through toggles and async updates', () => {
     const dom = new FixtureDom('<body></body>'), doc = dom.window.document;
     const state = Schema.mapOverlayState({ slope: { enabled: true } }); let statuses: Record<string, Record<string, unknown>> = {};
     const control = createMapLayerControl({ document: doc as unknown as Document, onToggle(id, enabled) { state[id].enabled = enabled; control.render({ state, statuses }); } });
     doc.body.append(control.element); control.render({ state, statuses }); control.trigger.click();
-    doc.querySelector('[data-layer="slope"] button').click();
-    const selected = (name: string) => {
-        const detail = doc.querySelector('.bpb-layers-detail:not([hidden])');
-        assert.equal(detail?.getAttribute('aria-label'), `${name} settings`, 'visible settings must match the layer the user just toggled');
-    };
-    doc.querySelector('[data-layer="land"] input').click(); selected('Public lands');
+    doc.querySelector('[data-layer="slope"] .bpb-layers-disclosure').click();
+    const selected = (...names: string[]) => assert.deepEqual([...doc.querySelectorAll('.bpb-layers-detail:not([hidden])')].map(detail => detail.getAttribute('aria-label')), names.map(name => `${name} settings`));
+    doc.querySelector('[data-layer="land"] input').click(); selected('Slope angle');
+    assert.equal(doc.querySelector('[data-layer="slope"]').nextElementSibling!.nextElementSibling!.querySelector('.bpb-layers-detail').getAttribute('aria-label'), 'Slope angle settings', 'settings open directly under their row');
+    doc.querySelector('[data-layer="slope"] .bpb-layers-disclosure').click(); doc.querySelector('[data-layer="land"] .bpb-layers-disclosure').click(); selected('Public lands');
     assert.equal(state.slope.enabled, true, 'multiple overlays stay enabled independently');
     const land = doc.querySelector('[data-layer="land"]');
-    assert.equal(land.dataset.selected, 'true'); assert.equal(land.querySelector('button').getAttribute('aria-expanded'), 'true');
+    assert.equal(land.dataset.selected, 'true'); assert.equal(land.querySelector('.bpb-layers-disclosure').getAttribute('aria-expanded'), 'true');
     const slider = doc.querySelector('[aria-label="Public lands opacity"]'); slider.focus();
     statuses = { slope: { pending: true, message: 'Loading slope…' } }; control.render({ state, statuses }); selected('Public lands');
     assert.equal(doc.activeElement, slider, 'an unrelated provider reply cannot steal the selected detail or focus');
     land.querySelector('input').click(); selected('Public lands'); assert.equal(slider.disabled, true, 'turning a layer off keeps its own disabled settings visible');
-    doc.querySelector('[data-layer="snotel"] input').click(); selected('SNOTEL stations');
-    assert.equal(land.dataset.selected, 'false');
+    doc.querySelector('[data-layer="snotel"] input').click(); selected('Public lands');
+    assert.equal(land.dataset.selected, 'true');
     control.trigger.click(); control.trigger.click(); assert.equal(doc.querySelector('.bpb-layers-details').hidden, true, 'reopening still starts compact');
     control.dispose(); dom.window.close();
 });
@@ -149,8 +148,9 @@ test('opacity summaries name the property and sliders explain their direction', 
     const control = createMapLayerControl({ document: doc as unknown as Document }); doc.body.append(control.element);
     control.render({ state: Schema.mapOverlayState({ land: { opacity: 35 } }) }); control.trigger.click();
     for (const id of ['sentinel', 'slope', 'land']) assert.equal(doc.querySelector(`[data-layer="${id}"] .bpb-layers-value-label`)?.textContent, 'Opacity');
-    assert.equal(doc.querySelector('[data-layer="snotel"] .bpb-layers-value-label'), null, 'station counts are not called opacity');
-    doc.querySelector('[data-layer="land"] button').click();
+    assert.equal(doc.querySelector('[data-layer="snotel"] .bpb-layers-value-label').hidden, true, 'station counts are not called opacity');
+    assert.equal(doc.querySelector('[data-layer="land"] .bpb-layers-value').hidden, true, 'an overlay that is off shows no value');
+    doc.querySelector('[data-layer="land"] .bpb-layers-disclosure').click();
     assert.equal(doc.querySelector('.bpb-layers-detail:not([hidden]) .bpb-layers-opacity-line')?.textContent, 'Opacity35%');
     assert.equal(doc.querySelector('[aria-label="Public lands opacity"]').getAttribute('aria-valuetext'), '35 percent opacity');
     control.dispose(); dom.window.close();
@@ -166,13 +166,13 @@ test('the overlay name toggles visibility while its separate chevron only adjust
     try {
         row.querySelector('.bpb-layers-row-name').click();
         assert.deepEqual(toggles, [['land', true]], 'clicking the name activates its checkbox exactly once');
-        row.querySelector('button').click(); row.querySelector('button').click();
+        row.querySelector('.bpb-layers-disclosure').click(); row.querySelector('.bpb-layers-disclosure').click();
         assert.equal(state.land.enabled, true, 'settings never change visibility'); assert.equal(toggles.length, 1);
-        assert.equal(row.querySelector('button').contains(row.querySelector('.bpb-layers-row-name')), false, 'the primary toggle and settings are separate targets');
+        assert.equal(row.querySelector('.bpb-layers-disclosure').contains(row.querySelector('.bpb-layers-row-name')), false, 'the primary toggle and settings are separate targets');
         row.querySelector('.bpb-layers-row-name').click(); assert.deepEqual(toggles.at(-1), ['land', false]);
         coverage = { land: false }; control.render({ state, coverage });
         row.querySelector('.bpb-layers-row-name').click(); assert.equal(toggles.length, 2, 'an unavailable label cannot activate the disabled overlay');
-        row.querySelector('button').click(); row.querySelector('button').click();
+        row.querySelector('.bpb-layers-disclosure').click();
         assert.match(doc.querySelector('.bpb-layers-detail:not([hidden])').textContent, /No coverage here/);
     } finally { control.dispose(); dom.window.close(); }
 });
@@ -183,7 +183,7 @@ test('opacity and provider updates preserve unchanged legend content', () => {
     const state = Schema.mapOverlayState({ slope: { enabled: true } });
     const statuses = { slope: { legend: 'Ground slope', legendEntries: [{ label: '30–35°', color: '#f09730' }] } };
     try {
-        control.render({ state, statuses }); control.trigger.click(); doc.querySelector('[data-layer="slope"] button').click();
+        control.render({ state, statuses }); control.trigger.click(); doc.querySelector('[data-layer="slope"] .bpb-layers-disclosure').click();
         const legend = doc.querySelector('.bpb-layers-detail:not([hidden]) .bpb-layers-legend');
         const swatch = legend.firstElementChild, caption = doc.querySelector('[data-overlay="slope"] .bpb-layers-legend-caption');
         const observer = new dom.window.MutationObserver(() => {}); observer.observe(legend, { childList: true }); observer.observe(caption, { childList: true });
@@ -204,8 +204,8 @@ test('layer rows explain loading, failure and access without hiding controls or 
     const control = createMapLayerControl({ document: doc as unknown as Document, onRetry: id => retries.push(id) }); doc.body.append(control.element);
     const state = Schema.mapOverlayState({ land: { enabled: true } });
     const render = (status: Record<string, unknown>) => control.render({ state, statuses: { land: status } });
-    render({ pending: true, message: 'Loading public lands' }); control.trigger.click(); doc.querySelector('[data-layer="land"] button').click();
-    const row = doc.querySelector('[data-layer="land"]'), button = row.querySelector('button');
+    render({ pending: true, message: 'Loading public lands' }); control.trigger.click(); doc.querySelector('[data-layer="land"] .bpb-layers-disclosure').click();
+    const row = doc.querySelector('[data-layer="land"]'), button = row.querySelector('.bpb-layers-disclosure');
     assert.equal(row.querySelector('.bpb-layers-row-status')?.textContent, 'Loading');
     assert.equal(button.getAttribute('aria-busy'), 'true'); assert.equal(button.disabled, false, 'settings remain available during loading');
     render({ error: true, retry: true, message: 'Some tiles could not load.' });
@@ -227,7 +227,7 @@ test('successful recovery keeps a focused action anchored as Reload until the us
     const control = createMapLayerControl({ document: doc as unknown as Document, onRetry: id => requests.push(id) }); doc.body.append(control.element);
     const state = Schema.mapOverlayState({ slope: { enabled: true } });
     const render = (status: Record<string, unknown>) => control.render({ state, statuses: { slope: status } });
-    render({ error: true, retry: true }); control.trigger.click(); doc.querySelector('[data-layer="slope"] button').click();
+    render({ error: true, retry: true }); control.trigger.click(); doc.querySelector('[data-layer="slope"] .bpb-layers-disclosure').click();
     const action = doc.querySelector('.bpb-layers-detail:not([hidden]) .bpb-layers-retry'); action.focus(); action.click();
     render({ pending: true, retry: true }); action.click(); assert.equal(requests.length, 1);
     render({}); assert.equal(action.hidden, false); assert.equal(action.textContent, 'Reload'); assert.equal(doc.activeElement, action);
@@ -241,7 +241,7 @@ test('successful recovery keeps a focused action anchored as Reload until the us
 test('Overlays stays expanded through outside interaction and only its button collapses it', () => {
     const dom = new FixtureDom('<body><button id="outside">Map action</button></body>'), document = dom.window.document;
     const control = createMapLayerControl({ document: document as unknown as Document }); document.body.append(control.element);
-    control.trigger.click(); document.querySelector('[data-layer="slope"] button').click();
+    control.trigger.click(); document.querySelector('[data-layer="slope"] .bpb-layers-disclosure').click();
     const outside = document.getElementById('outside'); outside.focus();
     outside.dispatchEvent(new dom.window.Event('pointerdown', { bubbles: true })); outside.click();
     assert.equal(control.isOpen(), true, 'outside clicks preserve the open menu');
@@ -249,7 +249,7 @@ test('Overlays stays expanded through outside interaction and only its button co
     outside.dispatchEvent(escape); assert.equal(escape.defaultPrevented, false);
     assert.equal(control.isOpen(), true); assert.equal(document.activeElement, outside, 'focus stays with the external action');
     control.render({ state: Schema.mapOverlayState() });
-    assert.equal(document.querySelector('.bpb-layers-details').hidden, false, 'the selected detail remains open');
+    assert.equal(document.querySelector('[data-overlay="slope"]').hidden, false, 'the open settings stay open');
     control.trigger.click(); assert.equal(control.isOpen(), false);
     control.trigger.click(); assert.equal(control.isOpen(), true);
     control.dispose(); dom.window.close();
@@ -276,7 +276,7 @@ test('Sentinel capture choices retain cloud labels and full selected metadata', 
         { id: 'unknown', label: '2026-10-05 18:27 · ☁ ?', title: '2026-10-05 18:27 PDT · Clouds unknown' },
     ];
     const model = { state: Schema.mapOverlayState({ sentinel: { enabled: true } }), statuses: { sentinel: { capture: 'latest', captures } } };
-    control.render(model); control.trigger.click(); dom.window.document.querySelector('[data-layer="sentinel"] button').click();
+    control.render(model); control.trigger.click(); dom.window.document.querySelector('[data-layer="sentinel"] .bpb-layers-disclosure').click();
     const picker = dom.window.document.querySelector('[aria-label="Sentinel-2 capture"]');
     assert.deepEqual(Array.from(picker.options, option => option.textContent), captures.map(choice => choice.label));
     assert.equal(picker.title, captures[0].title, 'the compact closed picker exposes the full date and clouds');
@@ -300,11 +300,11 @@ test('Public lands details offer official camping guidance without enlarging the
     assert.equal(guidance.textContent, 'Check camping rules');
     assert.equal(guidance.getAttribute('aria-label'), 'BLM camping rules');
     assert.equal(guidance.closest('section')!.hidden, true, 'guidance stays in the collapsed detail');
-    doc.querySelector('[data-layer="land"] button').click();
+    doc.querySelector('[data-layer="land"] .bpb-layers-disclosure').click();
     assert.equal(guidance.closest('section')!.hidden, false);
     assert.equal(guidance.target, '_blank');
     assert.equal(guidance.rel, 'noopener noreferrer');
-    doc.querySelector('[data-layer="slope"] button').click();
+    doc.querySelector('[data-layer="land"] .bpb-layers-disclosure').click();
     assert.equal(guidance.closest('section')!.hidden, true);
     control.dispose(); dom.window.close();
 });
@@ -315,7 +315,7 @@ test('partly loaded slope shading is described separately from an unavailable la
     control.render({ state: Schema.mapOverlayState({ slope: { enabled: true } }), statuses: { slope: {
         error: true, partial: true, retry: true, message: 'Some slope tiles couldn’t load. Available shading is still shown.',
     } } });
-    control.trigger.click(); document.querySelector('[data-layer="slope"] button').click();
+    control.trigger.click(); document.querySelector('[data-layer="slope"] .bpb-layers-disclosure').click();
     assert.equal(document.querySelector('[data-layer="slope"] .bpb-layers-row-status').textContent, 'Partly loaded');
     assert.match(document.querySelector('.bpb-layers-detail:not([hidden])').textContent, /Available shading is still shown/);
     control.dispose(); dom.window.close();
@@ -324,9 +324,9 @@ test('a failed tile does not hide progress while neighboring tiles are still rec
     const dom = new FixtureDom('<body></body>'), document = dom.window.document;
     const control = createMapLayerControl({ document: document as unknown as Document }); document.body.append(control.element);
     control.render({ state: Schema.mapOverlayState({ land: { enabled: true } }), statuses: { land: { pending: true, error: true, partial: true, retry: true } } });
-    control.trigger.click(); document.querySelector('[data-layer="land"] button').click();
+    control.trigger.click(); document.querySelector('[data-layer="land"] .bpb-layers-disclosure').click();
     assert.equal(document.querySelector('[data-layer="land"] .bpb-layers-row-status').textContent, 'Loading');
-    assert.equal(document.querySelector('[data-layer="land"] button').getAttribute('aria-busy'), 'true');
+    assert.equal(document.querySelector('[data-layer="land"] .bpb-layers-disclosure').getAttribute('aria-busy'), 'true');
     control.dispose(); dom.window.close();
 });
 
@@ -336,7 +336,7 @@ test('zoomed-out rasters request a closer view instead of showing stale errors, 
     for (const id of ['slope', 'land']) {
         const state = Schema.mapOverlayState({ [id]: { enabled: true } });
         const statuses = { [id]: { pending: true, error: true, retry: true, message: 'Loading map tiles' } };
-        control.render({ state, statuses, zoom: id === 'slope' ? 10 : 7 }); document.querySelector(`[data-layer="${id}"] button`).click();
+        control.render({ state, statuses, zoom: id === 'slope' ? 10 : 7 }); document.querySelector(`[data-layer="${id}"] .bpb-layers-disclosure`).click();
         assert.equal(document.querySelector(`[data-layer="${id}"] .bpb-layers-row-status`).textContent, 'Zoom in');
         assert.match(document.querySelector('.bpb-layers-detail:not([hidden])').textContent, /Zoom in for/);
         assert.equal(document.querySelector('.bpb-layers-detail:not([hidden]) .bpb-layers-retry').hidden, true);
@@ -344,7 +344,7 @@ test('zoomed-out rasters request a closer view instead of showing stale errors, 
         control.render({ state, statuses, zoom: id === 'slope' ? 11 : 8 });
         assert.equal(document.querySelector(`[data-layer="${id}"] .bpb-layers-row-status`).textContent, 'Loading');
         assert.equal(document.querySelector('.bpb-layers-detail:not([hidden]) .bpb-layers-retry').hidden, false);
-        document.querySelector(`[data-layer="${id}"] button`).click();
+        document.querySelector(`[data-layer="${id}"] .bpb-layers-disclosure`).click();
     }
     control.dispose(); dom.window.close();
 });
@@ -352,7 +352,7 @@ test('zoomed-out rasters request a closer view instead of showing stale errors, 
 test('Sentinel uses its catalog zoom limit instead of reporting an unattempted search failure', () => {
     const dom = new FixtureDom('<body></body>'), document = dom.window.document;
     const control = createMapLayerControl({ document: document as unknown as Document }); document.body.append(control.element);
-    control.trigger.click(); document.querySelector('[data-layer="sentinel"] button').click();
+    control.trigger.click(); document.querySelector('[data-layer="sentinel"] .bpb-layers-disclosure').click();
     const state = Schema.mapOverlayState({ sentinel: { enabled: true } });
     const statuses = { sentinel: { error: true, captureError: true, retry: true, message: 'Zoom in to load Sentinel-2 imagery.' } };
     control.render({ state, statuses, zoom: 8.75 });
@@ -368,7 +368,7 @@ test('unavailable regional overlays stay explained, unfocusable as toggles and i
     const control = createMapLayerControl({ document: document as unknown as Document, onToggle: (...args) => changes.push(args), onRetry: id => retries.push(id) });
     document.body.append(control.element); control.trigger.click();
     const state = Schema.mapOverlayState({ land: { enabled: true } }), statuses = { land: { error: true, retry: true } };
-    const checkbox = document.querySelector('[data-layer="land"] input'), disclosure = document.querySelector('[data-layer="land"] button');
+    const checkbox = document.querySelector('[data-layer="land"] input'), disclosure = document.querySelector('[data-layer="land"] .bpb-layers-disclosure');
     control.render({ state, statuses }); checkbox.focus();
     control.render({ state, statuses, coverage: { land: false } });
     assert.equal(checkbox.disabled, true); assert.equal(checkbox.checked, false);
@@ -390,7 +390,7 @@ test('Canadian land guidance keeps focus through permission states and Allow can
     const control = createMapLayerControl({ document: doc as unknown as Document, onRetry: id => retries.push(id) }); doc.body.append(control.element);
     const state = Schema.mapOverlayState({ land: { enabled: true } });
     const statuses = { land: { guidanceKeys: ['bc', 'ab', 'https://evil.example/'], permission: true, retry: true, message: 'Allow BC parcel maps.' } };
-    control.render({ state, statuses }); control.trigger.click(); doc.querySelector('[data-layer="land"] button').click();
+    control.render({ state, statuses }); control.trigger.click(); doc.querySelector('[data-layer="land"] .bpb-layers-disclosure').click();
     const links = [...doc.querySelectorAll('.bpb-layers-guidance')];
     assert.deepEqual(links.map(link => link.textContent), ['BC Crown land rules', 'Alberta camping rules']);
     links[0].focus(); control.render({ state, statuses: { land: { ...statuses.land, pending: true } } });
@@ -411,7 +411,7 @@ test('land checkboxes support mixed selection, Only, empty selection and regiona
     const state = Schema.mapOverlayState({ land: { enabled: true } });
     const paint = () => control.render({ state, landTypes, statuses: { land: { ...publicLandInfo(region), ...status } } });
     const control = createMapLayerControl({ document: doc as unknown as Document, onLandTypes(value) { landTypes = Schema.mapLandTypes(value); paint(); } });
-    doc.body.append(control.element); paint(); control.trigger.click(); doc.querySelector('[data-layer="land"] button').click();
+    doc.body.append(control.element); paint(); control.trigger.click(); doc.querySelector('[data-layer="land"] .bpb-layers-disclosure').click();
     const all = doc.querySelector('[aria-label="All land types"]');
     assert.equal(all.checked, true);
     const usfs = doc.querySelector('[aria-label="USFS land"]'); usfs.focus(); usfs.click();
@@ -441,13 +441,13 @@ test('wildfire details omit raster opacity and preserve open source-link focus o
     const fire = { id: 'nifc:incident:1', name: '<img src=x> Long Mountain Fire', incidentUpdated: Date.UTC(2026, 9, 24), perimeterObserved: null, perimeterEdited: null, acres: 12, contained: null, hasPerimeter: false };
     const model = { state, statuses: { wildfire: { count: 1, fires: [fire], retry: true } } };
     try {
-        control.render(model); control.trigger.click(); document.querySelector('[data-layer="wildfire"] button').click();
+        control.render(model); control.trigger.click(); document.querySelector('[data-layer="wildfire"] .bpb-layers-disclosure').click();
         assert.equal(document.querySelector('[aria-label="Wildfires opacity"]'), null);
         const detail = document.querySelector<HTMLDetailsElement>('.bpb-fire-list details'), source = detail.querySelector('a')!; detail.open = true; source.focus();
         control.render({ ...model, statuses: { wildfire: { count: 1, fires: [{ ...fire, incidentUpdated: Date.UTC(2026, 9, 25) }], retry: true } } });
         assert.equal(document.activeElement, source); assert.equal(detail.open, true); assert.equal(source.isConnected, true);
         assert.equal(document.querySelector('.bpb-fire-list img'), null);
         control.render({ ...model, statuses: { wildfire: { count: 0, fires: [], retry: true } } });
-        assert.equal(document.activeElement, document.querySelector('[data-layer="wildfire"] button'));
+        assert.equal(document.activeElement, document.querySelector('[data-layer="wildfire"] .bpb-layers-disclosure'));
     } finally { control.dispose(); dom.window.close(); }
 });

@@ -1,6 +1,8 @@
 // Copyright (C) 2026 wilmtang <wilm.tang@outlook.com>
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
+import { isDefaultOverlayOrder, readOverlayOrder, resolveOverlayOrder } from './map-overlay-order.ts';
+
 export const CUSTOM_REGISTRY_KEY = 'bpbCustomMapOverlaysV1';
 export const CUSTOM_PREFERENCES_KEY = 'bpbCustomMapOverlayPreferencesV1';
 export const CUSTOM_LIMITS = Object.freeze({
@@ -121,6 +123,8 @@ export interface CustomRegistry {
     revision: number;
     sources: CustomSource[];
     generation?: number;
+    /** Every overlay, top first, once the user has moved one. See map-overlay-order. */
+    order?: string[];
 }
 
 export interface CustomSelectionItem {
@@ -305,6 +309,14 @@ export function readCustomSource(value: unknown): CustomSource | null {
     } catch { return null; }
 }
 
+// Only an arrangement the default does not already give is worth storing.
+export function storedOverlayOrder(value: unknown, sources: readonly { id: string }[]): { order?: string[] } {
+    const saved = value == null ? null : readOverlayOrder(value);
+    if (!saved) return {};
+    const order = resolveOverlayOrder(saved, sources.map(source => source.id));
+    return isDefaultOverlayOrder(order) ? {} : { order };
+}
+
 export function readCustomRegistry(value: unknown): CustomRegistry | null {
     if (value === undefined) return { schemaVersion: 1, revision: 0, sources: [] };
     if (!object(value) || value.schemaVersion !== 1 || typeof value.revision !== 'number' || !Number.isSafeInteger(value.revision) || value.revision < 0
@@ -323,6 +335,8 @@ export function readCustomRegistry(value: unknown): CustomRegistry | null {
         revision: value.revision,
         sources,
         ...(value.generation == null ? {} : { generation: value.generation as number }),
+        // A damaged order costs the arrangement, never the layers.
+        ...storedOverlayOrder(value.order, sources),
     };
 }
 
