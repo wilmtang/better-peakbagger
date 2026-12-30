@@ -48,6 +48,7 @@
     "@lezer/highlight": "^1.2.5",
     "@mapbox/vector-tile": "3.0.0",
     "@maplibre/vt-pbf": "4.3.5",
+    "@photostructure/tz-lookup": "^11.8.0",
     "@tiptap/core": "3.35.3",
     "@tiptap/extension-highlight": "3.35.3",
     "@tiptap/extension-image": "3.35.3",
@@ -81,7 +82,6 @@
     "svelte-check": "4.8.1",
     "typescript": "6.0.3",
     "typescript-eslint": "8.76.0",
-    "tz-lookup": "^6.1.25",
     "vite": "8.4.4",
     "web-ext": "^10.10.0"
   },

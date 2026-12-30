@@ -20,7 +20,7 @@ each capture instant, while selection and catalog queries keep UTC timestamps.
 ## Where the timezone comes from
 
 The track's **starting coordinate** is resolved to an IANA timezone by
-[`tz-lookup` 6.1.25](https://www.npmjs.com/package/tz-lookup/v/6.1.25), a
+[`@photostructure/tz-lookup`](https://www.npmjs.com/package/@photostructure/tz-lookup), a
 dependency-free ~73 KB raster that answers entirely offline. The locked npm
 package ships CommonJS, so esbuild bundles it directly into the consumers that
 need mountain time: `dist/content/gpx-analyzer.js`,
@@ -61,6 +61,18 @@ Lake of the Woods and in Alaska, and about 450 m farther east. To rebuild it, ru
 
 Lines inside a country and other international borders still follow the raster.
 Northern Idaho within about 15 km of Montana, for example, reads Mountain time.
+
+### Keeping the zones current
+
+`@photostructure/tz-lookup` is the maintained copy of Dark Sky's `tz-lookup`,
+which last changed in 2019. It is rebuilt when countries move zones, so its
+updates matter: Chile's Aysén region, for example, has had its own zone since
+2025. It is just as coarse as the original, so it does not replace the border
+correction. After an update, check that `US_ZONE` and `CANADA_ZONE` in
+`src/time/time-zone-at.ts` still name every zone it returns in both countries;
+`test/time/time-zone-at.test.mts` fails when one is missing. A zone newer than the
+browser's own data, such as `America/Coyhaique` in Chrome 128, uses the labelled
+longitude estimate described below.
 
 ## Converting an editable mountain clock to an instant
 

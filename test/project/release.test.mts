@@ -400,7 +400,10 @@ test("Firefox metadata preserves the project's or-later license grant", async ()
     assert.ok(metadata.version.approval_notes.includes(
         `ProseMirror view ${dependencyVersions.prosemirrorView}`,
     ));
-    assert.doesNotMatch(metadata.version.approval_notes, /build-free|@photostructure/);
+    assert.doesNotMatch(metadata.version.approval_notes, /build-free|darkskyapp/);
+    assert.ok(metadata.version.approval_notes.includes(
+        `npmjs.com/package/@photostructure/tz-lookup/v/${dependencyVersions.tzLookup}`,
+    ), 'reviewers must be sent to the package that is actually bundled');
     assert.match(metadata.version.approval_notes, /tiles\.mapterhorn\.com/);
     assert.match(metadata.version.approval_notes,
         new RegExp(`parks a loaded renderer idle and non-interactive for up to ${
@@ -886,7 +889,7 @@ test('generated notices cover the real editor and copied runtime graph', async (
         'chart.js',
         'maplibre-gl',
         'marked',
-        'tz-lookup',
+        '@photostructure/tz-lookup',
         'suncalc',
         'svelte',
         'esm-env',

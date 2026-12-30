@@ -88,7 +88,7 @@ updates:
           - rope-sequence
           - style-mod
           - suncalc
-          - tz-lookup
+          - "@photostructure/tz-lookup"
           - w3c-keyname
       # Copied into dist/vendor as browser builds.
       copied-runtime:

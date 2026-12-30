@@ -297,5 +297,5 @@ export const VENDOR_COPY = [
     ['marked/LICENSE', 'vendor/marked-LICENSE.txt'],
     ['chart.js/LICENSE.md', 'vendor/chart-LICENSE.txt'],
     ['maplibre-gl/LICENSE.txt', 'vendor/maplibre-LICENSE.txt'],
-    ['tz-lookup/LICENSE', 'vendor/tz-lookup-LICENSE.txt'],
+    ['@photostructure/tz-lookup/LICENSE', 'vendor/tz-lookup-LICENSE.txt'],
 ];

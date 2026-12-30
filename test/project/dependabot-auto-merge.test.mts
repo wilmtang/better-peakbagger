@@ -319,7 +319,7 @@ test('runtime dependency groups match the production Vite input graph', async ()
         assert.equal(bundledPatterns.some(pattern => matchesPattern(packageName, pattern)), false,
             `${packageName} is copied but also matches bundled-runtime`);
     }
-    assert.ok(bundledPackages.includes('tz-lookup'));
+    assert.ok(bundledPackages.includes('@photostructure/tz-lookup'));
     assert.ok(bundledPackages.includes('suncalc'));
     for (const expected of SVELTE_RUNTIME_PACKAGES) {
         assert.ok(bundledPackages.includes(expected),

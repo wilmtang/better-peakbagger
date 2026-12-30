@@ -91,15 +91,17 @@ rich-text editor.
 
 ### tz-lookup
 
-Better Peakbagger uses esbuild to bundle the locked `tz-lookup` CommonJS
-distribution directly into the GPX analyzer and ascent editor, without
-application changes to its coordinate-to-timezone data or lookup logic. It
-resolves the GPX track's starting coordinate to an IANA timezone entirely
-offline so chart times can be shown in the climb's local time.
+Better Peakbagger bundles PhotoStructure's maintained copy of Dark Sky's
+`tz-lookup`, unchanged, into the scripts that show a mountain's local time. It
+turns a coordinate into an IANA time zone entirely offline.
 
-- Project: [tz-lookup](https://github.com/darkskyapp/tz-lookup)
-- Source: [tz-lookup](https://www.npmjs.com/package/tz-lookup)
+- Project: [@photostructure/tz-lookup](https://github.com/photostructure/tz-lookup)
+- Source: [@photostructure/tz-lookup](https://www.npmjs.com/package/@photostructure/tz-lookup)
 - License: CC0-1.0 (public-domain dedication)
+- Data: simplified from
+  [timezone-boundary-builder](https://github.com/evansiroky/timezone-boundary-builder),
+  © OpenStreetMap contributors, available under the
+  [Open Database License](https://opendatacommons.org/licenses/odbl/1-0/)
 - Packaged license text: `vendor/tz-lookup-LICENSE.txt` (copied from the npm package at build time)
 
 ### US–Canada border

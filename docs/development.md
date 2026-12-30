@@ -872,8 +872,8 @@ exactly by `package-lock.json`. The build sources them from `node_modules` into
   `scripts/maplibre-terrain-lod-patch.mts`; worker/shared code stays verbatim.
   Dependency upgrades must review or remove that patch. The native terrain-frame
   entry imports the main module directly and sets the packaged worker URL.
-- **tz-lookup** ships only CommonJS, so Vite bundles it directly into the GPX
-  analyzer and ascent-editor bundles that import it.
+- **`@photostructure/tz-lookup`** ships only CommonJS, so Vite bundles it into
+  each script that shows mountain time.
 
 Chart and marked stay **separately-loaded browser globals** because the manifest
 orders their browser artifacts. MapLibre is a local native ESM dependency, and

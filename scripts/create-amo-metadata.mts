@@ -55,7 +55,7 @@ export function buildAmoMetadata({ licenseText, description, dependencyVersions 
         '',
         `vendor/maplibre-gl.mjs gets the guarded terrain LOD correction in scripts/maplibre-terrain-lod-patch.mts and is imported directly by the native terrain-frame module. vendor/maplibre-gl-worker.mjs, shared module and CSS are unmodified MapLibre GL JS ${versions.maplibre} (BSD-3-Clause). Package: https://www.npmjs.com/package/maplibre-gl/v/${versions.maplibre} ; source: https://github.com/maplibre/maplibre-gl-js/tree/v${versions.maplibre}`,
         '',
-        `tz-lookup ${versions.tzLookup} (CC0-1.0) is bundled unchanged into content/gpx-analyzer.js and content/ascent-editor.js for offline coordinate-to-IANA-timezone lookup. Package: https://www.npmjs.com/package/tz-lookup/v/${versions.tzLookup} ; source: https://github.com/darkskyapp/tz-lookup`,
+        `tz-lookup ${versions.tzLookup} (CC0-1.0) is bundled unchanged for offline coordinate-to-IANA-timezone lookup. Package: https://www.npmjs.com/package/@photostructure/tz-lookup/v/${versions.tzLookup} ; source: https://github.com/photostructure/tz-lookup`,
         '',
         `SunCalc ${versions.sunCalc} (BSD-2-Clause) is bundled only into Peak-page and GPX-analyzer consumers for offline Sun/Moon positions, events, and phase. Package: https://www.npmjs.com/package/suncalc/v/${versions.sunCalc} ; source: https://github.com/mourner/suncalc/tree/v${versions.sunCalc}`,
         '',

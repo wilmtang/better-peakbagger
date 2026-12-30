@@ -1,19 +1,16 @@
 // Copyright (C) 2026 wilmtang <wilm.tang@outlook.com>
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-// @ts-expect-error tz-lookup ships no type declarations.
-import tzlookup from 'tz-lookup';
+import raster from '@photostructure/tz-lookup';
 
 import border from './us-canada-border.json' with { type: 'json' };
 
 type Point = readonly number[];
 type Country = 'us' | 'canada';
 
-const raster = tzlookup as (lat: number, lon: number) => string;
-
 const US_ZONE = /^America\/(?:Anchorage|Boise|Chicago|Denver|Detroit|Indiana\/.+|Juneau|Kentucky\/.+|Los_Angeles|Menominee|New_York|North_Dakota\/.+|Sitka|Yakutat)$/;
-const CANADA_ZONE = /^America\/(?:Atikokan|Blanc-Sablon|Creston|Dawson_Creek|Edmonton|Fort_Nelson|Goose_Bay|Halifax|Inuvik|Moncton|Regina|Toronto|Thunder_Bay|Vancouver|Whitehorse|Winnipeg|Yellowknife)$/;
-const zoneCountry = (zone: string): Country | null =>
+const CANADA_ZONE = /^America\/(?:Atikokan|Blanc-Sablon|Cambridge_Bay|Creston|Dawson|Dawson_Creek|Edmonton|Fort_Nelson|Glace_Bay|Goose_Bay|Halifax|Inuvik|Iqaluit|Moncton|Rankin_Inlet|Regina|St_Johns|Swift_Current|Toronto|Vancouver|Whitehorse|Winnipeg)$/;
+export const zoneCountry = (zone: string): Country | null =>
     US_ZONE.test(zone) ? 'us' : CANADA_ZONE.test(zone) ? 'canada' : null;
 
 // The border closed around the US side, well clear of either coast.

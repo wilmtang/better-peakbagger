@@ -368,7 +368,7 @@ test('ascent editor integration is isolated to Peakbagger and capture never auto
     ].map(path => fs.readFile(new URL(`../../${path}`, import.meta.url), 'utf8')));
     // The raster alone picks the wrong country near the US–Canada border, so
     // only the border-aware lookup may read it.
-    assert.deepEqual(timezoneConsumers.map(source => /from ['"]tz-lookup['"]/.test(source)), [false, false, true]);
+    assert.deepEqual(timezoneConsumers.map(source => /from ['"]@photostructure\/tz-lookup['"]/.test(source)), [false, false, true]);
     for (const source of timezoneConsumers) {
         assert.match(source, /timeZoneAt/);
         assert.doesNotMatch(source, /globalThis\.tzlookup/);

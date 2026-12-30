@@ -139,7 +139,7 @@ Assembly has three owners.
 
 Classic browser entry points become self-contained IIFE bundles. ES imports
 determine module evaluation order inside a bundle. Chart.js and marked remain
-copied browser globals ordered by the manifest. `tz-lookup` is bundled directly
+copied browser globals ordered by the manifest. `@photostructure/tz-lookup` is bundled directly
 into its content-script consumers so page code cannot clobber the offline
 resolver. SunCalc is bundled only into the MAIN-world GPX Analyzer (which
 also owns the track-less saved-ascent summit card) and Peak-map consumers for

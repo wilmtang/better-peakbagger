@@ -88,7 +88,8 @@
 - **Right local time near the US–Canada border.** Winter times on peaks such as
   Mount Shuksan and Mount Baker were an hour late, because the extension used
   Canada's clock for them. Sun & Moon, weather and GPX times now follow the
-  country the peak is in.
+  country the peak is in. Time zones that moved since 2019, such as Aysén in
+  Chile, are up to date too.
 - **Maptoolkit's credits are complete and visible in 2D.** The scale bar no longer
   covers the Maptoolkit logo, an open **Overlays** menu stops above it, and
   Mapterhorn is credited for the hill shading.
