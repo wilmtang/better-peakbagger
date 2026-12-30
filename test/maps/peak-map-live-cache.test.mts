@@ -7,7 +7,7 @@ import { IDBFactory } from 'fake-indexeddb';
 import { waitForCondition } from '../../scripts/browser-verification-fixtures.mts';
 import { MAX_VIEW_PEAKS, readPeakCatalog, type CatalogRow, type PeakBounds } from '../../src/maps/standalone/peak-catalog.ts';
 import { LIVE_CACHE_MS, createLivePeakCache, type CachedArea, type LivePeakRow } from '../../src/maps/standalone/peak-map-live-cache.ts';
-import { createLiveAreaStore } from '../../src/maps/standalone/peak-map-live-store.ts';
+import { LIVE_AREAS_DB, createLiveAreaStore } from '../../src/maps/standalone/peak-map-live-store.ts';
 
 const box = (west: number, south: number, east: number, north: number): PeakBounds => ({ west, south, east, north });
 const row = (id: number, latitude: number, longitude: number, prominence = 0): LivePeakRow => ({ id, name: 'Live ' + id, latitude, longitude, prominence });
@@ -150,6 +150,22 @@ test('areas last a week across map tabs, and expired or damaged ones are deleted
     clock++;
     await open();
     assert.deepEqual((await saved()).map(area => area.bounds.west), [8]);
+});
+
+test('areas saved before lookups were capped are cleared once', async () => {
+    const factory = new IDBFactory();
+    await new Promise<void>((resolve, reject) => {
+        const request = factory.open(LIVE_AREAS_DB, 1);
+        request.onerror = () => reject(request.error);
+        request.onupgradeneeded = () => {
+            request.result.createObjectStore('areas').put([{ at: Date.now(), bounds: box(-122.3, 47, -119.66, 48.35), peaks: [] }], 'current');
+        };
+        request.onsuccess = () => { request.result.close(); resolve(); };
+    });
+    const read = async () => { let value: unknown; await createLiveAreaStore(factory).update(saved => { value = saved; return undefined; }); return value; };
+    assert.equal(await read(), undefined);
+    await createLiveAreaStore(factory).update(() => ['kept']);
+    assert.deepEqual(await read(), ['kept'], 'later openings keep new areas');
 });
 
 test('a reply that beats the restore wins over the saved area', async () => {

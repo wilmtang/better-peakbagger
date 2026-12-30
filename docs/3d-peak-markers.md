@@ -32,6 +32,9 @@ GET /Async/PLLBB.aspx?miny=&maxy=&minx=&maxx=&t=<mapType>[&pid=<peakId>][&cid=<c
   map covers too big an area").
 - Rows with prominence below the page's `hj` URL parameter are dropped
   client-side; a missing prominence never passes (`parseInt` semantics).
+- A box 1° wide or 0.45° tall, or larger, returns a valid but empty `<ts>`, at
+  every latitude tried. Smaller boxes were complete: 385 to 418 rows matched
+  the same ground read in quarters (signed in, `t=A`, 2026-12-29).
 - Only map types `P/A/K/W/I/E/U/J/S` load peaks; group maps (`G`) never do.
   These are the peak-feed subset of the full native map-type table in
   [peakbagger-map-types.md](peakbagger-map-types.md), not every value accepted

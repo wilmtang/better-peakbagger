@@ -8,6 +8,11 @@ import type { LivePeakArea } from './peak-map-live-cache.ts';
 export const LIVE_PEAKS_REQUEST = 'PEAK_MAP_MARKERS';
 export const LIVE_PEAKS_CANCEL = 'PEAK_MAP_MARKERS_CANCEL';
 
+// Peakbagger answers a box 1° wide or 0.45° tall, or larger, with a valid but
+// empty list (measured 2026-12-29). Stay below both, or an empty reply would
+// read as ground without peaks.
+export const LIVE_LOOKUP_SPAN = { width: .99, height: .44 };
+
 export interface LivePeakViewport { zoom: number; bounds: PeakBounds }
 export type LivePeakReply =
     | { kind: 'ready'; documents: string[]; viaTab: boolean }
@@ -18,7 +23,9 @@ export function livePeakBoxes(value: unknown) {
     const view = value as Partial<LivePeakViewport> | null;
     if (typeof view?.zoom !== 'number' || !Number.isFinite(view.zoom) || view.zoom < PEAK_MAP_ZOOM
         || !view.bounds || typeof view.bounds !== 'object') return [];
-    return peakViewportBoxes(view.bounds).flatMap(box => {
+    const boxes = peakViewportBoxes(view.bounds);
+    if (boxes.some(box => box.east - box.west > LIVE_LOOKUP_SPAN.width || box.north - box.south > LIVE_LOOKUP_SPAN.height)) return [];
+    return boxes.flatMap(box => {
         const url = peakMarkers.standaloneUrl({ miny: box.south, maxy: box.north, minx: box.west, maxx: box.east });
         return url ? [{ ...box, url }] : [];
     });

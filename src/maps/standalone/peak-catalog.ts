@@ -75,20 +75,21 @@ export function peakViewportBoxes(bounds: PeakBounds): PeakBounds[] {
         : [{ west: start, east: 180, south, north }, { west: -180, east: end - 360, south, north }];
 }
 
-// A steep 3D tilt can show a far horizon wider than the 6° peak query. Keep
-// summit lookups to the part of the view within 3° of the camera center, so a
-// tilted view at summit scale still lists its nearby peaks.
-export function peakQueryBounds(bounds: PeakBounds, center: { lat: number; lon: number }): PeakBounds {
-    if (peakViewportBoxes(bounds).length) return bounds;
+// A steep 3D tilt can show a far horizon wider than a peak query allows, 6° by
+// default. Keep the lookup to the part of the view nearest the camera center, so
+// a tilted view at summit scale still lists its nearby peaks.
+export function peakQueryBounds(bounds: PeakBounds, center: { lat: number; lon: number },
+    { width, height } = { width: MAX_QUERY_SPAN, height: MAX_QUERY_SPAN }): PeakBounds {
     const west = bounds.west;
     let east = bounds.east, lon = center.lon;
     while (east < west) east += 360;
     while (lon < west) lon += 360;
     while (lon - 360 >= west) lon -= 360;
-    const limit = MAX_QUERY_SPAN / 2 - 1e-9;
+    if (peakViewportBoxes(bounds).length && east - west <= width && bounds.north - bounds.south <= height) return bounds;
+    const halfWidth = width / 2 - 1e-9, halfHeight = height / 2 - 1e-9;
     return {
-        west: normalizeLongitude(Math.max(west, lon - limit)), east: normalizeLongitude(Math.min(east, lon + limit)),
-        south: Math.max(bounds.south, center.lat - limit), north: Math.min(bounds.north, center.lat + limit),
+        west: normalizeLongitude(Math.max(west, lon - halfWidth)), east: normalizeLongitude(Math.min(east, lon + halfWidth)),
+        south: Math.max(bounds.south, center.lat - halfHeight), north: Math.min(bounds.north, center.lat + halfHeight),
     };
 }
 

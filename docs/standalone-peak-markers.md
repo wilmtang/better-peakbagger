@@ -11,7 +11,11 @@ uses zoom 12 for approximately the same scale.
 ## Live peaks
 
 The request uses Peakbagger’s native `/Async/PLLBB.aspx` map endpoint with the
-four edges of the current viewport and `t=A`. A view crossing the
+four edges of the current viewport and `t=A`. Peakbagger answers a box 1° wide
+or 0.45° tall, or larger, with a valid empty list, so a lookup covers at most
+0.99° by 0.44° around the camera center. The worker refuses anything larger.
+In a very large window or a tilted view, ground outside that box keeps its
+bundled and saved peaks until the camera moves closer. A view crossing the
 antimeridian uses two narrow boxes. Lookups run only while the WebGL map is
 ready, and each waits briefly after the bundled dots paint so they always
 appear first. One viewport lookup runs at a time across all map tabs, with at

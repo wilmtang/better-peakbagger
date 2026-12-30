@@ -16,8 +16,7 @@ import { installCustomOverlayBridge } from '../custom-overlay-bridge.ts';
 import { createElevationClient } from '../map-elevation.ts';
 import { prepareMapPointReadings } from '../map-point-readings.ts';
 import { peakQueryBounds, readPeakCatalog, PEAK_MAP_ZOOM, type MapPeak } from './peak-catalog.ts';
-import type { LivePeakViewport } from './peak-map-markers.ts';
-import { createLivePeaks, viewKey } from './peak-map-live.ts';
+import { createLivePeaks, viewKey, type SettledView } from './peak-map-live.ts';
 import { createLiveAreaStore } from './peak-map-live-store.ts';
 import { createPeakMapRenderer, isMapGPUError, type NamedMapSelection, type PeakMapCamera, type MapPoint } from './peak-map-renderer.ts';
 import { startingPeakBasemap, type PeakBasemap } from './peak-map-basemaps.ts';
@@ -63,7 +62,7 @@ let host: HTMLElement | null = null, invoker: HTMLElement | null = null, forecas
 let customHost: HTMLElement | null = null, recoveryCamera: PeakMapCamera | null = null;
 let recoveryBase: PeakBasemap | null = null;
 let previousCustom: unknown, rebuildTerrain = false, focusCanvas = false, noticeOnReady = false;
-let view: LivePeakViewport | null = null;
+let view: SettledView | null = null;
 let dataRead: AbortController | null = null, pointRead: AbortController | null = null;
 let pointReads: { id: number; readings: ReturnType<typeof prepareMapPointReadings>; elevation: boolean; layers: Set<string>; peek(id: string): LayerReading | null } | null = null;
 let dataPromise: Promise<ReturnType<typeof readPeakCatalog> | null> | null = null;
@@ -181,7 +180,7 @@ function fallbackCamera(center = state.start) {
     const y = (1 - Math.asinh(Math.tan(center.lat * Math.PI / 180)) / Math.PI) * scale / 2;
     const latitudeAt = (pixel: number) => Math.atan(Math.sinh(Math.PI * (1 - 2 * pixel / scale))) * 180 / Math.PI;
     const halfW = (host?.clientWidth || 800) * 180 / scale, halfH = (host?.clientHeight || 600) / 2;
-    setCamera({ zoom: fallbackZoom, bounds: {
+    setCamera({ zoom: fallbackZoom, center, bounds: {
         west: center.lon - halfW, east: center.lon + halfW,
         south: Math.max(-MAP_MAX_LATITUDE, latitudeAt(y + halfH)), north: Math.min(MAP_MAX_LATITUDE, latitudeAt(y - halfH)),
     } });
@@ -436,7 +435,7 @@ function startMap(takeFocus = true) {
             onZoomBelowPeaks() {
                 if (state.status !== 'regional') { clearPeaks('regional'); render(); }
             },
-            onCamera: camera => setCamera({ zoom: camera.zoom, bounds: peakQueryBounds(camera.bounds, camera.center) }),
+            onCamera: camera => setCamera({ zoom: camera.zoom, center: camera.center, bounds: peakQueryBounds(camera.bounds, camera.center) }),
             onStatus(status) {
                 if (state.webgl !== 'ready') return;
                 const restore = status.kind === 'ready' && focus.is('basemapRetry', document.activeElement);

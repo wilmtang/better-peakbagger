@@ -14,8 +14,8 @@ import { avalancheReply } from '../../../scripts/verify-avalanche-layer.mts';
 import { slopePng, steepTerrain } from '../../helpers/slope-png.mts';
 import { syntheticDemWebp } from '../../../scripts/terrain-dem-fixture.mts';
 import { fixtureContentType, waitForCondition } from '../../../scripts/browser-verification-fixtures.mts';
-import { LIVE_AREAS_DB } from '../../../src/maps/standalone/peak-map-live-store.ts';
-import { LIVE_PEAKS_CANCEL, LIVE_PEAKS_REQUEST, type LivePeakReply } from '../../../src/maps/standalone/peak-map-markers.ts';
+import { LIVE_AREAS_DB, LIVE_AREAS_VERSION } from '../../../src/maps/standalone/peak-map-live-store.ts';
+import { LIVE_PEAKS_CANCEL, LIVE_PEAKS_REQUEST, livePeakBoxes, type LivePeakReply, type LivePeakViewport } from '../../../src/maps/standalone/peak-map-markers.ts';
 import type { PlaceRequest } from '../../../src/maps/standalone/place-search-online.ts';
 import { validSearchEndpoint } from '../../../src/maps/standalone/place-search-model.ts';
 
@@ -1031,8 +1031,8 @@ const savedLiveAreas: DomCase = {
         const { page } = context;
         await prepare(context);
         // An open write transaction holds the page's own read until released.
-        await page.addInitScript(name => {
-            const request = indexedDB.open(name, 1);
+        await page.addInitScript(({ name, version }) => {
+            const request = indexedDB.open(name, version);
             request.onupgradeneeded = () => { request.result.createObjectStore('areas'); };
             request.onsuccess = () => {
                 const database = request.result, transaction = database.transaction('areas', 'readwrite'), store = transaction.objectStore('areas');
@@ -1043,7 +1043,7 @@ const savedLiveAreas: DomCase = {
                     peaks: [{ id: 2296, name: 'Saved Rainier', latitude: 46.8612, longitude: -121.7434, prominence: 4027 }] }], 'current');
                 hold();
             };
-        }, LIVE_AREAS_DB);
+        }, { name: LIVE_AREAS_DB, version: LIVE_AREAS_VERSION });
         await context.open('/dist/map/peak-map.html');
         await page.getByRole('button', { name: 'Load map' }).click();
         const dot = page.locator('.map-peak-dot[data-peak-id="2296"]');
@@ -2058,12 +2058,13 @@ export const standaloneGpuSuite = defineDomSuite({
             });
             let holdMarkers = false;
             const held: Array<{ id: string; respond: (value: LivePeakReply) => void }> = [];
-            const cancellations = new Map<string, number>();
-            await page.exposeBinding('bpbMarkerFixture', (_source, message: { type: string; id: string }, _visible: boolean, elapsed: number) => {
+            const cancellations = new Map<string, number>(), lookups: LivePeakViewport[] = [];
+            await page.exposeBinding('bpbMarkerFixture', (_source, message: { type: string; id: string; view: LivePeakViewport }, _visible: boolean, elapsed: number) => {
                 if (message.type === LIVE_PEAKS_CANCEL) {
                     cancellations.set(message.id, elapsed);
                     return { kind: 'cancelled' };
                 }
+                lookups.push(message.view);
                 if (!holdMarkers) return { kind: 'ready', documents: ['<ts />'], viaTab: false };
                 return new Promise<LivePeakReply>(respond => held.push({ id: message.id, respond }));
             });
@@ -2142,6 +2143,9 @@ export const standaloneGpuSuite = defineDomSuite({
             const turned = await waitForCondition(() => held.find(entry => !cancellations.has(entry.id)), {
                 description: 'held live request after the map turns',
             });
+            assert.ok(lookups.length > 1 && lookups.every(item => livePeakBoxes(item).length > 0),
+                'every flat and tilted lookup stays within the size Peakbagger answers: ' + JSON.stringify(lookups));
+            if (process.env.BPB_LIVE_PEAK_EVIDENCE) console.log(JSON.stringify({ lookups }));
             try {
                 await page.getByRole('button', { name: 'Reset north' }).click();
                 await waitForCondition(() => {

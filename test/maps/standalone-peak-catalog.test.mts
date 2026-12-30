@@ -79,6 +79,11 @@ test('a steep tilt keeps peak queries within 3 degrees of the camera, across the
     assert.ok(Math.abs(tilted.west - -124.76) < 1e-6 && Math.abs(tilted.east - -118.76) < 1e-6, JSON.stringify(tilted));
     assert.equal(tilted.south, 46.7);
     assert.ok(Math.abs(tilted.north - 50) < 1e-6);
+    const span = { width: .99, height: .44 };
+    assert.equal(peakQueryBounds(level, { lat: 46.85, lon: -121.76 }, span), level);
+    const near = peakQueryBounds({ west: -123, east: -120, south: 46.8, north: 48 }, { lat: 46.9, lon: -121.76 }, span);
+    assert.ok(near.east - near.west <= .99 && near.north - near.south <= .44 && near.south === 46.8 && near.west < -121.76 && near.east > -121.76,
+        JSON.stringify(near));
     const dateline = peakQueryBounds({ west: 170, east: -170, south: 50, north: 52 }, { lat: 51, lon: 179 });
     assert.equal(peakViewportBoxes(dateline).length, 2, JSON.stringify(dateline));
     assert.ok(Math.abs(dateline.west - 176) < 1e-6 && Math.abs(dateline.east - -178) < 1e-6, JSON.stringify(dateline));

@@ -6,14 +6,20 @@
 // The page owns the camera, the catalog and what is painted.
 
 import { createRetryCooldown } from '../../ui/retry-cooldown.ts';
-import { PEAK_MAP_ZOOM, type MapPeak, type readPeakCatalog } from './peak-catalog.ts';
+import { PEAK_MAP_ZOOM, peakQueryBounds, type MapPeak, type readPeakCatalog } from './peak-catalog.ts';
 import { createLivePeakCache } from './peak-map-live-cache.ts';
 import type { LiveAreaStore } from './peak-map-live-store.ts';
-import { LIVE_PEAKS_CANCEL, LIVE_PEAKS_REQUEST, readLiveAreas, type LivePeakReply, type LivePeakViewport } from './peak-map-markers.ts';
+import { LIVE_LOOKUP_SPAN, LIVE_PEAKS_CANCEL, LIVE_PEAKS_REQUEST, readLiveAreas, type LivePeakReply, type LivePeakViewport } from './peak-map-markers.ts';
 import type { PeakMapState } from './peak-map-state.ts';
 
 type PeakList = { peaks: MapPeak[]; total: number };
 type LiveState = Pick<PeakMapState, 'liveVisible' | 'livePending' | 'liveLimited' | 'liveState' | 'status'>;
+
+export interface SettledView extends LivePeakViewport { center: { lat: number; lon: number } }
+
+// The part of a view that one lookup can ask about. The rest of a wide or
+// tilted view keeps its bundled and saved peaks.
+const lookup = ({ zoom, bounds, center }: SettledView): LivePeakViewport => ({ zoom, bounds: peakQueryBounds(bounds, center, LIVE_LOOKUP_SPAN) });
 
 export const viewKey = ({ bounds }: LivePeakViewport) => Object.values(bounds).map(value => value.toFixed(6)).join('/');
 
@@ -22,7 +28,7 @@ interface Options {
     send: (message: object) => Promise<unknown>;
     catalog: () => ReturnType<typeof readPeakCatalog> | null;
     // The current settled view, and whether the map can take a request now.
-    view: () => LivePeakViewport | null;
+    view: () => SettledView | null;
     canRequest: () => boolean;
     onPeaks: (peaks: PeakList) => void;
     render: () => void;
@@ -66,8 +72,8 @@ export function createLivePeaks({ state, send, catalog, view, canRequest, onPeak
     }
 
     // Recent replies that together cover the view need no new request.
-    function answered(current: LivePeakViewport) {
-        if (!cache.covers(current.bounds)) return false;
+    function answered(current: SettledView) {
+        if (!cache.covers(lookup(current).bounds)) return false;
         state.liveState = 'ready';
         return true;
     }
@@ -80,7 +86,7 @@ export function createLivePeaks({ state, send, catalog, view, canRequest, onPeak
         request = null; state.livePending = false;
     }
 
-    function queue(current: LivePeakViewport, explicit = false, delay = 350, onSend?: () => void) {
+    function queue(current: SettledView, explicit = false, delay = 350, onSend?: () => void) {
         const key = viewKey(current), retry = explicit || refreshing;
         const eligible = () => {
             const settled = view();
@@ -108,7 +114,7 @@ export function createLivePeaks({ state, send, catalog, view, canRequest, onPeak
             request = owner; attempted = key; onSend?.();
             let reply: LivePeakReply | undefined;
             try {
-                reply = await send({ type: LIVE_PEAKS_REQUEST, id: owner, view: current, preferTab, retry }) as LivePeakReply | undefined;
+                reply = await send({ type: LIVE_PEAKS_REQUEST, id: owner, view: lookup(current), preferTab, retry }) as LivePeakReply | undefined;
             } catch { /* A stopped or disconnected worker leaves bundled peaks in view. */ }
             if (request !== owner) return;
             request = null; state.livePending = false;
@@ -121,7 +127,7 @@ export function createLivePeaks({ state, send, catalog, view, canRequest, onPeak
             // One automatic recheck follows a cooldown; then Refresh is up to the user.
             refreshing = retry && reply?.kind === 'limited' && cooldownRecheck !== key;
             if (reply?.kind === 'ready') {
-                const bundled = peaks.inView(current.bounds), areas = read(current, reply.documents);
+                const bundled = peaks.inView(current.bounds), areas = read(lookup(current), reply.documents);
                 if (bundled && areas) {
                     preferTab = reply.viaTab === true; cooldownRecheck = '';
                     cache.add(areas); state.liveState = 'ready';
@@ -142,16 +148,16 @@ export function createLivePeaks({ state, send, catalog, view, canRequest, onPeak
         cancel,
         queue,
         // An explicit Refresh may also earn one more automatic recheck.
-        retry(current: LivePeakViewport) {
+        retry(current: SettledView) {
             if (cooldown.active()) return;
             cooldownRecheck = ''; refreshing = true; queue(current);
         },
         cooling: () => cooldown.active(),
         // A new settled view cancels the old request; its status restarts.
         // Verification and a cooldown outlast the view: the next new area needs them.
-        viewChanged(next: LivePeakViewport) {
+        viewChanged(next: SettledView) {
             cancel(); attempted = ''; refreshing = false;
-            if (state.liveState !== 'verify' && !cooldown.active()) state.liveState = cache.covers(next.bounds) ? 'ready' : 'idle';
+            if (state.liveState !== 'verify' && !cooldown.active()) state.liveState = cache.covers(lookup(next).bounds) ? 'ready' : 'idle';
         },
         // A view's bundled peaks, corrected and extended by recent replies.
         peaksFor(current: LivePeakViewport, next: PeakList): PeakList {
@@ -159,7 +165,7 @@ export function createLivePeaks({ state, send, catalog, view, canRequest, onPeak
             return peaks ? cache.inView(current.bounds, next, peaks) : next;
         },
         locate: cache.locate,
-        isCurrent: (current: LivePeakViewport) => cache.covers(current.bounds),
+        isCurrent: (current: SettledView) => cache.covers(lookup(current).bounds),
         // Zooming out or losing graphics ends the request, not the cache.
         forget() { cancel(); attempted = ''; refreshing = false; },
         suspend() { cancel(); cooldown.suspend(); },

@@ -6,6 +6,9 @@
 // write to all open extension contexts.
 
 export const LIVE_AREAS_DB = 'bpb-peak-map-live-v1';
+// Raising the version clears every saved area. Version 1 could hold ground that
+// an oversized lookup wrongly reported as empty.
+export const LIVE_AREAS_VERSION = 2;
 const STORE = 'areas', KEY = 'current';
 
 export interface LiveAreaStore {
@@ -16,8 +19,12 @@ export interface LiveAreaStore {
 
 export function createLiveAreaStore(factory: IDBFactory): LiveAreaStore {
     const open = () => new Promise<IDBDatabase>((resolve, reject) => {
-        const request = factory.open(LIVE_AREAS_DB, 1);
-        request.onupgradeneeded = () => { request.result.createObjectStore(STORE); };
+        const request = factory.open(LIVE_AREAS_DB, LIVE_AREAS_VERSION);
+        request.onupgradeneeded = () => {
+            const database = request.result;
+            if (database.objectStoreNames.contains(STORE)) database.deleteObjectStore(STORE);
+            database.createObjectStore(STORE);
+        };
         request.onsuccess = () => resolve(request.result);
         request.onerror = () => reject(request.error);
     });
