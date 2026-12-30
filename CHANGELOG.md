@@ -8,6 +8,10 @@
 - **More room in Photo Topos.** The editor fills the window. Title, caption and
   file options sit beside the photo, and undo and the finish buttons stay in the
   header. Choose **Fit** from the zoom menu or press `0`.
+- **Copy a climber's name.** Hover over a climber and select the copy button beside
+  their name. "Longlastname, Morgan" copies as "Morgan Longlastname". Pressing on
+  the name keeps the card open so you can select it by hand. A card no longer stays
+  open after a quick move from the name onto it and away.
 - **See avalanche forecast zones on the map.** Turn on **Overlays → Avalanche
   forecasts** in Canada or the US. Zones use the standard danger colors in 2D, 3D
   and on the standalone map, and right-clicking inside one links straight to its

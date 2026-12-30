@@ -324,6 +324,10 @@ export async function verifyClimberHoverCard({
         true,
         'explicit keyboard opening must focus the first action',
     );
+    // The packaged content script's own clipboard write, which a page stub
+    // cannot stand in for. Hidden browsers keep an in-memory clipboard.
+    await click('.bpb-climber-card-copy');
+    await wait(() => document.getElementById('bpb-climber-card-announcement')!.textContent === 'Copied Morgan Longlastname.');
     await capture('available');
     await click('#bpb-climber-card-favorite');
     await wait(() => document.getElementById('bpb-climber-card-favorite')?.textContent === 'Remove favorite climber'

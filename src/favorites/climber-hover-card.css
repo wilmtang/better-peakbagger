@@ -23,6 +23,8 @@
 #bpb-climber-card .bpb-climber-card-heading, #bpb-climber-card .bpb-climber-card-feedback { flex:0 0 auto; }
 #bpb-climber-card .bpb-climber-card-main { min-height:0; overflow:auto; scrollbar-gutter:stable; flex:0 1 auto; }
 #bpb-climber-card :is(.bpb-climber-card-main,.bpb-climber-card-name,.bpb-climber-card-feedback-details p) { overscroll-behavior:contain; }
+#bpb-climber-card .bpb-climber-card-name-row { display:flex; align-items:flex-start; gap:4px; }
+#bpb-climber-card .bpb-climber-card-name-area { flex:0 1 auto; min-width:0; outline:none; }
 #bpb-climber-card .bpb-climber-card-name { max-height:30vh; overflow:auto; }
 #bpb-climber-card .bpb-climber-card-favorite-slot { display:grid; grid-template-columns:minmax(0,1fr); margin-top:8px; }
 #bpb-climber-card .bpb-climber-card-favorite-slot > :is(.bpb-climber-card-action,.bpb-climber-card-source,.bpb-climber-card-source-sizing) { grid-area:1/1; margin-top:0; }
@@ -32,9 +34,10 @@
 #bpb-climber-card .bpb-climber-card-profile { font-size: .857143em; text-decoration: none; overflow-wrap:anywhere; }
 #bpb-climber-card .bpb-climber-card-profile:hover { text-decoration: underline; }
 #bpb-climber-card button { font: inherit; cursor: pointer; }
-#bpb-climber-card .bpb-climber-card-close { flex: 0 0 auto; width: 28px; height: 28px; padding: 0;
+#bpb-climber-card :is(.bpb-climber-card-close,.bpb-climber-card-copy) { flex: 0 0 auto; width: 28px; height: 28px; padding: 0;
     border: 0; border-radius: 4px; background: transparent; color: var(--bpb-cc-sub); font-size: 21px; }
-#bpb-climber-card .bpb-climber-card-close:hover { background: var(--bpb-cc-hover); }
+#bpb-climber-card .bpb-climber-card-copy { display: inline-flex; align-items: center; justify-content: center; }
+#bpb-climber-card :is(.bpb-climber-card-close,.bpb-climber-card-copy):hover { background: var(--bpb-cc-hover); }
 #bpb-climber-card .bpb-climber-card-action { display: flex; align-items: center; justify-content: center;
     box-sizing: border-box; width: 100%; min-height: 42px; padding: 9px 10px; margin: 8px 0 0;
     border: 1px solid var(--bpb-cc-border); border-radius: 4px; background: var(--bpb-cc-surface);
@@ -72,7 +75,7 @@ html[data-bpb-theme="dark"] #bpb-climber-card { --bpb-cc-surface: #26282a; --bpb
     --bpb-cc-hover: #363a3d; box-shadow: 0 1px 4px rgb(0 0 0 / 30%); }
 @media (pointer: coarse) {
     .bpb-climber-actions-trigger { width: 44px; height: 44px; opacity: 1; }
-    #bpb-climber-card .bpb-climber-card-close { width: 44px; height: 44px; }
+    #bpb-climber-card :is(.bpb-climber-card-close,.bpb-climber-card-copy) { width: 44px; height: 44px; }
     #bpb-climber-card :is(.bpb-climber-card-action,.bpb-climber-card-ignore,.bpb-climber-card-settings,.bpb-climber-card-retry) { min-height: 44px; }
     #bpb-climber-card .bpb-climber-card-recovery, #bpb-climber-card .bpb-climber-card-feedback-details summary { min-height:44px; }
     #bpb-climber-card .bpb-climber-card-recovery > .bpb-climber-card-sizing { min-height:44px; }
