@@ -68,8 +68,9 @@ honors the provider; the existing terrain mesh and route stay in place. See
 the [3D map guide](3d-map.md) for mode-specific behavior.
 
 The official Maptoolkit logo and clickable copyright links stay visible while
-that basemap is displayed. The logo is packaged locally; no remote branding
-script is loaded. The Community Service is proprietary and subject to its
+that basemap is displayed, with a Mapterhorn credit for its elevation shading.
+The logo is packaged locally; no remote branding script is loaded. The
+Community Service is proprietary and subject to its
 [eligibility, attribution and usage terms](https://www.maptoolkit.org/tos).
 It is used for interactive maps, with normal browser caching and no offline
 tile archives or extension-managed tile storage.

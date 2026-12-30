@@ -48,7 +48,7 @@ declare global {
 const waitForCondition = waitForValue as unknown as <T>(read: () => T | Promise<T>, options?: { description?: string; intervalMs?: number; timeoutMs?: number; isReady?: (value: T) => unknown }) => Promise<NonNullable<T>>;
 
 const args = process.argv.slice(2);
-const modes = ['--preflight', '--live', '--camera-only', '--recovery-only', '--cooldown-only', '--layout-only', '--performance-only', '--zoom-only', '--memory-only', '--stats-only'];
+const modes = ['--preflight', '--live', '--camera-only', '--recovery-only', '--cooldown-only', '--layout-only', '--performance-only', '--zoom-only', '--memory-only', '--stats-only', '--credits-only'];
 assert.ok(new Set(args).size === args.length && args.every(arg => ['--firefox', '--terrain', ...modes].includes(arg))
     && args.filter(arg => modes.includes(arg)).length <= 1,
 `Usage: node scripts/verify-vector-map.mts [--firefox] [--terrain] [${modes.join(' | ')}]`);
@@ -397,7 +397,7 @@ try {
                 nativeVisibility: window.getComputedStyle(document.querySelector<FixtureElement>('.leaflet-control-attribution:not(.bpb-vector-credits)')!).visibility };
         });
         assert.ok(result.logoHeight >= 24 && result.imageWidth > 0, 'Official logo is loaded at its required minimum size');
-        assert.deepEqual(result.links, ['https://www.maptoolkit.com/copyright/', 'https://www.openstreetmap.org/copyright']);
+        assert.deepEqual(result.links, ['https://www.maptoolkit.com/copyright/', 'https://www.openstreetmap.org/copyright', 'https://mapterhorn.com/attribution/']);
         for (const name of ['logo', 'credits'] as const) {
             const box = result[name]; assert.ok(box.left >= result.map.left - 1 && box.right <= result.map.right + 1 && box.top >= result.map.top - 1 && box.bottom <= result.map.bottom + 1, `${name} stays inside the map: ${JSON.stringify(result)}`);
             assert.ok(box.right <= result.zoom.left || box.bottom <= result.zoom.top || box.left >= result.zoom.right || box.top >= result.zoom.bottom, `${name} does not cover native zoom controls: ${JSON.stringify(result)}`);
@@ -411,6 +411,37 @@ try {
             assert.ok(panel!.y + panel!.height <= logo!.y - 4, 'Open overlays cannot cover the provider logo');
             await trigger.click(); await page.locator('#selmap').focus();
         }
+    };
+    // Peakbagger's scale sits where a longer credit line ends on a narrow map.
+    const verifyCreditFit = async () => {
+        let cases = 0;
+        for (const [width, theme, zoom, lifted] of [[1280, 'light', 1, false], [1280, 'dark', 2, false], [375, 'dark', 1, false], [320, 'light', 1, true]] as const) {
+            mode = 'ready'; await page.setViewportSize({ width, height: 800 }); await open();
+            await page.evaluate(value => {
+                document.documentElement.dataset.bpbTheme = value.theme; document.body.style.zoom = String(value.zoom); mapsPlaceholder.invalidateSize();
+                (window as unknown as { L: { control: { scale(): { addTo(map: FixtureMap): void } } } }).L.control.scale().addTo(mapsPlaceholder);
+            }, { theme, zoom });
+            const boxes = () => page.evaluate(() => Object.fromEntries(['.bpb-vector-credits', '.leaflet-control-scale', '.leaflet-control-zoom', '.bpb-vector-maptoolkit-logo'].map(selector => {
+                const rect = document.querySelector(selector)!.getBoundingClientRect(); return [selector, { left: rect.left, top: rect.top, right: rect.right, bottom: rect.bottom }];
+            })));
+            // Measured from the map's edge, so a page still settling above it cannot matter.
+            const gap = () => page.evaluate(() => Math.round(document.getElementById('map')!.getBoundingClientRect().bottom - document.querySelector('.leaflet-control-scale')!.getBoundingClientRect().bottom));
+            const before = await gap();
+            await page.locator('#selmap').focus(); await page.keyboard.type(chooseKeys);
+            await page.waitForFunction(() => document.querySelector<FixtureElement>('.bpb-vector-slot')?.style.opacity === '1');
+            const clear = async () => { const all = Object.values(await boxes());
+                return all.every((a, index) => all.slice(index + 1).every(b => a.right <= b.left || a.left >= b.right || a.bottom <= b.top || a.top >= b.bottom)); };
+            await waitForCondition(clear, { description: `credits, logo, scale and zoom buttons stay apart at ${width}, ${zoom}` });
+            assert.equal(await gap() > before, lifted, `the scale moves only when the credits reach it: ${width}`);
+            if (process.env.BPB_VECTOR_SCREENSHOTS) {
+                await mkdir(process.env.BPB_VECTOR_SCREENSHOTS, { recursive: true });
+                await page.locator('#map').screenshot({ path: path.join(process.env.BPB_VECTOR_SCREENSHOTS, `${firefoxMode ? 'firefox' : 'chrome'}-credits-${width}-${zoom}.png`) });
+            }
+            await page.locator('#selmap').selectOption('L_FIX');
+            await waitForCondition(async () => await gap() === before, { description: `the scale returns at ${width}` }); cases++;
+        }
+        await page.setViewportSize(browserViewport);
+        return cases;
     };
     const verifyCameraAlignment = async () => {
         mode = 'ready'; await open();
@@ -711,6 +742,7 @@ try {
             if (basemap === MAPTOOLKIT_BASEMAP) {
                 assert.ok(!result.logoHidden && result.logoHeight! >= 24); assert.ok(result.sprites.includes('sdf') && result.sprites.includes('nature'));
                 assert.ok(result.credits.includes('https://www.maptoolkit.com/copyright/') && result.credits.includes('https://www.openstreetmap.org/copyright'));
+                assert.equal(result.credits.filter((href: string) => href.startsWith('https://mapterhorn.com/attribution')).length, 1, '3D credits Mapterhorn once');
                 assert.equal(result.credits.filter((href: string) => href === 'https://www.maptoolkit.com/copyright/').length, 1, 'Maptoolkit copyright is displayed once');
                 const trigger = page.locator('.bpb-layers-trigger');
                 if (await trigger.count()) {
@@ -1206,6 +1238,7 @@ try {
     else if (terrainMode) summary = await verifyTerrain();
     else if (args.includes('--layout-only')) summary = { verification: 'vector-picker-layout', cases: await verifyPickerLayouts(), renderer, browser: context.browser()!.version(), hidden: true };
     else if (args.includes('--performance-only')) summary = { verification: 'vector-progressive', ...await verifyProgressive(), renderer, browser: context.browser()!.version(), hidden: true };
+    else if (args.includes('--credits-only')) summary = { verification: 'vector-credits', cases: await verifyCreditFit(), renderer, browser: context.browser()!.version(), hidden: true, realExtension: !firefoxMode };
     else if (args.includes('--stats-only')) summary = { verification: 'vector-stats', cases: await verifyStats(), renderer, browser: context.browser()!.version(), hidden: true, realExtension: true };
     else if (args.includes('--zoom-only')) summary = { verification: 'vector-zoom', ...await verifyZoomContinuity(), renderer, browser: context.browser()!.version(), hidden: true };
     else if (preflight) summary = { preflight: true, cases: 1, renderer, browser: context.browser()!.version() };
@@ -1375,10 +1408,10 @@ try {
         const recoveryCases = await verifyProviderRecovery();
         const cooldownCases = await verifyProviderCooldown();
         const memoryCases = await verifyBasemapMemory();
-        const statsCases = firefoxMode ? 0 : await verifyStats();
+        const statsCases = firefoxMode ? 0 : await verifyStats(), creditCases = await verifyCreditFit();
         assert.deepEqual(errors, []);
         summary = { verification: '2d-vector-map', hidden: true, browser: context.browser()!.version(), renderer, provider: basemap.provider,
-            cases: cases + (firefoxMode ? 4 : 5) + cameraCases + recoveryCases + cooldownCases + memoryCases + statsCases, viewports: '1280/375 × 800, light/dark, 200% CSS zoom', realExtension: !firefoxMode,
+            cases: cases + (firefoxMode ? 4 : 5) + cameraCases + recoveryCases + cooldownCases + memoryCases + statsCases + creditCases, viewports: '1280/375 × 800, light/dark, 200% CSS zoom', realExtension: !firefoxMode,
             syntheticProvider: true, loadingSuccessErrorRetryCancellation: true, stableGeometry: true, nativeMarkerInteraction: true };
     }
 } catch (error) {
