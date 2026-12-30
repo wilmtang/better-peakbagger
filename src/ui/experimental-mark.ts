@@ -60,17 +60,25 @@ const MARKS: Record<ExperimentalCategory, (host: HTMLElement, id: ExperimentalFe
     mapLayer(host) {
         const mark = flask(host.ownerDocument, 'bpb-experimental-inline');
         mark.title = EXPERIMENTAL_HINT; mark.setAttribute('role', 'img'); mark.setAttribute('aria-label', 'Experimental');
-        host.append(mark);
+        // The flask wraps with the name's last word, never alone onto its own line.
+        const name = host.firstChild as Text, end = host.ownerDocument.createElement('span');
+        end.className = 'bpb-experimental-end';
+        end.append(name.splitText(name.data.lastIndexOf(' ') + 1), mark); host.append(end);
     },
 };
+
+/** What a screen reader calls an overlay whose row can only show the flask. */
+export const experimentalLayerName = (label: string, id: ExperimentalFeatureId | undefined): string => id ? `${label}, experimental` : label;
 
 /** Marks a feature's own place in the interface. Call once per host. */
 export const markExperimental = (host: HTMLElement, id: ExperimentalFeatureId): void => MARKS[EXPERIMENTAL_FEATURES[id].category](host, id);
 
+let infoCount = 0;
 const createInfo = (doc: Document, ids: readonly ExperimentalFeatureId[]): HTMLSpanElement => {
-    const names = ids.map(id => EXPERIMENTAL_FEATURES[id].name), key = `bpb-experimental-info-${ids.join('-')}`;
+    const names = ids.map(id => EXPERIMENTAL_FEATURES[id].name), key = `bpb-experimental-info-${ids.join('-')}-${++infoCount}`;
     const wrap = doc.createElement('span'), button = doc.createElement('button'), popover = doc.createElement('div');
-    // Content scripts bundle this file separately but share the page's IDs.
+    // Content scripts bundle this file separately but share the page's IDs, and
+    // a page can hold one menu per map.
     wrap.className = 'bpb-experimental-info';
     button.type = 'button'; button.setAttribute('popovertarget', key);
     button.setAttribute('aria-label', `Feature details: ${names.join(', ')}`); button.title = 'Feature details';
@@ -105,4 +113,14 @@ export function mountExperimentalInfo(host: HTMLElement, ids: readonly Experimen
         if (developmentInstall === !!info) return;
         if (info) { info.remove(); info = null; } else host.append(info = createInfo(host.ownerDocument, ids));
     };
+}
+
+/** The last line of an overlay's settings. It spells out the row's flask for
+ *  people who cannot hover, and holds the development details. */
+export function mountExperimentalLayerNote(settings: HTMLElement, id: ExperimentalFeatureId): (developmentInstall: boolean) => void {
+    const doc = settings.ownerDocument, note = doc.createElement('div'), label = createExperimentalLabel(doc, id), meaning = doc.createElement('p');
+    label.removeAttribute('title'); meaning.textContent = 'May change or be removed.';
+    note.className = 'bpb-experimental-note'; note.append(label, meaning);
+    settings.append(note);
+    return mountExperimentalInfo(note, [id]);
 }

@@ -67,7 +67,7 @@ It also shows Canadian and US avalanche forecast zones; right-click one to open 
 Slope shading uses AWS Terrain Tiles or, if you choose it in Settings, USGS 3DEP.
 Wildfires adds reported locations, mapped perimeters and separately dated source details.
 Public lands includes individual land-type checkboxes and quick **Only** actions.
-Cell coverage shows where AT&T, T-Mobile and Verizon reported 4G LTE in 2021, one carrier or several.
+Cell coverage (experimental) shows where AT&T, T-Mobile and Verizon reported 4G LTE in 2021, one carrier or several.
 The basemap selector stays at the upper-right in both 2D and 3D.
 On a peak page, the magnifier beside **Overlays** goes to a coordinate or a
 pasted map link, pins it, and shows how far it is from the summit.

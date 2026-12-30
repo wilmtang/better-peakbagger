@@ -18,9 +18,9 @@ const PEAK_PAGE_HTML = rawRainierHtml
     .replace(/background-image\s*:\s*url\([^)]*\)\s*;?/gi, '')
     .replace(/<link\b[^>]*rel=["']shortcut icon["'][^>]*>/gi, '')
     .replace(/<img\b[^>]*>/gi, '<span></span>')
-    .replace('</head>', '<link rel="stylesheet" href="/dist/css/map-layers.css"><link rel="stylesheet" href="/dist/css/coordinate-search.css"></head>');
+    .replace('</head>', '<link rel="stylesheet" href="/dist/css/map-layers.css"><link rel="stylesheet" href="/dist/css/experimental-mark.css"><link rel="stylesheet" href="/dist/css/coordinate-search.css"></head>');
 
-const MASTER_MAP_HTML = `<!doctype html><html><head><link rel="stylesheet" href="/dist/css/map-layers.css">
+const MASTER_MAP_HTML = `<!doctype html><html><head><link rel="stylesheet" href="/dist/css/map-layers.css"><link rel="stylesheet" href="/dist/css/experimental-mark.css">
 <style>html,body{margin:0;height:100%}#map{position:relative;width:100%;height:100%;overflow:hidden}.leaflet-marker-icon{position:absolute}</style></head>
 <body><div id="map"></div><script src="/map/leaflet-stub.js"></script></body></html>`;
 

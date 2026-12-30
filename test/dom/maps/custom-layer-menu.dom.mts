@@ -13,7 +13,7 @@ import { bundleFixtureScript } from '../source-module.mts';
 interface LayerMenuFixture { paint(): void; status(state: object): void; name(value: string): void }
 type FixtureWindow = Window & { fixture: LayerMenuFixture };
 
-const HTML = `<!doctype html><link rel="stylesheet" href="/dist/css/map-layers.css"><style>
+const HTML = `<!doctype html><link rel="stylesheet" href="/dist/css/map-layers.css"><link rel="stylesheet" href="/dist/css/experimental-mark.css"><style>
     body{margin:0;font:12px Tahoma}#map{height:600px;background:#dce6d7}#after{height:200px}label{color:inherit}input{padding:0}
     </style><form><div id="map"></div></form><p id="after">Following native content</p>`;
 const SCRIPT = `

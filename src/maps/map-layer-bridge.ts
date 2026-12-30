@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 import { settingsSchema as Schema, type SlopeProvider } from '../settings/settings-schema.ts';
-import { experimentalFeatureEnabled } from '../settings/experimental-features.ts';
+import { experimentalLayersOff } from '../settings/experimental-features.ts';
 import { settings, type SettingsData } from '../settings/settings.ts';
 import { createSnotelClient, type SnotelClient, type SnotelStorage } from '../snow/snotel-client.ts';
 import { readSnotelMapStations } from '../snow/snotel-map-data.ts';
@@ -46,7 +46,7 @@ export interface MapLayerBridge {
 export function installMapLayerBridge({ ownerWindow = window, storage = chrome.storage.local,
     client = createSnotelClient({ storage }) }: MapLayerBridgeOptions = {}): MapLayerBridge {
     const post = (detail: Record<string, unknown>) => ownerWindow.postMessage({ __bpbMapLayers: true, dir: 'toPage', ...detail }, ownerWindow.location.origin);
-    let allowed = false, stravaAllowed = false, active = true, revision = 0, controller: AbortController | null = null, preferences = Schema.mapOverlayPreferences(), retryAt = 0;
+    let allowed = false, layersOff: readonly string[] = experimentalLayersOff(null), active = true, revision = 0, controller: AbortController | null = null, preferences = Schema.mapOverlayPreferences(), retryAt = 0;
     let handoff: ReturnType<typeof readLayerSnapshot> = null, settingsReady = false, preferencesReady = false, preferencesRevision = 0;
     let unitSettings: SettingsData = Schema.clean({});
     let slopeSource: SlopeProvider | null = null, slopeSourceFailed = false;
@@ -60,7 +60,7 @@ export function installMapLayerBridge({ ownerWindow = window, storage = chrome.s
     // user's selection before the strict read can authorize station requests.
     const announce = () => {
         if (active && settingsReady && preferencesReady) post({
-            type: 'preferences', preferences, snotel: allowed, strava: stravaAllowed,
+            type: 'preferences', preferences, snotel: allowed, layersOff, development: unitSettings.developmentInstall,
             units: unitSettings.units, elevationUnits: unitSettings.elevationUnits,
             slopeSource, slopeSourceFailed, mapSettingsUrl: chrome.runtime?.getURL?.('options/options.html#map-chart-map'),
         });
@@ -172,7 +172,7 @@ export function installMapLayerBridge({ ownerWindow = window, storage = chrome.s
     }
     let settingsRevision = 0;
     const readSwitches = (next: SettingsData) => {
-        unitSettings = next; settingsReady = true; stravaAllowed = experimentalFeatureEnabled(next, 'stravaHeatmap');
+        unitSettings = next; settingsReady = true; layersOff = experimentalLayersOff(next);
         allowed = next.showSnotel === true; if (!allowed) cancel();
         announce();
     };
@@ -181,19 +181,21 @@ export function installMapLayerBridge({ ownerWindow = window, storage = chrome.s
         if (stored != null) preferences = Schema.mapOverlayPreferences(stored);
         settingsRevision++; readSwitches(next);
     }, () => {}); // The second callback asks for every change, also one back to the value first read.
-    void settings.requireCurrent().then(next => {
-        if (!settingsReady) readSwitches(next);
-    }, () => { if (!settingsReady) { settingsReady = true; allowed = false; announce(); } });
+    const read = () => {
+        const started = ++settingsRevision, current = () => active && started === settingsRevision;
+        void settings.requireCurrent().then(next => { if (current()) readSwitches(next); },
+            // The last known switches still hold, or each one's default before any read.
+            () => { if (current()) { settingsReady = true; announce(); } });
+    };
+    read();
     void settings.preferences(OVERLAY_PREFERENCES_KEY).then(next => {
         if (preferencesRevision === 0) preferences = Schema.mapOverlayPreferences((next as Record<string, unknown>)[OVERLAY_PREFERENCES_KEY]);
     }, () => {}).finally(() => { preferencesReady = true; announce(); });
     const lifecycle = createPageLifecycle({ ownerWindow,
-        onSuspend: () => { active = false; cancel(); cancelTiles(); },
-        // A cached page heard no settings changes, so read them again.
+        onSuspend: () => { active = settingsReady = false; cancel(); cancelTiles(); },
+        // A cached page heard no settings changes. Say nothing until they are read again.
         onResume: () => {
-            active = true; slopeReader.refresh();
-            const started = ++settingsRevision;
-            void settings.requireCurrent().then(next => { if (active && started === settingsRevision) readSwitches(next); }, () => {});
+            active = true; slopeReader.refresh(); read();
         },
         onDispose: () => {
             active = false; cancel(); cancelTiles(); unsubscribe(); slopeReader.dispose(); removeSettingsLink(); client.clear();

@@ -74,32 +74,64 @@ test('opacity announcements wait for saved preferences as well as settings', asy
         assert.equal(announcements[0].snotel, true);
     } finally { env.close(); }
 });
-test('the page hears whether Strava is switched on, and again when that changes', async () => {
+test('the page hears which experimental layers are off, and again when that changes', async () => {
     let device: Record<string, unknown> = {};
     const env = setup({ localGet: async () => ({}), deviceGet: async () => ({ bpbDeviceSettings: { schemaVersion: 1, settings: device } }) });
-    const latest = () => env.messages.filter(message => message.type === 'preferences').at(-1) as unknown as { strava?: boolean };
+    const latest = () => env.messages.filter(message => message.type === 'preferences').at(-1) as unknown as { layersOff: string[]; development: boolean };
     try {
-        await tick(); env.send({ type: 'preferences' }); await tick(); assert.equal(latest().strava, false, 'off until chosen');
+        await tick(); env.send({ type: 'preferences' }); await tick(); assert.deepEqual([...latest().layersOff], ['strava'], 'each layer starts at its own default');
+        assert.equal(latest().development, false);
         device = { experimentalFeatures: { stravaHeatmap: true } };
         env.listeners.forEach(listener => listener({ bpbDeviceSettings: { newValue: { schemaVersion: 1, settings: device } } }, 'local')); await tick(); await tick();
-        assert.equal(latest().strava, true);
+        assert.equal(latest().layersOff.includes('strava'), false);
         // A page in the Back/Forward cache hears nothing and has to read again.
         env.win.dispatchEvent(new env.win.PageTransitionEvent('pagehide', { persisted: true })); device = { experimentalFeatures: { stravaHeatmap: false } };
         env.win.dispatchEvent(new env.win.PageTransitionEvent('pageshow', { persisted: true })); await tick(); await tick();
-        assert.equal(latest().strava, false);
+        assert.ok(latest().layersOff.includes('strava'));
     } finally { env.close(); }
+});
+test('experimental layers follow their switches, and their defaults when settings cannot be read', async () => {
+    let failing = false, device: Record<string, unknown> = { experimentalFeatures: { stravaHeatmap: true, cellCoverage: false } };
+    const read = async () => {
+        const env = setup({ localGet: async () => ({}), deviceGet: async () => { if (failing) throw new Error('unavailable'); return { bpbDeviceSettings: { schemaVersion: 1, settings: device } }; } });
+        try {
+            await tick(); env.send({ type: 'preferences' }); await tick(); await tick();
+            const { layersOff, development } = env.messages.filter(message => message.type === 'preferences').at(-1) as unknown as { layersOff: string[]; development: boolean };
+            return { layersOff: [...layersOff], development };
+        } finally { env.close(); }
+    };
+    assert.deepEqual(await read(), { layersOff: ['cell'], development: false });
+    device = { ...device, developmentInstall: true }; assert.deepEqual(await read(), { layersOff: [], development: true });
+    failing = true; assert.deepEqual(await read(), { layersOff: ['strava'], development: false });
 });
 test('a page that returns with the switch on still hears it go off', async () => {
     let device: Record<string, unknown> = { experimentalFeatures: { stravaHeatmap: false } };
     const env = setup({ localGet: async () => ({}), deviceGet: async () => ({ bpbDeviceSettings: { schemaVersion: 1, settings: device } }) });
-    const latest = () => env.messages.filter(message => message.type === 'preferences').at(-1) as unknown as { strava?: boolean };
+    const latest = () => env.messages.filter(message => message.type === 'preferences').at(-1) as unknown as { layersOff: string[]; development: boolean };
     try {
-        await tick(); env.send({ type: 'preferences' }); await tick(); assert.equal(latest().strava, false);
+        await tick(); env.send({ type: 'preferences' }); await tick(); assert.ok(latest().layersOff.includes('strava'));
         env.win.dispatchEvent(new env.win.PageTransitionEvent('pagehide', { persisted: true })); device = { experimentalFeatures: { stravaHeatmap: true } };
-        env.win.dispatchEvent(new env.win.PageTransitionEvent('pageshow', { persisted: true })); await tick(); await tick(); assert.equal(latest().strava, true);
+        env.win.dispatchEvent(new env.win.PageTransitionEvent('pageshow', { persisted: true })); await tick(); await tick(); assert.equal(latest().layersOff.includes('strava'), false);
         device = { experimentalFeatures: { stravaHeatmap: false } };
         env.listeners.forEach(listener => listener({ bpbDeviceSettings: { newValue: { schemaVersion: 1, settings: device } } }, 'local')); await tick(); await tick();
-        assert.equal(latest().strava, false);
+        assert.ok(latest().layersOff.includes('strava'));
+    } finally { env.close(); }
+});
+test('a returning page hears no switch from before it was cached', async () => {
+    let answer: ((fail?: boolean) => void) | null = null, device: Record<string, unknown> = {};
+    const env = setup({ localGet: async () => ({}), deviceGet: () => new Promise((resolve, reject) => {
+        const previous = answer; answer = fail => { previous?.(fail); if (fail) reject(new Error('unavailable')); else resolve({ bpbDeviceSettings: { schemaVersion: 1, settings: device } }); };
+    }) });
+    const heard = () => env.messages.filter(message => message.type === 'preferences').map(message => (message as unknown as { layersOff: string[] }).layersOff.join());
+    const cached = (type: string) => env.win.dispatchEvent(new env.win.PageTransitionEvent(type, { persisted: true }));
+    const settle = async (fail?: boolean) => { const settled = answer!; answer = null; settled(fail); await tick(); await tick(); };
+    try {
+        await tick(); await settle(); assert.equal(heard().at(-1), 'strava');
+        cached('pagehide'); device = { experimentalFeatures: { cellCoverage: false } }; env.messages.length = 0;
+        cached('pageshow'); env.send({ type: 'preferences' }); await tick(); assert.deepEqual(heard(), [], 'nothing old is repeated');
+        await settle(); assert.ok(heard().length > 0); assert.ok(heard().every(value => value === 'strava,cell'), JSON.stringify(heard()));
+        cached('pagehide'); env.messages.length = 0; cached('pageshow'); await tick(); await settle(true);
+        assert.deepEqual([...new Set(heard())], ['strava,cell'], 'a failed read keeps the last known switches');
     } finally { env.close(); }
 });
 test('the bridge sends only a confirmed slope source and reads again on request', async () => {

@@ -393,7 +393,7 @@ function startMap(takeFocus = true) {
                         subject: () => state.selected, previous: state.layers, previousCustom,
                         onView(next) { state.layers = next; refreshPointActions(); render(); stats.update(); },
                     });
-                    if (state.settings) overlays.preferences(state.settings);
+                    overlays.preferences(state.settings, settingsCurrent);
                 } else overlays.resume();
                 const focusPin = centerSelectionOnReady && state.pin;
                 renderer.pin(state.pin, null, focusPin ? focus.get('searchTrigger') : null);
@@ -784,9 +784,9 @@ const island = mountIsland(PeakMapPage, { target: mount, props: {
     onRevealSnow() { closePoint({ repaint: false }); state.weatherPoint = null; state.mapOnly = false; render(); },
 } });
 
-let settingsRevision = 0;
+let settingsRevision = 0, settingsCurrent = false;
 const apply = (next: SettingsData) => {
-    settingsRevision++;
+    settingsRevision++; settingsCurrent = true;
     state.settingsPending = false;
     state.settings = next;
     if (!next.showWeather) closeForecast();
@@ -797,13 +797,18 @@ const apply = (next: SettingsData) => {
 };
 // The second callback asks for every change, also one back to the value first read.
 const unsubscribe = settings.subscribe(apply, () => {});
-void settings.requireCurrent().then(next => {
-    if (state.settingsPending && lifecycle.state !== 'disposed') apply(next);
-}, () => {
-    // A failed read still permits an explicit load of the disclosed default.
-    // Keep optional providers off until a real settings snapshot arrives.
-    if (state.settingsPending && lifecycle.state !== 'disposed') { state.settingsPending = false; state.opening = false; render(); }
-});
+const readSettings = () => {
+    const started = ++settingsRevision, current = () => lifecycle.state === 'active' && started === settingsRevision;
+    void settings.requireCurrent().then(next => { if (current()) apply(next); }, () => {
+        if (!current()) return;
+        // A failed read still permits an explicit load of the disclosed default.
+        // SNOTEL stays off until a real settings snapshot arrives, and each
+        // experimental layer keeps its last known switch or its default.
+        if (state.settingsPending) { state.settingsPending = false; state.opening = false; }
+        settingsCurrent = true; overlays?.preferences(state.settings); render();
+    });
+};
+readSettings();
 const unsubscribeInspection = subscribeLayerInspection(document, () => closePoint());
 const hide = () => {
     if (document.hidden) { pausePoint(); live.cancel(); render(); return; }
@@ -825,7 +830,7 @@ function suspend() {
     dropLocate(); closePoint(); clearTimeout(settleTimer); live.suspend(); cancelAnimationFrame(bearingFrame); bearingFrame = 0;
     search.suspend(); search.disable(); searchRead?.abort(); searchRead = null;
     dataRead?.abort(); dataRead = null; dataPromise = null;
-    weatherCooldown.suspend(); overlays?.suspend();
+    weatherCooldown.suspend(); settingsCurrent = false; overlays?.suspend();
     rebuildTerrain = state.terrain === 'terrain' || state.terrain === 'loading';
     renderer?.suspend();
 }
@@ -835,8 +840,7 @@ const lifecycle = createPageLifecycle({
         stats.update();
         search.resume();
         // A cached page heard no settings changes, so read them again.
-        const started = ++settingsRevision;
-        void settings.requireCurrent().then(next => { if (lifecycle.state === 'active' && started === settingsRevision) apply(next); }, () => {});
+        readSettings();
         if (!state.authorized) { openNearby(); return; }
         weatherCooldown.resume(); live.resume(); renderedBounds = ''; renderer?.resume(); loadCatalog();
         if (!renderer) fallbackCamera();

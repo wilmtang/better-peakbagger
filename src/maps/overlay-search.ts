@@ -3,6 +3,7 @@
 
 import { CELL_CARRIERS } from './cell-coverage.ts';
 import { STRAVA_GROUPS } from './strava-sports.ts';
+import { EXPERIMENTAL_LAYERS } from '../settings/experimental-features.ts';
 
 /** What an overlay shows, for people who search by content, not by its name. */
 export interface OverlayWord { text: string; off?: boolean; }
@@ -34,6 +35,7 @@ export const overlayWords = (id: string, { landTypes = [], carriers = [], strava
         return [part(group.name, all || any), ...group.sports.map(sport => part(sport.label, all || stravaSports.includes(sport.id)))];
     }) : [],
     ...(WORDS[id] ?? []).map(text => ({ text })),
+    ...EXPERIMENTAL_LAYERS[id] ? [{ text: 'Experimental' }] : [],
 ];
 
 const fold = (value: string) => value.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase().replace(/\s+/g, ' ').trim();

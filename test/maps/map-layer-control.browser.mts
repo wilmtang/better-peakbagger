@@ -465,7 +465,7 @@ test('sports work like land types: groups, single sports, Only and a limit that 
     const dom = new FixtureDom('<body></body>'), doc = dom.window.document;
     let sports: string[] = ['run'], status: Record<string, unknown> = {}, allowed = true;
     const state = Schema.mapOverlayState({ strava: { enabled: true } });
-    const paint = () => control.render({ state, stravaSports: sports, stravaAllowed: allowed, statuses: { strava: status } });
+    const paint = () => control.render({ state, stravaSports: sports, layersOff: allowed ? [] : ['strava'], statuses: { strava: status } });
     const control = createMapLayerControl({ document: doc as unknown as Document, onStravaSports(value) { sports = value; paint(); } });
     doc.body.append(control.element); paint(); control.trigger.click(); doc.querySelector('[data-layer="strava"] .bpb-layers-disclosure').click();
     const find = (name: string) => doc.querySelector(`[data-overlay="strava"] [aria-label="${name}"]`);

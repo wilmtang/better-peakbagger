@@ -162,6 +162,7 @@ anything or contacts a provider.
 | --- | --- |
 | `name`, `description` | Text in Settings |
 | `category` | How the interface marks the feature as experimental: `card`, `page` or `mapLayer`. See [the design language](design-language.md#experimental-features). |
+| `layer` | For `mapLayer` only: the overlay's ID in `MAP_OVERLAY_IDS`. |
 | `customerFacing` | `false` keeps the feature to development installs and out of Settings. `true` offers a switch in store installs. |
 | `defaultOn` | Whether a customer-facing feature starts on. |
 
@@ -186,6 +187,9 @@ that old switch from `showWeather`.
   `markExperimental(host, id)`. The page must load `css/experimental-mark.css`.
   A feature with its own page must gate the page too, because a bookmark can
   open it: see [`peak-map-gate.ts`](../src/maps/standalone/peak-map-gate.ts).
+  A map overlay needs only its entry: with `category: 'mapLayer'` and its `layer`,
+  every Overlays menu gates it, marks it and finds it under "experimental". If
+  the worker fetches its tiles, gate that route too.
 - **Graduate or remove one:** delete its entry and its gate. Stored choices for
   unknown IDs are dropped.
 

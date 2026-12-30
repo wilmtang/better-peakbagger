@@ -20,7 +20,7 @@ const LEGEND = JSON.parse(await readFile(new URL('../../fixtures/maps/snow-depth
     layers: { layerId: number; legend: { imageData: string }[] }[];
 };
 const MENU = '#bpb-peak-weather-menu';
-const HTML = `<!doctype html><meta name="viewport" content="width=device-width"><link rel="stylesheet" href="/dist/css/map-layers.css"><style>
+const HTML = `<!doctype html><meta name="viewport" content="width=device-width"><link rel="stylesheet" href="/dist/css/map-layers.css"><link rel="stylesheet" href="/dist/css/experimental-mark.css"><style>
     body{margin:12px;font:14px Arial}h1,h2{margin:8px 0}#map{height:460px;background:linear-gradient(125deg,#cdd8ba,#b9d5e0);position:relative}
     html[data-bpb-theme=dark]{background:#202522;color:#eee}button{font:inherit}
     </style><h1>Dynamic Map</h1><div id="map" tabindex="0" aria-label="Map"></div><h2>Following native content</h2>

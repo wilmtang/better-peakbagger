@@ -824,7 +824,9 @@ selected. They omit credentials and referrers, reject redirects, and carry no GP
 route or Peakbagger identity; the browser's `Origin` is visible. A map right-click
 requests the one tile containing the point for each selected carrier, never the
 point itself. Decoded coverage stays in page memory; browser-managed HTTP caching
-may retain public tiles. Turning the overlay off cancels pending requests.
+may retain public tiles. Turning the overlay off cancels pending requests. Turning
+off **Cell Coverage** in Settings → General → Experimental stops these requests on
+every map.
 
 An explicit map right-click additionally sends the selected latitude/longitude
 only to the services for applicable visible overlays: NOAA for modeled snow

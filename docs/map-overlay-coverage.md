@@ -64,7 +64,8 @@ area without avalanche danger. See
 Virgin Islands, from zoom 8. Elsewhere its row says **US only**, including in Guam, the
 Northern Mariana Islands and American Samoa, which the 2021 data omits. Each
 carrier's data covers less: T-Mobile has none in Alaska, and AT&T and Verizon have none
-in Puerto Rico. See [Cell coverage](map-layers.md#cell-coverage).
+in Puerto Rico. See [Cell coverage](map-layers.md#cell-coverage). It can be turned off under Experimental in
+Settings.
 
 ## Wildfire availability
 
@@ -82,7 +83,7 @@ and available perimeters have independent reporting and mapping dates. See
 | Sentinel-2 imagery | Microsoft Planetary Computer Sentinel-2 L2A. Routine mission coverage includes continental land from 56° S to 82.8° N, coastal waters and qualifying islands. The extension uses a conservative 60° S–84° N eligibility envelope. | Only captures from the past 30 days; clouds, missing passes and incomplete scene footprints can leave gaps. The broad latitude envelope is not a promise of imagery. |
 | Slope angle | Shading comes from the source chosen in Settings: AWS Terrain Tiles for [local estimates](map-layers.md#slope-accuracy), or USGS 3DEP. Point readings always use USGS 3DEP. All use the existing regional limits. | A conservative North American/island envelope avoids disabling uncertain service edges. Resolution and completeness vary. Slopes below 20° and missing data are both clear. This is not an avalanche forecast. |
 | Public lands | USGS PAD-US 4.1 fee ownership in the US; ParcelMap BC ownership classifications; the southwestern Alberta regional ownership service. | BC and Alberta are partial. Alberta's approximate envelope is 49.14–53.65° N, 117.85–113.58° W; its provider excludes Calgary. A coarse extent cannot detect every internal gap. Unclassified/private/unknown records stay clear. Ownership does not establish access or camping permission. |
-| Cell coverage | AT&T, T-Mobile and Verizon 4G LTE filings to the FCC from 2021, as tiles by the US Forest Service. | Modeled outdoor coverage, not measured signal. Not updated since 2021, no 5G, and no detail past zoom 13. Clear areas have no reported LTE. |
+| Cell coverage (experimental) | AT&T, T-Mobile and Verizon 4G LTE filings to the FCC from 2021, as tiles by the US Forest Service. | Modeled outdoor coverage, not measured signal. Not updated since 2021, no 5G, and no detail past zoom 13. Clear areas have no reported LTE. |
 | Strava heatmap (experimental) | Strava's Global Heatmap by sport, worldwide. | Off in Settings by default. Needs the user's permission, a Strava sign-in and a visit to Strava's own heatmap page. A clear area means no public activity was recorded there, not missing coverage or a closed path. |
 | SNOTEL stations | Active NRCS SNOTEL stations in the 13 states above. Map filtering happens locally. | Being in a covered state does not mean a station is near the peak. Activation can frame the nearest station within 50 km, while keeping the prior map center in view. More than 50 visible stations requires a closer zoom. Conditions actions require membership in the peak's Nearby snow card. |
 

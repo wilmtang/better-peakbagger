@@ -17,6 +17,8 @@ import { readStravaSports } from './strava-sports.ts';
 
 import { registerLayerInspection, notifyLayerInspection } from './map-layer-inspection.ts';
 import type { LayerControlModel, LayerLegendEntry } from './map-layer-inspection.ts';
+import { EXPERIMENTAL_LAYERS } from '../settings/experimental-features.ts';
+import { experimentalLayerName, markExperimental, mountExperimentalLayerNote } from '../ui/experimental-mark.ts';
 import { CHEVRON, createOverlayList, createOverlayRow, overlayIcon, type OverlayRowElements } from './overlay-list.ts';
 import { overlayWords } from './overlay-search.ts';
 
@@ -87,13 +89,19 @@ export function createMapLayerControl({ document: doc, onToggle = () => {}, onOp
     const unregister = registerLayerInspection(doc, { at(point) {
         if (!rect || model.blocked || element.hidden || !element.isConnected || point.x + win.scrollX < rect.left
             || point.x + win.scrollX > rect.left + rect.width || point.y + win.scrollY < rect.top || point.y + win.scrollY > rect.bottom) return null;
-        return { state: Schema.mapOverlayState(model.state), landTypes: Schema.mapLandTypes(model.landTypes), carriers: Schema.mapCarriers(model.carriers),
+        const state = Schema.mapOverlayState(model.state);
+        for (const key of model.layersHeld ?? model.layersOff ?? []) state[key].enabled = false;
+        return { state, landTypes: Schema.mapLandTypes(model.landTypes), carriers: Schema.mapCarriers(model.carriers),
             statuses: model.statuses || {}, zoom: model.zoom ?? 0, coverage: model.coverage || {}, avalanche: model.avalanche };
     } });
     let inspectionKey = '';
+    const switchedOff = (key: string) => model.layersOff?.includes(key) === true;
+    const showInfo: ((development: boolean) => void)[] = [];
     for (const key of Schema.MAP_OVERLAY_IDS) {
+        const feature = EXPERIMENTAL_LAYERS[key];
         const row = createOverlayRow(doc); row.row.dataset.layer = key; row.name.textContent = LABELS[key];
-        row.checkbox.setAttribute('aria-label', LABELS[key]); row.disclosure.setAttribute('aria-label', `Adjust ${LABELS[key]}`);
+        if (feature) markExperimental(row.name, feature);
+        row.checkbox.setAttribute('aria-label', experimentalLayerName(LABELS[key], feature)); row.disclosure.setAttribute('aria-label', `Adjust ${LABELS[key]}`);
         // These say what they show, not how opaque they are.
         if (['snotel', 'wildfire', 'avalanche', 'cell'].includes(key)) { row.label.hidden = true; row.label.textContent = ''; }
         const detail = node('section', 'bpb-layers-detail'); detail.hidden = true;
@@ -188,6 +196,7 @@ export function createMapLayerControl({ document: doc, onToggle = () => {}, onOp
             slopeKey.append(legend, feedback); detail.append(slopeKey, caption);
         }
         else detail.append(feedback, ...(key === 'cell' ? [createCellSource(doc)] : []));
+        if (feature) showInfo.push(mountExperimentalLayerNote(detail, feature));
         row.details.append(detail);
         row.checkbox.addEventListener('change', () => {
             if (model.coverage?.[key] === false) { paint(); return; }
@@ -200,7 +209,7 @@ export function createMapLayerControl({ document: doc, onToggle = () => {}, onOp
         // Trouble words lead to what explains and fixes them.
         row.status.addEventListener('click', toggle);
         rows.set(key, row);
-        list.add(key, { item: row.item, row: row.row, checkbox: row.checkbox, disclosure: row.disclosure, name: () => LABELS[key], offered: () => key !== 'strava' || model.stravaAllowed !== false,
+        list.add(key, { item: row.item, row: row.row, checkbox: row.checkbox, disclosure: row.disclosure, name: () => LABELS[key], offered: () => !switchedOff(key),
             words: () => overlayWords(key, { landTypes: Schema.mapLandTypes(model.landTypes), carriers: Schema.mapCarriers(model.carriers), stravaSports: readStravaSports(model.stravaSports) }), collapse() { if (expanded.delete(key)) paint(); } });
         details.set(key, { sports, fireList, carriers, analysis, detail, slider, output, capture, legend, caption, guidance, place, placeKey: '', types, allTypes, typeCount, typeRows, feedback, status, retry, captureKey: '', guidanceKey: '', legendKey: '', typesKey: '' });
     }
@@ -248,7 +257,8 @@ export function createMapLayerControl({ document: doc, onToggle = () => {}, onOp
         const nextRetry = Math.min(...Object.values(model.statuses || {}).map(status => status.retryAt || 0).filter(value => value > Date.now()));
         if (Number.isFinite(nextRetry)) cooldownTimer = win.setTimeout(paint, Math.max(1, Math.min(86400000, nextRetry - Date.now() + 1)));
         element.dataset.theme = model.theme === 'dark' ? 'dark' : 'light';
-        if (model.stravaAllowed === false) expanded.delete('strava');
+        for (const key of model.layersOff ?? []) expanded.delete(key);
+        for (const show of showInfo) show(model.development === true);
         panel.hidden = !open;
         trigger.setAttribute('aria-expanded', String(open));
         const state = Schema.mapOverlayState(model.state);
@@ -260,8 +270,8 @@ export function createMapLayerControl({ document: doc, onToggle = () => {}, onOp
         slopeProvider.update(model.slopeSource ?? null, model.slopeSettingsUrl);
         const blocked = model.blocked || '';
         note.textContent = blocked; note.hidden = !blocked;
-        const stravaSports = readStravaSports(model.stravaSports), stravaHidden = model.stravaAllowed === false;
-        const active = blocked ? [] : Schema.MAP_OVERLAY_IDS.filter(key => state[key].enabled && !(key === 'strava' && stravaHidden) && model.coverage?.[key] !== false);
+        const stravaSports = readStravaSports(model.stravaSports);
+        const active = blocked ? [] : Schema.MAP_OVERLAY_IDS.filter(key => state[key].enabled && !switchedOff(key) && model.coverage?.[key] !== false);
         const failed = active.some(key => (key !== 'land' || hasLandTypes) && (key !== 'cell' || chosenCarriers.length > 0) && (key !== 'strava' || stravaSports.length > 0) && !needsZoom(key) && (key === 'snotel' || state[key].opacity > 0) && model.statuses?.[key]?.error && !model.statuses[key].permission && !model.statuses[key].stravaPage);
         builtIn = { active: active.length, failed };
         let covering = false;
@@ -280,7 +290,7 @@ export function createMapLayerControl({ document: doc, onToggle = () => {}, onOp
                     : kind === 'coverage' ? key === 'cell' ? 'US only' : 'No coverage' : kind === 'basemap' ? 'Not on this map' : kind === 'error' ? cooldown ? 'Service busy' : status.captureError ? 'Search failed' : status.partial ? 'Partly loaded' : 'Couldn’t load' : '';
             const heldRecovery = shown && !zoomedOut && detail.recovering && doc.activeElement === detail.retry && !status.permission && !status.stravaPage;
             const recovered = heldRecovery && !status.pending && !status.error;
-            if (key === 'strava' && stravaHidden && row.item.contains(doc.activeElement)) trigger.focus({ preventScroll: true });
+            if (switchedOff(key) && row.item.contains(doc.activeElement)) trigger.focus({ preventScroll: true });
             detail.sports?.update({ selected: stravaSports, disabled: unavailable || held || !current.enabled, failed: status.failedSports });
             row.row.dataset.unavailable = String(unavailable);
             if ((unavailable || held) && ([row.checkbox, detail.slider, detail.capture].some(item => item === doc.activeElement) || detail.carriers?.element.contains(doc.activeElement))) list.focusRow(key);
@@ -449,7 +459,7 @@ export function createMapLayerControl({ document: doc, onToggle = () => {}, onOp
         element, trigger, list,
         render(next: LayerControlModel) {
             model = next;
-            const key = JSON.stringify([Schema.mapOverlayState(model.state), Schema.mapLandTypes(model.landTypes), Schema.mapCarriers(model.carriers), model.coverage, model.zoom, model.blocked]);
+            const key = JSON.stringify([Schema.mapOverlayState(model.state), Schema.mapLandTypes(model.landTypes), Schema.mapCarriers(model.carriers), model.coverage, model.zoom, model.blocked, model.layersHeld]);
             if (key !== inspectionKey) { inspectionKey = key; notifyLayerInspection(doc); }
             paint();
         },

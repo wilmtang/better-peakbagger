@@ -50,7 +50,7 @@ fits. Every turned-on experimental feature carries it, drawn by
 | --- | --- |
 | `card` | Flask and **Experimental** after the card's title |
 | `page` | Flask on the corner of the icon that opens the page; the page itself shows the label after its title |
-| `mapLayer` | Flask after the layer's name |
+| `mapLayer` | Flask after the layer's name in the Overlays menu; the last line of its settings shows the label |
 
 Hovering any of them shows the browser's own tooltip. The accessible name says
 "experimental" wherever the word is not visible. Development installs add a

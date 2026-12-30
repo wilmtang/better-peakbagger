@@ -249,6 +249,10 @@ they are not a fresh survey of every live Peakbagger host layout.
 
 ## Cell coverage
 
+**Experimental, on by default.** Turn it off in **Settings → General →
+Experimental → Cell Coverage**. Every map then leaves it out of the menu and
+point readings and requests nothing for it. The chosen carriers and opacity are kept.
+
 Choose **Overlays → Cell coverage** to see where AT&T, T-Mobile and Verizon
 reported 4G LTE to the FCC in 2021. Each carrier has a checkbox and an **Only**
 button. All three start on, and your choice is saved. With none selected the overlay
@@ -451,8 +455,11 @@ the latest order wins. A failed save keeps the order on the open map and shows
 seconds of real pointer or keyboard input in the menu, so page scripts cannot
 rearrange overlays by themselves, and they cannot change definitions this way.
 
-A layer switched off in Settings, such as the experimental Strava heatmap, is
-left out of the list, its counts and its moves. It keeps its place in the saved
+Experimental layers carry a flask after their names and are found by searching
+"experimental". They rearrange like the others.
+[`experimentalLayersOff`](../src/settings/experimental-features.ts) tells every
+menu which are switched off in Settings. Until it answers, none of them draws.
+A switched-off layer is left out of the list, its counts and its moves. It keeps its place in the saved
 order and returns there when it is switched on. A new overlay needs an entry in
 `DEFAULT_OVERLAY_ORDER`, or every order that names it is refused.
 
@@ -461,7 +468,7 @@ order and returns there when it is switched on. A new overlay needs an entry in
 | Sentinel-2 | 100% | Natural-color imagery from a selected satellite pass in the past 30 days. Clouds and gaps can obscure terrain. |
 | Slope angle | 60% | [Estimated slope](#slope-accuracy) from the [chosen source](#slope-source), AWS Terrain Tiles or USGS 3DEP. Yellow 20–30°, orange 30–35°, red 35–40°, purple 40–45°, dark purple ≥45°. Below 20° and missing data are clear. Resolution varies; this is not an avalanche forecast. |
 | Public lands | 25% | USGS PAD-US 4.1 fee ownership, ParcelMap BC ownership records and southwestern Alberta regional parcels. BLM and Canadian provincial Crown land are gold; USFS is deep blue; other recorded ownership uses muted colors. Canadian coverage is partial. Uncolored areas remain unknown. Ownership does not grant public access or camping permission; this is not a private-parcel map. |
-| Cell coverage | 50% | [4G LTE coverage reported to the FCC in 2021](#cell-coverage) by AT&T, T-Mobile and Verizon. US only. Modeled for outdoors; real signal may differ. |
+| Cell coverage (experimental) | 50% | [4G LTE coverage reported to the FCC in 2021](#cell-coverage) by AT&T, T-Mobile and Verizon. US only. Modeled for outdoors; real signal may differ. |
 | Strava heatmap (experimental) | 60% | [Where people hike, run, ride, ski, climb and paddle](#strava-heatmap), from public Strava activities in the past year. Off in Settings by default. Needs the user's permission, a Strava sign-in and a visit to Strava's own heatmap page. |
 | SNOTEL stations | Fully opaque markers | Active NRCS stations in the visible map. If activation finds none, frame the nearest station within 50 km once. Unobscured visible stations keep the camera unchanged; more than 50 visible stations asks the user to zoom in. |
 

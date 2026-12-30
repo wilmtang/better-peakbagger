@@ -286,6 +286,14 @@ test('3D terrain waits for the extension frame handshake before sending route co
         data: { __bpbTerrainFrame: true, dir: 'toParent', type: 'layerResume', generation: init.generation } }));
     const replayed = JSON.parse(JSON.stringify(frameMessages.findLast(message => message.type === 'avalanche')));
     assert.deepEqual([replayed.view.opacity, replayed.shapes], [60, [zone]], 'a thawed frame gets the latest view with its zones');
+    // The page has not read its experimental switches again when a restored frame asks.
+    dispatchPage({ type: 'layers', snapshot: { revision: 1000, state: { cell: { enabled: true, opacity: 50 }, slope: { enabled: true, opacity: 60 } } } });
+    const shownLayers = () => { const { state } = (frameMessages.findLast(message => message.type === 'layers') as unknown as { snapshot: { state: Record<string, { enabled: boolean }> } }).snapshot; return [state.cell!.enabled, state.slope!.enabled]; };
+    assert.deepEqual(shownLayers(), [true, true]);
+    window.dispatchEvent(new window.PageTransitionEvent('pagehide', { persisted: true }));
+    window.dispatchEvent(new window.MessageEvent('message', { source: frame.contentWindow, origin: FRAME_ORIGIN,
+        data: { __bpbTerrainFrame: true, dir: 'toParent', type: 'layerResume', generation: init.generation } }));
+    assert.deepEqual(shownLayers(), [false, true], 'an old switch draws nothing');
 
     const snowSelect = (stationId: string, generation = init.generation) => window.dispatchEvent(new window.MessageEvent('message', {
         source: frame.contentWindow, origin: FRAME_ORIGIN,

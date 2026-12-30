@@ -8,6 +8,8 @@
     import { createCarrierList, createCellNote, createCellSource, type CarrierList } from '../cell-coverage-control.ts';
     import { STRAVA_PAGE_ACTION, STRAVA_SCALE } from '../strava-heatmap.ts';
     import { createStravaPicker, stravaLimitNote, type StravaPicker } from '../strava-sport-picker.ts';
+    import { EXPERIMENTAL_LAYERS } from '../../settings/experimental-features.ts';
+    import { mountExperimentalLayerNote } from '../../ui/experimental-mark.ts';
     import { insetSelectArrow } from '../../ui/select-arrow.ts';
     import { opensIn } from '../map-point-actions.ts';
     import { createWildfireList, type WildfireList } from '../wildfire-details.ts';
@@ -68,6 +70,11 @@
         const list = createCarrierList(node.ownerDocument, actions.carriers);
         node.append(createCellNote(node.ownerDocument), list.element); carrierList = list;
         return () => { node.replaceChildren(); carrierList = null; };
+    }
+    function mountExperimental(node: HTMLElement) {
+        const show = mountExperimentalLayerNote(node, EXPERIMENTAL_LAYERS[id]!);
+        $effect(() => show(layers.development));
+        return () => node.replaceChildren();
     }
     function mountCellSource(node: HTMLElement) { const source = createCellSource(node.ownerDocument); node.append(source); return () => source.remove(); }
     let picker = $state.raw<StravaPicker | null>(null);
@@ -195,4 +202,5 @@
         {:else}{@render legend()}{/if}
         {#if id === 'avalanche'}{@render feedback()}{/if}
     {/if}
+    {#if EXPERIMENTAL_LAYERS[id]}<div {@attach mountExperimental}></div>{/if}
 </section>

@@ -506,6 +506,10 @@ const openingWithoutSettings: DomCase = {
         assert.equal(await page.locator('.map-start-card h2').textContent(), 'Mount Rainier');
         await page.getByRole('button', { name: 'Use my location' }).waitFor();
         assert.equal(await page.evaluate(() => window.bpbLocation.calls()), 0);
+        // Each experimental layer then follows its default.
+        await load.click(); await page.getByRole('button', { name: 'Overlays' }).click();
+        await page.locator('.bpb-layers-row[data-layer=cell]').waitFor();
+        assert.equal(await page.locator('.bpb-layers-row[data-layer=strava]').count(), 0);
     },
 };
 
@@ -2043,9 +2047,11 @@ const cellCoverage = (narrow: boolean): DomCase => ({
         await page.locator('[data-basemap=L_AG]').waitFor();
         await page.getByRole('button', { name: 'Refresh live peaks' }).waitFor();
         await page.getByRole('button', { name: 'Overlays' }).click();
-        await page.getByRole('checkbox', { name: 'Cell coverage', exact: true }).check();
+        await page.getByRole('checkbox', { name: 'Cell coverage, experimental', exact: true }).check();
         await page.getByRole('button', { name: /^Adjust Cell coverage/ }).click();
         const detail = page.getByRole('region', { name: 'Cell coverage settings' }), row = page.locator('.bpb-layers-row[data-layer=cell]');
+        assert.equal(await row.locator('.bpb-experimental-inline').getAttribute('title'), 'Experimental: may change or be removed');
+        assert.equal(await detail.getByText('Experimental', { exact: true }).count(), 1); assert.equal(await page.locator('.bpb-layers-panel .bpb-experimental-info').count(), 0, 'a store install shows no registry entry');
         const boxes = () => detail.evaluate(element => { const top = element.getBoundingClientRect().top; return ['[data-carrier=att]', '[data-carrier=vzw]', 'input[type=range]', '.bpb-layers-feedback', '.map-layer-source'].map(part => {
             const box = element.querySelector(part)!.getBoundingClientRect(); return [box.top - top, box.height].map(Math.round); }); });
         await detail.getByText('T-Mobile coverage didn’t load.').waitFor();
@@ -2068,6 +2074,21 @@ const cellCoverage = (narrow: boolean): DomCase => ({
         await point.getByText('4G LTE, 2021').waitFor(); await point.getByText('Not reported').waitFor();
         assert.equal(await point.getByText('Reported', { exact: true }).count(), 2, 'AT&T and T-Mobile report here, Verizon does not');
         if (process.env.BPB_VERIFY_ARTIFACTS) await page.screenshot({ path: join(process.env.BPB_VERIFY_ARTIFACTS, `${context.engine}-cell-point-${narrow ? 'narrow' : 'wide'}.png`) });
+        if (narrow) return;
+        // Back from the page cache, the overlay waits for its switch to be read again.
+        await page.evaluate(() => {
+            const local = chrome.storage.local, get = local.get.bind(local);
+            dispatchEvent(new PageTransitionEvent('pagehide', { persisted: true }));
+            const held = new Promise<void>(resolve => { Object.assign(window, { answerSettings: resolve }); });
+            local.get = (async (keys: string[]) => { await held; return get(keys); }) as unknown as typeof local.get;
+        });
+        await afterRender(page); requests.length = 0;
+        await page.evaluate(() => dispatchEvent(new PageTransitionEvent('pageshow', { persisted: true })));
+        // Tiles drawn before may come from memory, so move to ones that cannot.
+        for (let step = 0; step < 2; step++) await page.getByRole('button', { name: 'Zoom out' }).click();
+        await page.waitForTimeout(800); assert.deepEqual(requests, [], 'no coverage is requested on an old switch');
+        await page.evaluate(() => (window as unknown as { answerSettings(): void }).answerSettings());
+        await waitForCondition(async () => requests.length > 0, { description: 'coverage returns once the switch is read' });
     },
 });
 
@@ -3005,7 +3026,7 @@ export const standaloneGpuSuite = defineDomSuite({
             await page.locator('[data-basemap=L_AG]').waitFor();
             await page.getByRole('button', { name: 'Overlays' }).click();
             assert.equal(tiles.length, 0, 'the heatmap is off until chosen');
-            await page.getByRole('checkbox', { name: 'Strava heatmap', exact: true }).check();
+            await page.getByRole('checkbox', { name: 'Strava heatmap, experimental', exact: true }).check();
             await page.getByRole('button', { name: /^Adjust Strava heatmap/ }).click();
             const shot = async (state: string) => {
                 const directory = process.env.BPB_VERIFY_ARTIFACTS;
@@ -3090,7 +3111,9 @@ export const standaloneGpuSuite = defineDomSuite({
             assert.equal(await page.locator('.bpb-sports').count(), 0); assert.equal(await page.getByRole('link', { name: 'Strava Global Heatmap' }).count(), 0, 'its credit leaves with it');
             assert.equal(tiles.length, total);
             await page.evaluate(() => chrome.storage.local.set({ bpbDeviceSettings: { schemaVersion: 1, settings: { experimentalFeatures: { peakMap: true, stravaHeatmap: true } } } }));
-            await row.waitFor(); assert.equal(await page.getByRole('checkbox', { name: 'Strava heatmap', exact: true }).isChecked(), false, 'it comes back off');
+            const cell = page.locator('.bpb-layers-row[data-layer=cell]'), cellSwitch = (on: boolean) => page.evaluate(value => chrome.storage.local.set({ bpbDeviceSettings: { schemaVersion: 1, settings: { experimentalFeatures: { peakMap: true, stravaHeatmap: true, cellCoverage: value } } } }), on);
+            await cell.waitFor(); await cellSwitch(false); await cell.waitFor({ state: 'detached' }); await cellSwitch(true); await cell.waitFor();
+            await row.waitFor(); assert.equal(await page.getByRole('checkbox', { name: 'Strava heatmap, experimental', exact: true }).isChecked(), false, 'it comes back off');
             // A page frozen for Back/Forward misses changes and learns them by reading.
             await page.evaluate(() => {
                 const local = chrome.storage.local, get = local.get;

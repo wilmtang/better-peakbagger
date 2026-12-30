@@ -13,9 +13,9 @@ import { defineDomSuite, type DomCase, type DomContext } from '../../../scripts/
 import { bundleFixtureScript } from '../source-module.mts';
 import { readBoxes } from './layer-control-fixture.mts';
 
-interface ListFixture { sent: string[][]; ok: boolean; submits: number; escapes: number; state: Record<string, { enabled: boolean; opacity: number }>; strava: boolean; order(): string[]; paint(): void }
+interface ListFixture { sent: string[][]; ok: boolean; submits: number; escapes: number; state: Record<string, { enabled: boolean; opacity: number }>; strava: boolean; development: boolean; order(): string[]; paint(): void }
 type ListWindow = Window & { fixture: ListFixture };
-const HTML = `<!doctype html><meta name="viewport" content="width=device-width"><link rel="stylesheet" href="/dist/css/map-layers.css"><style>
+const HTML = `<!doctype html><meta name="viewport" content="width=device-width"><link rel="stylesheet" href="/dist/css/map-layers.css"><link rel="stylesheet" href="/dist/css/experimental-mark.css"><style>
     body{margin:0;font:12px Tahoma}#map{height:600px;background:#dce6d7}label{color:inherit}input{padding:0}</style>
     <form><div id="map"></div></form><p id="after">Following native content</p>`;
 const SCRIPT = `
@@ -32,9 +32,9 @@ const SCRIPT = `
         approvedOrigins: ['https://tiles.example.com'], attribution: { text: '' }, appearance: { opacity: 70, rules: [] } });
     const owner = createCustomOverlayControl({ win: window, list: native.list, readView: () => ({ zoom: 12 }) });
     const reply = data => window.postMessage({ __bpbCustomOverlays: true, dir: 'toPage', ...data }, location.origin);
-    const fixture = window.fixture = { sent: [], ok: true, strava: true, submits: 0, escapes: 0, state, order: () => owner.order().map(id => id.replace(/^custom:(\\d).*/, 'custom$1')),
+    const fixture = window.fixture = { sent: [], ok: true, strava: true, development: false, submits: 0, escapes: 0, state, order: () => owner.order().map(id => id.replace(/^custom:(\\d).*/, 'custom$1')),
         paint() {
-            native.render({ state, statuses: { snow: { error: true }, avalanche: { rating: '3 Considerable', placeLabel: 'Summit' } }, landTypes: ['BLM'], stravaAllowed: fixture.strava, zoom: 12, theme: matchMedia('(prefers-color-scheme:dark)').matches ? 'dark' : 'light' });
+            native.render({ state, statuses: { snow: { error: true }, avalanche: { rating: '3 Considerable', placeLabel: 'Summit' } }, landTypes: ['BLM'], layersOff: fixture.strava ? [] : ['strava'], development: fixture.development, zoom: 12, theme: matchMedia('(prefers-color-scheme:dark)').matches ? 'dark' : 'light' });
             native.position(document.getElementById('map').getBoundingClientRect());
         } };
     window.addEventListener('message', event => {
@@ -51,7 +51,7 @@ const SCRIPT = `
 const GRIP = '.bpb-layers-grip', EDIT = '.bpb-layers-edit', PANEL = '.bpb-layers-panel', NOTICE = '.bpb-layers-notice', DISCLOSURE = '.bpb-layers-disclosure';
 const DEFAULT = ['custom1', 'custom2', 'custom3', 'custom4', 'strava', 'slope', 'snow', 'cell', 'land', 'avalanche', 'sentinel'];
 
-const open = async (context: DomContext) => {
+export const openOverlayList = async (context: DomContext) => {
     const { page } = context;
     await context.route('/map/MasterMap.aspx', HTML);
     await context.open('/map/MasterMap.aspx');
@@ -63,7 +63,7 @@ const open = async (context: DomContext) => {
 const read = <K extends 'sent' | 'submits' | 'escapes'>(page: Page, key: K) => page.evaluate(name => (window as unknown as ListWindow).fixture[name], key) as Promise<ListFixture[K]>;
 const order = (page: Page) => page.evaluate(() => (window as unknown as ListWindow).fixture.order());
 const names = (page: Page) => page.locator('.bpb-layers-item:visible .bpb-layers-row-name').allTextContents();
-const row = (page: Page, name: string) => page.locator('.bpb-layers-item').filter({ has: page.getByRole('checkbox', { name, exact: true }) });
+const row = (page: Page, name: string) => page.locator('.bpb-layers-item').filter({ has: page.getByRole('checkbox', { name: new RegExp(`^${name}(, experimental)?$`) }) });
 const focused = (page: Page) => page.evaluate(() => document.activeElement?.getAttribute('aria-label') ?? document.activeElement?.textContent);
 const search = (page: Page) => page.getByRole('searchbox', { name: 'Search overlays' });
 
@@ -71,7 +71,7 @@ const searchCase: DomCase = {
     name: 'search finds overlays by name and content and changes nothing that is on',
     viewport: { width: 736, height: 800 },
     async run(context) {
-        const page = await open(context), field = search(page), sizes = async () => (await readBoxes(page, ['.bpb-layers-trigger', '.bpb-layers-head', EDIT, '#after']));
+        const page = await openOverlayList(context), field = search(page), sizes = async () => (await readBoxes(page, ['.bpb-layers-trigger', '.bpb-layers-head', EDIT, '#after']));
         assert.equal(await field.evaluate(node => node === document.activeElement), false, 'opening the menu raises no keyboard');
         const before = await sizes(), all = await names(page);
         assert.deepEqual(all.slice(0, 3), ['SNOTEL stations', 'Wildfires', 'Winter closures']); assert.equal(all.at(-1), 'Sentinel-2');
@@ -84,6 +84,8 @@ const searchCase: DomCase = {
         assert.equal(await row(page, 'Snow depth').locator('.bpb-layers-word').isVisible(), false, 'trouble outranks the matched word');
         await row(page, 'Snow depth').getByRole('button', { name: 'Couldn’t load', exact: true }).click();
         assert.equal(await page.getByRole('region', { name: 'Snow depth settings' }).isVisible(), true, 'a trouble word leads to its settings');
+        await field.fill('experimental'); assert.deepEqual(await names(page), ['Strava heatmap', 'Cell coverage']);
+        assert.equal(await row(page, 'Cell coverage').locator('.bpb-layers-word').innerText(), 'Experimental');
         await field.fill('parcels'); assert.deepEqual(await names(page), ['County parcels']);
         await field.fill('zzz'); assert.deepEqual(await names(page), []); assert.equal(await page.getByText('No overlays match “zzz”.').isVisible(), true);
         assert.equal(await page.getByRole('link', { name: 'Add custom layer…' }).isVisible(), true);
@@ -105,7 +107,7 @@ const dragCase = (theme: 'light' | 'dark', touch: boolean): DomCase => ({
     touch,
     async run(context) {
         await context.page.emulateMedia({ colorScheme: theme, reducedMotion: 'reduce' });
-        const page = await open(context), edit = page.locator(EDIT), steady = () => readBoxes(page, [PANEL, EDIT, '.bpb-layers-foot', '[data-layer="slope"]', '[data-layer="avalanche"]', '#after']);
+        const page = await openOverlayList(context), edit = page.locator(EDIT), steady = () => readBoxes(page, [PANEL, EDIT, '.bpb-layers-foot', '[data-layer="slope"]', '[data-layer="avalanche"]', '#after']);
         await row(page, 'Slope angle').locator(DISCLOSURE).click(); await search(page).fill('s');
         await search(page).press('Escape'); const before = await steady();
         await edit.click();
@@ -159,7 +161,7 @@ const keyboardCase: DomCase = {
     name: 'the keyboard moves layers, and a failed save says so until it works',
     viewport: { width: 320, height: 700 },
     async run(context) {
-        const page = await open(context), foot = () => readBoxes(page, ['.bpb-layers-foot', EDIT]);
+        const page = await openOverlayList(context), foot = () => readBoxes(page, ['.bpb-layers-foot', EDIT]);
         await page.locator(EDIT).press('Enter');
         const grip = row(page, 'Snow depth').locator(GRIP), rest = await foot();
         await grip.focus(); await grip.press('ArrowUp'); assert.equal((await order(page)).indexOf('snow'), 5);
@@ -187,7 +189,7 @@ const switchedOffCase: DomCase = {
     name: 'a layer switched off in Settings leaves the list but keeps its place',
     viewport: { width: 736, height: 800 },
     async run(context) {
-        const page = await open(context), offer = (on: boolean) => page.evaluate(value => { const { fixture } = window as unknown as ListWindow; fixture.strava = value; fixture.paint(); }, on);
+        const page = await openOverlayList(context), offer = (on: boolean) => page.evaluate(value => { const { fixture } = window as unknown as ListWindow; fixture.strava = value; fixture.paint(); }, on);
         const strava = page.locator('.bpb-layers-item').filter({ has: page.locator('[data-layer="strava"]') }), count = page.locator('.bpb-layers-count');
         await row(page, 'Strava heatmap').getByRole('checkbox').check(); await search(page).fill('s'); assert.equal(await count.innerText(), '3 on');
         await offer(false);
@@ -217,7 +219,7 @@ const rewindCase: DomCase = {
     name: 'closing a scrolled menu scrolls nothing, and it opens again at the top',
     viewport: { width: 736, height: 420 },
     async run(context) {
-        const page = await open(context), list = page.locator('.bpb-layers-scroller'), top = () => list.evaluate(node => node.scrollTop);
+        const page = await openOverlayList(context), list = page.locator('.bpb-layers-scroller'), top = () => list.evaluate(node => node.scrollTop);
         await list.evaluate(node => { node.scrollTop = node.scrollHeight; }); assert.ok(await top() > 50, 'the list scrolls here');
         await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
         // A location menu on the map closes on any scroll, even one it is not in.
@@ -236,7 +238,7 @@ const limitCase: DomCase = {
     name: 'a fourth custom layer and imagery that hides the rest are explained in place',
     viewport: { width: 736, height: 800 },
     async run(context) {
-        const page = await open(context), before = await readBoxes(page, [PANEL, '.bpb-layers-foot']);
+        const page = await openOverlayList(context), before = await readBoxes(page, [PANEL, '.bpb-layers-foot']);
         for (const name of ['Winter closures', 'County parcels', 'Old topo']) await row(page, name).getByRole('checkbox').check();
         assert.match((await page.locator('.bpb-layers-trigger').getAttribute('aria-label'))!, /5 active/, 'the button counts custom layers');
         await row(page, 'Burn scars').getByRole('checkbox').click();

@@ -10,6 +10,7 @@ import assert from 'node:assert/strict';
 import { join } from 'node:path';
 import { defineDomSuite, type DomCase, type DomContext } from '../../scripts/dom-tier.mts';
 import { EXPERIMENTAL_FEATURES, type ExperimentalFeatureId } from '../../src/settings/experimental-features.ts';
+import { openOverlayList } from './maps/overlay-list.dom.mts';
 import { openPeakPage } from './summit-cloud-island.dom.mts';
 
 const HINT = /^Experimental: may change or be removed$/;
@@ -137,6 +138,57 @@ const surfaces: { name: string; run(context: DomContext, view: View): Promise<vo
         await trigger.scrollIntoViewIfNeeded();
         await shot(context, 'planning-open', view);
         await checkInfo(context, '#bpb-summit-cloud', 'summitCloud', 'planning', view);
+    } },
+    { name: 'layers', async run(context, view) {
+        const { page } = context;
+        await page.emulateMedia({ colorScheme: view.theme });
+        await openOverlayList(context);
+        await page.evaluate(development => {
+            const { fixture } = window as unknown as { fixture: { development: boolean; paint(): void } };
+            fixture.development = development; fixture.paint();
+        }, view.development);
+        const flasks = page.locator('.bpb-experimental-inline');
+        assert.equal(await flasks.count(), 2);
+        assert.deepEqual(await flasks.evaluateAll(nodes => nodes.map(node => (node as HTMLElement).title)), Array(2).fill('Experimental: may change or be removed'));
+        for (const name of ['Strava heatmap', 'Cell coverage']) assert.equal(await page.getByRole('checkbox', { name: `${name}, experimental`, exact: true }).count(), 1);
+        // The flask stays on the name's line, and an experimental row is as tall as any other.
+        const sizes = () => page.evaluate(() => ['strava', 'cell', 'land'].map(id => {
+            const row = document.querySelector(`[data-layer="${id}"]`)!, name = row.querySelector('.bpb-layers-row-name')!, flask = name.querySelector('.bpb-experimental-inline');
+            const box = name.getBoundingClientRect(), mark = flask?.getBoundingClientRect();
+            return { row: row.getBoundingClientRect().height, inside: !mark || mark.top >= box.top - 2 && mark.bottom <= box.bottom + 2 && mark.right <= row.getBoundingClientRect().right };
+        }));
+        const before = await sizes();
+        assert.ok(before.every(({ row, inside }) => inside && row === before[2]!.row), JSON.stringify(before));
+        await shot(context, 'layers-list', view);
+        // Beside a matched word, or in larger text, the flask wraps with the name's last word.
+        for (const scale of [1, 1.5, 2]) {
+            await page.locator('.bpb-map-layers').evaluate((node, size) => { node.style.fontSize = `${size}px`; }, 13 * scale);
+            await page.getByRole('searchbox', { name: 'Search overlays' }).fill('experimental');
+            const ends = await page.locator('.bpb-layers-item:visible .bpb-experimental-end').evaluateAll(nodes => nodes.map(node => {
+                const word = document.createRange(); word.selectNodeContents(node.firstChild!);
+                const text = word.getBoundingClientRect(), mark = node.querySelector('svg')!.getBoundingClientRect(), row = node.closest('.bpb-layers-row')!.getBoundingClientRect();
+                return { text: node.firstChild!.textContent, beside: mark.top < text.bottom && mark.bottom > text.top && mark.left >= text.right, inside: mark.right <= row.right };
+            }));
+            assert.deepEqual(ends, ['heatmap', 'coverage'].map(text => ({ text, beside: true, inside: true })), `${scale}x text`);
+            await shot(context, `layers-search-${scale}x`, view);
+            await page.getByRole('searchbox', { name: 'Search overlays' }).press('Escape');
+        }
+        await page.locator('.bpb-map-layers').evaluate(node => { node.style.fontSize = ''; });
+        // They move like the others, flask and all.
+        await page.locator('.bpb-layers-edit').click();
+        const grip = page.getByRole('button', { name: /^Move Strava heatmap/ }); await grip.press('ArrowDown');
+        assert.equal(await grip.getAttribute('aria-label'), 'Move Strava heatmap, 6 of 11'); assert.ok((await sizes()).every(({ inside }) => inside));
+        await shot(context, 'layers-edit', view);
+        await page.locator('.bpb-layers-edit').click();
+        await page.getByRole('button', { name: /^Adjust Cell coverage/ }).click();
+        const settings = '[data-overlay="cell"]';
+        await page.locator(`${settings} .bpb-experimental-note`).scrollIntoViewIfNeeded();
+        const note = page.locator(`${settings} .bpb-experimental-note`);
+        assert.match(await note.innerText(), /^Experimental\s+May change or be removed\.$/, 'the meaning needs no hover');
+        assert.equal(await note.evaluate(node => node.scrollWidth > node.clientWidth), false);
+        await shot(context, 'layers-settings', view);
+        await checkInfo(context, settings, 'cellCoverage', 'layers', view);
+        assert.equal(await page.locator('.bpb-layers-panel').isVisible(), true, 'Escape left the menu open');
     } },
     { name: 'access', async run(context, view) {
         await context.open('/dist/strava-heatmap/access.html');

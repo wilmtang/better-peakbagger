@@ -51,7 +51,7 @@ function setup(terrain = false, { preferences = true, fetchImpl = (async () => {
     const owner = installMapLayers(win as unknown as OwnerWindow);
     const send = (detail: Record<string, unknown>, kind = '__bpbMapLayers') => win.dispatchEvent(new win.MessageEvent('message', {
         source: win as unknown as Window, origin: win.location.origin, data: { [kind]: true, dir: 'toPage', ...detail } }));
-    if (preferences) send({ type: 'preferences', snotel: true, strava: true, slopeSource: 'aws' });
+    if (preferences) send({ type: 'preferences', snotel: true, layersOff: [], slopeSource: 'aws' });
     if (terrain) { win.dispatchEvent(new win.MessageEvent('message', { source: win as unknown as Window, origin: win.location.origin, data: { __bpbTerrain: true, dir: 'toCS', type: 'init' } })); send({ type: 'loaded' }, '__bpbTerrain'); send({ type: 'layerView', bounds, zoom: 16 }, '__bpbTerrain'); }
     const toggle = () => win.document.querySelector('[data-layer="snotel"] input')!.click();
     const request = () => messages.filter(message => message.__bpbMapLayers && message.type === 'stations').at(-1);
@@ -313,7 +313,8 @@ for (const terrain of [false, true]) test(`${terrain ? '3D' : 'native'} land fil
 for (const terrain of [false, true]) test(`${terrain ? '3D' : 'native'} cell carriers save and travel in validated renderer snapshots`, () => {
     const env = setup(terrain), doc = env.win.document, last = (type: string) => env.messages.filter(message => message.type === type).at(-1)!;
     try {
-        env.send({ type: 'preferences', snotel: true, preferences: { carriers: ['tmo', 'vzw'], cell: 35 } });
+        env.send({ type: 'preferences', snotel: true, layersOff: [], preferences: { carriers: ['tmo', 'vzw'], cell: 35 } });
+        assert.equal(doc.querySelector<HTMLElement>('[data-layer="cell"]')!.parentElement!.hidden, false);
         doc.querySelector('[data-layer="cell"] input')!.click();
         const box = (id: string) => doc.querySelector(`[data-carrier="${id}"] input`)!;
         assert.deepEqual(['att', 'tmo', 'vzw'].map(id => box(id).checked), [false, true, true]);
@@ -322,7 +323,7 @@ for (const terrain of [false, true]) test(`${terrain ? '3D' : 'native'} cell car
         assert.deepEqual((last('handoffState').snapshot as unknown as { carriers: string[] }).carriers, ['att']);
         box('att').click(); assert.deepEqual(last('save').preferences.carriers, []);
         assert.equal(doc.querySelector('[data-layer="cell"] input')!.checked, true, 'no carriers leaves the overlay on');
-        env.send({ type: 'preferences', snotel: true, preferences: { carriers: ['tmo'] } });
+        env.send({ type: 'preferences', snotel: true, layersOff: [], preferences: { carriers: ['tmo'] } });
         assert.equal(box('tmo').checked, false, 'late saved preferences cannot overwrite a new choice');
     } finally { env.close(); }
 });
@@ -568,7 +569,7 @@ for (const terrain of [false, true]) test(`${terrain ? '3D' : 'native'} Strava s
     const latest = (type: string) => env.messages.filter(message => message.type === type).at(-1)! as unknown as { preferences: { stravaSports: string[] }; snapshot: { stravaSports: string[] } };
     const click = (name: string) => doc.querySelector<HTMLElement>(`[data-overlay="strava"] [aria-label="${name}"]`)!.click();
     try {
-        env.send({ type: 'preferences', snotel: true, strava: true, preferences: { stravaSports: ['winter', '../x'], strava: 35 } });
+        env.send({ type: 'preferences', snotel: true, layersOff: [], preferences: { stravaSports: ['winter', '../x'], strava: 35 } });
         doc.querySelector<HTMLElement>('[data-layer="strava"] input')!.click();
         assert.equal(doc.querySelector<HTMLInputElement>('[data-overlay="strava"] [aria-label="Winter"]')!.checked, true);
         click('Foot'); assert.deepEqual(latest('save').preferences.stravaSports, ['run', 'winter']);
@@ -578,35 +579,53 @@ for (const terrain of [false, true]) test(`${terrain ? '3D' : 'native'} Strava s
         click('Show only cycling sports'); assert.equal(env.messages.filter(message => message.type === 'save').length, saves, 'the same choice is not saved again');
         click('Cycling'); assert.deepEqual(latest('save').preferences.stravaSports, []);
         assert.match(doc.querySelector('[data-overlay="strava"] .bpb-layers-feedback')!.textContent!, /Select a sport/);
-        env.send({ type: 'preferences', snotel: true, strava: true, preferences: { stravaSports: ['water'] } });
+        env.send({ type: 'preferences', snotel: true, layersOff: [], preferences: { stravaSports: ['water'] } });
         assert.equal(doc.querySelector<HTMLInputElement>('[data-overlay="strava"] [aria-label="Water"]')!.checked, false, 'late saved preferences cannot overwrite a new choice');
     } finally { env.close(); }
 });
-for (const terrain of [false, true]) test(`${terrain ? '3D' : 'native'} turning the experimental switch off takes Strava off the map and out of the menu`, async () => {
-    const env = setup(terrain), doc = env.win.document, row = doc.querySelector<HTMLElement>('[data-layer="strava"]')!;
-    const drawn = () => (env.messages.filter(message => message.type === 'layers').at(-1) as unknown as { snapshot?: { state: { strava: { enabled: boolean } } } } | undefined)?.snapshot?.state.strava.enabled;
+for (const terrain of [false, true]) for (const id of ['strava', 'cell']) test(`${terrain ? '3D' : 'native'} turning the experimental switch off takes ${id} off the map and out of the menu`, async () => {
+    const env = setup(terrain), doc = env.win.document, row = doc.querySelector<HTMLElement>(`[data-layer="${id}"]`)!;
+    const drawn = () => (env.messages.filter(message => message.type === 'layers').at(-1) as unknown as { snapshot?: { state: Record<string, { enabled: boolean }> } } | undefined)?.snapshot?.state[id]!.enabled;
     try {
         assert.equal(row.parentElement!.hidden, false); row.querySelector<HTMLElement>('input')!.click();
-        doc.querySelector<HTMLElement>('[data-overlay="strava"] [aria-label="Show only winter sports"]')!.click();
+        const choice = id === 'strava' ? 'Show only winter sports' : 'Only Verizon';
+        doc.querySelector<HTMLElement>(`[data-overlay="${id}"] [aria-label="${choice}"]`)!.click();
         if (terrain) await waitFor({ window: env.win }, () => drawn() === true);
-        env.send({ type: 'preferences', snotel: true, strava: false, slopeSource: 'aws' });
-        assert.equal(row.parentElement!.hidden, true); assert.equal(doc.querySelector<HTMLElement>('[data-overlay="strava"]')!.hidden, true);
-        if (terrain) await waitFor({ window: env.win }, () => drawn() === false); else assert.ok(env.removed.some(layer => (layer as { id?: string }).id === 'strava'));
-        env.send({ type: 'preferences', snotel: true, strava: true, slopeSource: 'aws' });
+        env.send({ type: 'preferences', snotel: true, layersOff: [id], slopeSource: 'aws' });
+        assert.equal(row.parentElement!.hidden, true); assert.equal(doc.querySelector<HTMLElement>(`[data-overlay="${id}"]`)!.hidden, true);
+        if (terrain) await waitFor({ window: env.win }, () => drawn() === false); else assert.ok(env.removed.some(layer => (layer as { id?: string }).id === id));
+        env.send({ type: 'preferences', snotel: true, layersOff: [], slopeSource: 'aws' });
         assert.equal(row.parentElement!.hidden, false); assert.equal(row.querySelector('input')!.checked, false, 'it comes back off');
-        assert.equal(doc.querySelector<HTMLInputElement>('[data-overlay="strava"] [aria-label="Winter"]')!.checked, true, 'the sports are kept');
+        if (terrain) {
+            // The 3D bridge drops these layers with the page, so the same choice is sent again.
+            row.querySelector<HTMLElement>('input')!.click(); await waitFor({ window: env.win }, () => drawn() === true);
+            env.win.dispatchEvent(new env.win.PageTransitionEvent('pagehide', { persisted: true })); env.messages.length = 0;
+            env.win.dispatchEvent(new env.win.PageTransitionEvent('pageshow', { persisted: true }));
+            env.send({ type: 'preferences', snotel: true, layersOff: [], slopeSource: 'aws' });
+            await waitFor({ window: env.win }, () => drawn() === true);
+        }
+        if (id === 'strava') assert.equal(doc.querySelector<HTMLInputElement>('[data-overlay="strava"] [aria-label="Winter"]')!.checked, true, 'the sports are kept');
+        else assert.deepEqual([...doc.querySelectorAll<HTMLInputElement>('[data-overlay="cell"] [data-carrier] input')].map(box => box.checked), [false, false, true], 'the carriers are kept');
     } finally { env.close(); }
 });
 
-for (const on of [true, false]) test(`a handed-over Strava overlay waits for the switch, then ${on ? 'draws' : 'stays away'}`, () => {
-    const env = setup(false, { preferences: false }), doc = env.win.document, drawn = () => env.rasterLayers.some(layer => layer.id === 'strava');
+for (const id of ['strava', 'cell']) for (const on of [true, false]) test(`a handed-over ${id} overlay waits for the switch, then ${on ? 'draws' : 'stays away'}`, () => {
+    const env = setup(false, { preferences: false }), doc = env.win.document, drawn = () => env.rasterLayers.some(layer => layer.id === id);
     try {
-        env.send({ type: 'handoff', snapshot: { revision: 1, state: { strava: { enabled: true, opacity: 60 } }, stravaSports: ['winter'] } });
+        env.send({ type: 'handoff', snapshot: { revision: 1, state: { [id]: { enabled: true, opacity: 60 } }, stravaSports: ['winter'] } });
         assert.equal(drawn(), false, 'nothing is drawn before the switch is known');
-        env.send({ type: 'preferences', snotel: true, strava: on, slopeSource: 'aws' });
-        assert.equal(drawn(), on); const row = doc.querySelector<HTMLElement>('[data-layer="strava"]')!;
+        env.send({ type: 'preferences', snotel: true, layersOff: on ? [] : [id], slopeSource: 'aws' });
+        assert.equal(drawn(), on); const row = doc.querySelector<HTMLElement>(`[data-layer="${id}"]`)!;
         assert.equal(row.parentElement!.hidden, !on); assert.equal(row.querySelector('input')!.checked, on);
         if (on) assert.equal(doc.querySelector<HTMLInputElement>('[data-overlay="strava"] [aria-label="Winter"]')!.checked, true);
+        const inspected = () => inspectionContext(doc as unknown as Document, { longitude: -121.76, latitude: 46.85, x: 100, y: 100 })?.state[id]!.enabled;
+        assert.equal(inspected(), on);
+        // A cached page keeps the choice but neither draws nor reads it until the switch is read again.
+        const restore = (type: string) => env.win.dispatchEvent(new env.win.PageTransitionEvent(type, { persisted: true }));
+        restore('pagehide'); env.rasterLayers.length = 0; restore('pageshow');
+        assert.equal(drawn(), false); assert.equal(row.querySelector('input')!.checked, on); assert.equal(inspected(), false);
+        env.send({ type: 'preferences', snotel: true, layersOff: on ? [] : [id], slopeSource: 'aws' });
+        assert.equal(drawn(), on); assert.equal(inspected(), on);
     } finally { env.close(); }
 });
 const stravaRow = (env: ReturnType<typeof setup>) => {

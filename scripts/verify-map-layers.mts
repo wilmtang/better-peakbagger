@@ -18,15 +18,17 @@ import { snotelStations, snotelFixture } from '../test/helpers/snotel-fixture.mt
 import { terrainTileUrl } from '../src/maps/slope-grid.ts';
 import { slopePng, steepTerrain } from '../test/helpers/slope-png.mts';
 
+// Experimental layers say so in their name.
+const layerName = (name: string) => new RegExp(`^${name}(, experimental)?$`);
 /** Shows one overlay's settings alone, so one detail is on screen. */
 async function showSettings(page: Page, name: string): Promise<void> {
-    const row = page.locator('.bpb-layers-row').filter({ has: page.getByRole('checkbox', { name, exact: true }) }), key = await row.getAttribute('data-layer');
+    const row = page.locator('.bpb-layers-row').filter({ has: page.getByRole('checkbox', { name: layerName(name) }) }), key = await row.getAttribute('data-layer');
     const others = page.locator(`.bpb-layers-row[data-selected="true"]:not([data-layer="${key}"]) .bpb-layers-disclosure`);
     while (await others.count()) await others.first().click();
     if (await row.getAttribute('data-selected') !== 'true') await row.locator('.bpb-layers-disclosure').click();
 }
 async function turnOn(page: Page, name: string): Promise<void> {
-    await page.getByRole('checkbox', { name, exact: true }).check();
+    await page.getByRole('checkbox', { name: layerName(name) }).check();
     await showSettings(page, name);
 }
 // Page-world shapes: Leaflet internals and what the fixtures leave on the page.
@@ -886,7 +888,7 @@ try {
     await waitForCondition(heatPixels, { description: 'foot heat alone', timeoutMs: 20000, isReady: values => values[0] > 1000 });
     await stravaOpacity.fill('0'); await stravaOpacity.dispatchEvent('input');
     await waitForCondition(heatPixels, { description: 'zero Strava opacity', isReady: values => values[0] < 1000 });
-    await page.getByRole('checkbox', { name: 'Strava heatmap', exact: true }).uncheck();
+    await page.getByRole('checkbox', { name: 'Strava heatmap, experimental', exact: true }).uncheck();
     await page.locator('[data-layer="strava"] .bpb-layers-disclosure').click();
     cases.push('Strava heatmap stays silent until allowed, explains a missing sign-in and paints on the native map');
     const dem = Buffer.from('UklGRoIAAABXRUJQVlA4THYAAAAv/8F/AD8gFkzyR94dhICgyHPTY/6zQwZFtW1TKqigggoqqKCC/rM/wx3R/wkI/M//A+P38h+YpefnP1DLz8t/4Fauz38gV4/Pf2DXtuc/0OvT+Y//+I/41uc/wDsv/wHdffkP4N6T/4DtvfkP0P6T/4CM/8Ef', 'base64');
@@ -988,7 +990,7 @@ try {
     await stravaOpacity.fill('100'); await stravaOpacity.dispatchEvent('input');
     const heat = await waitForCondition(() => coloredPixels('gold'), { description: 'Strava heat over hardware terrain', timeoutMs: 30000, isReady: count => count > 1000 });
     if (output) await page.screenshot({ path: path.join(output, '3d-strava.png') });
-    await page.getByRole('checkbox', { name: 'Strava heatmap', exact: true }).uncheck();
+    await page.getByRole('checkbox', { name: 'Strava heatmap, experimental', exact: true }).uncheck();
     await page.locator('[data-layer="strava"] .bpb-layers-disclosure').click();
     await waitForCondition(() => coloredPixels('gold'), { description: 'terrain clears the Strava heatmap', timeoutMs: 30000, isReady: count => count < heat / 5 });
     cases.push('Strava heatmap paints and clears on hardware terrain');

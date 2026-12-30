@@ -43,8 +43,12 @@ export interface LayerControlModel {
     avalanche?: AvalancheLookup;
     // Why no overlay can draw on the current basemap; the user's choices are kept.
     blocked?: string;
-    // False hides the Strava heatmap: its experimental switch is off.
-    stravaAllowed?: boolean;
+    // Overlays whose experimental switch is off. The menu does not list them.
+    layersOff?: readonly string[];
+    // Those, and any still waiting for its switch to be read. None gives a reading.
+    layersHeld?: readonly string[];
+    // Development installs can read each experimental layer's registry entry.
+    development?: boolean;
     // The confirmed shading provider, null while it is unread.
     slopeSource?: SlopeProvider | null; slopeSettingsUrl?: string; slopeSettingsFailed?: boolean;
 }

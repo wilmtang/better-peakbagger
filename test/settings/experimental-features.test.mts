@@ -4,7 +4,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
-    EXPERIMENTAL_FEATURES, EXPERIMENTAL_FEATURE_IDS, cleanExperimentalChoices, experimentalFeatureActive, experimentalFeatureEnabled, experimentalFeatureSummary,
+    EXPERIMENTAL_FEATURES, EXPERIMENTAL_FEATURE_IDS, cleanExperimentalChoices, experimentalFeatureActive, experimentalFeatureEnabled, experimentalFeatureSummary, experimentalLayersOff, EXPERIMENTAL_LAYERS, EXPERIMENTAL_LAYER_IDS,
 } from '../../src/settings/experimental-features.ts';
 import { createSettingsStore, type SettingsStorageArea } from '../../src/settings/settings.ts';
 import { settingsSchema as Schema } from '../../src/settings/settings-schema.ts';
@@ -54,6 +54,16 @@ test('the Strava heatmap is off for store installs until someone turns it on', (
     assert.equal(experimentalFeatureEnabled(settings, 'stravaHeatmap'), false);
     assert.equal(experimentalFeatureEnabled({ ...settings, experimentalFeatures: { stravaHeatmap: true } }, 'stravaHeatmap'), true);
     assert.match(EXPERIMENTAL_FEATURES.stravaHeatmap.description, /could stop working or affect your Strava account/);
+});
+
+test('an experimental layer names a real overlay, and switches decide which are off', () => {
+    assert.deepEqual(EXPERIMENTAL_LAYERS, { strava: 'stravaHeatmap', cell: 'cellCoverage' });
+    for (const layer of EXPERIMENTAL_LAYER_IDS) assert.ok(Schema.MAP_OVERLAY_IDS.includes(layer), layer);
+    const settings = { developmentInstall: false, experimentalFeatures: {} };
+    assert.deepEqual(experimentalLayersOff(settings), ['strava']);
+    assert.deepEqual(experimentalLayersOff({ ...settings, experimentalFeatures: { stravaHeatmap: true, cellCoverage: false } }), ['cell']);
+    assert.deepEqual(experimentalLayersOff({ ...settings, developmentInstall: true }), []);
+    assert.deepEqual(experimentalLayersOff(null), ['strava'], 'unreadable settings leave each at its default');
 });
 
 test('development details say what store installs get', () => {

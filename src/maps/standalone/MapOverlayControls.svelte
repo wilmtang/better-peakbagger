@@ -4,6 +4,8 @@
     import { onMount, untrack } from 'svelte';
     import { settingsSchema as Schema } from '../../settings/settings-schema.ts';
     import { MAP_LAYER_LABELS, mapLayerNeedsZoom } from '../map-layer-control.ts';
+    import { EXPERIMENTAL_LAYERS } from '../../settings/experimental-features.ts';
+    import { experimentalLayerName, markExperimental } from '../../ui/experimental-mark.ts';
     import { createOverlayList } from '../overlay-list.ts';
     import { overlayWords } from '../overlay-search.ts';
     import { cellSummary } from '../cell-coverage.ts';
@@ -82,9 +84,10 @@
     $effect(() => { if (open) untrack(() => list.rewind()); });
     // Before the row goes away with its switch, so focus is not lost with it.
     $effect.pre(() => {
-        if (!layers || layers.stravaAllowed) return;
-        if (document.activeElement?.closest("[data-layer='strava'], [data-overlay='strava']")) trigger.focus({ preventScroll: true });
-        if (untrack(() => expanded.strava)) expanded.strava = false;
+        for (const id of layers?.layersOff ?? []) {
+            if (document.activeElement?.closest(`[data-layer='${id}'], [data-overlay='${id}']`)) trigger.focus({ preventScroll: true });
+            if (untrack(() => expanded[id])) expanded[id] = false;
+        }
     });
     $effect(() => {
         const deadlines = Object.values(layers?.statuses ?? {}).map(status => status.retryAt ?? 0).filter(deadline => deadline > now);
@@ -127,18 +130,19 @@
     <div class="bpb-layers-panel" id={uid} hidden={!open} data-bpb-map-panel {@attach node => untrack(() => list.mount(node))}></div>
     {#if layers}
         <div hidden>
-            {#each Schema.MAP_OVERLAY_IDS.filter(id => id !== 'strava' || layers.stravaAllowed) as id (id)}
+            {#each Schema.MAP_OVERLAY_IDS.filter(id => !layers.layersOff.includes(id)) as id (id)}
                 {@const status = layers.statuses[id]}
                 {@const current = layers.state[id]}
                 {@const problem = trouble(id)}
+                {@const feature = EXPERIMENTAL_LAYERS[id]}
                 <div>
                     <div class="bpb-layers-item" role="listitem" {@attach listed(id)}>
                         <div class="bpb-layers-row" data-layer={id} data-unavailable={unavailable(id)} data-selected={!!expanded[id]}
                             data-status={!problem ? '' : status.error && current.enabled && !status.stravaPage && !empty(id) ? 'error' : status.pending ? 'loading' : id === 'avalanche' && problem === status.note ? 'remark' : 'note'}>
                             <label class="bpb-layers-choice">
-                                <input type="checkbox" id={uid + '-' + id} checked={current.enabled} disabled={unavailable(id)} aria-label={MAP_LAYER_LABELS[id]}
+                                <input type="checkbox" id={uid + '-' + id} checked={current.enabled} disabled={unavailable(id)} aria-label={experimentalLayerName(MAP_LAYER_LABELS[id], feature)}
                                     onchange={event => { list.say(''); actions.layer(id, event.currentTarget.checked); }}>
-                                <span class="bpb-layers-row-name">{MAP_LAYER_LABELS[id]}</span>
+                                <span class="bpb-layers-row-name" {@attach node => { if (feature) markExperimental(node, feature); }}>{MAP_LAYER_LABELS[id]}</span>
                             </label>
                             <div class="bpb-layers-summary">
                                 {#if current.enabled && status.pending}<span class="bpb-layers-spinner" aria-hidden="true"></span>{/if}

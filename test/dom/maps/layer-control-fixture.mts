@@ -91,7 +91,7 @@ export const openLayerControl = async (context: DomContext, body: string, { them
     beforeControl?: (page: Page) => Promise<void>) => {
     const { page } = context;
     await page.emulateMedia({ colorScheme: theme });
-    await context.route('/fixture/layer-control.html', `<!doctype html><link rel="stylesheet" href="/dist/css/map-layers.css">${body}`);
+    await context.route('/fixture/layer-control.html', `<!doctype html><link rel="stylesheet" href="/dist/css/map-layers.css"><link rel="stylesheet" href="/dist/css/experimental-mark.css">${body}`);
     await context.open('/fixture/layer-control.html');
     await beforeControl?.(page);
     await page.addScriptTag({ content: await bundleFixtureScript(SCRIPT) });

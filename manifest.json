@@ -97,7 +97,7 @@
         "content/map-layers.js", "content/vector-map.js"
       ],
       "css": [
-        "css/map-layers.css", "css/vector-map.css"
+        "css/map-layers.css", "css/vector-map.css", "css/experimental-mark.css"
       ],
       "run_at": "document_end",
       "all_frames": true,

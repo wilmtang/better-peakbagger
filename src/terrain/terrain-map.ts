@@ -8,6 +8,7 @@
 import { readVectorPaint } from '../maps/vector-basemap.ts';
 import type { VectorPaint } from '../maps/vector-basemap.ts';
 import { settings } from '../settings/settings.ts';
+import { EXPERIMENTAL_LAYER_IDS } from '../settings/experimental-features.ts';
 import { terrainCamera } from './terrain-camera.ts';
 import { readSnotelMapStations, readSnotelMapOcclusions } from '../snow/snotel-map-data.ts';
 import { readForecastDrawing, type ForecastDrawing } from '../avalanche/forecast-shapes.ts';
@@ -49,6 +50,12 @@ interface BasicRuntime { sendMessage?(message: unknown): Promise<{ ok?: boolean;
     let launchRevision = 0;
     let awaitingFrameReady = false;
     let latestLayers: LayerSnapshot | null = null;
+    // A restored frame asks for its layers at once, before the page has read
+    // the experimental switches again. It gets those layers with the next snapshot.
+    window.addEventListener('pagehide', event => {
+        if (event.persisted && latestLayers) latestLayers = { ...latestLayers, state: { ...latestLayers.state,
+            ...Object.fromEntries(EXPERIMENTAL_LAYER_IDS.map(id => [id, { ...latestLayers!.state[id], enabled: false }])) } };
+    });
     // Avalanche zones the page last drew in this 3D view, replayed like the layers.
     let latestZones: ForecastDrawing | null = null;
     // The page's coordinate search pin, replayed (without camera focus) to a

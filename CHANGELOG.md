@@ -24,10 +24,11 @@
   forecasts** in Canada or the US. Zones use the standard danger colors in 2D, 3D
   and on the standalone map, and right-clicking inside one links straight to its
   forecast.
-- **See cell coverage on the map.** Turn on **Overlays → Cell coverage** in the US to
+- **See cell coverage on the map (experimental).** Turn on **Overlays → Cell coverage** in the US to
   see where AT&T, T-Mobile and Verizon reported 4G LTE in 2021. Show one carrier or
   several; stripes mark places more than one covers. Right-click for each carrier's
   answer at a point. These are carrier estimates for outdoors, so real signal may differ.
+  To hide the layer, turn off **Cell Coverage** in **Settings → General → Experimental**.
 - **See where people hike, run, ride and ski (experimental).** Turn on **Strava
   Heatmap** in **Settings → General → Experimental**, then **Overlays → Strava
   heatmap** on a map. Choose **Allow**, then **Open Strava** if it asks for
@@ -37,8 +38,9 @@
   could stop working or affect your Strava account. Unavailable in private
   windows.
 - **See which features are experimental.** The peak map, its button in the popup,
-  Summit Cloud Cover and the Strava access page now carry a flask. Hover over it
-  for a reminder that the feature may change or be removed.
+  Summit Cloud Cover, the Strava access page and experimental map layers now carry
+  a flask. Hover over it for a reminder that the feature may change or be removed.
+  Search **Overlays** for "experimental" to list those layers.
 - **Open a summit's page from its name on the map.** On the standalone map, the
   name above the selected summit now links to its Peakbagger page.
 - **Peak dots sit on their summits.** The standalone map now places each peak
