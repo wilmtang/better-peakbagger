@@ -16,6 +16,10 @@
   forecasts** in Canada or the US. Zones use the standard danger colors in 2D, 3D
   and on the standalone map, and right-clicking inside one links straight to its
   forecast.
+- **See cell coverage on the map.** Turn on **Overlays → Cell coverage** in the US to
+  see where AT&T, T-Mobile and Verizon reported 4G LTE in 2021. Show one carrier or
+  several; stripes mark places more than one covers. Right-click for each carrier's
+  answer at a point. These are carrier estimates for outdoors, so real signal may differ.
 - **Open a summit's page from its name on the map.** On the standalone map, the
   name above the selected summit now links to its Peakbagger page.
 - **Peak dots sit on their summits.** The standalone map now places each peak

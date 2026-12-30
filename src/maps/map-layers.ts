@@ -1,6 +1,7 @@
 // Copyright (C) 2026 wilmtang <wilm.tang@outlook.com>
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
+import { cellStatusText } from './cell-coverage.ts';
 import { createCustomOverlayControl } from './custom-overlay-control.ts';
 import { settingsSchema as Schema, type SlopeProvider } from '../settings/settings-schema.ts';
 import { createMapLayerControl } from './map-layer-control.ts';
@@ -87,7 +88,7 @@ export function installMapLayers(win = window as MapOwnerWindow, { fixedMap = nu
     } });
     const state = Schema.mapOverlayState() as Record<string, OverlayState>;
     let custom: ReturnType<typeof createCustomOverlayControl> | null = null, handoffActive = !secondary;
-    let touched = false, preferencesReady = false, revision = 1, capture: unknown = null, landTypes = Schema.mapLandTypes();
+    let touched = false, preferencesReady = false, revision = 1, capture: unknown = null, landTypes = Schema.mapLandTypes(), carriers = Schema.mapCarriers();
     let binding: MapBinding | null = null, polling: number | null = null, frameMode = false, active = true, disposed = false;
     let terrainStats: TerrainStats | null = null;
     let terrainView: TerrainView | null = null, snotelAllowed = false, requestId = 0, stations: SnotelMapStation[] = [], coverage: Record<string, boolean> | null = null;
@@ -203,6 +204,7 @@ export function installMapLayers(win = window as MapOwnerWindow, { fixedMap = nu
         snow: { legend: SNOW_DEPTH_LEGEND },
         wildfire: { legend: WILDFIRE_LEGEND },
         avalanche: {}, // The forecast layer owns its own row.
+        cell: {}, // The menu states its source, date and caveat.
         sentinel: { legend: 'Copernicus Sentinel-2 · Microsoft Planetary Computer. Scene clouds can obscure coverage.' },
         slope: { legend: SLOPE_LEGEND,
             legendEntries: SLOPE_BANDS.map(band => ({ label: band.to === 91 ? '≥45°' : `${band.from}–${band.to}°`, color: `rgb(${band.color.join(',')})` })) },
@@ -258,12 +260,12 @@ export function installMapLayers(win = window as MapOwnerWindow, { fixedMap = nu
             if (statuses.land.permission && bcAnswer) statuses.land.message = bcAnswer;
         }
         forecasts.draw(drawZones);
-        control.render({ state, landTypes, avalanche: forecasts.lookup(),
+        control.render({ state, landTypes, carriers, avalanche: forecasts.lookup(),
             statuses: { ...statuses, avalanche: forecasts.status(), snow: { ...statuses.snow, ...snowInfo, pending: statuses.snow.pending === true || snowInfo.metadataPending === true, retry: true } } as unknown as Parameters<typeof control.render>[0]['statuses'], coverage: coverage!, theme: theme(), zoom: frameMode ? terrainView?.zoom : binding?.map.getZoom(),
             blocked: drawable() ? undefined : basemapBlock!, slopeSource, slopeSettingsUrl: mapSettingsUrl, slopeSettingsFailed });
         custom?.refresh(); position(); stats.update(); locationMenu.refreshStats();
     };
-    const snapshot = () => ({ revision, state, landTypes, capture, menuOpen: control.isOpen(), landCooldowns: statuses.land.providerCooldowns, slopeCooldowns: statuses.slope.providerCooldowns, forecastCooldowns: forecasts.cooldowns(),
+    const snapshot = () => ({ revision, state, landTypes, carriers, capture, menuOpen: control.isOpen(), landCooldowns: statuses.land.providerCooldowns, slopeCooldowns: statuses.slope.providerCooldowns, forecastCooldowns: forecasts.cooldowns(),
         cooldowns: Object.fromEntries(Schema.MAP_OVERLAY_IDS.map(id => [id, statuses[id]?.retryAt || 0])), ...custom?.snapshot() });
     const relay = () => {
         if (relayFrame !== null) return;
@@ -289,7 +291,7 @@ export function installMapLayers(win = window as MapOwnerWindow, { fixedMap = nu
         statuses.slope = { ...statuses.slope, pending: false, partial: false, error: failed, retry: failed, message: failed ? SLOPE_SOURCE_FAILED : '' };
         if (slopeLimit({})) Object.assign(statuses.slope, slopeBusy());
     };
-    const save = () => post({ type: 'save', preferences: { ...Object.fromEntries(Schema.MAP_OVERLAY_IDS.map(id => [id, state[id].opacity])), landTypes } });
+    const save = () => post({ type: 'save', preferences: { ...Object.fromEntries(Schema.MAP_OVERLAY_IDS.map(id => [id, state[id].opacity])), landTypes, carriers } });
     const stationView = () => {
         if (frameMode) return terrainView?.bounds;
         const bounds = binding?.map.getBounds();
@@ -346,7 +348,7 @@ export function installMapLayers(win = window as MapOwnerWindow, { fixedMap = nu
             && ((frameMode ? terrainView?.zoom : binding?.map.getZoom()) ?? -Infinity) >= OVERLAY_MIN_ZOOM);
         if (!frameMode && active && binding) {
             // A blocked basemap keeps the user's choices but draws and fetches nothing.
-            for (const id of opacityId === 'avalanche' ? [] : opacityId ? [opacityId] : ['sentinel', 'land', 'snow', 'slope', 'wildfire']) binding.engine.set(id, { ...state[id], enabled: state[id].enabled && !basemapBlock, landTypes, retryAt: statuses[id].retryAt, providerCooldowns: statuses[id].providerCooldowns, slopeSource });
+            for (const id of opacityId === 'avalanche' ? [] : opacityId ? [opacityId] : ['sentinel', 'land', 'cell', 'snow', 'slope', 'wildfire']) binding.engine.set(id, { ...state[id], enabled: state[id].enabled && !basemapBlock, landTypes, carriers, retryAt: statuses[id].retryAt, providerCooldowns: statuses[id].providerCooldowns, slopeSource });
             if (!opacityId || opacityId === 'sentinel') {
                 binding.sentinel.cooldown(statuses.sentinel.retryAt);
                 if (state.sentinel.enabled && state.sentinel.opacity > 0 && !basemapBlock) binding.sentinel.activate(capture);
@@ -388,6 +390,14 @@ export function installMapLayers(win = window as MapOwnerWindow, { fixedMap = nu
             statuses.land = { ...statuses.land, pending: false, error: false, retry: false, partial: false, permission: false, message: '', retryAt: 0 };
             changed('land'); save();
         },
+        onCarriers(value: string[]) {
+            const selected = Schema.mapCarriers(value);
+            if (JSON.stringify(selected) === JSON.stringify(carriers)) return;
+            carriers = selected;
+            // The carriers share one host, so a deadline outlives the choice.
+            if (!(statuses.cell.retryAt! > Date.now())) statuses.cell = {};
+            changed('cell'); save();
+        },
         onCapture(value: string) {
             if (coverage?.sentinel === false) return;
             if (frameMode) terrain('layerAction', { action: 'capture', id: 'sentinel', capture: value });
@@ -406,12 +416,12 @@ export function installMapLayers(win = window as MapOwnerWindow, { fixedMap = nu
             else if (id === 'snotel') loadStations();
             else if (frameMode) {
                 statuses[id] = { ...statuses[id], pending: true, error: false, retry: true,
-                    message: id === 'wildfire' ? 'Loading fire reports…' : id === 'sentinel' ? 'Finding captures…' : id === 'land' ? 'Loading public lands' : id === 'snow' ? 'Loading snow depth' : slopeStatusText(slopeSource!, 'loading') };
+                    message: id === 'wildfire' ? 'Loading fire reports…' : id === 'sentinel' ? 'Finding captures…' : id === 'land' ? 'Loading public lands' : id === 'snow' ? 'Loading snow depth' : id === 'cell' ? cellStatusText({ pending: true }) : slopeStatusText(slopeSource!, 'loading') };
                 paint(); terrain('layerAction', { action: 'retry', id });
             }
             else if (id === 'sentinel') binding?.sentinel.retry();
             else { statuses[id] = { ...statuses[id], pending: true, error: false, permission: false, retry: true,
-                message: id === 'wildfire' ? 'Loading fire reports…' : id === 'land' ? 'Loading public lands' : id === 'snow' ? 'Loading snow depth' : slopeStatusText(slopeSource!, 'loading') }; binding?.engine.retry(id); paint(); }
+                message: id === 'wildfire' ? 'Loading fire reports…' : id === 'land' ? 'Loading public lands' : id === 'snow' ? 'Loading snow depth' : id === 'cell' ? cellStatusText({ pending: true }) : slopeStatusText(slopeSource!, 'loading') }; binding?.engine.retry(id); paint(); }
         },
         onOpen() { slopeSettingsFailed = false; relay(); },
     });
@@ -504,7 +514,7 @@ export function installMapLayers(win = window as MapOwnerWindow, { fixedMap = nu
                     if (status.retryAt! > Date.now() && status.retryAt !== previous) { relay(); post({ type: 'handoffState', snapshot: snapshot() }); }
                 }, onError(id: string, error: { code?: string; retryAt?: number; slopeSource?: SlopeProvider } | null | undefined) {
                     if (id === 'sentinel') binding?.sentinel.tileError(error);
-                    else if (id === 'land') return; // Complete provider outcomes supply land feedback below.
+                    else if (id === 'land' || id === 'cell' && error?.code !== 'rate-limit') return; // Complete outcomes supply this feedback below.
                     else if (id === 'slope') {
                         const previous = JSON.stringify(statuses.slope.providerCooldowns);
                         const limited = slopeLimit(error?.slopeSource ? { [error.slopeSource]: error.retryAt } : {});
@@ -522,7 +532,7 @@ export function installMapLayers(win = window as MapOwnerWindow, { fixedMap = nu
                     if (!active || frameMode || !state[id].enabled || state[id].opacity === 0) return;
                     if (id === 'sentinel') binding?.sentinel.tileActivity(activity);
                     else {
-                        if (['slope', 'snow'].includes(id) && statuses[id].retryAt! > Date.now()) return;
+                        if (['slope', 'snow', 'cell'].includes(id) && statuses[id].retryAt! > Date.now()) return;
                         const previous = JSON.stringify(statuses.land.providerCooldowns);
                         statuses[id] = { ...statuses[id], ...rasterTileStatus(id, activity, slopeSource), ...(id === 'slope' ? { retryAt: statuses.slope.retryAt } : {}),
                             retry: activity.error || activity.pending && statuses[id].retry === true };
@@ -649,7 +659,7 @@ export function installMapLayers(win = window as MapOwnerWindow, { fixedMap = nu
                     apply('slope');
                 } else if (next) {
                     statuses.land.providerCooldowns = mergeLandCooldowns(statuses.land.providerCooldowns, next.landCooldowns);
-                    custom?.adopt(next.custom); Object.assign(state, next.state); capture = next.capture; landTypes = next.landTypes;
+                    custom?.adopt(next.custom); Object.assign(state, next.state); capture = next.capture; landTypes = next.landTypes; carriers = next.carriers;
                     if (slopeLimit(next.slopeCooldowns)) Object.assign(statuses.slope, slopeBusy());
                     for (const id of Schema.MAP_OVERLAY_IDS) if (id !== 'slope' && next.cooldowns[id] > Date.now()) statuses[id] = { ...statuses[id], retryAt: Math.max(statuses[id].retryAt || 0, next.cooldowns[id]), error: true, retry: true, message: 'Map service is busy. Try again later.' };
                     changed(); loadStations();
@@ -666,7 +676,7 @@ export function installMapLayers(win = window as MapOwnerWindow, { fixedMap = nu
                 } catch { /* The isolated bridge owns the destination either way. */ }
                 // Never a session choice: every map follows the saved source.
                 setSlopeSource(Schema.slopeSource(data.slopeSource), data.slopeSourceFailed === true);
-                if (!touched) { const preferences = Schema.mapOverlayPreferences(data.preferences) as unknown as Record<string, number> & { landTypes: string[] }; for (const id of Schema.MAP_OVERLAY_IDS) state[id].opacity = preferences[id]; landTypes = preferences.landTypes; }
+                if (!touched) { const preferences = Schema.mapOverlayPreferences(data.preferences) as unknown as Record<string, number> & { landTypes: string[]; carriers: string[] }; for (const id of Schema.MAP_OVERLAY_IDS) state[id].opacity = preferences[id]; landTypes = preferences.landTypes; carriers = preferences.carriers; }
                 const wasAllowed = snotelAllowed; snotelAllowed = data.snotel === true;
                 statuses.snotel.unavailable = !snotelAllowed;
                 if (!snotelAllowed) statuses.snotel.message = 'Turn on SNOTEL snow observations in Settings.';

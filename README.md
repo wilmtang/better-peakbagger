@@ -61,11 +61,12 @@ from the last 30 days and check its date, estimated coverage, and full-image
 cloud cover. Microsoft Planetary Computer supplies the imagery; clouds and
 gaps may still obscure the terrain.
 The compact **Overlays** menu at the upper-left combines Sentinel imagery,
-slope angle, public lands, SNOTEL and current US wildfires, with independent raster opacity.
+slope angle, public lands, cell coverage, SNOTEL and current US wildfires, with independent raster opacity.
 It also shows Canadian and US avalanche forecast zones; right-click one to open its forecast.
 Slope shading uses AWS Terrain Tiles or, if you choose it in Settings, USGS 3DEP.
 Wildfires adds reported locations, mapped perimeters and separately dated source details.
 Public lands includes individual land-type checkboxes and quick **Only** actions.
+Cell coverage shows where AT&T, T-Mobile and Verizon reported 4G LTE in 2021, one carrier or several.
 The basemap selector stays at the upper-right in both 2D and 3D.
 On a peak page, the magnifier beside **Overlays** goes to a coordinate or a
 pasted map link, pins it, and shows how far it is from the summit.

@@ -150,7 +150,7 @@ const zoneLink = (name: string, detail = '3 Considerable · until 6 PM', source 
 
 function forecastMenu(env: ReturnType<typeof setup>, peek: AvalancheLookup['peek'], read: AvalancheLookup['read'] = () => new Promise(() => {})) {
     const doc = env.win.document, state = Schema.mapOverlayState({ avalanche: { enabled: true } });
-    const unregister = registerLayerInspection(doc as unknown as Document, { at: () => ({ state, landTypes: [], statuses: {}, zoom: 5, coverage: {}, avalanche: { peek, read } }) });
+    const unregister = registerLayerInspection(doc as unknown as Document, { at: () => ({ state, landTypes: [], carriers: [], statuses: {}, zoom: 5, coverage: {}, avalanche: { peek, read } }) });
     env.show({ keyboard: true });
     return { doc, state, unregister, links: () => [...env.node.querySelectorAll<HTMLAnchorElement>('.bpb-map-location-link')],
         press: (key: string, extra = {}) => env.node.dispatchEvent(new env.win.KeyboardEvent('keydown', { key, bubbles: true, cancelable: true, ...extra })) };

@@ -244,6 +244,55 @@ unpacked extension, HTTPS fixtures, actual CORS enforcement, packaged parser
 workers and hardware-rendered 3D. Fixture map types exercise the shared adapter;
 they are not a fresh survey of every live Peakbagger host layout.
 
+## Cell coverage
+
+Choose **Overlays → Cell coverage** to see where AT&T, T-Mobile and Verizon
+reported 4G LTE to the FCC in 2021. Each carrier has a checkbox and an **Only**
+button. All three start on, and your choice is saved. With none selected the overlay
+stays on, draws nothing and makes no requests.
+
+A solid color means one selected carrier reported coverage there. Stripes show each
+of several. From zoom 12 the stripes leave gaps so contours and labels stay
+readable. A clear area has no reported LTE from the selected carriers.
+
+The map shows what carriers filed, not what a phone will do. The filings model
+outdoor, stationary service at 5 Mbps down and 1 Mbps up. Terrain, the phone and
+network load all change real signal. **Do not plan on it for emergencies.**
+
+- **Date:** the data is from 2021 and is not updated. 5G and later changes are missing.
+- **Area:** the 50 states, Washington, DC, Puerto Rico and the US Virgin Islands.
+  Guam, the Northern Mariana Islands and American Samoa are not in the data. In
+  these filings T-Mobile reports nothing in Alaska, and only T-Mobile reports in
+  Puerto Rico.
+- **Detail:** the sharpest data is zoom 13. Closer views enlarge it. Some areas
+  have blocky gaps in the published data itself.
+
+If one carrier fails, the others stay on the map, the row says **Partly loaded** and
+the panel names what is missing. Retry requests only the missing carrier.
+
+### Source and rendering
+
+The [FCC filings](https://www.fcc.gov/BroadbandData/MobileMaps/mobile-map) are
+published as one tile set per carrier by the US Forest Service and the National
+Interagency Fire Center: [AT&T](https://www.arcgis.com/home/item.html?id=bcb0d12154e44d5e912034781a923391),
+[T-Mobile](https://www.arcgis.com/home/item.html?id=61ff363cff634dfb9e9c1a442e34736b) and
+[Verizon](https://www.arcgis.com/home/item.html?id=d466f8548aee4b9ab59783978e63081c).
+Their terms, read December 29, 2026, are a warranty disclaimer. They set no usage limits.
+
+Each source tile is one color, a little lighter along soft edges, and its alpha is the
+coverage mask.
+[src/maps/cell-coverage.ts](../src/maps/cell-coverage.ts) reads the masks and draws
+its own colors, chosen to stay apart from water, Forest Service land and each
+other. It refuses a tile in any other color: a browser that blocks canvas reading
+returns white, which would otherwise claim signal everywhere.
+
+The services answer 404 for tiles outside a carrier's published extent, and every
+tile inside it exists (checked at zooms 8, 10, 12 and 13 on December 29, 2026). The
+extension keeps those extents, so it asks for nothing beyond them and treats a 404
+inside one as a failure. Stripe position follows the whole map, so stripes meet at
+tile edges. Tiles are drawn to zoom 18 from the zoom-13 masks, keeping stripes one
+size on screen.
+
 ## Snow depth
 
 Choose **Overlays → Snow depth** to put NOAA's modeled snow depth over your
@@ -326,14 +375,14 @@ offered in each region. Unsupported rows stay in place with disabled toggles and
 its work. Moving back makes it available without automatically enabling it.
 Opacity preferences remain intact; partial coverage, zoom requirements,
 permissions and temporary service failures keep their distinct feedback.
-Below their zoom limits, Sentinel, snow depth, slope and public lands say **Zoom in** instead
+Below their zoom limits, Sentinel, snow depth, slope, public lands and cell coverage say **Zoom in** instead
 of showing stale loading/errors or an ineffective Retry. Sentinel uses its
-existing capture-search limit. Slope starts at native tile zoom 11 and land at 8. Zooming
+existing capture-search limit. Slope starts at native tile zoom 11, land and cell coverage at 8. Zooming
 back in restores provider feedback. Both renderers use equivalent tile zoom.
 
 Raster tiles get one automatic retry for a temporary network failure, timeout or
 HTTP 408/500/502/503/504. Other errors and provider rate limits need explicit
-recovery; rate-limit deadlines still apply. Partial slope, land and Sentinel
+recovery; rate-limit deadlines still apply. Partial slope, land, cell coverage and Sentinel
 failures say **Partly loaded** and keep available content visible. Native Retry
 requests only missing tiles; 3D refreshes its existing source while retaining
 painted tiles. Leaving a failed tile behind removes its warning when the native tile
@@ -366,6 +415,7 @@ Map/page clicks, basemap changes and Escape leave it expanded. Switching between
 | Sentinel-2 | 100% | Natural-color imagery from a selected satellite pass in the past 30 days. Clouds and gaps can obscure terrain. |
 | Slope angle | 60% | [Estimated slope](#slope-accuracy) from the [chosen source](#slope-source), AWS Terrain Tiles or USGS 3DEP. Yellow 20–30°, orange 30–35°, red 35–40°, purple 40–45°, dark purple ≥45°. Below 20° and missing data are clear. Resolution varies; this is not an avalanche forecast. |
 | Public lands | 25% | USGS PAD-US 4.1 fee ownership, ParcelMap BC ownership records and southwestern Alberta regional parcels. BLM and Canadian provincial Crown land are gold; USFS is deep blue; other recorded ownership uses muted colors. Canadian coverage is partial. Uncolored areas remain unknown. Ownership does not grant public access or camping permission; this is not a private-parcel map. |
+| Cell coverage | 50% | [4G LTE coverage reported to the FCC in 2021](#cell-coverage) by AT&T, T-Mobile and Verizon. US only. Modeled for outdoors; real signal may differ. |
 | SNOTEL stations | Fully opaque markers | Active NRCS stations in the visible map. If activation finds none, frame the nearest station within 50 km once. Unobscured visible stations keep the camera unchanged; more than 50 visible stations asks the user to zoom in. |
 
 The slope legend lists each angle range beside a compact square swatch, using
@@ -386,7 +436,7 @@ opens official regional guidance without adding another map preset.
 Opacity updates immediately and changes only the edited raster; station markers
 and unrelated overlays stay untouched. Unchanged legends are reused, and
 regional land metadata is recalculated only when the viewport changes.
-Opacity and public-land type preferences are saved with your portable settings. Startup waits for both saved
+Opacity, public-land type and cell carrier preferences are saved with your portable settings. Startup waits for both saved
 opacity and settings before announcing them, and a
 late startup read cannot replace a newer save.
 Unrelated map sessions start with overlays off. A native Full Screen link carries
@@ -601,7 +651,7 @@ a SHA-256 destination fingerprint, source/opener tab, window, expiry and
 one-use removal. Raw Full Screen URLs and their view/identity parameters are
 not retained in session storage.
 
-Native panes paint Sentinel, land, snow depth, then slope below native vectors. MapLibre
+Native panes paint Sentinel, land, cell coverage, snow depth, then slope below native vectors. MapLibre
 owns equivalent raster sources without resetting its terrain style. Imagery
 scenes are composited at full alpha into one transparent 256-pixel tile; opacity
 is applied once by the renderer, so overlaps do not become darker. A tile is
@@ -1090,6 +1140,11 @@ the row's tooltip and accessible reading; no extra action or disclosure is added
   USGS shading, validates 0–90 degrees, and labels it an estimate. The clicked
   point must fall inside a service coverage area even if the viewport
   overlaps that area. Both representations of the date line agree.
+- **Cell coverage** gives each selected carrier its own reading under
+  **4G LTE, 2021**: **Reported**, **Not reported** or **Didn’t load**. It reads the
+  clicked pixel of the sharpest published tile, so it can answer where a stripe is
+  too coarse to show a small patch. The request names a tile, not the point. A
+  point beyond the US says **No data**.
 - **Avalanche forecasts** answers from the zones already loaded, at any zoom and
   without a request. Its result is links, shown before the menu's other actions.
 - **Sentinel-2** has no scalar point value; its capture details stay in Overlays.

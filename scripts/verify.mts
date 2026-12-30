@@ -54,6 +54,7 @@ const targets: Record<string, VerifierCommand[]> = {
     'summit-cloud': [['verify-summit-cloud.mts'], ['verify-summit-cloud.mts', '--firefox']],
     snow: [['verify-ascent-weather.mts', '--snow'], ['verify-ascent-weather.mts', '--snow', '--firefox']],
     'snow-depth': [['verify-snow-depth.mts', 'chrome'], ['verify-snow-depth.mts', 'firefox']],
+    'cell-coverage': [['verify-cell-coverage.mts', 'chrome'], ['verify-cell-coverage.mts', 'firefox']],
     'snow-map': [['verify-ascent-weather.mts', '--snow-map'], ['verify-ascent-weather.mts', '--snow-map', '--firefox']],
     'peak-cards': [['verify-ascent-weather.mts', '--cards'], ['verify-ascent-weather.mts', '--cards', '--firefox']],
     'peak-card-placement': [['verify-ascent-weather.mts', '--cards-placement'], ['verify-ascent-weather.mts', '--cards-placement', '--firefox']],

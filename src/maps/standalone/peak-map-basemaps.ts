@@ -30,7 +30,7 @@ export function startingPeakBasemap(settings: SettingsData | null) {
 export type PeakBasemap = CatalogBasemap;
 export type BasemapStatus = { kind: 'loading' | 'ready' | 'unavailable'; selected: PeakBasemap; active: PeakBasemap | null; retryAt?: number };
 
-const OVERLAY_TILE = /^bpb-overlay:\/\/(?:sentinel|land|snow|slope)\/\d+\/\d+\/\d+\/\d+$/;
+const OVERLAY_TILE = /^bpb-overlay:\/\/(?:sentinel|land|cell|snow|slope)\/\d+\/\d+\/\d+\/\d+$/;
 const CUSTOM_TILE = /^bpb-custom-[a-z0-9]+:\/\/tile\/[a-z0-9_~-]+\/\d+\/\d+\/\d+$/i;
 export function peakMapRequest(url: string): MapLibre.RequestParameters {
     if (OVERLAY_TILE.test(url) || CUSTOM_TILE.test(url) || /^bpb-dem:\/\/\d+\/\d+\/\d+\.webp$/.test(url)) return { url };

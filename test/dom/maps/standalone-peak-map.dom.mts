@@ -11,6 +11,8 @@ import type { Locator } from 'playwright';
 import { defineDomSuite, type DomCase, type DomContext } from '../../../scripts/dom-tier.mts';
 import { terrainCache } from '../../../src/terrain/terrain-cache.ts';
 import { avalancheReply } from '../../../scripts/verify-avalanche-layer.mts';
+import { cellCarrierOf } from '../../helpers/cell-tiles.mts';
+import { CELL_CARRIERS } from '../../../src/maps/cell-coverage.ts';
 import { slopePng, steepTerrain } from '../../helpers/slope-png.mts';
 import { syntheticDemWebp } from '../../../scripts/terrain-dem-fixture.mts';
 import { fixtureContentType, waitForCondition } from '../../../scripts/browser-verification-fixtures.mts';
@@ -1964,9 +1966,59 @@ const avalancheZones = (narrow: boolean): DomCase => ({
     },
 });
 
+const cellCoverage = (narrow: boolean): DomCase => ({
+    name: `cell coverage choices, one failed carrier and point readings${narrow ? ' at narrow enlarged text' : ''}`,
+    viewport: narrow ? { width: 390, height: 844 } : { width: 1280, height: 800 },
+    async run(context) {
+        const { page } = context;
+        await prepare(context);
+        const masks = new Map<string, Buffer>();
+        let failing = 'tmo'; const requests: string[] = [];
+        await page.route('https://tiles.arcgis.com/**', async route => {
+            const id = cellCarrierOf(route.request().url())!; requests.push(id);
+            await route.fulfill({ status: id === failing ? 404 : 200, headers: { 'access-control-allow-origin': '*' }, contentType: 'image/png', body: id === failing ? '' : masks.get(id) }).catch(() => {});
+        });
+        await context.open('/dist/map/peak-map.html');
+        for (const { id, source } of CELL_CARRIERS) masks.set(id, Buffer.from(await page.evaluate(({ color, clear }) => {
+            const canvas = document.createElement('canvas'); canvas.width = canvas.height = 256;
+            const ink = canvas.getContext('2d')!; ink.fillStyle = `rgb(${color.join(',')})`; if (!clear) ink.fillRect(0, 0, 256, 256);
+            return canvas.toDataURL().split(',')[1];
+        }, { color: [...source], clear: id === 'vzw' }), 'base64'));
+        if (narrow) await page.evaluate(() => { document.documentElement.style.fontSize = '20px'; });
+        await page.getByRole('button', { name: 'Load map' }).click();
+        await page.locator('[data-basemap=L_AG]').waitFor();
+        await page.getByRole('button', { name: 'Refresh live peaks' }).waitFor();
+        await page.getByRole('button', { name: 'Overlays' }).click();
+        await page.getByRole('checkbox', { name: 'Cell coverage', exact: true }).check();
+        const detail = page.getByRole('region', { name: 'Cell coverage settings' }), row = page.locator('.bpb-layers-row[data-layer=cell]');
+        const boxes = () => detail.evaluate(element => { const top = element.getBoundingClientRect().top; return ['[data-carrier=att]', '[data-carrier=vzw]', 'input[type=range]', '.bpb-layers-feedback', '.map-layer-source'].map(part => {
+            const box = element.querySelector(part)!.getBoundingClientRect(); return [box.top - top, box.height].map(Math.round); }); });
+        await detail.getByText('T-Mobile coverage didn’t load.').waitFor();
+        await row.getByText('Partly loaded').waitFor();
+        const before = await boxes();
+        failing = ''; await detail.getByRole('button', { name: 'Retry' }).click();
+        await row.getByText('3 carriers').waitFor(); assert.deepEqual(await boxes(), before, 'recovery moves nothing in the panel');
+        await detail.getByRole('button', { name: 'Only T-Mobile' }).click(); await row.getByText('T-Mobile').waitFor();
+        assert.deepEqual(await detail.getByRole('checkbox').evaluateAll(items => items.map(item => (item as HTMLInputElement).checked)), [false, true, false]);
+        await detail.getByRole('checkbox', { name: 'T-Mobile' }).uncheck(); await detail.getByText('Choose a carrier to show coverage.').waitFor();
+        assert.deepEqual(await boxes(), before, 'an empty choice moves nothing in the panel');
+        for (const { label } of CELL_CARRIERS) await detail.getByRole('checkbox', { name: label }).check();
+        await row.getByText('3 carriers').waitFor();
+        assert.equal(await page.locator('.bpb-layers-panel').evaluate(panel => panel.scrollWidth > panel.clientWidth), false);
+        if (process.env.BPB_VERIFY_ARTIFACTS) await page.screenshot({ path: join(process.env.BPB_VERIFY_ARTIFACTS, `${context.engine}-cell-${narrow ? 'narrow' : 'wide'}.png`) });
+        await page.getByRole('button', { name: 'Overlays' }).click();
+        const map = (await page.locator('canvas.maplibregl-canvas').boundingBox())!;
+        await page.mouse.click(map.x + map.width * 0.6, map.y + map.height * 0.35, { button: 'right' });
+        const point = page.getByRole('dialog', { name: 'Map location' }); await point.waitFor();
+        await point.getByText('4G LTE, 2021').waitFor(); await point.getByText('Not reported').waitFor();
+        assert.equal(await point.getByText('Reported', { exact: true }).count(), 2, 'AT&T and T-Mobile report here, Verizon does not');
+        if (process.env.BPB_VERIFY_ARTIFACTS) await page.screenshot({ path: join(process.env.BPB_VERIFY_ARTIFACTS, `${context.engine}-cell-point-${narrow ? 'narrow' : 'wide'}.png`) });
+    },
+});
+
 export const standaloneGpuSuite = defineDomSuite({
     name: 'standalone peak map GPU',
-    cases: mapOn(atDefaultStart([delayedMapSettings(false), delayedMapSettings(true), pointForecast(false), graphicsActions(false), graphicsActions(true), locateOnHardware, webGlDenial, statsForNerds(false), statsForNerds(true), avalancheZones(false), avalancheZones(true), liveSupplement(false), liveSupplement(true), liveSupplement(true, true), savedLiveAreas, ...outdoorSearchCases, {
+    cases: mapOn(atDefaultStart([cellCoverage(false), cellCoverage(true), delayedMapSettings(false), delayedMapSettings(true), pointForecast(false), graphicsActions(false), graphicsActions(true), locateOnHardware, webGlDenial, statsForNerds(false), statsForNerds(true), avalancheZones(false), avalancheZones(true), liveSupplement(false), liveSupplement(true), liveSupplement(true, true), savedLiveAreas, ...outdoorSearchCases, {
         name: 'native overlay choices, exact search inspections and coverage reset',
         viewport: { width: 1280, height: 800 },
         stub: { settings: { rememberMapLayer: true, mapLastLayer: 'L_XX' } },
@@ -1988,7 +2040,7 @@ export const standaloneGpuSuite = defineDomSuite({
             const overlays = page.locator('.bpb-layers-trigger');
             await overlays.click();
             assert.deepEqual(await page.locator('.bpb-layers-row:not([hidden])').evaluateAll(rows =>
-                rows.map(row => (row as HTMLElement).dataset.layer)), ['sentinel', 'snow', 'slope', 'land', 'snotel', 'wildfire', 'avalanche']);
+                rows.map(row => (row as HTMLElement).dataset.layer)), ['sentinel', 'snow', 'slope', 'land', 'snotel', 'wildfire', 'avalanche', 'cell']);
             await page.getByRole('link', { name: 'Add custom layer…' }).waitFor();
             const slope = page.getByRole('checkbox', { name: 'Slope angle', exact: true });
             await slope.check();

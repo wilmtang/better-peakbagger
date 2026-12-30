@@ -281,6 +281,7 @@ html[data-bpb-theme='dark'] .map-viewport { --map-ground: #2a2c2e; }
 .point-rows { margin: 9px 0 0; padding: 7px 0 0; border-top: 1px solid var(--border); }
 .point-rows dd { margin: 0; text-align: end; font-weight: 600; }
 .point-rows > div { padding-block: 3px; }
+.point-rows > .point-row-heading { grid-template-columns: minmax(0, 1fr); color: var(--sub); }
 /* The same links as the location menu, in this page's own colors and sizes. */
 .point-actions {
     --bpb-location-text: var(--text); --bpb-location-muted: var(--sub); --bpb-location-focus: var(--link);

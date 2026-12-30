@@ -59,7 +59,7 @@ export function readLayerSnapshot(input: unknown) {
     // The snapshot deliberately carries no slope source. Every receiver reads the
     // confirmed setting itself; only per-provider deadlines travel.
     return { revision: value.revision, state: Schema.mapOverlayState(value.state), capture: sentinelTarget(value.capture), menuOpen: value.menuOpen === true, cooldowns,
-        landCooldowns: readLandCooldowns(value.landCooldowns), slopeCooldowns: readSlopeCooldowns(value.slopeCooldowns), forecastCooldowns: readForecastCooldowns(value.forecastCooldowns), landTypes: Schema.mapLandTypes(value.landTypes), custom: Schema.customOverlay.selection(value.custom),
+        landCooldowns: readLandCooldowns(value.landCooldowns), slopeCooldowns: readSlopeCooldowns(value.slopeCooldowns), forecastCooldowns: readForecastCooldowns(value.forecastCooldowns), landTypes: Schema.mapLandTypes(value.landTypes), carriers: Schema.mapCarriers(value.carriers), custom: Schema.customOverlay.selection(value.custom),
         customSession: typeof value.customSession === 'string' && /^[a-z0-9-]{1,80}$/i.test(value.customSession) ? value.customSession : '',
         customRevision: Number.isSafeInteger(value.customRevision) ? value.customRevision : 0,
         customOpacity: Object.fromEntries(Schema.customOverlay.selection(value.custom).filter(item => Number.isFinite(value.customOpacity?.[item.id]) && value.customOpacity![item.id]! >= 0 && value.customOpacity![item.id]! <= 100).map(item => [item.id, value.customOpacity![item.id]!])),

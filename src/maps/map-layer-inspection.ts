@@ -7,7 +7,8 @@ import { cancelResponseBody, rateLimitError } from '../net/rate-limit.ts';
 import { SNOW_DEPTH_SERVICE, SNOW_DEPTH_BOUNDS } from './snow-depth.ts';
 import { landCoverage, AB_LAND_SERVICE } from './canadian-land.ts';
 import type { ForecastReading } from '../avalanche/forecast-reading.ts';
-import { SLOPE_MIN_ZOOM, slopePointCovered, US_LAND_SERVICE } from './map-overlay-providers.ts';
+import { CELL_CARRIERS, CELL_DATE, CELL_OUTSIDE, cellCoverage, cellPointTile, cellReported, fetchCellMask, type CellCarrier } from './cell-coverage.ts';
+import { OVERLAY_MIN_ZOOM, SLOPE_MIN_ZOOM, slopePointCovered, US_LAND_SERVICE } from './map-overlay-providers.ts';
 
 // A point query refused by a known cooldown or rate limit. Readers check the
 // type, not the message text.
@@ -32,7 +33,7 @@ export interface LayerStatus {
     legendLinks?: { label: string; href: string }[];
 }
 export interface LayerControlModel {
-    state?: unknown; landTypes?: unknown; statuses?: Record<string, LayerStatus>;
+    state?: unknown; landTypes?: unknown; carriers?: unknown; statuses?: Record<string, LayerStatus>;
     zoom?: number; coverage?: Record<string, boolean>; theme?: string;
     // The page's own loaded forecasts; absent where zones cannot be drawn.
     avalanche?: AvalancheLookup;
@@ -42,7 +43,7 @@ export interface LayerControlModel {
     slopeSource?: SlopeProvider | null; slopeSettingsUrl?: string; slopeSettingsFailed?: boolean;
 }
 export interface LayerInspectionContext {
-    state: ReturnType<typeof Schema.mapOverlayState>; landTypes: string[];
+    state: ReturnType<typeof Schema.mapOverlayState>; landTypes: string[]; carriers: string[];
     statuses: Record<string, LayerStatus>; zoom: number; coverage: Record<string, boolean>; avalanche?: AvalancheLookup;
 }
 export interface AvalancheLookup {
@@ -76,6 +77,8 @@ export interface LayerReading { value: string; detail: string; links?: ForecastR
 export interface InspectableMapLayer {
     readonly id: string;
     readonly label: string;
+    /** Shown once above consecutive readings that share it. */
+    readonly heading?: string;
     /** Set when the answer is places to go, shown as actions instead of a reading. */
     readonly actions?: boolean;
     applicable(context: LayerInspectionContext, point: InspectionPoint): boolean;
@@ -248,12 +251,50 @@ export class AvalancheLayer implements InspectableMapLayer {
         return this.reading(await context.avalanche!.read(point, signal));
     }
 }
+// One reading per carrier, so a failure never hides or passes for another's.
+// The sharpest published tile answers, even where the map draws an overview
+// tile or stripes too coarse for a small patch.
+export class CellCarrierLayer implements InspectableMapLayer {
+    readonly id: string; readonly label: string; readonly heading = CELL_DATE;
+    private readonly carrier: CellCarrier;
+    private readonly fetchImpl: typeof fetch;
+    private readonly limit: { retryAt: number };
+    /** The carriers share one host, so they share its `limit` too. */
+    constructor(carrier: CellCarrier, fetchImpl: typeof fetch, limit = { retryAt: 0 }) {
+        this.limit = limit; this.carrier = carrier; this.fetchImpl = fetchImpl; this.id = `cell:${carrier.id}`; this.label = carrier.label;
+    }
+    applicable(context: LayerInspectionContext, point: InspectionPoint) {
+        const state = context.state.cell;
+        return !!state?.enabled && state.opacity > 0 && context.coverage.cell !== false && context.carriers.includes(this.carrier.id)
+            && validPoint(point) && Math.abs(point.latitude) < 85 && Math.round(context.zoom) >= OVERLAY_MIN_ZOOM;
+    }
+    async rightClick(point: InspectionPoint, context: LayerInspectionContext, signal: AbortSignal): Promise<LayerReading> {
+        if (!this.applicable(context, point)) throw new Error('Layer is not applicable');
+        const { longitude, latitude } = point, detail = 'FCC filing, 2021. Modeled for outdoors; real signal may differ.';
+        // The view can reach past the border while this point is beyond it.
+        if (!cellCoverage([longitude, latitude, longitude, latitude])) return { value: 'No data', detail: CELL_OUTSIDE };
+        const { tile, pixel } = cellPointTile(point);
+        if (!cellReported(this.carrier, tile)) return { value: 'Not reported', detail };
+        if (Math.max(this.limit.retryAt, context.statuses.cell?.retryAt ?? 0) > Date.now()) throw new ServiceBusyError();
+        try {
+            const mask = await fetchCellMask(this.carrier, tile, { fetchImpl: this.fetchImpl, signal, timeoutMs: 8000 });
+            return { value: mask && mask[pixel] > 127 ? 'Reported' : 'Not reported', detail };
+        } catch (error) {
+            const failure = error as { code?: string; retryAt?: number };
+            if (failure?.code === 'rate-limit') { this.limit.retryAt = failure.retryAt || Date.now() + 300000; throw new ServiceBusyError(); }
+            signal.throwIfAborted();
+            return { value: 'Didn’t load', detail: 'Coverage here is unknown. Close and inspect the point again to retry.' };
+        }
+    }
+}
 export const POINT_INSPECTION_DECISIONS = Object.freeze({
-    snow: 'query', land: 'query', slope: 'query', avalanche: 'query',
+    snow: 'query', land: 'query', slope: 'query', avalanche: 'query', cell: 'query',
     sentinel: 'Imagery has no scalar point value; capture details are in Overlays.',
     snotel: 'Station markers have their own observation popups.',
     wildfire: 'Incident markers and perimeters have their own reported-data popups.',
 });
 export function createInspectionLayers(fetchImpl: typeof fetch): InspectableMapLayer[] {
-    return [new SnowDepthLayer(fetchImpl), new PublicLandLayer(fetchImpl), new SlopeLayer(fetchImpl), new AvalancheLayer()];
+    const cellLimit = { retryAt: 0 };
+    return [new SnowDepthLayer(fetchImpl), new PublicLandLayer(fetchImpl), new SlopeLayer(fetchImpl), new AvalancheLayer(),
+        ...CELL_CARRIERS.map(carrier => new CellCarrierLayer(carrier, fetchImpl, cellLimit))];
 }

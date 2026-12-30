@@ -7,6 +7,7 @@ import test from 'node:test';
 import { BASEMAPS, RESERVED_BASEMAP_IDS, basemapById, basemapsFor, catalogMatch, creditsHtml, isCatalogTileUrl, rasterById } from '../../src/maps/catalog/basemaps.ts';
 import { settingsSchema as Schema } from '../../src/settings/settings-schema.ts';
 import { peakMapRequest, PEAK_BASEMAPS, initialPeakBasemap, startingPeakBasemap } from '../../src/maps/standalone/peak-map-basemaps.ts';
+import { OVERLAY_RANKS, overlayRank } from '../../src/maps/maplibre-overlay-order.ts';
 import { MAPTOOLKIT_BASEMAP } from '../../src/maps/vector-basemap.ts';
 
 const tile = (template: string) => template.replace('{z}', '12').replace('{x}', '654').replace('{y}', '1432');
@@ -93,6 +94,15 @@ test('the standalone map fetches catalog rasters only through the raster protoco
     }
     assert.throws(() => peakMapRequest('bpb-raster://L_MT/12/654/1432'), /Unapproved raster tile/,
         'a drape-only provider is refused even through the protocol');
+});
+
+test('the standalone map lets every tiled overlay through', () => {
+    // MapLibre reports a refused address nowhere: the layer just loads forever.
+    for (const id of Object.keys(OVERLAY_RANKS)) {
+        const url = `bpb-overlay://${id}/0/12/654/1432`;
+        if (overlayRank(`bpb-overlay-${id}-1`) === undefined) assert.throws(() => peakMapRequest(url), Error, `${id} draws no tiles`);
+        else assert.deepEqual(peakMapRequest(url), { url });
+    }
 });
 
 test('zoom ceilings, LOD policies and drape attribution are pinned', () => {

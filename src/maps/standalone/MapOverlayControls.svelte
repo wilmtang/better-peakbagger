@@ -4,6 +4,7 @@
     import { onMount } from 'svelte';
     import { settingsSchema as Schema } from '../../settings/settings-schema.ts';
     import { MAP_LAYER_LABELS, mapLayerNeedsZoom } from '../map-layer-control.ts';
+    import { cellSummary } from '../cell-coverage.ts';
     import type { PeakOverlayView } from './peak-map-overlays.ts';
     import type { MapControlActions } from './peak-map-state.ts';
     import MapOverlayDetail from './MapOverlayDetail.svelte';
@@ -16,7 +17,9 @@
     let expanded = $state<string | null>(null);
     let now = $state(Date.now());
     const count = $derived(layers ? Object.values(layers.state).filter(layer => layer.enabled).length + layers.customCount : 0);
-    const failed = $derived(layers && Object.keys(layers.state).some(id => layers?.state[id].enabled && layers.statuses[id].error && !layers.statuses[id].permission && !zoomedOut(id)));
+    const failed = $derived(layers && Object.keys(layers.state).some(id => layers?.state[id].enabled && layers.statuses[id].error && !layers.statuses[id].permission && !zoomedOut(id) && !empty(id)));
+    // With no carrier chosen nothing is missing, even while the service is busy.
+    const empty = (id: string) => id === 'cell' && !layers?.carriers.length;
     const unavailable = (id: string) => layers?.coverage[id] === false || id === 'snotel' && !layers?.snotelAllowed;
     const zoomedOut = (id: string) => !!layers && mapLayerNeedsZoom(id, layers.zoom);
     // Trouble with one provider does not withdraw the other's rating.
@@ -28,9 +31,10 @@
     function summary(id: string) {
         if (!layers) return '';
         const layer = layers.state[id], status = layers.statuses[id];
-        if (unavailable(id)) return id === 'snotel' && !layers.snotelAllowed ? 'Off in Settings' : 'Outside coverage';
+        if (unavailable(id)) return id === 'snotel' && !layers.snotelAllowed ? 'Off in Settings' : id === 'cell' ? 'US only' : 'Outside coverage';
         if (!layer.enabled) return '';
         if (id === 'land' && !layers.landTypes.length) return 'No types selected';
+        if (id === 'cell' && !layers.carriers.length) return cellSummary([]);
         if (zoomedOut(id) || status.overflow) return 'Zoom in';
         if (status.pending) return status.permission ? 'Waiting' : 'Loading';
         if (status.saved) return 'Refresh failed';
@@ -38,7 +42,7 @@
         if (status.error) return (status.retryAt ?? 0) > now ? 'Service busy' : status.partial ? 'Partly loaded' : 'Couldn’t load';
         if (id === 'avalanche' && layer.opacity) return status.note ?? '';
         if (id === 'snotel' || id === 'wildfire') return status.count == null ? 'On' : status.count + ' in view';
-        return layer.opacity + '%';
+        return id === 'cell' && layer.opacity ? cellSummary(layers.carriers) : layer.opacity + '%';
     }
     $effect(() => {
         if (open && !ready) setOpen(false);
@@ -85,7 +89,7 @@
                 {@const status = layers.statuses[id]}
                 {@const current = layers.state[id]}
                 <div class="bpb-layers-row" data-layer={id} data-unavailable={unavailable(id)}
-                    data-selected={id === expanded} data-status={status.error ? 'error' : id === 'avalanche' ? status.pending ? 'loading' : status.note ? 'remark' : '' : undefined}>
+                    data-selected={id === expanded} data-status={status.error && !empty(id) ? 'error' : id === 'avalanche' ? status.pending ? 'loading' : status.note ? 'remark' : '' : undefined}>
                     <label class="bpb-layers-choice">
                         <input type="checkbox" checked={current.enabled} disabled={unavailable(id)} aria-label={MAP_LAYER_LABELS[id]}
                             onchange={event => { actions.layer(id, event.currentTarget.checked); expanded = id; }}>
