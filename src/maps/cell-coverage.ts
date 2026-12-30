@@ -22,10 +22,12 @@ export interface CellCarrier {
      *  exists, and every other tile is a 404: nothing was reported there. */
     readonly extent: readonly number[];
 }
+// Dark, middle and light, so stripes stay apart by lightness as well as hue: at map
+// scale the eye loses thin stripes' hue first, and some eyes never had it.
 export const CELL_CARRIERS: readonly CellCarrier[] = Object.freeze([
-    { id: 'att', label: 'AT&T', color: [59, 29, 143], source: [0, 112, 255], service: 'ATT_Mobility_LTE_Data', extent: [-18523752.3, 2140776.1, -7452851.3, 11335050.1] },
-    { id: 'tmo', label: 'T-Mobile', color: [214, 54, 143], source: [255, 0, 197], service: 'TMobile_LTE_Data', extent: [-17784900, 1999638.8, -7189000, 6302799.9] },
-    { id: 'vzw', label: 'Verizon', color: [224, 123, 0], source: [255, 0, 0], service: 'Verizon_LTE_Data', extent: [-17836641.8, 2144435.8, -7452840.4, 9780040.2] },
+    { id: 'att', label: 'AT&T', color: [0, 30, 170], source: [0, 112, 255], service: 'ATT_Mobility_LTE_Data', extent: [-18523752.3, 2140776.1, -7452851.3, 11335050.1] },
+    { id: 'tmo', label: 'T-Mobile', color: [255, 72, 160], source: [255, 0, 197], service: 'TMobile_LTE_Data', extent: [-17784900, 1999638.8, -7189000, 6302799.9] },
+    { id: 'vzw', label: 'Verizon', color: [255, 221, 0], source: [255, 0, 0], service: 'Verizon_LTE_Data', extent: [-17836641.8, 2144435.8, -7452840.4, 9780040.2] },
 ]);
 export const CELL_DATE = '4G LTE, 2021';
 export const CELL_CAVEAT = 'Carrier estimates for outdoors. Real signal may differ.';
@@ -179,25 +181,22 @@ function displayedMask(mask: Uint8Array, { z, x, y }: CellTile): Uint8Array {
     }));
     return shown;
 }
-export function cellLane(count: number, diagonal: number, open: boolean): number | null {
-    if (count < 2) return count ? 0 : null;
-    if (open) { const lane = Math.floor(diagonal % 24 / 4); return lane < count ? lane : null; }
-    const period = count === 2 ? 8 : 9;
-    return Math.floor(diagonal % period / period * count);
-}
+/** Which of `count` carriers owns this diagonal. Measured across, stripes are 4.2
+ *  px wide, or 5.7 from zoom 12: thinner ones blend, wider ones skip small patches. */
+export const cellLane = (count: number, diagonal: number, zoom: number) => Math.floor(diagonal / (zoom < 12 ? 6 : 8)) % count;
 /** Paints solid color where one carrier reports coverage and one stripe for each
- *  where several do. From zoom 12 the stripes leave gaps for the map's contours
- *  and labels. Phase follows the whole map, so stripes meet at tile edges. */
+ *  where several do. Stripes touch: a gap would read as missing coverage.
+ *  Phase follows the whole map, so stripes meet at tile edges. */
 export function paintCellTile(tile: CellTile, layers: readonly { carrier: Pick<CellCarrier, 'color'>; mask: CellMask }[], output: Uint8ClampedArray) {
     const shown = layers.flatMap(({ carrier, mask }) => mask ? [{ color: carrier.color, mask: displayedMask(mask, tile) }] : []);
-    const wrapped = (tile.x % 2 ** tile.z + 2 ** tile.z) % 2 ** tile.z, open = tile.z >= 12;
-    const phase = (wrapped + tile.y) * SIZE % 72; // 72 holds whole 8, 9 and 24 px periods.
+    const wrapped = (tile.x % 2 ** tile.z + 2 ** tile.z) % 2 ** tile.z;
+    const phase = (wrapped + tile.y) * SIZE % 144; // 144 holds whole 12, 16, 18 and 24 px periods.
     const present: (readonly number[])[] = [];
     for (let y = 0, i = 0; y < SIZE; y++) for (let x = 0; x < SIZE; x++, i++) {
         present.length = 0;
         for (const layer of shown) if (layer.mask[i] > 127) present.push(layer.color);
-        const lane = cellLane(present.length, phase + x + y, open); if (lane === null) continue;
-        output.set(present[lane], i * 4); output[i * 4 + 3] = 255;
+        if (!present.length) continue;
+        output.set(present[cellLane(present.length, phase + x + y, tile.z)], i * 4); output[i * 4 + 3] = 255;
     }
 }
 

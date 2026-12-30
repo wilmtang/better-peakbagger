@@ -43,11 +43,12 @@ try {
     const served = new Set<string>(), repeated: string[] = [];
     // Per carrier: serve, hold or fail. Held requests answer once released.
     const modes: Record<string, string> = { att: 'ready', tmo: 'ready', vzw: 'ready' }, held: (() => void)[] = [];
+    let lastRequest = 0;
     const release = (next: Partial<typeof modes>) => { Object.assign(modes, next); held.splice(0).forEach(resolve => resolve()); };
     resources.defer('coverage held tiles', () => release({ att: 'ready', tmo: 'ready', vzw: 'ready' }));
     const provider = createServer(certificate, async (request, response) => {
         const url = new URL(request.url!, 'https://cell.example.com'), carrier = CELL_CARRIERS.find(item => url.pathname.includes(`/${item.service}/`))!;
-        requests.push({ carrier: carrier.id, tile: url.pathname.split('/').slice(-3).map(Number) }); origins.add(request.headers.origin);
+        lastRequest = performance.now(); requests.push({ carrier: carrier.id, tile: url.pathname.split('/').slice(-3).map(Number) }); origins.add(request.headers.origin);
         assert.equal(request.headers.cookie, undefined); assert.equal(request.headers.referer, undefined); assert.equal(url.search, '');
         const key = `${carrier.id}/${requests.at(-1)!.tile.join('/')}`; if (served.has(key)) repeated.push(key);
         if (modes[carrier.id] === 'hold') await new Promise<void>(resolve => held.push(resolve));
@@ -174,6 +175,10 @@ try {
     }, { data: (await screenshot()).toString('base64'), colors: CELL_CARRIERS.map(item => item.color as number[]) });
     const shows = (ids: string[], description: string) => waitForCondition(painted, { description, timeoutMs: 30000,
         isReady: counts => CELL_CARRIERS.every(({ id }, i) => ids.includes(id) ? counts[i] > 1500 : counts[i] < 60) });
+    // MapLibre asks for 16 images at a time, so on a busy machine a 3D view arrives
+    // in batches, up to a second apart, and the row reads as finished in between. A
+    // step taken there meets loading again, when Retry correctly does nothing.
+    const settled = async (text: string) => { await wait(() => performance.now() - lastRequest > 2500, 'coverage requests settle'); await summary(text); };
     const opacity = (value: number) => evaluate((next: string) => { const slider = document.querySelector<Field>('[data-overlay="cell"] input[type=range]')!; slider.value = next; for (const type of ['input', 'change']) slider.dispatchEvent(new Event(type, { bubbles: true })); }, String(value));
     const theme = (value: string) => evaluate((next: string) => { document.documentElement.dataset.bpbTheme = next; const doc = (document.getElementById('if') as HTMLIFrameElement | null)?.contentDocument; if (doc) doc.documentElement.dataset.bpbTheme = next; }, value);
     const shot = async (name: string) => { if (output) { await mkdir(output, { recursive: true }); await screenshot(path.join(output, `cell-${kind}-${name}.png`)); } };
@@ -192,13 +197,13 @@ try {
         for (const id of ['att', 'tmo', 'vzw']) modes[id] = 'hold';
         await key(checkbox, 'Space'); await opacity(100); await summary('Loading'); await wait(() => held.length > 0, 'held coverage tiles');
         const start = await geometry(); assert.equal(await feedback(), 'Loading coverage…');
-        release({ att: 'ready', tmo: 'error', vzw: 'ready' }); await summary('Partly loaded'); stable(start, await geometry(), `${dimension} loading → one carrier missing`);
+        release({ att: 'ready', tmo: 'error', vzw: 'ready' }); await summary('Partly loaded'); await settled('Partly loaded'); stable(start, await geometry(), `${dimension} loading → one carrier missing`);
         assert.equal(await feedback(), 'T-Mobile coverage didn’t load.'); await shows(['att', 'vzw'], 'the other carriers stay visible');
         const failed = await geometry(); // Retry is hidden until something fails, so its own place is measured from here.
         requests.length = 0; await evaluate((selector: string) => document.querySelector<HTMLElement>(selector)!.focus(), retry);
         release({ tmo: 'hold' }); await key(retry, 'Enter'); await summary('Loading'); stable(failed, await geometry(), `${dimension} retry pending`);
         await wait(() => held.length > 0, 'retry reaches the provider');
-        release({ tmo: 'ready' }); await summary('3 carriers'); stable(failed, await geometry(), `${dimension} retry → success`);
+        release({ tmo: 'ready' }); await summary('3 carriers'); await settled('3 carriers'); stable(failed, await geometry(), `${dimension} retry → success`);
         assert.ok(requests.some(request => request.carrier === 'tmo')); assert.deepEqual(repeated, [], 'Retry asks only for what is missing');
         assert.equal(await evaluate((selector: string) => document.activeElement === document.querySelector(selector), retry), true, 'Retry keeps focus');
         await shows(['att', 'tmo', 'vzw'], 'stripes show every carrier'); await shot(`${dimension}-stripes`); cases++;
