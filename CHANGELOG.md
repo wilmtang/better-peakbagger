@@ -19,6 +19,8 @@
   U.S. has 1 m lidar, USGS is more accurate up close. AWS loads new areas faster.
   Open maps switch as soon as you choose, and **Accuracy** in the overlay shows
   how both compare with lidar at your zoom.
+- **3D keeps showing the Sentinel-2 date you picked.** The menu no longer says
+  **Latest capture** while 3D loads.
 - **See the map's zoom.** Right-click a map with overlays and the last row shows
   its current zoom. Select **Stats for nerds** there to keep the zoom, tilt,
   slope source and slope status on screen while you move. It works in 2D, 3D and

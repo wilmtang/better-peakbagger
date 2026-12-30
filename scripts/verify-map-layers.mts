@@ -806,6 +806,9 @@ try {
     await page.getByRole('slider',{name:'Sentinel-2 opacity'}).dispatchEvent('input');
     const toggle = page.locator('#bpb-terrain-toggle');
     await page.waitForFunction(() => (document.getElementById('bpb-terrain-toggle') as HTMLButtonElement | null)?.disabled === false);
+    // Every frame of the switch must name the pinned pass, not only the last one.
+    await capturePicker.evaluate(node => { const host = window as unknown as { __pinnedNames: Set<string> }; host.__pinnedNames = new Set();
+        const record = () => { host.__pinnedNames.add((node as HTMLSelectElement).value); requestAnimationFrame(record); }; record(); });
     await toggle.click();
     const terrain = page.frameLocator('#bpb-terrain-frame');
     await terrain.locator('canvas.maplibregl-canvas').waitFor();
@@ -821,7 +824,7 @@ try {
     };
     const bluePixels=()=>coloredPixels('blue');
     await waitForCondition(bluePixels,{description:'painted pinned capture in hardware 3D',timeoutMs:30000,isReady:count=>count>1000});
-    assert.equal(await capturePicker.inputValue(),older,'pinned pass survives engine handoff');
+    assert.deepEqual(await page.evaluate(() => [...(window as unknown as { __pinnedNames: Set<string> }).__pinnedNames]), [older], 'pinned pass survives engine handoff');
     const beforeTerrainPan = await bluePixels(), originalOldCapture = catalog[1];
     catalog[1] = { ...originalOldCapture, id: 'scene_pan_old' }; imageryMode = 'pan-hold';
     const drag = (await terrain.locator('canvas.maplibregl-canvas').boundingBox())!;
