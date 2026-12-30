@@ -30,7 +30,7 @@
             <WeatherCard {cards} location={{ kind: 'summit', subject: peak }} {active}
                 expanded={expanded.weather} onToggle={value => { expanded.weather = value; }} />
         {:else if kind === 'cloud' && experimentalFeatureEnabled(preferences, 'summitCloud') && peak.elevation !== null && eligibleSummitCloudModels(peak).length}
-            <PlanningCard {cards} {kind} subject={peak} {active} title="Summit Cloud Cover" description="Experimental"
+            <PlanningCard {cards} {kind} subject={peak} {active} title="Summit Cloud Cover" experimental="summitCloud"
                 expanded={expanded.cloud} onToggle={value => { expanded.cloud = value; }} />
         {:else if kind === 'snow' && preferences.showSnotel && snowCardCovers(peak.longitude, peak.unitedStates)}
             <PlanningCard {cards} {kind} subject={peak} {active} title="Nearby snow" description="NRCS station observations"

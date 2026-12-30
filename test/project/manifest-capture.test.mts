@@ -111,7 +111,7 @@ test('snow catalog and overlay preferences share an isolated map bundle without 
     assert.equal(entry!.run_at, 'document_end');
     assert.ok(entry!.matches.some(pattern => /mastermap\.aspx/i.test(pattern)));
     assert.ok(entry!.matches.some(pattern => /ascent\.aspx/i.test(pattern)));
-    assert.deepEqual(contentEntry('content/peak-cards.js')!.css, ['css/peak-snow.css', 'css/summit-cloud.css']);
+    assert.deepEqual(contentEntry('content/peak-cards.js')!.css, ['css/peak-snow.css', 'css/summit-cloud.css', 'css/experimental-mark.css']);
     assert.deepEqual(bundleSources('content/peak-snow.js'), ['snow/peak-snow.ts', 'maps/map-layer-bridge.ts']);
     assert.ok(COPY_FILES.some(([source, output]) => source === 'src/snow/peak-snow.css' && output === 'css/peak-snow.css'));
     assert.ok(![...manifest.host_permissions, ...manifest.optional_host_permissions].some(pattern => /usda/.test(pattern)));

@@ -14,7 +14,12 @@ html, body, #peak-map { margin: 0; block-size: 100%; min-block-size: 0; }
 }
 .map-brand, .map-tools { display: flex; align-items: center; gap: 10px; min-width: 0; }
 .map-brand { flex-wrap: wrap; align-items: baseline; gap: 0 10px; }
-.map-brand p { font-size: .77rem; color: var(--sub); }
+.map-brand > p { font-size: .77rem; color: var(--sub); }
+/* The details button arrives with settings and must not move the title. */
+.map-experimental { display: inline-flex; align-items: baseline; }
+.map-experimental .bpb-experimental-info { align-self: center; margin-block: -8px; }
+#peak-map .bpb-experimental-info > [popover]:focus-visible { outline: none; }
+@media (pointer: coarse) { .map-experimental .bpb-experimental-info { margin-block: -16px; } }
 .map-button {
     font: inherit; font-weight: 600; min-height: 44px; padding: 6px 12px; display: inline-flex;
     align-items: center; justify-content: center; gap: 6px;
@@ -388,7 +393,7 @@ html[data-bpb-theme='dark'] .map-viewport { --map-ground: #2a2c2e; }
     #peak-map { container: peak-page / size; }
     .map-header { padding-inline: 10px; }
     .map-brand img { width: 31px; height: 31px; }
-    .map-brand p { display: none; }
+    .map-brand > p { display: none; }
     .map-tools { gap: 6px; }
     .map-workspace { grid-template-columns: minmax(0, 1fr); grid-template-rows: minmax(var(--map-min-height, 140px), 1fr) auto; overflow: auto; }
     .map-workspace:is(.map-cold, .map-only) { grid-template-rows: minmax(var(--map-min-height, 0px), 1fr); }
@@ -442,7 +447,8 @@ html[data-bpb-theme='dark'] .map-viewport { --map-ground: #2a2c2e; }
 .planning-trigger span, .planning-trigger small { display: block; }
 .planning-trigger small { margin-top: 2px; color: var(--sub); font-size: .82rem; }
 .planning-trigger strong { font-weight: 600; }
-.planning-trigger[aria-expanded='true'] svg { transform: rotate(180deg); }
+.planning-trigger .planning-experimental .bpb-experimental { display: inline-flex; margin: 0; font-size: inherit; line-height: inherit; vertical-align: top; }
+.planning-trigger[aria-expanded='true'] > svg { transform: rotate(180deg); }
 #peak-map .location-weather-heading { padding: 12px 12px 5px; font-size: 1.1rem; }
 .planning-card .bpb-planning-content:is(#bpb-peak-weather, #bpb-summit-cloud, #bpb-peak-snow) {
     border: 0; margin: 0; padding: 8px 12px 4px; max-width: 100%;

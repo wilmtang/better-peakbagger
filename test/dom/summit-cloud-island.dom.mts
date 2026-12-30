@@ -22,6 +22,7 @@ const PEAK_PAGE_HTML = rawRainierHtml
             '<link rel="stylesheet" href="/dist/css/column-resize.css">',
             '<link rel="stylesheet" href="/dist/css/peak-card-layout.css">',
             '<link rel="stylesheet" href="/dist/css/summit-cloud.css">',
+            '<link rel="stylesheet" href="/dist/css/experimental-mark.css">',
             '</head>',
         ].join(''),
     );
@@ -33,7 +34,7 @@ interface OpenedPeakPage {
     setMode(next: OpenMeteoMode): void;
 }
 
-const openPeakPage = async (context: DomContext): Promise<OpenedPeakPage> => {
+export const openPeakPage = async (context: DomContext): Promise<OpenedPeakPage> => {
     const requests: string[] = [];
     let mode: OpenMeteoMode = 'ok';
     await context.route('/peak.aspx', PEAK_PAGE_HTML);

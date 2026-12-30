@@ -161,6 +161,7 @@ anything or contacts a provider.
 | Field | Effect |
 | --- | --- |
 | `name`, `description` | Text in Settings |
+| `category` | How the interface marks the feature as experimental: `card`, `page` or `mapLayer`. See [the design language](design-language.md#experimental-features). |
 | `customerFacing` | `false` keeps the feature to development installs and out of Settings. `true` offers a switch in store installs. |
 | `defaultOn` | Whether a customer-facing feature starts on. |
 
@@ -181,9 +182,10 @@ also repeats Summit Cloud Cover as `settings.showSummitCloud`, which they read. 
 GitHub backup carries neither: restoring a new one into an older version derives
 that old switch from `showWeather`.
 
-- **Add a feature:** add an entry, then gate the feature on its ID. A feature with
-  its own page must gate the page too, because a bookmark can open it: see
-  [`peak-map-gate.ts`](../src/maps/standalone/peak-map-gate.ts).
+- **Add a feature:** add an entry, gate the feature on its ID, then mark it with
+  `markExperimental(host, id)`. The page must load `css/experimental-mark.css`.
+  A feature with its own page must gate the page too, because a bookmark can
+  open it: see [`peak-map-gate.ts`](../src/maps/standalone/peak-map-gate.ts).
 - **Graduate or remove one:** delete its entry and its gate. Stored choices for
   unknown IDs are dropped.
 

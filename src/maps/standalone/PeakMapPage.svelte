@@ -21,6 +21,7 @@
     import type { PlaceSearchController } from './place-search.ts';
     import { provideFocusTargets, type FocusTargets } from './peak-map-focus.ts';
     import { settingsSchema as Schema } from '../../settings/settings-schema.ts';
+    import { createExperimentalLabel, mountExperimentalInfo } from '../../ui/experimental-mark.ts';
     import { createSplitter } from '../../ui/splitter.ts';
 
     interface Props {
@@ -102,6 +103,13 @@
         const scroll = detailsScroll;
         onCloseForecast();
         void tick().then(() => { if (rail) rail.scrollTop = scroll; });
+    }
+
+    function markPage(node: HTMLElement) {
+        node.append(createExperimentalLabel(node.ownerDocument, 'peakMap'));
+        const showInfo = mountExperimentalInfo(node, ['peakMap']);
+        $effect(() => showInfo(!!model.settings?.developmentInstall));
+        return () => node.replaceChildren();
     }
 
     const system = $derived(units.resolveUnits(model.settings, null, 'elevation'));
@@ -319,7 +327,7 @@
 
 <header class="map-header">
     <div class="map-brand">
-        <h1>Peak map</h1><p>Better Peakbagger</p>
+        <h1>Peak map</h1><span class="map-experimental" {@attach markPage}></span><p>Better Peakbagger</p>
     </div>
     {#if ready}
         <button type="button" class="map-button icon-button map-rail-toggle" aria-controls="map-peak-rail" aria-expanded={!model.mapOnly}

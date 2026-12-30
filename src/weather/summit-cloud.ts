@@ -5,6 +5,7 @@ import type { PlanningCardHost } from '../ui/planning-card-host.ts';
 import { dom } from '../ui/dom.ts';
 import { settings } from '../settings/settings.ts';
 import { experimentalFeatureEnabled } from '../settings/experimental-features.ts';
+import { markExperimental, mountExperimentalInfo } from '../ui/experimental-mark.ts';
 import { units } from '../ui/units.ts';
 import { readPeakUnitSystem } from '../peakbagger/peak-units.ts';
 import { mountainTime } from '../time/mountain-time.ts';
@@ -69,13 +70,16 @@ export function mountSummitCloud(embedded?: PlanningCardHost & { client: ReturnT
     const evidence = element('ul', { class: 'bpb-cloud-evidence' });
     const details = element('details', { class: 'bpb-cloud-details' }, [element('summary', { text: 'Why this prediction' }), reason, evidence,
         element('p', { text: 'We compare cloud and moisture at summit height, four surrounding profiles and moist air blowing toward higher terrain. Most model cloud values are derived from humidity. Small cap clouds and valley fog may be missed; this is not an exact view in every direction.' })]);
-    card.append(element('header', {}, [element('h2', { id: `${ID}-heading` }, [createWeatherIcon('cloud'),
-        element('span', { class: 'bpb-cloud-heading-label' }, [element('span', { text: 'Summit Cloud Cover' }), element('span', { class: 'bpb-cloud-badge', text: 'Experimental' })])])]),
-    controlsHost, status, source,
-    element('div', { class: 'bpb-cloud-navigation' }, [earlier, range, later]), hours,
-    element('div', { class: 'bpb-cloud-result' }, [selectedClock, title, confidence]), details,
-    element('footer', {}, [element('span', { text: 'Cloud estimates only · Accuracy not yet validated' }),
-        element('a', { href: 'https://open-meteo.com/', target: '_blank', rel: 'noopener noreferrer', text: 'Open-Meteo · data attribution' })]));
+    const cardTitle = element('span', { class: 'bpb-cloud-heading-label' }, [element('span', { text: 'Summit Cloud Cover' })]);
+    markExperimental(cardTitle, 'summitCloud');
+    const footer = element('footer', {}, [element('span', { text: 'Cloud estimates only · Accuracy not yet validated' }),
+        element('a', { href: 'https://open-meteo.com/', target: '_blank', rel: 'noopener noreferrer', text: 'Open-Meteo · data attribution' })]);
+    // The header becomes one button, so the details live in the footer.
+    const showInfo = mountExperimentalInfo(footer, ['summitCloud']);
+    card.append(element('header', {}, [element('h2', { id: `${ID}-heading` }, [createWeatherIcon('cloud'), cardTitle])]),
+        controlsHost, status, source,
+        element('div', { class: 'bpb-cloud-navigation' }, [earlier, range, later]), hours,
+        element('div', { class: 'bpb-cloud-result' }, [selectedClock, title, confidence]), details, footer);
     const row = native ? element('tr', { id: `${ID}-row`, hidden: '' }, [element('td', { colspan: '2', class: 'bpb-cloud-cell' }, [card])]) : null;
     if (native && row) {
         const mapRow = document.getElementById('Gmap')?.closest('tr');
@@ -335,6 +339,7 @@ export function mountSummitCloud(embedded?: PlanningCardHost & { client: ReturnT
         const wasEnabled = enabled(), wasCollapsed = preference.peakCloudCollapsed, priorSelection = selection;
         const changedModel = ready && next.bpbSummitCloudModel !== preference.bpbSummitCloudModel;
         preference = next;
+        showInfo(next.developmentInstall);
         if (!ready || changedModel && !savingChoice) selection = next.bpbSummitCloudModel || 'auto';
         ready = true; card.hidden = !enabled(); if (row) row.hidden = card.hidden; populateControls(); paint();
         if (!active()) { cancel(); cooldown.suspend(); }

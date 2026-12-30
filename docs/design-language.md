@@ -39,6 +39,24 @@ injected into Peakbagger cannot load that file, so they repeat its values.
 8. **No ornament.** No contour art, hero icons, dashed drop frames, tinted
    callouts with a colored side stripe, or logo tiles beside a title.
 
+## Experimental features
+
+The flask is the one tag with an icon, because it also has to work where no word
+fits. Every turned-on experimental feature carries it, drawn by
+[`src/ui/experimental-mark.ts`](../src/ui/experimental-mark.ts) in the
+`experimental` color. The feature's `category` picks the form:
+
+| Category | Mark |
+| --- | --- |
+| `card` | Flask and **Experimental** after the card's title |
+| `page` | Flask on the corner of the icon that opens the page; the page itself shows the label after its title |
+| `mapLayer` | Flask after the layer's name |
+
+Hovering any of them shows the browser's own tooltip. The accessible name says
+"experimental" wherever the word is not visible. Development installs add a
+circled i with the feature's registry entry. It never sits inside another button
+or a label. Settings needs no flask: its section already says Experimental.
+
 ## Dropdowns
 
 Chrome pins its native arrow to the border of any recolored `<select>`, whatever

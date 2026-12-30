@@ -4,7 +4,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
-    EXPERIMENTAL_FEATURES, EXPERIMENTAL_FEATURE_IDS, cleanExperimentalChoices, experimentalFeatureActive, experimentalFeatureEnabled,
+    EXPERIMENTAL_FEATURES, EXPERIMENTAL_FEATURE_IDS, cleanExperimentalChoices, experimentalFeatureActive, experimentalFeatureEnabled, experimentalFeatureSummary,
 } from '../../src/settings/experimental-features.ts';
 import { createSettingsStore, type SettingsStorageArea } from '../../src/settings/settings.ts';
 import { settingsSchema as Schema } from '../../src/settings/settings-schema.ts';
@@ -25,7 +25,7 @@ const makeArea = (initial: Values = {}) => {
 const device = (settings: Values) => ({ bpbDeviceSettings: { schemaVersion: 1, settings } });
 
 test('one feature definition decides availability for every kind of installation', () => {
-    const feature = (customerFacing: boolean, defaultOn: boolean) => ({ name: 'Test', description: 'Test.', customerFacing, defaultOn });
+    const feature = (customerFacing: boolean, defaultOn: boolean) => ({ customerFacing, defaultOn });
     // [customerFacing, defaultOn, choice, development] => on
     const cases: [boolean, boolean, boolean | undefined, boolean, boolean][] = [
         [true, true, undefined, false, true], [true, false, undefined, false, false],
@@ -54,6 +54,12 @@ test('the Strava heatmap is off for store installs until someone turns it on', (
     assert.equal(experimentalFeatureEnabled(settings, 'stravaHeatmap'), false);
     assert.equal(experimentalFeatureEnabled({ ...settings, experimentalFeatures: { stravaHeatmap: true } }, 'stravaHeatmap'), true);
     assert.match(EXPERIMENTAL_FEATURES.stravaHeatmap.description, /could stop working or affect your Strava account/);
+});
+
+test('development details say what store installs get', () => {
+    assert.equal(experimentalFeatureSummary({ customerFacing: true, defaultOn: true }), 'on by default, can be turned off');
+    assert.equal(experimentalFeatureSummary({ customerFacing: true, defaultOn: false }), 'off by default, can be turned on');
+    assert.equal(experimentalFeatureSummary({ customerFacing: false, defaultOn: true }), 'not available');
 });
 
 test('stored choices keep only known features and booleans', () => {

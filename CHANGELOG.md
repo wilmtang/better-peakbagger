@@ -28,6 +28,9 @@
   can see the areas you view. Strava doesn't offer this map to other apps, so it
   could stop working or affect your Strava account. Unavailable in private
   windows.
+- **See which features are experimental.** The peak map, its button in the popup,
+  Summit Cloud Cover and the Strava access page now carry a flask. Hover over it
+  for a reminder that the feature may change or be removed.
 - **Open a summit's page from its name on the map.** On the standalone map, the
   name above the selected summit now links to its Peakbagger page.
 - **Peak dots sit on their summits.** The standalone map now places each peak

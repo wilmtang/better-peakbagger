@@ -6,6 +6,8 @@
     import type { PlanningCardHost } from '../../ui/planning-card-host.ts';
     import type { PeakMapCards } from './peak-map-cards.ts';
     import { focusTargets } from './peak-map-focus.ts';
+    import type { ExperimentalFeatureId } from '../../settings/experimental-features.ts';
+    import { markExperimental } from '../../ui/experimental-mark.ts';
 
     interface Props {
         readonly cards: PeakMapCards;
@@ -13,12 +15,13 @@
         readonly subject: PlanningCardHost['subject'];
         readonly title: string;
         readonly description?: string;
+        readonly experimental?: ExperimentalFeatureId;
         readonly active: boolean;
         readonly expanded?: boolean;
         readonly onToggle?: (expanded: boolean) => void;
         readonly onReveal?: () => void;
     }
-    const { cards, kind, subject, title, description, active, expanded = true, onToggle, onReveal }: Props = $props();
+    const { cards, kind, subject, title, description, experimental, active, expanded = true, onToggle, onReveal }: Props = $props();
 
     const id = $props.id();
     const focus = focusTargets();
@@ -51,7 +54,7 @@
         <h3>
             <button type="button" class="planning-trigger" aria-expanded={expanded} aria-controls={id}
                 onclick={() => onToggle?.(!expanded)}>
-                <span><strong id={headingId}>{title}</strong>{#if description}<small>{description}</small>{/if}</span>
+                <span><strong id={headingId}>{title}</strong>{#if description}<small>{description}</small>{:else if experimental}<small class="planning-experimental" {@attach node => { markExperimental(node, experimental); return () => node.replaceChildren(); }}></small>{/if}</span>
                 <svg width="12" height="12" viewBox="0 0 12 12" aria-hidden="true"><path d="m2 4 4 4 4-4" fill="none" stroke="currentColor" stroke-width="1.4"/></svg>
             </button>
         </h3>
