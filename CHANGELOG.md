@@ -85,6 +85,10 @@
   trip would have been in the dark, a note below the GPX chart now says the
   uploaded file may be wrong and lets you choose the start time **As recorded** or
   **As local time**. It never changes times by itself.
+- **Right local time near the US–Canada border.** Winter times on peaks such as
+  Mount Shuksan and Mount Baker were an hour late, because the extension used
+  Canada's clock for them. Sun & Moon, weather and GPX times now follow the
+  country the peak is in.
 - **Maptoolkit's credits are complete and visible in 2D.** The scale bar no longer
   covers the Maptoolkit logo, an open **Overlays** menu stops above it, and
   Mapterhorn is credited for the hill shading.

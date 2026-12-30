@@ -77,7 +77,8 @@ cannot move the chart selection, map marker, native map, or 3D highlight.
 ## Timezone and daylight-saving behavior
 
 `src/time/mountain-time.ts` is the shared clock policy for the GPX chart and the
-calculator. It resolves coordinates through the packaged `tz-lookup` raster and
+calculator. It resolves coordinates through the packaged `tz-lookup` raster,
+[corrected near the US–Canada border](mountain-local-time.md#near-the-uscanada-border), and
 uses the browser's `Intl` timezone data. The Peak surface resolves the summit;
 the GPX surface continues to use the route's starting coordinate even if the
 track crosses a political timezone boundary.

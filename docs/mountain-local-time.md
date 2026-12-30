@@ -38,15 +38,29 @@ no page-owned global for Peakbagger or another extension to replace.
 - **Why the start point and not the summit?** The trailhead decides which
   side of a zone border (or of a border peak) the trip's civil time belongs
   to: an Everest climb approached from Nepal should read in Nepal time even
-  though the summit's raster cell resolves to `Asia/Shanghai`. The raster is
-  also coarse near borders (Mount Baker resolves to `America/Vancouver`
-  rather than `America/Los_Angeles`), which is harmless when the rules are
-  identical and still better than any solar estimate.
+  though the summit's raster cell resolves to `Asia/Shanghai`.
 
 Given the zone, `Intl.DateTimeFormat` renders wall-clock times with the
 zone's real political offset and DST for the trip's date, while respecting
 the viewer's 12/24-hour locale preference. Day boundaries come from the
 zone's `YYYY-MM-DD` (`en-CA`) date of each timestamp.
+
+### Near the US–Canada border
+
+The raster's cells are up to about 50 km tall and spill across borders. That was
+harmless while both sides kept the same clock. British Columbia, Alberta and
+Manitoba now stay on daylight time all year, so in winter Mount Shuksan, which
+the raster places in `America/Vancouver`, read an hour late.
+
+`src/time/time-zone-at.ts` is the only reader of the raster. When the raster's
+zone belongs to the other side of the border, it uses the nearest zone on the
+right side. The border is `src/time/us-canada-border.json`, a 16 KB outline
+simplified from public-domain US Census data to about 100 m from the Pacific to
+Lake of the Woods and in Alaska, and about 450 m farther east. To rebuild it, run
+`scripts/generate-us-canada-border.mts` with the source file it names.
+
+Lines inside a country and other international borders still follow the raster.
+Northern Idaho within about 15 km of Montana, for example, reads Mountain time.
 
 ## Converting an editable mountain clock to an instant
 

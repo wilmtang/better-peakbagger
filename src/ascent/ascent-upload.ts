@@ -29,10 +29,8 @@ import { settings as Settings } from '../settings/settings.ts';
 import { units as Units } from '../ui/units.ts';
 import { createStableText } from '../ui/stable-text.ts';
 import { pageLifecycle as PageLifecycle } from '../ui/page-lifecycle.ts';
-// @ts-expect-error tz-lookup ships no type declarations.
-import tzlookup from 'tz-lookup';
+import { timeZoneAt as zoneAt } from '../time/time-zone-at.ts';
 
-const zoneAt = tzlookup as (lat: number, lon: number) => string;
 interface GpxMatch {
     id: number | string; name: string; classification: string; confidence?: number; selected?: boolean;
     time?: string; upDistanceM?: number; closestApproachM?: number;

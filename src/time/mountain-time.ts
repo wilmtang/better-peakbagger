@@ -1,8 +1,7 @@
 // Copyright (C) 2026 wilmtang <wilm.tang@outlook.com>
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-// @ts-expect-error tz-lookup ships no type declarations.
-import tzlookup from 'tz-lookup';
+import { timeZoneAt } from './time-zone-at.ts';
 
 export interface MountainZone {
     readonly timeZone: string | null;
@@ -46,8 +45,6 @@ export interface ResolveMountainTimeOptions extends FormatterOptions {
 export interface CivilToInstantOptions extends FormatterOptions {
     snapForward?: boolean;
 }
-
-const defaultLookup = tzlookup as (lat: number, lon: number) => string;
 
 const MINUTE_MS = 60_000;
 const DAY_MS = 86_400_000;
@@ -144,7 +141,7 @@ export function resolveMountainTime(
     lat: number,
     lon: number,
     {
-        lookup = defaultLookup,
+        lookup = timeZoneAt,
         DateTimeFormat = Intl.DateTimeFormat,
     }: ResolveMountainTimeOptions = {},
 ): MountainZone | null {

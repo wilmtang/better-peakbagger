@@ -800,7 +800,7 @@ test('GPX analyzer adds a thick, segment-preserving route casing behind native L
     dom.window.close();
 });
 
-// Hourly track at lat 48.7 / lon −121.8 (America/Vancouver, PDT in July;
+// Hourly track at lat 48.7 / lon −121.8 (America/Los_Angeles, PDT in July;
 // solar-estimate fallback UTC−8) climbing 05:00Z–11:00Z: mountain-local
 // evening through the small hours of the next day. The route crosses the
 // mountain's local midnight but not UTC midnight, so the Day 2 labels and

@@ -102,6 +102,15 @@ offline so chart times can be shown in the climb's local time.
 - License: CC0-1.0 (public-domain dedication)
 - Packaged license text: `vendor/tz-lookup-LICENSE.txt` (copied from the npm package at build time)
 
+### US–Canada border
+
+Better Peakbagger packages a simplified US–Canada border so mountain clocks use
+the right country's time zone. It is derived from the US Census Bureau's 2025
+TIGER/Line state boundaries.
+
+- Source: [TIGER/Line Shapefiles](https://www.census.gov/geographies/mapping-files/time-series/geo/tiger-line-file.html)
+- License: public domain (US government work)
+
 ### SunCalc
 
 Better Peakbagger bundles the locked SunCalc ESM distribution into the Peak-page

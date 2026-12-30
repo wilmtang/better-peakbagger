@@ -29,6 +29,7 @@ independent of the existing targets.
 - [build-publication.mts](build-publication.mts) — Publishes complete build trees and restores the previous generation when a swap or reload signal fails.
 - [build.mts](build.mts)
 - [generate-map-overlay-regions.mts](generate-map-overlay-regions.mts)
+- [generate-us-canada-border.mts](generate-us-canada-border.mts) — Simplifies the US Census border that keeps [mountain clocks](../docs/mountain-local-time.md#near-the-uscanada-border) on the right side.
 - [refresh-peak-catalog.mts](refresh-peak-catalog.mts) — Refreshes the bundled catalog, then rebuilds the time-zone start table from it.
 - [build-peak-start-zones.mts](build-peak-start-zones.mts) — Gives each tzdb time zone a nearby start summit from the catalog; rerun after updating scripts/data/tzdb.
 - [build-bundled-places.py](build-bundled-places.py) — Refreshes the [offline worldwide index](../docs/standalone-peak-markers.md#offline-place-search) from GeoNames and Wikidata.

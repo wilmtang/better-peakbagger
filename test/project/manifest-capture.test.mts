@@ -363,10 +363,14 @@ test('ascent editor integration is isolated to Peakbagger and capture never auto
         ['ui/units.ts', 'ui/page-lifecycle.ts', 'capture/match-confidence.ts', 'capture/upload-limits.ts', 'peakbagger/peakbagger-origin.ts', 'ascent/ascent-draft.ts', 'gpx/gpx-parse.ts', 'gpx/map-route-limits.ts', 'gpx/gpx-metrics.ts', 'settings/settings-schema.ts', 'settings/settings.ts', 'gpx/gpx-attachment.ts', 'ascent/ascent-upload.ts', 'ascent/ascent-saved.ts', 'ascent/ascent-delete.ts', 'reports/report-markup.ts', 'reports/report-drafts.ts', 'ui/dom.ts', 'ui/runtime-message.ts', 'photos/report-photo.ts', 'photos/photo-project.ts', 'reports/report-local-photos.ts', 'reports/report-editor.ts']);
     const timezoneConsumers = await Promise.all([
         'src/ascent/ascent-upload.ts',
-        'src/time/mountain-time.ts'
+        'src/time/mountain-time.ts',
+        'src/time/time-zone-at.ts',
     ].map(path => fs.readFile(new URL(`../../${path}`, import.meta.url), 'utf8')));
+    // The raster alone picks the wrong country near the US–Canada border, so
+    // only the border-aware lookup may read it.
+    assert.deepEqual(timezoneConsumers.map(source => /from ['"]tz-lookup['"]/.test(source)), [false, false, true]);
     for (const source of timezoneConsumers) {
-        assert.match(source, /import tzlookup from ['"]tz-lookup['"]/);
+        assert.match(source, /timeZoneAt/);
         assert.doesNotMatch(source, /globalThis\.tzlookup/);
     }
     const runtimeSource = await Promise.all([
