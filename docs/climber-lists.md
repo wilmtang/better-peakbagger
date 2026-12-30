@@ -141,9 +141,12 @@ longer in your Buddy List. There you can:
   confirmation names whose Buddy List was used. If you have switched Peakbagger
   accounts, it stops and asks you to check first.
 
-**Buddy List options → Find former buddies** loads your current list first. If
-that fails, nobody is removed. Until a complete list has been loaded, the page
-says **From buddies** and shows how each favorite was added.
+**Sync buddies**, above the list, loads your Buddy List from Peakbagger. It adds
+buddies who are missing and says how many favorites aren't buddies now, with
+**Review** to see them. It removes nobody, skips ignored climbers, and lets you
+undo what it added for six seconds. If the list can't be loaded, nothing changes.
+The line below shows how old the saved list is. Until a complete list has been loaded, the page says
+**From buddies** and shows how each favorite was added.
 
 Peakbagger includes you in your own Buddy List. Adding or mirroring buddies
 leaves you out. If an earlier version added you, you appear under **Not buddies

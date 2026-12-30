@@ -1547,8 +1547,8 @@ The cache can be populated through four paths:
    absent or stale. A fresh cache causes no request.
 2. **Options actions.** The extension page cannot trust a Peakbagger page DOM for
    current identity, so it fetches the signed-in Buddy endpoint without `cid` and
-   derives the owner from that validated response. **Refresh now**, merge, and
-   mirror each request the current report even when the stored cache is fresh;
+   derives the owner from that validated response. **Refresh now**, Sync, and
+   Mirror each request the current report even when the stored cache is fresh;
    simultaneous actions join the same in-flight request.
 3. **Zero-network opportunistic refresh.** When the user visits a Buddy report
    whose URL `cid` equals the owner detected in that rendered page, the ascent
@@ -1649,12 +1649,19 @@ Within that boundary, the options manager supports these distinct operations:
   link whose id equals the requested id, and derives the stored name from the
   page heading. This prevents a redirect or unrelated HTML page from assigning
   the wrong identity.
-- **Merge buddies** is additive. It preserves every existing custom entry and
-  its name, timestamp, order, and provenance; only missing Buddy ids are
-  appended with one current timestamp and `source: 'buddy'`, stopping at the
-  1,500-entry bound. Existing names are not refreshed from the Buddy page. Its
-  progress, success count, or actionable failure remains visible beside the
-  controls instead of relying on the transient global save toast.
+- **Sync buddies** fetches the current report and merges it. A failed or empty
+  report, or one for a different account than the saved cache, changes nothing;
+  pressing again accepts the new account. The merge is additive. It preserves
+  every existing custom entry and its name, timestamp, order, and provenance;
+  only missing Buddy ids are appended with one current timestamp and
+  `source: 'buddy'`, stopping at the 1,500-entry bound. Ignored climbers, and ids
+  reserved by a pending ignored sync, are left out and counted rather than
+  failing the merge. Existing names are not refreshed from the Buddy page. The
+  worker returns the added ids, so the six-second Undo removes only those
+  entries from the latest list. The row's status line shows progress, an
+  actionable failure, or the result with **Review** for favorites who are no
+  longer buddies; once the list changes it returns to the saved report's size
+  and age.
 - **Mirror buddy list** first fetches the current report, then shows an explicit
   confirmation naming both how many buddies will be added and how many custom
   favorites will be removed. Cancel or Escape leaves storage untouched; only
@@ -1664,9 +1671,8 @@ Within that boundary, the options manager supports these distinct operations:
   dismisses it; failure restores the reviewed payload and confirmation focus so
   the same operation can be retried without refetching. Every resulting entry
   receives the current timestamp and Buddy provenance, followed by a six-second
-  in-memory Undo. Both merge and mirror leave a persistent summary with the
-  added count, removed count, and resulting custom-list size; merge also reports
-  buddies skipped when the 1,500-entry limit prevents an addition.
+  in-memory Undo. Mirror leaves a persistent summary with the added count,
+  removed count, and resulting custom-list size.
 - **Delete** persists removal immediately but leaves a six-second inline Undo
   row. Undo reinserts the exact prior entry. Sorting by name or added date only
   changes rendered order; it does not rewrite storage order.

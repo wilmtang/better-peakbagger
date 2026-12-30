@@ -63,9 +63,10 @@ interface PendingDelete {
 }
 
 interface PendingBulkReplacement {
-    snapshot: FavoriteClimbersList;
+    /** What Undo restores, given the list as it is when Undo is pressed. */
+    restore: (current: FavoriteClimbersList) => FavoriteClimbersList;
     message: string;
-    review: boolean;
+    kind: 'mirror' | 'review' | 'sync';
     timer: ReturnType<typeof globalThis.setTimeout> | undefined;
     appliedSignature: string | undefined;
 }
@@ -85,6 +86,8 @@ interface FavoritesMutateResponse extends RuntimeMessageResponse {
         added?: number;
         removed?: number;
         skipped?: number;
+        ignored?: number;
+        addedCids?: number[];
     };
     error?: {
         code?: string;
@@ -104,7 +107,6 @@ interface CompletionSummaryCounts {
     added: number;
     removed: number;
     total: number;
-    skipped?: number;
 }
 
 export const initFavorites = ({
@@ -128,9 +130,10 @@ export const initFavorites = ({
     const sourceFilterEls = SOURCE_FILTERS.map(value =>
         document.querySelector(`[data-favorites-source-filter="${value}"]`) as HTMLButtonElement);
     const countEl = document.getElementById('favorites-count') as HTMLElement;
-    const mergeEl = document.getElementById('favorites-merge-buddies') as HTMLButtonElement;
+    const syncEl = document.getElementById('favorites-sync-buddies') as HTMLButtonElement;
+    const syncReviewEl = document.getElementById('favorites-sync-review') as HTMLButtonElement;
+    const syncUndoEl = document.getElementById('favorites-sync-undo') as HTMLButtonElement;
     const mirrorEl = document.getElementById('favorites-mirror-buddies') as HTMLButtonElement;
-    const findFormerEl = document.getElementById('favorites-find-former') as HTMLButtonElement;
     const buddyFilterLabelEl = document.getElementById('favorites-buddy-filter-label') as HTMLElement;
     const reviewEl = document.getElementById('favorites-review') as HTMLElement;
     const reviewMessageEl = document.getElementById('favorites-review-message') as HTMLElement;
@@ -166,9 +169,10 @@ export const initFavorites = ({
         'favorites-search': searchEl,
         '[data-favorites-source-filter]': sourceFilterEls,
         'favorites-count': countEl,
-        'favorites-merge-buddies': mergeEl,
+        'favorites-sync-buddies': syncEl,
+        'favorites-sync-review': syncReviewEl,
+        'favorites-sync-undo': syncUndoEl,
         'favorites-mirror-buddies': mirrorEl,
-        'favorites-find-former': findFormerEl,
         'favorites-buddy-filter-label': buddyFilterLabelEl,
         'favorites-review': reviewEl,
         'favorites-review-message': reviewMessageEl,
@@ -202,6 +206,9 @@ export const initFavorites = ({
     let buddyFailure: BuddyFailureState | null = null;
     let buddyErrorFlashToken: number | null = null;
     let importBuddyError: unknown = null;
+    let importMessage = '';
+    let syncResult: { added: number; skipped: number; ignored: number; signature: string } | null = null;
+    let busy = false;
     let buddyOrigin = PEAKBAGGER_ORIGIN;
     let refreshPromise: Promise<BuddyCache | null> | null = null;
     let refreshRevision = 0;
@@ -228,11 +235,12 @@ export const initFavorites = ({
         return `updated ${days} day${days === 1 ? '' : 's'} ago`;
     };
 
-    const setBusy = (busy: boolean): void => {
+    const setBusy = (value: boolean): void => {
+        busy = value;
         refreshBuddiesEl.disabled = busy;
-        mergeEl.disabled = busy;
         mirrorEl.disabled = busy;
-        findFormerEl.setAttribute('aria-disabled', String(busy));
+        syncEl.setAttribute('aria-disabled', String(busy));
+        reviewRemoveEl.setAttribute('aria-disabled', String(busy));
     };
 
     const appendPeakbaggerLink = (target: HTMLElement, {
@@ -257,9 +265,44 @@ export const initFavorites = ({
 
     const renderImportStatus = (message = '', error: unknown = null): void => {
         importBuddyError = error;
-        importStatusEl.textContent = message;
-        importStatusEl.hidden = !message;
-        if (message && error) appendBuddyRecovery(error, importStatusEl);
+        importMessage = message;
+        if (message) syncResult = null;
+        renderSync();
+    };
+
+    // The buddy row always says something: progress or a problem, then what the
+    // last sync found, otherwise how current the saved Buddy List is.
+    const renderSync = (): void => {
+        const focused = document.activeElement as HTMLElement | null;
+        const undo = !importMessage && pendingBulk?.kind === 'sync';
+        // A result describes the list the sync left. Later edits retire it.
+        const result = !importMessage && syncResult && (undo || syncResult.signature === favoritesSignature()) ? syncResult : null;
+        const former = result ? formerFavorites().length : 0;
+        const saved = buddyCache && buddyCache.fetchedAt > 0
+            ? `${buddyCount()} · ${relativeAge(buddyCache.fetchedAt)}` : 'Not loaded yet';
+        let message = importMessage || saved;
+        if (result) {
+            const { added, skipped, ignored } = result;
+            message = [
+                added ? `${added} ${added === 1 ? 'buddy' : 'buddies'} added.` : '',
+                ignored ? `${ignored} ignored ${ignored === 1 ? 'buddy' : 'buddies'} not added.` : '',
+                skipped ? `${skipped} not added: favorites can hold up to ${F.LIMIT.toLocaleString('en-US')} climbers.` : '',
+                former ? `${former} ${former === 1 ? "favorite isn't a buddy" : "favorites aren't buddies"} now.` : '',
+            ].filter(Boolean).join(' ') || `Up to date with your ${buddyCount()}.`;
+            syncUndoEl.setAttribute('aria-label', `Undo adding ${added} ${added === 1 ? 'buddy' : 'buddies'}`);
+        }
+        // A live region repeats whatever is rewritten, so leave unchanged text alone.
+        if (importStatusEl.dataset.message !== message) {
+            importStatusEl.dataset.message = message;
+            importStatusEl.textContent = message;
+            if (importBuddyError) appendBuddyRecovery(importBuddyError, importStatusEl);
+        }
+        syncReviewEl.hidden = !former;
+        syncReviewEl.setAttribute('aria-label', `Review ${former} ${former === 1 ? "favorite who isn't a buddy" : "favorites who aren't buddies"} now`);
+        syncUndoEl.hidden = !undo;
+        if (focused && [syncReviewEl, syncUndoEl].includes(focused as HTMLButtonElement) && focused.hidden) {
+            syncEl.focus({ preventScroll: true });
+        }
     };
 
     const flashBuddyError = (): void => {
@@ -286,20 +329,17 @@ export const initFavorites = ({
 
     const favoritesSignature = (): string => F.backupSignature(favorites);
 
-    const completionCopy = (operation: string, { added, removed, total, skipped = 0 }: CompletionSummaryCounts): string => {
+    const mirrorSummary = ({ added, removed, total }: CompletionSummaryCounts): string => {
         const climbers = total === 1 ? 'climber' : 'climbers';
-        const skippedCopy = skipped > 0
-            ? ` ${skipped} ${skipped === 1 ? 'buddy was' : 'buddies were'} not added because custom favorites can hold up to ${F.LIMIT.toLocaleString('en-US')} climbers.`
-            : '';
-        return `${operation} complete: ${added} added, ${removed} removed. Custom list now has ${total} ${climbers}.${skippedCopy}`;
+        return `Mirror complete: ${added} added, ${removed} removed. Custom list now has ${total} ${climbers}.`;
     };
 
-    const setReplacementBusy = (busy: boolean): void => {
-        replacementBusy = busy;
-        for (const radio of sourceEls) radio.disabled = busy;
-        mirrorCancelEl.disabled = busy;
-        mirrorConfirmEl.disabled = busy;
-        if (busy) {
+    const setReplacementBusy = (value: boolean): void => {
+        replacementBusy = value;
+        for (const radio of sourceEls) radio.disabled = value;
+        mirrorCancelEl.disabled = value;
+        mirrorConfirmEl.disabled = value;
+        if (value) {
             mirrorConfirmationEl.setAttribute('aria-busy', 'true');
             mirrorConfirmationEl.focus({ preventScroll: true });
         } else {
@@ -341,6 +381,11 @@ export const initFavorites = ({
         if (focus) mirrorCancelEl.focus();
     };
 
+    const buddyCount = (): string => {
+        const count = buddyCache ? F.otherBuddies(buddyCache).length : 0;
+        return `${count} ${count === 1 ? 'buddy' : 'buddies'}`;
+    };
+
     const renderBuddyStatus = (): void => {
         buddyStatusEl.textContent = '';
         if (buddyState === 'loading') {
@@ -348,8 +393,7 @@ export const initFavorites = ({
             return;
         }
         if (buddyCache) {
-            const count = F.otherBuddies(buddyCache).length;
-            buddyStatusEl.textContent = `${count} ${count === 1 ? 'buddy' : 'buddies'} · ${relativeAge(buddyCache.fetchedAt)}`;
+            buddyStatusEl.textContent = `${buddyCount()} · ${relativeAge(buddyCache.fetchedAt)}`;
             if (buddyError) {
                 buddyStatusEl.append(` · ${PeakbaggerError.message(buddyError)}`);
                 appendBuddyRecovery(buddyError);
@@ -453,7 +497,7 @@ export const initFavorites = ({
                 reviewNotice = { message: 'Your lists changed. Check who is listed, then choose Remove all… again.' };
             }
         }
-        const undo = reviewPhase === 'idle' && pendingBulk?.review ? pendingBulk : null;
+        const undo = reviewPhase === 'idle' && pendingBulk?.kind === 'review' ? pendingBulk : null;
         const confirming = reviewPhase === 'confirm' || reviewPhase === 'removing';
         const noun = count === 1 ? 'favorite' : 'favorites';
         const notice = active && reviewPhase === 'idle' && !undo ? reviewNotice : null;
@@ -474,7 +518,7 @@ export const initFavorites = ({
         reviewCancelEl.hidden = !confirming;
         reviewConfirmEl.hidden = !confirming;
         reviewUndoEl.hidden = !undo;
-        reviewRemoveEl.setAttribute('aria-disabled', String(reviewPhase === 'checking' || buddyState === 'loading'));
+        reviewRemoveEl.setAttribute('aria-disabled', String(busy || reviewPhase === 'checking'));
         for (const button of [reviewCancelEl, reviewConfirmEl]) {
             button.setAttribute('aria-disabled', String(reviewPhase === 'removing'));
         }
@@ -559,8 +603,9 @@ export const initFavorites = ({
                 : sourceFilter === 'former' ? 'No favorites to review.'
                     : `No ${described} yet.`;
         emptyEl.hidden = rows.length > 0;
-        undoAllEl.hidden = !pendingBulk || pendingBulk.review;
+        undoAllEl.hidden = pendingBulk?.kind !== 'mirror';
         restoreFocus();
+        renderSync();
         renderReview();
     };
 
@@ -779,7 +824,6 @@ export const initFavorites = ({
         buddyFailure = null;
         setBusy(true);
         renderBuddyStatus();
-        renderReview();
         refreshPromise = (async (): Promise<BuddyCache | null> => {
             const snapshot = await beginBuddyCacheRead(extensionApi);
             const refreshed = await loadSignedInBuddies();
@@ -793,6 +837,9 @@ export const initFavorites = ({
                 return next;
             }
             acceptBuddyCache((await store.get(F.BUDDY_CACHE_KEY))[F.BUDDY_CACHE_KEY]);
+            // This list loaded, so an earlier failure no longer applies.
+            if (importBuddyError) renderImportStatus();
+            if (reviewNotice?.error) reviewNotice = null;
             return next;
         })().catch((error: unknown) => {
             const err = error as { code?: unknown } | null | undefined;
@@ -859,17 +906,29 @@ export const initFavorites = ({
         }
     };
 
+    // One bulk change can be undone at a time; the latest replaces the last.
+    const armUndo = (pending: PendingBulkReplacement): void => {
+        if (pendingBulk) globalThis.clearTimeout(pendingBulk.timer);
+        pending.timer = globalThis.setTimeout(() => {
+            if (pendingBulk === pending) pendingBulk = null;
+            renderList();
+        }, UNDO_MS);
+        pendingBulk = pending;
+        undoMessageEl.textContent = pending.message;
+        renderList();
+    };
+
     const beginReplacement = async (
         next: FavoriteClimbersList,
         message: string,
         expectedSignature = favoritesSignature(),
-        review = false,
+        kind: PendingBulkReplacement['kind'] = 'mirror',
     ): Promise<boolean> => {
-        const supersededPending = pendingBulk;
+        const snapshot = favorites;
         const pending: PendingBulkReplacement = {
-            snapshot: favorites,
+            restore: () => snapshot,
             message,
-            review,
+            kind,
             timer: undefined,
             appliedSignature: undefined,
         };
@@ -887,14 +946,7 @@ export const initFavorites = ({
                 : "Couldn't update favorites", { error: true });
             return false;
         }
-        if (supersededPending) globalThis.clearTimeout(supersededPending.timer);
-        pending.timer = globalThis.setTimeout(() => {
-            if (pendingBulk === pending) pendingBulk = null;
-            renderList();
-        }, UNDO_MS);
-        pendingBulk = pending;
-        undoMessageEl.textContent = message;
-        renderList();
+        armUndo(pending);
         return true;
     };
 
@@ -905,11 +957,12 @@ export const initFavorites = ({
         try {
             await mutateFavorites({
                 kind: 'replace',
-                favorites: pending.snapshot,
-                expectedSignature: pending.appliedSignature,
+                favorites: pending.restore(favorites),
+                expectedSignature: pending.appliedSignature ?? favoritesSignature(),
             });
             globalThis.clearTimeout(pending.timer);
             pendingBulk = null;
+            if (pending.kind === 'sync') syncResult = null;
             renderList();
             flash('Custom favorites restored');
         } catch (error) {
@@ -1006,7 +1059,7 @@ export const initFavorites = ({
             next,
             `${former.size} ${former.size === 1 ? 'favorite' : 'favorites'} removed`,
             favoritesSignature(),
-            true,
+            'review',
         );
         reviewPhase = changed ? 'idle' : 'confirm';
         setBusy(false);
@@ -1030,26 +1083,68 @@ export const initFavorites = ({
     reviewAction(reviewCancelEl, 'confirm', cancelReview);
     reviewAction(reviewConfirmEl, 'confirm', () => { void confirmFormerRemoval(); });
     reviewAction(reviewUndoEl, 'idle', () => { void undoReplacement(); });
-    findFormerEl.addEventListener('click', () => {
-        if (findFormerEl.getAttribute('aria-disabled') === 'true') return;
+    const syncBuddies = async (): Promise<void> => {
         dismissReplacementConfirmation();
+        if (reviewPhase === 'confirm') cancelReview();
         reviewNotice = null;
         renderImportStatus('Checking your Buddy List…');
-        void checkBuddyList().then(notice => {
-            if (notice) {
-                renderImportStatus(notice.message, notice.error);
-                return;
+        const notice = await checkBuddyList();
+        if (notice || !buddyCache) {
+            renderImportStatus(notice?.message, notice?.error);
+            return;
+        }
+        // Don't change a list that was left while Peakbagger was loading.
+        if (source !== 'custom') {
+            renderImportStatus();
+            return;
+        }
+        setBusy(true);
+        try {
+            const { details, signature } = await mutateFavorites({ kind: 'merge-buddies', entries: F.otherBuddies(buddyCache) });
+            const added = new Set(details?.addedCids);
+            for (const cid of added) {
+                globalThis.clearTimeout(pendingDeletes.get(cid)?.timer);
+                pendingDeletes.delete(cid);
             }
-            if (!formerFavorites().length) {
-                renderImportStatus('Every favorite added from buddies is still in your Buddy List.');
-                return;
+            syncResult = {
+                added: added.size, skipped: details?.skipped || 0, ignored: details?.ignored || 0,
+                signature: signature ?? favoritesSignature(),
+            };
+            if (added.size) {
+                // Undo takes out only what this sync added, so any other edit
+                // made since then stays.
+                armUndo({
+                    restore: current => ({ ...current, entries: current.entries.filter(entry => entry.source !== 'buddy' || !added.has(entry.cid)) }),
+                    message: '',
+                    kind: 'sync',
+                    timer: undefined,
+                    appliedSignature: undefined,
+                });
+            } else if (pendingBulk?.kind === 'sync') {
+                globalThis.clearTimeout(pendingBulk.timer);
+                pendingBulk = null;
             }
             renderImportStatus();
-            sourceFilter = 'former';
-            searchEl.value = '';
-            renderList();
-            if (document.activeElement === findFormerEl) sourceFilterEls[SOURCE_FILTERS.indexOf('former')].focus();
-        });
+        } catch {
+            renderImportStatus("Your Buddy List loaded, but favorites couldn't be saved. Try again.");
+        } finally {
+            setBusy(false);
+        }
+    };
+    syncEl.addEventListener('click', () => {
+        if (busy || replacementBusy) return;
+        // "Checking…" is shorter than most messages: hold the space they had.
+        const feedbackEl = importStatusEl.parentElement!;
+        feedbackEl.style.minHeight = `${feedbackEl.offsetHeight}px`;
+        void syncBuddies().finally(() => { feedbackEl.style.minHeight = ''; });
+    });
+    syncUndoEl.addEventListener('click', () => { void undoReplacement(); });
+    syncReviewEl.addEventListener('click', () => {
+        sourceFilter = 'former';
+        reviewNotice = null;
+        searchEl.value = '';
+        renderList();
+        sourceFilterEls[SOURCE_FILTERS.indexOf('former')].focus();
     });
 
     refreshBuddiesEl.addEventListener('click', () => {
@@ -1070,39 +1165,6 @@ export const initFavorites = ({
     }
     removeWithBuddyEl.addEventListener('change', () => {
         void save({ removeFavoriteWhenBuddyRemoved: removeWithBuddyEl.checked });
-    });
-    mergeEl.addEventListener('click', () => {
-        dismissReplacementConfirmation();
-        renderImportStatus('Loading your Buddy List…');
-        void refreshBuddies().then(async cache => {
-            if (!cache) {
-                const message = PeakbaggerError.message(buddyError);
-                renderImportStatus(message, buddyError);
-                flashBuddyError();
-                return;
-            }
-            try {
-                const response = await mutateFavorites({
-                    kind: 'merge-buddies',
-                    entries: F.otherBuddies(cache),
-                });
-                const added = response.details?.added || 0;
-                const skipped = response.details?.skipped || 0;
-                const summary = completionCopy('Merge', {
-                    added,
-                    removed: 0,
-                    total: response.favorites?.entries.length ?? favorites.entries.length,
-                    skipped,
-                });
-                renderImportStatus(summary);
-                flash(added
-                    ? `Merge complete: ${added} added, 0 removed`
-                    : skipped > 0 ? 'Custom favorites are full' : 'No changes to custom favorites');
-            } catch {
-                renderImportStatus("The Buddy List loaded, but the custom favorites couldn't be saved.");
-                flash("Couldn't merge buddies", { error: true });
-            }
-        });
     });
     mirrorEl.addEventListener('click', () => {
         dismissReplacementConfirmation();
@@ -1142,7 +1204,7 @@ export const initFavorites = ({
                 setReplacementBusy(false);
                 if (changed) {
                     dismissReplacementConfirmation();
-                    renderImportStatus(completionCopy('Mirror', {
+                    renderImportStatus(mirrorSummary({
                         added, removed, total: replacement.entries.length,
                     }));
                     flash(`Mirror complete: ${added} added, ${removed} removed`);

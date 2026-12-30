@@ -57,27 +57,39 @@ function conflict(entries: readonly ClimberListMember[], message: string): never
     throw error;
 }
 
-export const assertFavoriteMembership = async (
-    storage: ClimberListStorage,
-    entries: readonly ClimberListMember[],
-): Promise<void> => {
-    if (!entries.length) return;
+// Everyone who can't be added to favorites: ignored climbers, plus the ids a
+// pending ignored-climber sync is about to bring in.
+const blockedFavorites = async (storage: ClimberListStorage): Promise<{ ignored: Set<number>; reserved: Set<number> }> => {
     const values = await storage.get([I.IGNORED_KEY, I.SYNC_KEY]);
     const ignored = I.readList(values[I.IGNORED_KEY]);
     if (!ignored) unavailable();
-    const blocked = new Set(ignored.entries.map(entry => entry.cid));
-    const ignoredConflicts = entries.filter(entry => blocked.has(entry.cid));
-    if (ignoredConflicts.length) conflict(ignoredConflicts, 'Unignore before adding to favorites.');
     // Reserve IDs before a GitHub commit. A favorite added during the upload
     // must not make the later local reconciliation contradict the user's edit.
+    const reservedIds = new Set<number>();
     const syncState = values[I.SYNC_KEY];
     const pending = isRecord(syncState) ? syncState.pending : undefined;
     if (pending) {
         const reserved = I.validateEntries(isRecord(pending) ? pending.result : undefined);
         if (!reserved) unavailable();
-        for (const entry of reserved) blocked.add(entry.cid);
+        for (const entry of reserved) reservedIds.add(entry.cid);
     }
-    const conflicts = entries.filter(entry => blocked.has(entry.cid));
+    return { ignored: new Set(ignored.entries.map(entry => entry.cid)), reserved: reservedIds };
+};
+
+export const favoriteBlocker = async (storage: ClimberListStorage): Promise<(cid: number) => boolean> => {
+    const { ignored, reserved } = await blockedFavorites(storage);
+    return cid => ignored.has(cid) || reserved.has(cid);
+};
+
+export const assertFavoriteMembership = async (
+    storage: ClimberListStorage,
+    entries: readonly ClimberListMember[],
+): Promise<void> => {
+    if (!entries.length) return;
+    const { ignored, reserved } = await blockedFavorites(storage);
+    const ignoredConflicts = entries.filter(entry => ignored.has(entry.cid));
+    if (ignoredConflicts.length) conflict(ignoredConflicts, 'Unignore before adding to favorites.');
+    const conflicts = entries.filter(entry => reserved.has(entry.cid));
     if (conflicts.length) conflict(conflicts,
         'Finish or review the pending ignored-climber sync before adding to favorites.');
 };

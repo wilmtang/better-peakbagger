@@ -53,16 +53,28 @@ test('simultaneous ignore and favorite additions share one lane and only one can
     }
 });
 
-test('buddy imports and reviewed favorite replacements cannot add ignored IDs', async () => {
+test('reviewed favorite replacements cannot add ignored IDs', async () => {
     const h = harness({ [I.IGNORED_KEY]: { schemaVersion: 1, revision: 1, entries: [entry(2)] } });
     const before = JSON.stringify(h.values);
-    for (const mutation of [{ kind: 'merge-buddies', entries: [entry(2), entry(3)] },
-        { kind: 'replace', favorites: { schemaVersion: 1, entries: [favorite(2)] },
-            expectedSignature: F.backupSignature(null) }]) {
-        const result = fieldsOf(await h.favorites.mutate(mutation));
-        assert.equal(result.error?.code, 'list-conflict');
-        assert.equal(JSON.stringify(h.values), before, 'a blocked import must not partially change the list');
+    const result = fieldsOf(await h.favorites.mutate({ kind: 'replace',
+        favorites: { schemaVersion: 1, entries: [favorite(2), favorite(3)] }, expectedSignature: F.backupSignature(null) }));
+    assert.equal(result.error?.code, 'list-conflict');
+    assert.equal(JSON.stringify(h.values), before, 'a blocked replacement must not partially change the list');
+});
+
+test('a buddy merge adds everyone except ignored climbers and reports both', async () => {
+    const merge = { kind: 'merge-buddies', entries: [entry(2), entry(3), entry(4)] };
+    const pending = harness({ [I.SYNC_KEY]: { pending: { result: [entry(4)] } } });
+    for (const [h, left] of [[harness({ [I.IGNORED_KEY]: { schemaVersion: 1, revision: 1, entries: [entry(2)] } }), 2], [pending, 4]] as const) {
+        const result = await h.favorites.mutate(merge);
+        assert.ok(result.ok);
+        const added = [2, 3, 4].filter(cid => cid !== left);
+        assert.deepEqual(result.details, { added: 2, removed: 0, skipped: 0, addedCids: added, ignored: 1 });
+        assert.deepEqual(storedEntries(h.values[F.FAVORITES_KEY])?.map(value => value.cid), added);
     }
+    const unreadable = harness({ [I.IGNORED_KEY]: { schemaVersion: 9 } });
+    assert.equal(fieldsOf(await unreadable.favorites.mutate(merge)).error?.code, 'storage');
+    assert.equal(unreadable.values[F.FAVORITES_KEY], undefined);
 });
 
 test('a replacement that only removes favorites is not blocked by an old overlap', async () => {

@@ -352,7 +352,7 @@ test('browser verifiers use the shared resource stack and condition-based analyz
     assert.ok(chromeVerifier.indexOf('await verifyTerminalAnalyzerFailures();')
         > chromeVerifier.indexOf('await sourcePage.close();'),
     'the exhaustive terminal matrix must run after sequential user-flow surfaces');
-    const buddyClick = chromeVerifier.indexOf("await optionsPage.locator('#favorites-merge-buddies').click();");
+    const buddyClick = chromeVerifier.indexOf("await optionsPage.locator('#favorites-sync-buddies').click();");
     assert.notEqual(buddyClick, -1);
     const buddyReadiness = chromeVerifier.slice(Math.max(0, buddyClick - 500), buddyClick);
     assert.match(buddyReadiness, /await optionsPage\.bringToFront\(\)/);

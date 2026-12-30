@@ -400,8 +400,8 @@ test('an unavailable Buddy worker reports reload guidance without fetching or im
                     window.fetch = (url: RequestInfo | URL) => { fetches++; return fetchBuddies(url); };
                 },
             });
-            el(dom, 'favorites-merge-buddies').click();
-            await waitFor(dom, () => !el(dom, 'favorites-merge-buddies').disabled);
+            el(dom, 'favorites-sync-buddies').click();
+            await waitFor(dom, () => el(dom, 'favorites-sync-buddies').getAttribute('aria-disabled') === 'false');
             assert.match(el(dom, 'favorites-import-status').textContent, /Reload the extension, then reload this page/i,
                 `${phase}: ${JSON.stringify(reply)}`);
             assert.doesNotMatch(el(dom, 'favorites-import-status').textContent, /loaded|could not save|reach Peakbagger/i);
@@ -486,7 +486,7 @@ test('Buddy refresh fails closed when the report has no signed-in owner identity
     assert.equal(recovery.href, 'https://www.peakbagger.com/Default.aspx');
 });
 
-test('merge is additive while mirror requires destructive confirmation and supports Undo', async () => {
+test('sync is additive while mirror requires destructive confirmation and supports Undo', async () => {
     const manual = { cid: 900099, name: 'Manual Favorite', addedAt: 1, source: 'manual' };
     const dom = await loadFavoritesPage({ favoritesSource: 'custom' }, {
         local: { [favoriteKey]: favoriteStore([manual]) },
@@ -494,14 +494,14 @@ test('merge is additive while mirror requires destructive confirmation and suppo
     });
     await waitFor(dom, () => favoriteRow(dom, manual.cid));
 
-    el(dom, 'favorites-merge-buddies').click();
+    el(dom, 'favorites-sync-buddies').click();
     await waitFor(dom, () => dom.chrome._localStore[favoriteKey]?.entries?.length === 7);
     assert.equal(lastMutation(dom).kind, 'merge-buddies');
     assert.equal(lastMutation(dom).entries.length, 6);
     assert.equal(el(dom, 'favorites-import-status').textContent,
-        'Merge complete: 6 added, 0 removed. Custom list now has 7 climbers.');
+        '6 buddies added.');
     assert.equal(dom.chrome._localStore[favoriteKey].entries[0].cid, manual.cid,
-        'merge preserves the existing manual entry and its metadata');
+        'sync preserves the existing manual entry and its metadata');
 
     el(dom, 'favorites-mirror-buddies').click();
     await waitFor(dom, () => el(dom, 'favorites-mirror-confirmation').hidden === false);
@@ -621,10 +621,10 @@ test('mirror reports additions and zero removals before and after replacement', 
     assert.equal(el(dom, 'favorites-import-status').textContent,
         'Mirror complete: 5 added, 0 removed. Custom list now has 6 climbers.');
 
-    el(dom, 'favorites-merge-buddies').click();
-    await waitFor(dom, () => /Merge complete/.test(el(dom, 'favorites-import-status').textContent));
-    assert.equal(el(dom, 'favorites-import-status').textContent,
-        'Merge complete: 0 added, 0 removed. Custom list now has 6 climbers.');
+    el(dom, 'favorites-sync-buddies').click();
+    await waitFor(dom, () => /Up to date/.test(el(dom, 'favorites-import-status').textContent));
+    assert.equal(el(dom, 'favorites-import-status').textContent, 'Up to date with your 6 buddies.');
+    assert.equal(el(dom, 'favorites-sync-undo').hidden, true, 'nothing was added, so there is nothing to undo');
 });
 
 test('a stale replacement preserves the prior Undo expiry and the concurrent edit', async () => {
@@ -676,7 +676,7 @@ test('a stale replacement preserves the prior Undo expiry and the concurrent edi
     assert.equal(el(dom, 'favorites-undo-all').hidden, true);
 });
 
-test('merge reports buddies skipped when custom favorites are full', async () => {
+test('sync reports buddies skipped when custom favorites are full', async () => {
     const fullList = Array.from({ length: 1500 }, (_, index) => ({
         cid: index + 1,
         name: `Favorite ${index + 1}`,
@@ -689,11 +689,10 @@ test('merge reports buddies skipped when custom favorites are full', async () =>
     });
     await waitFor(dom, () => favoriteRow(dom, 1500));
 
-    el(dom, 'favorites-merge-buddies').click();
-    await waitFor(dom, () => /Merge complete/.test(el(dom, 'favorites-import-status').textContent));
+    el(dom, 'favorites-sync-buddies').click();
+    await waitFor(dom, () => /not added/.test(el(dom, 'favorites-import-status').textContent));
     assert.equal(el(dom, 'favorites-import-status').textContent,
-        'Merge complete: 0 added, 0 removed. Custom list now has 1500 climbers. '
-        + '6 buddies were not added because custom favorites can hold up to 1,500 climbers.');
+        '6 not added: favorites can hold up to 1,500 climbers.');
     assert.equal(dom.chrome._localStore[favoriteKey].entries.length, 1500);
 });
 
@@ -705,9 +704,9 @@ test('custom import accepts a valid 200 Buddy report carrying Cloudflare metadat
         },
     });
 
-    el(dom, 'favorites-merge-buddies').click();
+    el(dom, 'favorites-sync-buddies').click();
     await waitFor(dom, () => dom.chrome._localStore[favoriteKey]?.entries?.length === 6);
-    assert.match(el(dom, 'favorites-import-status').textContent, /Merge complete: 6 added, 0 removed/);
+    await waitFor(dom, () => el(dom, 'favorites-import-status').textContent === '6 buddies added.');
     assert.doesNotMatch(el(dom, 'favorites-import-status').textContent, /human check/i);
 });
 
@@ -749,7 +748,7 @@ test('custom import opens a first-party helper when extension cookies look signe
         },
     });
 
-    el(dom, 'favorites-merge-buddies').click();
+    el(dom, 'favorites-sync-buddies').click();
     await waitFor(dom, () => dom.chrome._localStore[favoriteKey]?.entries?.length === 2);
     assert.deepEqual(opened, [{
         url: 'chrome-extension://test-extension/options/buddy-refresh.html',
@@ -757,7 +756,7 @@ test('custom import opens a first-party helper when extension cookies look signe
     }]);
     assert.deepEqual(updated, [], 'the helper must not race a second navigation');
     assert.deepEqual(removed, [77]);
-    assert.match(el(dom, 'favorites-import-status').textContent, /Merge complete: 2 added, 0 removed/);
+    await waitFor(dom, () => el(dom, 'favorites-import-status').textContent === '2 buddies added.');
 });
 
 test('Buddy fallback starts the packaged helper without racing an initial blank navigation', async () => {
@@ -785,9 +784,8 @@ test('Buddy fallback starts the packaged helper without racing an initial blank 
         },
     });
     accelerateTimeout(dom, 8000);
-    el(dom, 'favorites-merge-buddies').click();
-    await waitFor(dom, () => !/Loading/.test(el(dom, 'favorites-import-status').textContent));
-    assert.match(el(dom, 'favorites-import-status').textContent, /Merge complete: 6 added, 0 removed/);
+    el(dom, 'favorites-sync-buddies').click();
+    await waitFor(dom, () => el(dom, 'favorites-import-status').textContent === '6 buddies added.');
     assert.equal(dom.chrome._localStore[favoriteKey].entries.length, 6);
     assert.deepEqual(created, [{ url: 'chrome-extension://test-extension/options/buddy-refresh.html', active: false }]);
     assert.deepEqual(removed, [77]);
@@ -981,10 +979,10 @@ test('a recovered Buddy List clears an obsolete import failure without performin
         local: { [buddyCacheKey]: { ...buddyCacheFrom(), fetchedAt: 1 } },
         prepareWindow: window => { window.fetch = async () => pageResponse(cloudflareBody, 403); },
     });
-    el(dom, 'favorites-merge-buddies').click();
+    el(dom, 'favorites-sync-buddies').click();
     await waitFor(dom, () => /human check/.test(el(dom, 'favorites-import-status').textContent));
     await dom.chrome.storage.local.set({ [buddyCacheKey]: buddyCacheFrom() });
-    await waitFor(dom, () => el(dom, 'favorites-import-status').hidden);
+    await waitFor(dom, () => /^6 buddies · updated just now$/.test(el(dom, 'favorites-import-status').textContent));
     assert.equal(el(dom, 'status-error').hidden, true);
     assert.equal(dom.chrome._favoriteMutations.length, 0);
 });
@@ -1080,7 +1078,7 @@ test('Buddy imports and the buddy count leave out your own row', async () => {
     const dom = await loadFavoritesPage({ favoritesSource: 'custom' }, {
         prepareWindow: window => { window.fetch = async () => pageResponse(buddyPageWithOwner); },
     });
-    el(dom, 'favorites-merge-buddies').click();
+    el(dom, 'favorites-sync-buddies').click();
     await waitFor(dom, () => dom.chrome._localStore[favoriteKey]?.entries?.length === 5);
     assert.equal(storedCids(dom).includes(900001), false);
     assert.match(el(dom, 'favorites-buddy-status').textContent, /^5 buddies/);
@@ -1199,22 +1197,144 @@ test('a favorite added in another tab survives a former-buddy removal under revi
     assert.deepEqual(storedCids(dom), [900100, 710195, 900099]);
 });
 
-test('Find former buddies opens the review, or says there is nobody to review', async () => {
-    const dom = await loadReview({ local: { [buddyCacheKey]: savedBuddies } });
-    await dom.chrome.storage.local.set({ [buddyCacheKey]: null });
-    await waitFor(dom, () => sourceFilterButton(dom, 'former').hidden);
-    const find = el(dom, 'favorites-find-former');
-    (find.closest('details') as HTMLDetailsElement).open = true;
-    find.focus(); find.click();
-    await waitFor(dom, () => sourceFilterButton(dom, 'former').getAttribute('aria-pressed') === 'true');
-    assert.equal(dom.window.document.activeElement, sourceFilterButton(dom, 'former'));
-    assert.equal(el(dom, 'favorites-review').hidden, false);
+test('Sync adds new buddies, offers the review and undoes only what it added', async () => {
+    const dom = await loadReview();
+    const sync = el(dom, 'favorites-sync-buddies'), status = el(dom, 'favorites-import-status');
+    const review = el(dom, 'favorites-sync-review'), undo = el(dom, 'favorites-sync-undo');
+    const active = () => dom.window.document.activeElement;
+    assert.equal(status.textContent, '1 buddy · updated 3 days ago', 'the row says how old the saved list is');
+    assert.equal(review.hidden && undo.hidden, true);
 
-    await dom.chrome.storage.local.set({ [favoriteKey]: favoriteStore([currentBuddy, manualFavorite]) });
-    await waitFor(dom, () => el(dom, 'favorites-review').hidden);
-    assert.equal(el(dom, 'favorites-empty').textContent, 'No favorites to review.');
-    find.click();
-    await waitFor(dom, () => /is still in your Buddy List/.test(el(dom, 'favorites-import-status').textContent));
+    const mutations = dom.chrome._favoriteMutations.length;
+    sync.focus(); sync.click(); sync.click();
+    await waitFor(dom, () => !undo.hidden);
+    assert.equal(dom.chrome._favoriteMutations.length, mutations + 1, 'a second press is ignored');
+    assert.equal(active(), sync, 'syncing keeps focus');
+    assert.equal(status.textContent, "4 buddies added. 3 favorites aren't buddies now.");
+    assert.equal(storedCids(dom).length, 9);
+    assert.ok(reviewList.every(entry => storedCids(dom).includes(entry.cid)), 'sync removes nobody');
+    assert.equal(el(dom, 'favorites-undo-all').hidden, true, 'Undo appears once');
+
+    undo.focus(); undo.click(); undo.click();
+    await waitFor(dom, () => storedCids(dom).length === 5 && undo.hidden);
+    assert.deepEqual(dom.chrome._localStore[favoriteKey].entries, reviewList);
+    assert.equal(active(), sync, 'focus does not fall off the page with Undo');
+    assert.equal(status.textContent, '5 buddies · updated just now');
+    assert.equal(el(dom, 'status-error').hidden, true);
+
+    sync.click();
+    await waitFor(dom, () => !review.hidden);
+    review.click();
+    assert.equal(sourceFilterButton(dom, 'former').getAttribute('aria-pressed'), 'true');
+    assert.equal(active(), sourceFilterButton(dom, 'former'));
+    assert.equal(el(dom, 'favorites-review').hidden, false);
+});
+
+test('Up to date is not claimed once a synced buddy is removed', async () => {
+    const dom = await loadFavoritesPage({ favoritesSource: 'custom' }, { prepareWindow: window => { window.fetch = peakbaggerFetch(); } });
+    const sync = el(dom, 'favorites-sync-buddies'), status = el(dom, 'favorites-import-status');
+    sync.click();
+    await waitFor(dom, () => status.textContent === '6 buddies added.');
+    sync.click();
+    await waitFor(dom, () => status.textContent === 'Up to date with your 6 buddies.');
+    assert.equal(el(dom, 'favorites-sync-undo').hidden, true, 'the earlier Undo does not outlive its message');
+    const entries = dom.chrome._localStore[favoriteKey].entries;
+    await dom.chrome.storage.local.set({ [favoriteKey]: favoriteStore(entries.slice(1)) });
+    await waitFor(dom, () => status.textContent === '6 buddies · updated just now');
+});
+
+test('a sync that fails or finds another account changes nobody', async () => {
+    let respond = () => pageResponse('', 500);
+    const dom = await loadReview({ prepareWindow: window => { window.fetch = async () => respond(); } });
+    const sync = el(dom, 'favorites-sync-buddies'), status = el(dom, 'favorites-import-status');
+    sync.click();
+    await waitFor(dom, () => /temporarily unavailable/.test(status.textContent));
+    assert.equal(status.querySelector('a').textContent, 'Open Buddy List');
+
+    respond = () => pageResponse(buddyPageFixture.replaceAll('900001', '900050'));
+    sync.click();
+    await waitFor(dom, () => /now signed in as climber #900050/.test(status.textContent));
+    assert.equal(dom.chrome._favoriteMutations.length, 0);
+    assert.deepEqual(dom.chrome._localStore[favoriteKey].entries, reviewList);
+
+    sync.click();
+    await waitFor(dom, () => /added\./.test(status.textContent));
+    assert.equal(storedCids(dom).length, 10, 'a second press accepts the new account');
+});
+
+test('Sync undo keeps edits made during and after the sync', async () => {
+    const other = { cid: 900100, name: 'Other Tab', addedAt: 60, source: 'manual' };
+    const during = { cid: 710826, name: 'Added By Hand', addedAt: 61, source: 'manual' };
+    let addedByHand = false;
+    const dom = await loadReview({
+        prepareChrome: chrome => {
+            const send = chrome.runtime.sendMessage.bind(chrome.runtime);
+            Object.defineProperty(chrome.runtime, 'sendMessage', { configurable: true, value: async (message: StubMessage) => {
+                if ((message as { mutation?: { kind?: string } })?.mutation?.kind === 'merge-buddies' && !addedByHand) {
+                    addedByHand = true;
+                    await chrome.storage.local.set({ [favoriteKey]: favoriteStore([during, ...reviewList]) });
+                }
+                return send(message);
+            } });
+        },
+    });
+    const undo = el(dom, 'favorites-sync-undo'), status = el(dom, 'favorites-import-status');
+    el(dom, 'favorites-sync-buddies').click();
+    await waitFor(dom, () => !undo.hidden);
+    assert.match(status.textContent, /^3 buddies added\./);
+    assert.equal(undo.getAttribute('aria-label'), 'Undo adding 3 buddies');
+    const synced = dom.chrome._localStore[favoriteKey].entries;
+    await dom.chrome.storage.local.set({ [favoriteKey]: favoriteStore([other, ...synced.filter(entry => entry.cid !== manualFavorite.cid)]) });
+    await waitFor(dom, () => favoriteRow(dom, other.cid));
+    undo.click();
+    await waitFor(dom, () => undo.hidden);
+    assert.equal(el(dom, 'status-error').hidden, true);
+    assert.deepEqual(storedCids(dom), [900100, 710826, 710195, 900010, 900011, 900001]);
+});
+
+test('an ignored buddy is left out of a sync without blocking the others', async () => {
+    const dom = await loadReview({ local: { bpbIgnoredClimbers: { schemaVersion: 1, revision: 1,
+        entries: [{ cid: 710826, name: 'Ignored Buddy', addedAt: 1 }] } } });
+    const status = el(dom, 'favorites-import-status');
+    el(dom, 'favorites-sync-buddies').click();
+    await waitFor(dom, () => /added/.test(status.textContent));
+    assert.equal(status.textContent, "3 buddies added. 1 ignored buddy not added. 3 favorites aren't buddies now.");
+    assert.equal(storedCids(dom).includes(710826), false);
+});
+
+test('a failed sync message clears once another Buddy List load succeeds', async () => {
+    let ok = false;
+    const dom = await loadReview({ prepareWindow: window => { window.fetch = async () => ok ? pageResponse(buddyPageWithOwner) : pageResponse('', 500); } });
+    const status = el(dom, 'favorites-import-status');
+    el(dom, 'favorites-sync-buddies').click();
+    await waitFor(dom, () => /temporarily unavailable/.test(status.textContent));
+    ok = true;
+    sourceFilterButton(dom, 'former').click();
+    el(dom, 'favorites-review-remove').click();
+    await waitFor(dom, () => status.textContent === '5 buddies · updated just now');
+});
+
+test('syncing a buddy whose removal can still be undone drops that Undo', async () => {
+    const dom = await loadReview();
+    favoriteRow(dom, currentBuddy.cid)!.querySelector('[data-action="delete"]').click();
+    await waitFor(dom, () => !storedCids(dom).includes(currentBuddy.cid));
+    el(dom, 'favorites-sync-buddies').click();
+    await waitFor(dom, () => storedCids(dom).includes(currentBuddy.cid));
+    await waitFor(dom, () => !/Favorite removed/.test(el(dom, 'favorites-list').textContent));
+});
+
+test('switching to the Buddy List during a sync leaves the custom list alone', async () => {
+    let release = () => {};
+    const gate = new Promise<void>(resolve => { release = resolve; });
+    const dom = await loadReview({ prepareWindow: window => { window.fetch = async () => { await gate; return pageResponse(buddyPageWithOwner); }; } });
+    el(dom, 'favorites-sync-buddies').click();
+    const radio = dom.window.document.querySelector('input[name="favorites-source"][value="buddies"]') as HTMLInputElement;
+    radio.checked = true;
+    radio.dispatchEvent(new dom.window.Event('change', { bubbles: true }));
+    await waitFor(dom, () => el(dom, 'favorites-custom-panel').hidden);
+    release();
+    await waitFor(dom, () => /updated just now/.test(el(dom, 'favorites-import-status').textContent));
+    assert.equal(dom.chrome._favoriteMutations.length, 0);
 });
 
 test('an account change or an unreadable report never leads to a removal prompt', async () => {

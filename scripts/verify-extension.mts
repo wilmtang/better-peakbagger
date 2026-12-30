@@ -1461,7 +1461,7 @@ try {
         await waitForPageCondition(optionsPage, async () =>
             (await chrome.tabs.getCurrent())?.active === true,
         null, { timeout: 5000 });
-        await optionsPage.locator('#favorites-merge-buddies').click();
+        await optionsPage.locator('#favorites-sync-buddies').click();
         await waitForCondition(
             () => context.pages().filter((page: Page) => page.url() === fallbackBuddyUrl).length === 2,
             { description: 'the first-party Buddy helper navigation', timeoutMs: 5000 }
@@ -1476,7 +1476,7 @@ try {
             const favorites = (await chrome.storage.local.get<StoredRecords>('bpbFavoriteClimbers')).bpbFavoriteClimbers;
             const status = (document.getElementById('favorites-import-status') as PageElement | null);
             return favorites?.entries?.length === 6
-                && /Merge complete: 6 added, 0 removed/.test(status?.textContent || '')
+                && /^6 buddies added\.$/.test(status?.textContent || '')
                 ? { count: favorites.entries.length, status: status!.textContent }
                 : false;
         });

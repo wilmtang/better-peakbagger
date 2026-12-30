@@ -63,14 +63,25 @@
                             </span>
                         </form>
             
+                        <div class="favorites-sync">
+                            <div class="favorites-sync-text">
+                                <span class="title">Peakbagger buddies</span>
+                                <span class="desc" id="favorites-sync-desc">Adds missing buddies and finds favorites who aren't buddies now. Removes nobody.</span>
+                            </div>
+                            <button id="favorites-sync-buddies" class="panel-button secondary" type="button" aria-describedby="favorites-sync-desc">Sync buddies</button>
+                            <div class="favorites-sync-feedback">
+                                <p class="favorites-status" id="favorites-import-status" role="status"></p>
+                                <button id="favorites-sync-review" class="panel-button link" type="button" hidden>Review</button>
+                                <button id="favorites-sync-undo" class="panel-button link" type="button" hidden>Undo</button>
+                            </div>
+                        </div>
+
                         <details class="favorites-buddy-options">
                             <summary>Buddy List options</summary>
                             <div class="favorites-tools">
-                                <button id="favorites-merge-buddies" class="panel-button secondary" type="button">Add buddies to favorites</button>
-                                <button id="favorites-find-former" class="panel-button secondary" type="button">Find former buddies</button>
                                 <button id="favorites-mirror-buddies" class="panel-button secondary favorites-mirror-trigger" type="button">Mirror Buddy List…</button>
                             </div>
-                            <p class="favorites-hint">Add keeps your existing favorites. Mirror replaces them with your Buddy List (up to 100 climbers).</p>
+                            <p class="favorites-hint">Mirror replaces your favorites with your Buddy List (up to 100 climbers).</p>
                             <label class="favorites-sync-setting" for="favorites-remove-with-buddy">
                                 <input id="favorites-remove-with-buddy" type="checkbox">
                                 <span>
@@ -79,7 +90,6 @@
                                 </span>
                             </label>
                         </details>
-                        <p class="favorites-status favorites-import-status" id="favorites-import-status" role="status" hidden></p>
                         <!-- The mirror action's own confirm-then-undo. GitHub restore
                              is the same shape but lives beside its trigger in Backup
                              & sync now, so this block no longer moves between hosts. -->

@@ -275,7 +275,14 @@ input[type="number"].mini { min-width: 0; width: 72px; padding: 4px 8px; }
 .favorites-add-controls { display: flex; align-items: center; gap: 7px; }
 .favorites-add input[type="text"] { min-width: 230px; }
 .favorites-add button.secondary { align-self: auto; }
-.favorites-buddy-options { margin-top: 14px; }
+.favorites-sync { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: start; gap: 3px 18px; margin-top: 14px; }
+.favorites-sync-text { display: flex; min-width: 0; flex-direction: column; gap: 3px; }
+.favorites-sync-text .desc { max-width: none; }
+.favorites-sync-feedback { grid-column: 1 / -1; display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 10px; min-height: 18px; font-size: 12px; line-height: 1.5; }
+.favorites-sync-feedback .favorites-status { display: block; }
+.favorites-sync-feedback button[hidden] { display: none; }
+.favorites-sync button.secondary { align-self: start; }
+.favorites-buddy-options { margin-top: 10px; }
 .favorites-buddy-options summary { color: var(--link); cursor: pointer; font-size: 13px; }
 .favorites-buddy-options summary:focus-visible { outline: 2px solid var(--focus); outline-offset: 3px; }
 .favorites-tools { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 16px; color: var(--sub); font-size: 12px; }
@@ -303,7 +310,6 @@ button.secondary.favorites-mirror-trigger:focus-visible { outline-color: var(--d
 }
 .favorites-sync-setting > span { display: flex; min-width: 0; flex-direction: column; gap: 2px; }
 .favorites-sync-setting .desc { color: var(--sub); font-size: 12px; line-height: 1.4; }
-.favorites-import-status { margin-top: 10px; }
 .favorites-mirror-confirmation {
     /* Above the sticky feedback dock (z-index 5): a confirmation the user must
      * act on must never be covered by a transient status message that shares
@@ -639,6 +645,8 @@ button.github-repo:focus-visible { outline: 2px solid var(--focus); outline-offs
     .side-nav .head { margin: 0 12px 4px; }
     .side-nav .head .sub { display: none; }
     .content { padding: 16px; }
+    /* Room for a sync result and its actions to wrap without moving the list. */
+    .favorites-sync-feedback { min-height: 38px; align-content: flex-start; }
 }
 
 @media (max-width: 600px) {

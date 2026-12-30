@@ -189,7 +189,11 @@ try {
                 entries: value === 'empty' ? [] : [{ cid: 900099, addedAt: Date.now(), source: 'manual',
                     name: value === 'long-name' ? 'Alex Example with a long climber name that wraps without clipping' : 'Alex Example' }] } });
         }, state);
-        await page.waitForFunction(empty => (document.getElementById('favorites-list') as Field).children.length === (empty ? 0 : 1), state === 'empty');
+        await page.waitForFunction(value => {
+            const list = document.getElementById('favorites-list') as Field;
+            return list.children.length === (value === 'empty' ? 0 : 1)
+                && /long climber name/.test(list.textContent) === (value === 'long-name');
+        }, state);
         for (const theme of ['light', 'dark']) {
             await page.locator('html').evaluate((node, value) => { (node as HTMLElement).dataset.bpbTheme = value; }, theme);
             for (const [width, height] of [[1024,900], [390,844]]) {
@@ -240,6 +244,39 @@ try {
             const former = page.locator('[data-favorites-source-filter="former"]');
             await former.waitFor({ state: 'visible' });
             await page.locator('html').evaluate((node, value) => { (node as HTMLElement).dataset.bpbTheme = value; }, theme);
+            // Sync: progress, failure, result and Undo share one row of space.
+            const sync = page.locator('#favorites-sync-buddies');
+            const syncLayout = () => page.evaluate(() => ['favorites-sync-buddies', 'favorites-source-filter', 'favorites-list']
+                .map(name => { const box = document.getElementById(name)!.getBoundingClientRect(); return [name, Math.round(box.left), Math.round(box.top)]; }));
+            const syncShot = (state: string) => page.screenshot({ path: path.join(output, `sync-${state}-${theme}-${width}.png`) });
+            const synced = await syncLayout();
+            await syncShot('idle');
+            buddyStatus = 500;
+            await sync.focus(); await page.keyboard.press('Enter');
+            await page.locator('#favorites-import-status a').waitFor({ state: 'visible' });
+            assert.deepEqual(await syncLayout(), synced, `${width}: a failed sync moved the page`);
+            await syncShot('error');
+            // A long message may add a line, but retrying must not take it back.
+            const failed = await syncLayout();
+            buddyStatus = 200;
+            let releaseSync = () => {};
+            buddyGate = new Promise<void>(resolve => { releaseSync = resolve; });
+            await page.keyboard.press('Enter');
+            await page.waitForFunction(() => document.getElementById('favorites-import-status')!.textContent === 'Checking your Buddy List…');
+            assert.deepEqual(await syncLayout(), failed, `${width}: syncing moved the page`);
+            await syncShot('checking');
+            releaseSync();
+            const syncUndo = page.locator('#favorites-sync-undo');
+            await syncUndo.waitFor({ state: 'visible' });
+            // The list itself has five more rows, and longer counts may wrap its filters.
+            assert.deepEqual((await syncLayout()).slice(0, 2), synced.slice(0, 2), `${width}: a sync result moved the page`);
+            assert.equal(await sync.evaluate(node => document.activeElement === node), true, 'syncing lost focus');
+            assert.equal(await page.evaluate(() => document.documentElement.scrollWidth > globalThis.innerWidth), false, 'sync overflows horizontally');
+            await syncShot('result');
+            await syncUndo.focus(); await page.keyboard.press('Enter');
+            await syncUndo.waitFor({ state: 'hidden' });
+            assert.equal(await sync.evaluate(node => document.activeElement === node), true, 'sync Undo lost focus');
+            assert.deepEqual(await syncLayout(), synced, `${width}: sync Undo moved the page`);
             await former.click();
             const remove = page.locator('#favorites-review-remove');
             await remove.waitFor({ state: 'visible' });
@@ -293,6 +330,6 @@ try {
             assert.deepEqual(await layout(), idle, `${width}: Undo moved the review`);
         }
     }
-    console.log(`Hidden ${context.browser()!.version()}; static extension UI, 1024x900 / 390x844, light/dark, climber-list workspace and settings, list focus/Undo, former-buddy review layout and focus (also 640x900), keyboard disclosure, loading/offline/empty/conflict/1500-entry states and a 200% equivalent CSS viewport (DPR 2). Synthetic worker replies; no GitHub network writes.`);
+    console.log(`Hidden ${context.browser()!.version()}; static extension UI, 1024x900 / 390x844, light/dark, climber-list workspace and settings, list focus/Undo, buddy sync and former-buddy review layout and focus (also 640x900), keyboard disclosure, loading/offline/empty/conflict/1500-entry states and a 200% equivalent CSS viewport (DPR 2). Synthetic worker replies; no GitHub network writes.`);
 } catch (error) { failure = error; }
 await resources.dispose(failure as null);

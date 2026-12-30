@@ -14,7 +14,7 @@ import {
     type FavoriteClimberEntry,
     type FavoriteClimbersList,
 } from '../favorites/favorite-climbers.ts';
-import { climberListLane, assertFavoriteMembership } from './climber-list-policy.ts';
+import { climberListLane, assertFavoriteMembership, favoriteBlocker } from './climber-list-policy.ts';
 
 export interface FavoritesStoreError {
     code: string;
@@ -25,6 +25,9 @@ export interface FavoritesMutationDetails {
     added: number;
     removed: number;
     skipped: number;
+    /** Buddy merges only: who was added, and how many ignored climbers were left out. */
+    addedCids?: number[];
+    ignored?: number;
 }
 
 export type FavoritesMutation =
@@ -176,6 +179,8 @@ export const applyFavoritesMutation = (
         details.added = next.entries.length - current.entries.length;
         const missing = F.membershipChanges(current.entries, entries).added;
         details.skipped = missing - details.added;
+        const had = new Set(current.entries.map(entry => entry.cid));
+        details.addedCids = next.entries.flatMap(entry => had.has(entry.cid) ? [] : [entry.cid]);
         break;
     }
     case 'replace': {
@@ -210,11 +215,19 @@ export const createFavoritesStore = ({ storage, now = Date.now }: FavoritesStore
 
     const execute = async (mutation: unknown): Promise<FavoritesMutationResult> => {
         const stored = await storage.get(F.FAVORITES_KEY);
-        const result = applyFavoritesMutation(stored[F.FAVORITES_KEY], mutation, now());
+        let result = applyFavoritesMutation(stored[F.FAVORITES_KEY], mutation, now());
         if (result.ok) {
             const rawMutation = asRecord(mutation);
             const kind = rawMutation?.kind;
-            if (kind === 'add' || kind === 'merge-buddies' || kind === 'replace') {
+            if (kind === 'merge-buddies' && result.details.added + result.details.skipped) {
+                // One ignored buddy must not keep everyone else out.
+                const currentIds = new Set(F.cleanFavorites(stored[F.FAVORITES_KEY]).entries.map(entry => entry.cid));
+                const blocked = await favoriteBlocker(storage);
+                const entries = rawMutation?.entries as BuddyEntry[];
+                const allowed = entries.filter(entry => currentIds.has(entry.cid) || !blocked(entry.cid));
+                result = applyFavoritesMutation(stored[F.FAVORITES_KEY], { ...rawMutation, entries: allowed }, now());
+                if (result.ok) result.details.ignored = entries.length - allowed.length;
+            } else if (kind === 'add' || kind === 'replace') {
                 const currentIds = new Set(F.cleanFavorites(stored[F.FAVORITES_KEY]).entries.map(entry => entry.cid));
                 const added = kind === 'add' ? cleanAddedEntry(rawMutation?.entry) : null;
                 // An old favorite/ignored overlap must not block a replacement
