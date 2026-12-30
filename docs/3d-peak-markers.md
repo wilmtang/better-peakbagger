@@ -130,8 +130,10 @@ again after each camera move instead, because the two kinds of reply differ:
   copy would show a peak as unclimbed after its ascent was logged.
 - With `pid`, the server leaves out the page's subject peak. Stored as a
   complete area, that reply would say the peak does not exist.
-- The cache is in extension-origin IndexedDB, which a script on peakbagger.com
-  can reach only through the background worker.
+
+Reading the cache is not the obstacle. A content script's own IndexedDB belongs
+to peakbagger.com, but it can ask the background worker, and the 3D frame is
+itself an extension page.
 
 ### Changing how the markers look
 
