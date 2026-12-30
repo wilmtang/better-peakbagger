@@ -120,6 +120,19 @@ URL already carries). Requests happen only while the 3D view is open and only
 for the area being looked at — which is the request the 2D map would have
 made for the same view. Nothing is persisted.
 
+### Why it does not share the standalone map's cache
+
+The standalone map keeps Peakbagger's replies for a week
+([cached areas](standalone-peak-markers.md#cached-areas)). The 3D view asks
+again after each camera move instead, because the two kinds of reply differ:
+
+- These dots show climbed status. The cache does not store it, and a week-old
+  copy would show a peak as unclimbed after its ascent was logged.
+- With `pid`, the server leaves out the page's subject peak. Stored as a
+  complete area, that reply would say the peak does not exist.
+- The cache is in extension-origin IndexedDB, which a script on peakbagger.com
+  can reach only through the background worker.
+
 ### Changing how the markers look
 
 All knobs live in the `PEAK_MARKERS` spec at the top of

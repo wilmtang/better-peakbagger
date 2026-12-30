@@ -68,10 +68,19 @@ per-account climbed flag is ignored.
 
 A request asks for a box, so the [cache](../src/maps/standalone/peak-map-live-cache.ts)
 stores boxes: each reply is kept as the area it covered and every peak listed
-inside it. When stored areas together cover a view, the view needs no request.
-Zooming in or panning back is answered at once. Panning onto new ground asks
-for the whole view. A new reply replaces the ground it covers, so stored areas
-never overlap and a peak missing from a newer reply disappears.
+inside it. A lookup is the view, capped at 0.99° by 0.44° around the camera
+center. When stored areas together cover it, no request is made, so zooming in
+or panning back is answered at once.
+
+A lookup that is only partly covered is requested again in full, not just its
+missing parts. One request is kinder to Peakbagger's rate limit than several
+small ones, and it also refreshes the ground already stored.
+
+A new reply replaces the ground it covers, so stored areas never overlap and a
+peak missing from a newer reply disappears. Areas stay rectangles: what is left
+of an older one is split into up to four, a full-height strip on the west and
+east and the parts south and north of the cut. Each part keeps its original age
+and the peaks inside it. The coverage check splits a lookup the same way.
 
 Areas last seven days in extension-origin
 [IndexedDB](../src/maps/standalone/peak-map-live-store.ts), across map tabs and
