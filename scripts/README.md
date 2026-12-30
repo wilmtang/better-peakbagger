@@ -184,6 +184,7 @@ independent of the existing targets.
 - [verify-snotel-options.mts](verify-snotel-options.mts)
 - [verify-snow-map-cases.mts](verify-snow-map-cases.mts)
 - [verify-snow-depth.mts](verify-snow-depth.mts) — Real-extension snow depth, opacity, keyboard recovery and enlarged layout.
+- [verify-cell-coverage.mts](verify-cell-coverage.mts) — Real-extension carrier stripes, choices, one-carrier failure and recovery in 2D and 3D.
 - [verify-snow-map-fixture.mts](verify-snow-map-fixture.mts)
 - [verify-weather-card-drag.mts](verify-weather-card-drag.mts)
 - [verify-weather-clouds.mts](verify-weather-clouds.mts)

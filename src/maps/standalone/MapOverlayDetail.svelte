@@ -4,6 +4,8 @@
     import { createSlopeSourceRow, mountSlopeAccuracy } from '../slope-accuracy.ts';
     import { SLOPE_SETTINGS_FAILED } from '../map-overlay-providers.ts';
     import { LAND_GUIDANCE, MAP_LAYER_LABELS } from '../map-layer-control.ts';
+    import { CELL_CLEAR, CELL_NO_CARRIERS, CELL_OUTSIDE } from '../cell-coverage.ts';
+    import { createCarrierList, createCellHeading, createCellSource, type CarrierList } from '../cell-coverage-control.ts';
     import { insetSelectArrow } from '../../ui/select-arrow.ts';
     import { opensIn } from '../map-point-actions.ts';
     import { createWildfireList, type WildfireList } from '../wildfire-details.ts';
@@ -33,15 +35,20 @@
     let answered = { text: '', links: [] as { label: string; href: string }[] };
     const place = $derived(current.opacity > 0 ? answered = { text: status.placeText ?? '', links: status.placeLinks ?? [] } : answered);
     let recovery = $state<HTMLButtonElement | null>(null);
-    const showRetry = $derived(eligible && (status.retry || status.pending && recovery !== null));
+    const noCarriers = $derived(id === 'cell' && !layers.carriers.length);
+    const showRetry = $derived(eligible && !noCarriers && (status.retry || status.pending && recovery !== null));
     // Hand keyboard focus back before hiding a completed recovery action.
     $effect.pre(() => {
         if (!showRetry && recovery && document.activeElement === recovery) {
             recovery.closest('.bpb-layers-panel')?.querySelector<HTMLButtonElement>('.bpb-layers-disclosure[aria-expanded=true]')?.focus();
         }
     });
-    const said = $derived(id === 'slope' && layers.slopeSettingsFailed ? SLOPE_SETTINGS_FAILED : unavailable ? id === 'snotel' && !layers.snotelAllowed ? 'Turn on SNOTEL snow observations in Settings.' : 'Outside coverage'
-        : zoomedOut && current.enabled ? 'Zoom in to see this layer.' : status.message ?? '');
+    const said = $derived(id === 'slope' && layers.slopeSettingsFailed ? SLOPE_SETTINGS_FAILED : unavailable ? id === 'snotel' && !layers.snotelAllowed ? 'Turn on SNOTEL snow observations in Settings.' : id === 'cell' ? CELL_OUTSIDE : 'Outside coverage'
+        : zoomedOut && current.enabled ? 'Zoom in to see this layer.' : id === 'cell' && current.enabled ? cellMessage() : status.message ?? '');
+    function cellMessage() {
+        if (noCarriers) return CELL_NO_CARRIERS;
+        return !current.opacity ? 'Increase opacity to show this overlay.' : status.message || CELL_CLEAR;
+    }
     const busy = $derived(!!retryBlocked || !status.retry);
     let fireList = $state.raw<WildfireList | null>(null);
     $effect(() => { fireList?.update(status.fires ?? []); });
@@ -49,6 +56,15 @@
         const list = createWildfireList(node.ownerDocument); node.append(list.element); fireList = list;
         return () => { list.element.remove(); fireList = null; };
     }
+    let carrierList = $state.raw<CarrierList | null>(null);
+    $effect(() => { carrierList?.update(layers.carriers, unavailable || !current.enabled); });
+    function mountCarriers(node: HTMLElement) {
+        const { note } = createCellHeading(node.ownerDocument), list = createCarrierList(node.ownerDocument, actions.carriers);
+        node.append(note, list.element); carrierList = list;
+        return () => { node.replaceChildren(); carrierList = null; };
+    }
+    function mountCellDate(node: HTMLElement) { const { date } = createCellHeading(node.ownerDocument); node.append(date); return () => date.remove(); }
+    function mountCellSource(node: HTMLElement) { const source = createCellSource(node.ownerDocument); node.append(source); return () => source.remove(); }
     const accuracy = (node: HTMLElement) => mountSlopeAccuracy(node, () => layers.zoom);
     const settingsUrl = (globalThis.browser || chrome).runtime.getURL('options/options.html#map-chart-map');
     let provider = $state.raw<ReturnType<typeof createSlopeSourceRow> | null>(null);
@@ -66,7 +82,7 @@
 {#snippet feedback()}
     <!-- The avalanche rating has its own place above, so this shows only trouble.
          It stays rendered while empty, or a screen reader could miss the first message. -->
-    <div class="bpb-layers-feedback" data-empty={id === 'avalanche' && !said && !showRetry || undefined} data-kind={status.error ? 'error' : undefined}>
+    <div class="bpb-layers-feedback" data-empty={id === 'avalanche' && !said && !showRetry || undefined} data-kind={status.error && !noCarriers ? 'error' : undefined}>
         <span role="status">{said}</span>
         <span class="bpb-layers-recovery">
             <button type="button" class="bpb-layers-retry" hidden={!showRetry} aria-disabled={busy}
@@ -92,6 +108,9 @@
     {#if id === 'slope'}
         <div class="bpb-layers-detail-title" {@attach accuracy}>{MAP_LAYER_LABELS[id]}</div>
         <div {@attach mountProvider}></div>
+    {:else if id === 'cell'}
+        <div class="bpb-layers-detail-title" {@attach mountCellDate}>{MAP_LAYER_LABELS[id]}</div>
+        <div {@attach mountCarriers}></div>
     {:else if id !== 'land'}
         <div class="bpb-layers-detail-title">{MAP_LAYER_LABELS[id]}</div>
     {/if}
@@ -106,7 +125,7 @@
                 </div>
             </div>
         {/if}
-    {:else if id !== 'slope'}{@render feedback()}{/if}
+    {:else if id !== 'slope' && id !== 'cell'}{@render feedback()}{/if}
     {#if showOpacity}
         <label class="bpb-layers-opacity" for={uid}>Opacity <output for={uid}>{current.opacity}%</output></label>
         <input id={uid} type="range" min="0" max="100" step="1" value={current.opacity} disabled={!eligible}
@@ -142,7 +161,10 @@
     {:else if id === 'snow' && status.analysisTime}
         <p class="bpb-snow-depth-time">Analyzed {new Date(status.analysisTime).toLocaleString()}</p>
     {/if}
-    {#if id === 'land'}
+    {#if id === 'cell'}
+        {@render feedback()}
+        <div {@attach mountCellSource}></div>
+    {:else if id === 'land'}
         <details class="bpb-layers-sources"><summary>Sources</summary><p>{status.legend}</p></details>
         <div class="bpb-layers-guidance-links">
             {#each status.guidanceKeys ?? [] as key (key)}

@@ -197,6 +197,11 @@ test('terrain filter changes invalidate old tile identities while opacity and me
         assert.equal(sources.get(land[0]), land[1], 'pan, opacity and disclosure snapshots never remove painted tiles');
         owner.update({ ...value, revision: 4, landTypes: [] });
         assert.equal([...sources.keys()].some(id => id.includes('land')), false, 'empty selection immediately removes old land pixels');
+        const cell = { ...value, state: { ...value.state, cell: { enabled: true, opacity: 50 } } }, coverage = () => [...sources.entries()].find(([id]) => id.includes('cell'));
+        owner.update({ ...cell, revision: 5 }); const every = coverage()!; assert.match(every[1].tiles[0], /cell\/0\//);
+        owner.update({ ...cell, revision: 6, carriers: ['vzw'] }); assert.match(coverage()![1].tiles[0], /cell\/1\//); assert.notEqual(coverage()![0], every[0]);
+        await assert.rejects(protocol({ url: every[1].tiles[0].replace('{z}/{x}/{y}', '10/163/359') }, new AbortController()), { name: 'AbortError' });
+        owner.update({ ...cell, revision: 7, carriers: [] }); assert.equal(coverage(), undefined, 'no carriers removes the layer');
     } finally { owner.dispose(); }
 });
 

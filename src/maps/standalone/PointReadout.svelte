@@ -39,7 +39,8 @@
     </div>
     {#if inspection.rows.length}
         <dl class="point-rows">
-            {#each inspection.rows as {id, label, reading} (id)}
+            {#each inspection.rows as {id, label, heading, reading}, index (id)}
+                {#if heading && heading !== inspection.rows[index - 1]?.heading}<div class="point-row-heading"><dt>{heading}</dt></div>{/if}
                 <div>
                     <dt>{label}</dt>
                     <dd aria-live="polite" title={reading.detail} aria-label={reading.detail ? reading.value + '. ' + reading.detail : undefined}>{reading.value}</dd>

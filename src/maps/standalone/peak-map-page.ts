@@ -281,7 +281,7 @@ function inspect(point: InspectionPoint, source: HTMLElement) {
     const actions = readings.applicable.filter(layer => layer.actions).map(layer => ({ id: layer.id, label: layer.label, reading: peek(layer.id) }));
     const id = ++inspectionId;
     state.inspection = { id, point, elevation: { kind: 'loading' },
-        rows: readings.applicable.filter(layer => !layer.actions).map(layer => ({ id: layer.id, label: layer.label, reading: { value: 'Loading…', detail: '' } })), actions };
+        rows: readings.applicable.filter(layer => !layer.actions).map(layer => ({ id: layer.id, label: layer.label, heading: layer.heading, reading: { value: 'Loading…', detail: '' } })), actions };
     state.pointAnchor = point; renderer.markPoint(point); render();
     pointReads = { id, readings, elevation: true, peek, layers: new Set(readings.applicable.map(layer => layer.id).filter(layer => !actions.some(item => item.id === layer && item.reading))) };
     readPoint();
@@ -714,6 +714,7 @@ const controls: MapControlActions = {
     opacity(id, value) { overlays?.opacity(id, value); },
     saveLayers() { overlays?.save(); },
     landTypes(types) { overlays?.landTypes(types); },
+    carriers(ids) { overlays?.carriers(ids); },
     capture(id) { overlays?.capture(id); },
     retryLayer(id, event) { overlays?.retry(id, event); },
 };

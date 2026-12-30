@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { settingsSchema as Schema } from '../../src/settings/settings-schema.ts';
 import { readLayerSnapshot, readLayerStatus, readAttributionInset, readMapCenter } from '../../src/maps/map-layer-protocol.ts';
 
 test('attribution clearance crossing worlds is a bounded viewport fraction', () => {
@@ -31,5 +32,8 @@ test('land type snapshots preserve empty choices and normalize only known types'
     assert.deepEqual(readLayerSnapshot({ revision: 1, landTypes: ['USFS', 'BLM', 'BLM', 'private'] })!.landTypes, ['BLM', 'USFS']);
     assert.deepEqual(readLayerSnapshot({ revision: 1, landTypes: [] })!.landTypes, []);
     assert.deepEqual(readLayerSnapshot({ revision: 1, landTypes: 'BLM' })!.landTypes, []);
+    assert.deepEqual(readLayerSnapshot({ revision: 1, carriers: ['vzw', 'att', 'att', 'https://evil.example'] })!.carriers, ['att', 'vzw']);
+    assert.deepEqual(readLayerSnapshot({ revision: 1, carriers: [] })!.carriers, []);
+    assert.deepEqual(readLayerSnapshot({ revision: 1 })!.carriers, [...Schema.MAP_CARRIER_IDS]);
     assert.ok(readLayerSnapshot({ revision: 1 })!.landTypes.includes('BLM'), 'legacy snapshots retain existing all-types behavior');
 });

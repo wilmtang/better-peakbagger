@@ -18,14 +18,14 @@ import { createMapLocationMenu } from '../../src/maps/map-location-menu.ts';
 const legend = readSnowDepthLegend(JSON.parse(await readFile(new URL('../fixtures/maps/snow-depth-legend.json', import.meta.url), 'utf8')));
 const point: InspectionPoint = {latitude: 46.85, longitude: -121.76, x: 100, y: 120};
 const context = (): LayerInspectionContext => ({state: Schema.mapOverlayState({snow: {enabled: true}, land: {enabled: true}, slope: {enabled: true}}),
-    landTypes: Schema.mapLandTypes(), statuses: {snow: {legendEntries: legend}}, zoom: 12, coverage: {}});
+    landTypes: Schema.mapLandTypes(), carriers: Schema.mapCarriers(), statuses: {snow: {legendEntries: legend}}, zoom: 12, coverage: {}});
 const signal = () => new AbortController().signal;
 const json = (data: unknown) => new Response(JSON.stringify(data), {headers: {'content-type': 'application/json'}});
 const flush = () => new Promise<void>(resolve => setImmediate(resolve));
 
 test('every built-in overlay has an explicit point-inspection decision', () => {
     assert.deepEqual(Object.keys(POINT_INSPECTION_DECISIONS).sort(), [...Schema.MAP_OVERLAY_IDS].sort());
-    assert.deepEqual(createInspectionLayers(fetch).map(layer => layer.id).sort(),
+    assert.deepEqual([...new Set(createInspectionLayers(fetch).map(layer => layer.id.split(':')[0]))].sort(), // Cell coverage reads once per carrier.
         Object.entries(POINT_INSPECTION_DECISIONS).filter(([, decision]) => decision === 'query').map(([id]) => id).sort());
 });
 test('snow reads the displayed class, never labels the raw pixel value as inches; zero is distinct from no data', () => {

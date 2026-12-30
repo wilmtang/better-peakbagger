@@ -17,7 +17,7 @@ export interface PointReadoutState {
     id: number;
     point: InspectionPoint;
     elevation: ElevationReading;
-    rows: { id: string; label: string; reading: LayerReading }[];
+    rows: { id: string; label: string; heading?: string; reading: LayerReading }[];
     /** Layers whose answer is links. Null while one is loading. */
     actions: { id: string; label: string; reading: LayerReading | null }[];
 }
@@ -93,6 +93,7 @@ export interface MapControlActions {
     opacity(id: string, value: number): void;
     saveLayers(): void;
     landTypes(types: string[]): void;
+    carriers(ids: string[]): void;
     capture(id: string): void;
     retryLayer(id: string, event: MouseEvent): void;
 }

@@ -302,6 +302,15 @@ test('device-local land preferences preserve legacy defaults and explicit empty 
     assert.deepEqual(Schema.mapOverlayPreferences({ landTypes: [] }).landTypes, []);
 });
 
+test('cell coverage starts with every carrier and remembers an empty choice', () => {
+    assert.deepEqual(Schema.mapOverlayPreferences({ land: 35 }).carriers, ['att', 'tmo', 'vzw'], 'records saved before this overlay keep working');
+    for (const invalid of [null, {}, 'att', Array(65).fill('att')]) assert.deepEqual(Schema.mapCarriers(invalid), []);
+    const saved = Schema.mapOverlayPreferences({ carriers: ['vzw', 'att', 'att', 'sprint'], cell: 35 }) as { carriers: string[]; cell?: number };
+    assert.deepEqual(saved.carriers, ['att', 'vzw']); assert.equal(saved.cell, 35);
+    assert.deepEqual(Schema.mapOverlayPreferences(saved), saved);
+    assert.equal((Schema.mapOverlayPreferences() as { cell?: number }).cell, 50);
+});
+
 test('Garmin scope and schedule use the shared schema with explicit manual mode', () => {
     const defaults = Schema.clean({});
     assert.equal(defaults.garminCheckHours, 4); assert.equal(defaults.garminRecentDays, 30);

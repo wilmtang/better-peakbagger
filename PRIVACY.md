@@ -34,6 +34,10 @@ Data leaves the browser only when a feature requires it:
   slope shading when you choose USGS 3DEP as the slope angle source.
   These requests omit GPX, account credentials and referrers. An explicit map
   right-click sends the selected point for applicable visible slope/land readings.
+- **The US Forest Service's map tiles, hosted by Esri ArcGIS Online,** receive
+  viewed tile coordinates for each selected carrier while Cell coverage is on.
+  An explicit map right-click requests the tile containing that point, not its
+  coordinates. No GPX, account credentials or referrers accompany the requests.
 - **3D map providers** receive tile requests for the viewed area only after the
   user enables 3D.
 - **Microsoft Planetary Computer** receives viewed-area bounds, a capture search
@@ -105,7 +109,7 @@ permission to read device location. It covers:
 | --- | --- | --- |
 | `storage.sync` | Theme, units, chart, route/map appearance, weather models/metric/card placement, capture, editor, beta-filter, favorite-source and photo-tool appearance preferences | May sync through the browser account; included in settings files and optional GitHub settings backup. No coordinates, weather results or annotation contents. |
 | `storage.local` | Device settings (map dimensions, terrain cache budget, GitHub transfer consent, experimental feature switches and whether the extension is a development install), DEM cache index, custom favorites, ignored climbers, Buddy cache/intents, GitHub token/repository, ImgBB and Open-Meteo API keys (each with a key-saved flag; Open-Meteo also the last declined-request reason), report drafts and backup/sync state | Device-local; never browser-synced. |
-| `storage.sync` map overlay preferences | Raster opacity percentages and selected public-land type IDs | Included in settings sync, exports and backups. Enabled layers remain in page memory. |
+| `storage.sync` map overlay preferences | Raster opacity percentages, and selected public-land type and cell carrier IDs | Included in settings sync, exports and backups. Enabled layers remain in page memory. |
 | `storage.local.bpbCustomMapOverlaysV1` and `bpbCustomMapOverlayPreferencesV1` | User-entered overlay definitions, public URLs/keys, attribution, appearance, saved order and opacity | Included in manual settings files and opted-in GitHub settings backups; excluded from browser sync. Manage in Settings → Map layers. Custom enablement, parsed geometry, tile bytes and probe locations are not persisted by the extension. |
 | `storage.local` public snow catalog | Public SNOTEL station metadata only, with a fetch timestamp | Refreshed after seven days when next used; expired metadata can remain until replaced or extension data is cleared. No peak/location query or observations; excluded from settings exports, sync and backups. |
 | `storage.session` | Capture-job metadata, generation-scoped reduced GPX payloads, prepared drafts, temporary Peakbagger helper leases, validated rate-limit cooldown, save-time backup snapshots, ascent-deletion intents/tombstones, pending GitHub device authorization, and bounded Full Screen overlay handoffs | Map handoffs expire after 30 seconds and are removed on consumption. Capture, draft, snapshot, and deletion records expire after 30 minutes. Helper leases expire; cooldown is removed at its validated retry time. Authorization is removed when it completes, fails, or expires. |
@@ -688,7 +692,7 @@ uses the selected coordinates and provider-model elevation. Sun & Moon
 calculates locally. Existing weather key and SNOTEL catalog policies apply.
 
 Map center, zoom, coordinate input, selection, disclosure and results live in
-the tab. Overlay opacity and land types use their existing settings. With
+the tab. Overlay opacity, land types and cell carriers use their existing settings. With
 **Remember map layer** on, the standalone map shares your last compatible
 basemap with Peakbagger’s 2D maps. If you choose a Peakbagger-only layer, the previous
 compatible choice stays in this browser profile for the standalone map.
@@ -780,7 +784,7 @@ include tile bounds and only parcel geometry, object IDs and ownership classes,
 never owner names or addresses. Neither service receives account credentials,
 GPX or route data. Canadian coverage is partial; clear areas mean unknown.
 These requests contain no GPX, route, Peakbagger identity or account data.
-Opacity and public-land type preferences use browser sync and are included in
+Opacity, public-land type and cell carrier preferences use browser sync and are included in
 settings files and GitHub settings backups; they contain no map location.
 Enabled selections remain in page memory, except an explicit native Full Screen
 action: a one-use, destination- and tab-bound session handoff lasts 30 seconds
@@ -796,6 +800,15 @@ images remain in page memory; browser-managed HTTP caching may retain public
 images. Turning it off cancels pending requests. Opacity follows the existing
 synced overlay preferences; enablement is temporary map state. See
 [Snow depth](docs/map-layers.md#snow-depth) for coverage and freshness limits.
+
+The **Cell coverage** overlay requests map tiles for the viewed area from
+`tiles.arcgis.com`, one set for each selected carrier, only when enabled and zoomed
+into its coverage. The requests reveal the viewed area and which carriers are
+selected. They omit credentials and referrers, reject redirects, and carry no GPX,
+route or Peakbagger identity; the browser's `Origin` is visible. A map right-click
+requests the one tile containing the point for each selected carrier, never the
+point itself. Decoded coverage stays in page memory; browser-managed HTTP caching
+may retain public tiles. Turning the overlay off cancels pending requests.
 
 An explicit map right-click additionally sends the selected latitude/longitude
 only to the services for applicable visible overlays: NOAA for modeled snow
@@ -1055,6 +1068,7 @@ backup or sync may later transfer the imported change.
 | Maptoolkit | Style, vector/raster tile, glyph and sprite requests when Maptoolkit Hiking is selected or restored in 2D or 3D. No cookies, referrers, source GPX or Peakbagger identity. |
 | NOAA NOHRSC | Viewed-area snow tiles when enabled, public analysis time and legend; an explicitly right-clicked point for visible snow-depth readings. No credentials or referrers. |
 | AWS Terrain Tiles | Viewed-area elevation tile coordinates when slope shading is enabled with AWS as its source (the default). No credentials or referrers. |
+| US Forest Service cell coverage tiles (Esri ArcGIS Online) | Viewed-area tile coordinates for each selected carrier while Cell coverage is enabled; also the tile containing an explicitly right-clicked point. No credentials or referrers; `Origin` is visible. |
 | USGS 3DEP / PAD-US | Viewed-area tile bounds for enabled US public lands, and for slope shading when USGS 3DEP is its chosen source; also an explicitly right-clicked point for visible slope/land readings. No credentials or referrers. |
 | ParcelMap BC / Alberta Environment and Protected Areas | Viewed-area tile bounds when public lands is enabled in supported Canadian areas. BC images require explicit optional host access and pass transiently through the extension worker. Alberta returns only geometry, object IDs and ownership classes; explicit right-click point queries request ownership class only. No credentials or referrers; no extension-managed persistent parcel cache. |
 | Microsoft Planetary Computer | Viewed-area bounds and date range for capture search, and satellite tiles, only while Sentinel-2 is selected in 2D or 3D. |

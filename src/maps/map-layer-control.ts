@@ -5,6 +5,8 @@ import { insetSelectArrow } from '../ui/select-arrow.ts';
 import { opensIn } from './map-point-actions.ts';
 import { settingsSchema as Schema } from '../settings/settings-schema.ts';
 import { createSlopeSourceRow, mountSlopeAccuracy } from './slope-accuracy.ts';
+import { cellSummary, CELL_CLEAR, CELL_NO_CARRIERS, CELL_OUTSIDE } from './cell-coverage.ts';
+import { createCarrierList, createCellHeading, createCellSource, type CarrierList } from './cell-coverage-control.ts';
 import { OVERLAY_MIN_ZOOM, SLOPE_MIN_ZOOM, SLOPE_PROVIDERS, SLOPE_SETTINGS_FAILED } from './map-overlay-providers.ts';
 import { createWildfireList } from './wildfire-details.ts';
 import { WILDFIRE_MIN_ZOOM, WILDFIRE_SOURCE } from './wildfire-core.ts';
@@ -13,7 +15,7 @@ import { SENTINEL_MIN_ZOOM } from './sentinel-core.ts';
 import { registerLayerInspection, notifyLayerInspection } from './map-layer-inspection.ts';
 import type { LayerControlModel, LayerLegendEntry } from './map-layer-inspection.ts';
 
-export const MAP_LAYER_LABELS: Record<string, string> = { sentinel: 'Sentinel-2', snow: 'Snow depth', slope: 'Slope angle', land: 'Public lands', snotel: 'SNOTEL stations', wildfire: 'Wildfires', avalanche: 'Avalanche forecasts' };
+export const MAP_LAYER_LABELS: Record<string, string> = { sentinel: 'Sentinel-2', snow: 'Snow depth', slope: 'Slope angle', land: 'Public lands', snotel: 'SNOTEL stations', wildfire: 'Wildfires', avalanche: 'Avalanche forecasts', cell: 'Cell coverage' };
 export const LAND_GUIDANCE: Record<string, [string, string]> = {
     blm: ['BLM camping rules', 'https://www.blm.gov/programs/recreation/camping'],
     bc: ['BC Crown land rules', 'https://www2.gov.bc.ca/gov/content/industry/crown-land-water/crown-land/crown-land-uses'],
@@ -22,11 +24,11 @@ export const LAND_GUIDANCE: Record<string, [string, string]> = {
 const LABELS = MAP_LAYER_LABELS;
 export const mapLayerNeedsZoom = (id: string, zoom: number) => id === 'sentinel' ? zoom < SENTINEL_MIN_ZOOM
     : id === 'snow' ? zoom < OVERLAY_MIN_ZOOM : id === 'wildfire' ? Math.round(zoom) < WILDFIRE_MIN_ZOOM
-        : id === 'slope' ? Math.round(zoom) < SLOPE_MIN_ZOOM : id === 'land' && Math.round(zoom) < OVERLAY_MIN_ZOOM;
+        : id === 'slope' ? Math.round(zoom) < SLOPE_MIN_ZOOM : (id === 'land' || id === 'cell') && Math.round(zoom) < OVERLAY_MIN_ZOOM;
 
 interface ControlOptions {
     document: Document; onToggle?: (id: string, enabled: boolean) => void; onOpacity?: (id: string, opacity: number) => void;
-    onCommit?: () => void; onLandTypes?: (types: string[]) => void; onCapture?: (capture: string) => void;
+    onCommit?: () => void; onLandTypes?: (types: string[]) => void; onCarriers?: (carriers: string[]) => void; onCapture?: (capture: string) => void;
     onRetry?: (id: string) => void; onOpen?: (open: boolean) => void; getFooterInset?: () => number;
 }
 interface Row {
@@ -34,7 +36,7 @@ interface Row {
     amount: HTMLSpanElement; spinner: HTMLSpanElement; rowStatus: HTMLSpanElement;
 }
 interface Detail {
-    fireList: ReturnType<typeof createWildfireList> | null; analysis: HTMLParagraphElement | null; detail: HTMLElement;
+    fireList: ReturnType<typeof createWildfireList> | null; carriers: CarrierList | null; analysis: HTMLParagraphElement | null; detail: HTMLElement;
     slider: HTMLInputElement | null; output: HTMLOutputElement | null; capture: HTMLSelectElement | null;
     legend: HTMLDivElement; caption: HTMLDivElement; guidance: HTMLDivElement | null; place: { element: HTMLElement; text: HTMLElement; links: HTMLElement } | null; placeKey: string; types: HTMLDivElement | null;
     allTypes: HTMLInputElement | null; typeCount: HTMLSpanElement | null;
@@ -44,7 +46,7 @@ interface Detail {
 }
 // Presentation only. The owner supplies validated state and performs all I/O.
 export function createMapLayerControl({ document: doc, onToggle = () => {}, onOpacity = () => {},
-    onCommit = () => {}, onLandTypes = () => {}, onCapture = () => {}, onRetry = () => {}, onOpen = () => {}, getFooterInset = () => 0 }: ControlOptions) {
+    onCommit = () => {}, onLandTypes = () => {}, onCarriers = () => {}, onCapture = () => {}, onRetry = () => {}, onOpen = () => {}, getFooterInset = () => 0 }: ControlOptions) {
     const win = doc.defaultView;
     if (!win) throw new Error('Layer control requires a live document');
     const node = <K extends keyof HTMLElementTagNameMap>(tag: K, className?: string, text?: string): HTMLElementTagNameMap[K] => {
@@ -87,7 +89,7 @@ export function createMapLayerControl({ document: doc, onToggle = () => {}, onOp
     const unregister = registerLayerInspection(doc, { at(point) {
         if (!rect || model.blocked || element.hidden || !element.isConnected || point.x + win.scrollX < rect.left
             || point.x + win.scrollX > rect.left + rect.width || point.y + win.scrollY < rect.top || point.y + win.scrollY > rect.bottom) return null;
-        return { state: Schema.mapOverlayState(model.state), landTypes: Schema.mapLandTypes(model.landTypes),
+        return { state: Schema.mapOverlayState(model.state), landTypes: Schema.mapLandTypes(model.landTypes), carriers: Schema.mapCarriers(model.carriers),
             statuses: model.statuses || {}, zoom: model.zoom ?? 0, coverage: model.coverage || {}, avalanche: model.avalanche };
     } });
     let inspectionKey = '';
@@ -100,7 +102,7 @@ export function createMapLayerControl({ document: doc, onToggle = () => {}, onOp
         disclosure.setAttribute('aria-label', `Adjust ${LABELS[key]}`); disclosure.setAttribute('aria-expanded', 'false');
         disclosure.setAttribute('aria-controls', well.id);
         const value = node('span', 'bpb-layers-value'), amount = node('span', 'bpb-layers-value-number');
-        if (!['snotel', 'wildfire'].includes(key)) value.append(node('span', 'bpb-layers-value-label', key === 'avalanche' ? '' : 'Opacity'));
+        if (!['snotel', 'wildfire', 'cell'].includes(key)) value.append(node('span', 'bpb-layers-value-label', key === 'avalanche' ? '' : 'Opacity'));
         value.append(amount);
         const summary = node('span', 'bpb-layers-summary'), spinner = node('span', 'bpb-layers-spinner'); spinner.setAttribute('aria-hidden', 'true');
         const rowStatus = node('span', 'bpb-layers-row-status'); summary.append(spinner, value, rowStatus);
@@ -115,11 +117,14 @@ export function createMapLayerControl({ document: doc, onToggle = () => {}, onOp
             // A blocked basemap has its own scale, so no row applies to it.
             if (key === 'slope') removeAccuracy = mountSlopeAccuracy(title, () => model.blocked ? undefined : model.zoom);
             detail.append(title);
+            if (key === 'cell') { const { date, note: caveat } = createCellHeading(doc); title.append(date); detail.append(caveat); }
             if (key === 'slope') detail.append(slopeProvider.element);
         }
         // The answer and its link come before the controls that only style it.
         const place = key === 'avalanche' ? { element: node('div', 'bpb-layers-place'), text: node('p'), links: node('div', 'bpb-layers-place-links') } : null;
         if (place) { place.element.append(place.text, place.links); detail.append(place.element); }
+        const carriers = key === 'cell' ? createCarrierList(doc, onCarriers) : null;
+        if (carriers) detail.append(carriers.element);
         let slider: HTMLInputElement | null = null, output: HTMLOutputElement | null = null, capture: HTMLSelectElement | null = null;
         if (!['snotel', 'wildfire'].includes(key)) {
             const caption = node('label', 'bpb-layers-opacity'); caption.append(node('span', '', 'Opacity'));
@@ -130,7 +135,7 @@ export function createMapLayerControl({ document: doc, onToggle = () => {}, onOp
             ends.append(node('span', '', 'Clear'), node('span', '', 'Solid'));
             if (key === 'land') {
                 const line = node('div', 'bpb-layers-opacity-line'); line.append(caption, slider, output); detail.append(line);
-            } else detail.append(caption, slider, ends);
+            } else detail.append(caption, slider, ...(key === 'cell' ? [] : [ends]));
             slider.addEventListener('input', () => onOpacity(key, Number(slider!.value)));
             slider.addEventListener('change', () => onCommit());
         }
@@ -166,7 +171,7 @@ export function createMapLayerControl({ document: doc, onToggle = () => {}, onOp
         if (guidance) {
             const footer = node('div', 'bpb-layers-land-footer'), sources = node('details', 'bpb-layers-sources');
             sources.append(node('summary', '', 'Sources'), legend); footer.append(sources, guidance); detail.append(footer);
-        } else detail.append(legend);
+        } else if (key !== 'cell') detail.append(legend);
         const feedback = node('div', 'bpb-layers-feedback');
         const status = node('span'), action = node('span', 'bpb-layers-recovery');
         const retry = node('button', 'bpb-layers-retry', 'Retry'); retry.type = 'button'; retry.hidden = true;
@@ -190,7 +195,7 @@ export function createMapLayerControl({ document: doc, onToggle = () => {}, onOp
             const slopeKey = node('div', 'bpb-slope-key');
             slopeKey.append(legend, feedback); detail.append(slopeKey, caption);
         }
-        else detail.append(feedback);
+        else detail.append(feedback, ...(key === 'cell' ? [createCellSource(doc)] : []));
         well.append(detail);
         checkbox.addEventListener('change', () => {
             if (model.coverage?.[key] === false) { paint(); return; }
@@ -203,7 +208,7 @@ export function createMapLayerControl({ document: doc, onToggle = () => {}, onOp
             paint();
         });
         rows.set(key, { row, checkbox, disclosure, value, amount, spinner, rowStatus });
-        details.set(key, { fireList, analysis, detail, slider, output, capture, legend, caption, guidance, place, placeKey: '', types, allTypes, typeCount, typeRows, feedback, status, retry, captureKey: '', guidanceKey: '', legendKey: '', typesKey: '' });
+        details.set(key, { fireList, carriers, analysis, detail, slider, output, capture, legend, caption, guidance, place, placeKey: '', types, allTypes, typeCount, typeRows, feedback, status, retry, captureKey: '', guidanceKey: '', legendKey: '', typesKey: '' });
     }
     panel.append(well); element.append(trigger, panel, live);
     const position = () => {
@@ -251,6 +256,7 @@ export function createMapLayerControl({ document: doc, onToggle = () => {}, onOp
         trigger.setAttribute('aria-expanded', String(open));
         const state = Schema.mapOverlayState(model.state);
         const landTypes = Schema.mapLandTypes(model.landTypes);
+        const chosenCarriers = Schema.mapCarriers(model.carriers);
         const landEntries = model.statuses?.land?.legendEntries;
         const hasLandTypes = landTypes.length > 0 && (!Array.isArray(landEntries) || landEntries.some(entry => landTypes.includes(entry.value || '')));
         const needsZoom = (key: string) => typeof model.zoom === 'number' && mapLayerNeedsZoom(key, model.zoom);
@@ -258,7 +264,7 @@ export function createMapLayerControl({ document: doc, onToggle = () => {}, onOp
         const blocked = model.blocked || '';
         note.textContent = blocked; note.hidden = !blocked;
         const active = blocked ? [] : Schema.MAP_OVERLAY_IDS.filter(key => state[key].enabled && model.coverage?.[key] !== false);
-        const failed = active.some(key => (key !== 'land' || hasLandTypes) && !needsZoom(key) && (key === 'snotel' || state[key].opacity > 0) && model.statuses?.[key]?.error && !model.statuses[key].permission);
+        const failed = active.some(key => (key !== 'land' || hasLandTypes) && (key !== 'cell' || chosenCarriers.length) && !needsZoom(key) && (key === 'snotel' || state[key].opacity > 0) && model.statuses?.[key]?.error && !model.statuses[key].permission);
         indicator.dataset.kind = failed ? 'error' : active.length ? 'active' : 'off';
         trigger.setAttribute('aria-label', `Overlays${blocked ? ', unavailable on this basemap' : active.length ? `, ${active.length} active` : ''}${failed ? ', overlay unavailable' : ''}`);
         for (const key of Schema.MAP_OVERLAY_IDS) {
@@ -266,25 +272,25 @@ export function createMapLayerControl({ document: doc, onToggle = () => {}, onOp
             const unavailable = model.coverage?.[key] === false;
             // Held, not cleared: the user's choice returns with a supported basemap.
             const held = !unavailable && !!blocked;
-            const noTypes = key === 'land' && !hasLandTypes;
+            const noTypes = key === 'land' && !hasLandTypes || key === 'cell' && !chosenCarriers.length;
             const shown = !unavailable && !held && current.enabled && !noTypes && (key === 'snotel' || current.opacity > 0);
             const zoomedOut = shown && needsZoom(key);
             const kind = unavailable ? 'coverage' : held ? 'basemap' : !shown ? '' : zoomedOut ? 'zoom' : status.pending ? 'loading' : status.saved ? 'saved' : status.overflow ? 'zoom' : status.permission ? 'permission' : status.error ? 'error' : status.uncovered ? 'coverage' : '';
             const cooldown = (status.retryAt || 0) > Date.now();
             const summary = kind === 'loading' ? status.permission ? 'Waiting' : 'Loading'
                 : kind === 'saved' ? 'Refresh failed' : kind === 'zoom' ? 'Zoom in' : kind === 'permission' ? status.partial ? 'Partly loaded' : 'Needs access'
-                    : kind === 'coverage' ? 'No coverage' : kind === 'basemap' ? 'Not on this map' : kind === 'error' ? cooldown ? 'Service busy' : status.captureError ? 'Search failed' : status.partial ? 'Partly loaded' : 'Couldn’t load' : '';
+                    : kind === 'coverage' ? key === 'cell' ? 'US only' : 'No coverage' : kind === 'basemap' ? 'Not on this map' : kind === 'error' ? cooldown ? 'Service busy' : status.captureError ? 'Search failed' : status.partial ? 'Partly loaded' : 'Couldn’t load' : '';
             const heldRecovery = shown && !zoomedOut && detail.recovering && doc.activeElement === detail.retry && !status.permission;
             const recovered = heldRecovery && !status.pending && !status.error;
             row.row.dataset.unavailable = String(unavailable);
-            if ((unavailable || held) && [row.checkbox, detail.slider, detail.capture].some(item => item === doc.activeElement)) row.disclosure.focus({ preventScroll: true });
+            if ((unavailable || held) && ([row.checkbox, detail.slider, detail.capture].some(item => item === doc.activeElement) || detail.carriers?.element.contains(doc.activeElement))) row.disclosure.focus({ preventScroll: true });
             row.checkbox.checked = !unavailable && current.enabled; row.checkbox.disabled = unavailable || held || status.unavailable === true;
             if (held) row.checkbox.setAttribute('aria-describedby', note.id); else row.checkbox.removeAttribute('aria-describedby');
             row.disclosure.setAttribute('aria-expanded', String(open && expanded === key));
             row.row.dataset.selected = String(open && expanded === key);
-            row.disclosure.setAttribute('aria-label', `Adjust ${LABELS[key]}${['snotel', 'wildfire'].includes(key) ? '' : ` opacity, ${current.opacity} percent`}${summary ? `: ${summary}` : ''}${key === 'avalanche' && shown && status.rating && (!kind || status.rated) ? `. ${status.placeLabel}: ${status.rating}` : ''}`);
+            row.disclosure.setAttribute('aria-label', `Adjust ${LABELS[key]}${['snotel', 'wildfire'].includes(key) ? '' : ` opacity, ${current.opacity} percent`}${key === 'cell' && shown && !kind ? `: ${cellSummary(chosenCarriers)}` : ''}${summary ? `: ${summary}` : ''}${key === 'avalanche' && shown && status.rating && (!kind || status.rated) ? `. ${status.placeLabel}: ${status.rating}` : ''}`);
             row.disclosure.setAttribute('aria-busy', String(kind === 'loading'));
-            row.amount.textContent = key === 'avalanche' ? shown ? status.rating || 'On' : current.enabled ? `${current.opacity}%` : 'Off' : ['snotel', 'wildfire'].includes(key) ? current.enabled ? Number.isInteger(status.count) ? `${status.count} in view` : 'On' : 'Off' : `${current.opacity}%`;
+            row.amount.textContent = key === 'cell' ? !current.enabled ? 'Off' : current.opacity ? cellSummary(chosenCarriers) : '0%' : key === 'avalanche' ? shown ? status.rating || 'On' : current.enabled ? `${current.opacity}%` : 'Off' : ['snotel', 'wildfire'].includes(key) ? current.enabled ? Number.isInteger(status.count) ? `${status.count} in view` : 'On' : 'Off' : `${current.opacity}%`;
             if (key === 'avalanche') { const label = row.value.firstElementChild as HTMLElement; label.hidden = !shown || !status.rating; label.textContent = `${status.placeLabel}:`; }
             // Trouble with one provider does not withdraw the other's rating.
             const rated = shown && status.rated === true, remark = !kind && shown && status.note || '';
@@ -302,6 +308,7 @@ export function createMapLayerControl({ document: doc, onToggle = () => {}, onOp
                     : status.metadataPending ? 'Checking analysis time…' : 'Analysis time unavailable.';
                 detail.analysis.title = time ? new Date(status.analysisTime || 0).toISOString() : '';
             }
+            detail.carriers?.update(chosenCarriers, unavailable || held || !current.enabled);
             if (detail.fireList) {
                 const focused = doc.activeElement, ownedFocus = detail.fireList.element.contains(focused);
                 detail.fireList.update(shown ? status.fires || [] : []);
@@ -355,10 +362,10 @@ export function createMapLayerControl({ document: doc, onToggle = () => {}, onOp
             }
             detail.feedback.dataset.kind = recovered ? 'success' : kind;
             const busy = key === 'slope' && model.slopeSource ? `${SLOPE_PROVIDERS[model.slopeSource].name} is busy` : 'Service busy';
-            detail.status.textContent = key === 'slope' && model.slopeSettingsFailed ? SLOPE_SETTINGS_FAILED : unavailable ? 'No coverage here.' : held ? '' : !current.enabled ? status.unavailable ? status.message || '' : 'Turn on to show this overlay.'
-                : noTypes ? 'Select a land type.' : !shown ? 'Increase opacity to show this overlay.' : zoomedOut ? `Zoom in for ${key === 'wildfire' ? 'reported fires' : key === 'sentinel' ? 'imagery' : key === 'land' ? 'public lands' : key === 'snow' ? 'snow depth' : 'slope shading'}.`
+            detail.status.textContent = key === 'slope' && model.slopeSettingsFailed ? SLOPE_SETTINGS_FAILED : unavailable ? key === 'cell' ? CELL_OUTSIDE : 'No coverage here.' : held ? '' : !current.enabled ? status.unavailable ? status.message || '' : 'Turn on to show this overlay.'
+                : noTypes ? key === 'cell' ? CELL_NO_CARRIERS : 'Select a land type.' : !shown ? 'Increase opacity to show this overlay.' : zoomedOut ? `Zoom in for ${key === 'wildfire' ? 'reported fires' : key === 'sentinel' ? 'imagery' : key === 'land' ? 'public lands' : key === 'snow' ? 'snow depth' : key === 'cell' ? 'cell coverage' : 'slope shading'}.`
                     // Avalanche messages name each busy provider themselves.
-                    : cooldown && key !== 'avalanche' ? `${status.saved ? 'Showing loaded locations. ' : ''}${busy}. Retry after ${new Date(status.retryAt || 0).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}.` : status.message || (recovered ? 'Overlay refreshed.' : '');
+                    : cooldown && key !== 'avalanche' ? `${status.saved ? 'Showing loaded locations. ' : ''}${busy}. Retry after ${new Date(status.retryAt || 0).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}.` : status.message || (recovered ? 'Overlay refreshed.' : key === 'cell' ? CELL_CLEAR : '');
             if (detail.place) {
                 // Clear keeps the space, so the slider stays under the pointer at 0%.
                 detail.place.element.hidden = unavailable || held || !current.enabled; detail.place.element.style.visibility = shown ? '' : 'hidden';
@@ -429,7 +436,7 @@ export function createMapLayerControl({ document: doc, onToggle = () => {}, onOp
         element, trigger,
         render(next: LayerControlModel) {
             model = next;
-            const key = JSON.stringify([Schema.mapOverlayState(model.state), Schema.mapLandTypes(model.landTypes), model.coverage, model.zoom, model.blocked]);
+            const key = JSON.stringify([Schema.mapOverlayState(model.state), Schema.mapLandTypes(model.landTypes), Schema.mapCarriers(model.carriers), model.coverage, model.zoom, model.blocked]);
             if (key !== inspectionKey) { inspectionKey = key; notifyLayerInspection(doc); }
             paint();
         },

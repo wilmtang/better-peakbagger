@@ -15,7 +15,7 @@ type OwnerWindow = NonNullable<Parameters<typeof installMapLayers>[0]>;
 // A message the layer owner posted, as the assertions read it.
 interface Posted {
     type?: string; requestId: number; reveal?: boolean; occlusions?: number[][]; conditions: string[];
-    __bpbMapLayers?: boolean; __bpbPeakSnow?: boolean; preferences: { landTypes: string[] };
+    __bpbMapLayers?: boolean; __bpbPeakSnow?: boolean; preferences: { landTypes: string[]; carriers: string[] };
     snapshot: { revision: number; state: Record<string, { enabled: boolean; opacity: number }>; cooldowns: Record<string, number>; slopeCooldowns: Record<string, number>; landTypes: string[] };
 }
 type MapHandler = (event: { target: object }) => void;
@@ -306,6 +306,23 @@ for (const terrain of [false, true]) test(`${terrain ? '3D' : 'native'} land fil
     } finally { env.close(); }
 });
 
+
+for (const terrain of [false, true]) test(`${terrain ? '3D' : 'native'} cell carriers save and travel in validated renderer snapshots`, () => {
+    const env = setup(terrain), doc = env.win.document, last = (type: string) => env.messages.filter(message => message.type === type).at(-1)!;
+    try {
+        env.send({ type: 'preferences', snotel: true, preferences: { carriers: ['tmo', 'vzw'], cell: 35 } });
+        doc.querySelector('[data-layer="cell"] input')!.click();
+        const box = (id: string) => doc.querySelector(`[data-carrier="${id}"] input`)!;
+        assert.deepEqual(['att', 'tmo', 'vzw'].map(id => box(id).checked), [false, true, true]);
+        doc.querySelector('[aria-label="Only AT&T"]')!.click();
+        assert.deepEqual(last('save').preferences.carriers, ['att']);
+        assert.deepEqual((last('handoffState').snapshot as unknown as { carriers: string[] }).carriers, ['att']);
+        box('att').click(); assert.deepEqual(last('save').preferences.carriers, []);
+        assert.equal(doc.querySelector('[data-layer="cell"] input')!.checked, true, 'no carriers leaves the overlay on');
+        env.send({ type: 'preferences', snotel: true, preferences: { carriers: ['tmo'] } });
+        assert.equal(box('tmo').checked, false, 'late saved preferences cannot overwrite a new choice');
+    } finally { env.close(); }
+});
 
 for (const terrain of [false, true]) test(`${terrain ? '3D' : 'native'} navigation start cancels discovery before a late response can interrupt the gesture`, () => {
     const env = setup(terrain);

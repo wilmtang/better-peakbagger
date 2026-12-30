@@ -3,6 +3,7 @@
 import { forecastCoverage } from '../avalanche/forecast-coverage.ts';
 import { CANADIAN_LAND_CLASSES, landCoverage, bcLandTileUrl, albertaLandTileUrl, intersectsWrapped, regionCoverage, US_REGIONS, US_TERRITORY_BOUNDS } from './canadian-land.ts';
 import { SNOW_DEPTH_SERVICE, SNOW_DEPTH_BOUNDS } from './snow-depth.ts';
+import { cellCoverage, cellStatusText, CELL_SOURCE, type CellFailures } from './cell-coverage.ts';
 import { SENTINEL_LATITUDES } from './sentinel-core.ts';
 import { settingsSchema as Schema, type SlopeProvider } from '../settings/settings-schema.ts';
 
@@ -28,6 +29,7 @@ export interface OverlayTile { z: number; x: number; y: number; }
 interface RasterActivity {
     pending?: boolean; error?: boolean; partial?: boolean; permission?: boolean;
     retryAt?: number; providerCooldowns?: Record<string, number>;
+    carriers?: CellFailures;
 }
 export const US_LAND_SERVICE = 'https://edits.nationalmap.gov/arcgis/rest/services/PAD-US/PAD_US_4_1/MapServer';
 const SNOW_REGIONS = ['ak', 'az', 'ca', 'co', 'id', 'mt', 'nm', 'nv', 'or', 'sd', 'ut', 'wa', 'wy'].map(state => `us_${state}`);
@@ -44,6 +46,7 @@ export function mapOverlayCoverage(value: unknown) {
     const longitudePadding = 0.55 / Math.max(0.08, Math.cos(Math.max(Math.abs(bounds[1]), Math.abs(bounds[3])) * Math.PI / 180));
     return {
         wildfire: regionCoverage(bounds, US_REGIONS),
+        cell: cellCoverage(bounds),
         avalanche: forecastCoverage(bounds),
         sentinel: bounds[3] >= SENTINEL_LATITUDES[0] && bounds[1] <= SENTINEL_LATITUDES[1],
         snow: intersectsWrapped(bounds, [SNOW_DEPTH_BOUNDS]),
@@ -97,6 +100,7 @@ const federalRenderer = { type: 'uniqueValue', field1: 'Mang_Name',
     uniqueValueInfos: landAgencies.map(category => ({ value: category.value, symbol: LAND_RENDERER.defaultSymbol })) };
 
 export const OVERLAY_ATTRIBUTION = {
+    cell: `<a href="${CELL_SOURCE}">FCC LTE coverage, 2021</a> · US Forest Service`,
     snow: '<a href="https://www.nohrsc.noaa.gov/nsa/">NOAA NOHRSC</a>',
     land: '<a href="https://www.usgs.gov/programs/gap-analysis-project/science/pad-us-data-overview">USGS PAD-US 4.1</a> · <a href="https://catalogue.data.gov.bc.ca/dataset/parcelmap-bc-parcel-fabric">ParcelMap BC</a> · <a href="https://geospatial.alberta.ca/arcgis/rest/services/Hosted/Land_use_owndership_NN_project/FeatureServer/10">Alberta Crown parcels</a>',
 };
@@ -105,6 +109,7 @@ export const overlayAttribution = (id: string, slope: SlopeProvider | null) => i
     : OVERLAY_ATTRIBUTION[id as keyof typeof OVERLAY_ATTRIBUTION];
 export function rasterTileStatus(id: string, activity: RasterActivity, slope: SlopeProvider | null = null) {
     const land = id === 'land';
+    if (id === 'cell') return { pending: activity.pending, error: activity.error, partial: activity.partial === true, permission: false, retryAt: 0, message: cellStatusText(activity) };
     if (id === 'slope') return { pending: activity.pending, error: activity.error, partial: activity.partial === true, permission: false, retryAt: 0,
         message: slope && (activity.error || activity.pending)
             ? slopeStatusText(slope, activity.error ? activity.partial ? 'partial' : 'failed' : 'loading') : '' };
