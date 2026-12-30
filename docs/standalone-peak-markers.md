@@ -64,6 +64,11 @@ cards that need an elevation or country stay hidden: Summit Cloud Cover needs
 an elevation and the snow card needs a known US location. The feed’s
 per-account climbed flag is ignored.
 
+In 3D a dot, and the name on it, moves up to 100 m to the summit the terrain
+draws, as on the Peakbagger page map, so its own crest does not cover it
+([how it is found](3d-peak-markers.md#known-limitations)). The rail, links and
+cards keep the database point, and so does the dot in 2D.
+
 ### Cached areas
 
 A request asks for a box, so the [cache](../src/maps/standalone/peak-map-live-cache.ts)

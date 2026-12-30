@@ -15,7 +15,7 @@ import { cellCarrierOf } from '../../helpers/cell-tiles.mts';
 import { CELL_CARRIERS } from '../../../src/maps/cell-coverage.ts';
 import { slopePng, steepTerrain } from '../../helpers/slope-png.mts';
 import { snowDepthCatalogue, snowDepthLegend } from '../../helpers/snow-depth-fixture.mts';
-import { syntheticDemWebp, wallDemWebp } from '../../../scripts/terrain-dem-fixture.mts';
+import { syntheticDemWebp, coneDemWebp, wallDemWebp } from '../../../scripts/terrain-dem-fixture.mts';
 import { fixtureContentType, waitForCondition } from '../../../scripts/browser-verification-fixtures.mts';
 import { LIVE_AREAS_DB, LIVE_AREAS_VERSION } from '../../../src/maps/standalone/peak-map-live-store.ts';
 import { LIVE_PEAKS_CANCEL, LIVE_PEAKS_REQUEST, livePeakBoxes, type LivePeakReply, type LivePeakViewport } from '../../../src/maps/standalone/peak-map-markers.ts';
@@ -734,6 +734,58 @@ const coveredDots: DomCase = {
         await waitForCondition(opacities, {
             description: 'every dot opaque again in 2D', isReady: dots => dots.every(([, opacity]) => opacity === '1'),
         });
+    },
+};
+
+// The catalog puts Mount Rainier at this point. The drawn summit is 45 m south,
+// between the dot and the tilted camera, so an unmoved dot is hidden by its own crest.
+const summitDots: DomCase = {
+    name: 'a dot moves to the drawn summit in 3D, so its own crest never fades it, and back in 2D',
+    viewport: { width: 1280, height: 800 },
+    async run(context) {
+        const { page } = context;
+        await prepare(context);
+        const summit = { lat: 46.851667 - 45 / 111320, lon: -121.760278, heightM: 1500 };
+        let pending = 0, since = Date.now();
+        await page.route('https://tiles.mapterhorn.com/**', async route => {
+            const tile = /\/(\d+)\/(\d+)\/(\d+)\.webp$/.exec(new URL(route.request().url()).pathname);
+            pending++;
+            await (tile ? route.fulfill({ headers: { 'access-control-allow-origin': '*' }, contentType: 'image/webp',
+                body: coneDemWebp(+tile[1], +tile[2], +tile[3], summit) }) : route.fulfill({ status: 404, body: '' })).catch(() => {});
+            pending--; since = Date.now();
+        });
+        await context.open('/dist/map/peak-map.html');
+        await page.getByRole('button', { name: 'Load map' }).click();
+        const dot = page.locator('.map-peak-dot[data-peak-id="2296"]');
+        await dot.waitFor();
+        await page.locator('button[data-peak-id="2296"]').click();
+        const tag = page.locator('.map-mark--summit');
+        await tag.waitFor();
+        for (let step = 0; step < 4; step++) await page.getByRole('button', { name: 'Zoom in' }).click();
+        const place = () => page.evaluate(() => {
+            const box = document.querySelector('.map-peak-dot[data-peak-id="2296"]')!.getBoundingClientRect(), label = document.querySelector('.map-mark--summit')!.getBoundingClientRect();
+            return { x: box.x + box.width / 2, y: box.y + box.height / 2, tagX: label.x + label.width / 2, tagGap: box.y + box.height / 2 - label.bottom };
+        });
+        const near = (a: number, b: number) => Math.abs(a - b) <= 1;
+        await afterRender(page);
+        const flat = await place();
+        await page.getByRole('button', { name: 'Show 3D terrain' }).click();
+        await page.getByRole('dialog', { name: 'Turn on 3D maps?' }).getByRole('button', { name: 'Enable and open 3D' }).click();
+        await page.getByRole('button', { name: 'Switch to 2D' }).waitFor();
+        const directory = process.env.BPB_VERIFY_ARTIFACTS;
+        // The dot moves once every elevation tile is in; a slow tile restarts the rest.
+        const drawn = async () => ({ opacity: await dot.evaluate(node => getComputedStyle(node).opacity), pending, ...await place() });
+        let last = '';
+        const rested = await waitForCondition(drawn, { description: 'the summit dot at rest and not covered by its own crest', timeoutMs: 20_000, isReady: now => {
+            const next = JSON.stringify(now);
+            if (next !== last) { last = next; since = Date.now(); }
+            return now.opacity === '1' && !now.pending && Date.now() - since >= 1000;
+        } });
+        if (directory) await page.screenshot({ path: join(directory, `${context.engine}-summit-dot.png`) });
+        assert.ok(near(rested.tagX, rested.x) && near(rested.tagGap, flat.tagGap), 'the name stays on the dot: ' + JSON.stringify({ flat, rested }));
+        await page.getByRole('button', { name: 'Switch to 2D' }).click();
+        await waitForCondition(place, { description: 'the dot back on its database point in 2D',
+            isReady: now => near(now.x, flat.x) && near(now.y, flat.y) && near(now.tagX, flat.tagX) && near(now.tagGap, flat.tagGap) });
     },
 };
 
@@ -2225,7 +2277,7 @@ const cellCoverage = (narrow: boolean): DomCase => ({
 
 export const standaloneGpuSuite = defineDomSuite({
     name: 'standalone peak map GPU',
-    cases: mapOn(atDefaultStart([cellCoverage(false), cellCoverage(true), delayedMapSettings(false), delayedMapSettings(true), pointForecast(false), graphicsActions(false), graphicsActions(true), locateOnHardware, sunFollowsMap, coveredDots, webGlDenial, statsForNerds(false), statsForNerds(true), arrangeOverlays, avalancheZones(false), avalancheZones(true), liveSupplement(false), liveSupplement(true), liveSupplement(true, true), savedLiveAreas, ...outdoorSearchCases, {
+    cases: mapOn(atDefaultStart([cellCoverage(false), cellCoverage(true), delayedMapSettings(false), delayedMapSettings(true), pointForecast(false), graphicsActions(false), graphicsActions(true), locateOnHardware, sunFollowsMap, coveredDots, summitDots, webGlDenial, statsForNerds(false), statsForNerds(true), arrangeOverlays, avalancheZones(false), avalancheZones(true), liveSupplement(false), liveSupplement(true), liveSupplement(true, true), savedLiveAreas, ...outdoorSearchCases, {
         name: 'native overlay choices, exact search inspections and coverage reset',
         viewport: { width: 1280, height: 800 },
         stub: { settings: { rememberMapLayer: true, mapLastLayer: 'L_XX' } },

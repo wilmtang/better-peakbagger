@@ -58,3 +58,19 @@ export function wallDemWebp(z: number, x: number, y: number, wall: { south: numb
     }
     return encodeWebp({ width: SIZE, height: SIZE, data }, { lossless: true });
 }
+
+// A cone on flat 500 m ground, rising at 45 degrees to one summit. A point a
+// few dozen meters down its north side is hidden from a tilted camera to the south.
+export function coneDemWebp(z: number, x: number, y: number, summit: { lat: number; lon: number; heightM: number }): Buffer {
+    const data = Buffer.alloc(SIZE * SIZE * 4), metersPerDegree = 111320, stretch = Math.cos(summit.lat * Math.PI / 180);
+    for (let row = 0; row < SIZE; row++) {
+        const mercator = Math.PI * (1 - 2 * (y + (row + 0.5) / SIZE) / 2 ** z);
+        const north = (Math.atan(Math.sinh(mercator)) * 180 / Math.PI - summit.lat) * metersPerDegree;
+        for (let column = 0; column < SIZE; column++) {
+            const east = ((x + (column + 0.5) / SIZE) / 2 ** z * 360 - 180 - summit.lon) * metersPerDegree * stretch;
+            const value = 32768 + 500 + Math.max(0, summit.heightM - Math.hypot(east, north)), whole = Math.floor(value);
+            data.set([whole >> 8, whole & 0xff, Math.floor((value - whole) * 256), 255], (row * SIZE + column) * 4);
+        }
+    }
+    return encodeWebp({ width: SIZE, height: SIZE, data }, { lossless: true });
+}

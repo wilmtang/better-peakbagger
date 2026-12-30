@@ -80,6 +80,7 @@ class FixtureMap {
     getZoom() { return this.zoom; }
     getBearing() { return 0; }
     getPitch() { return 0; }
+    getTerrain() { return null; }
     getCanvas() { return this.canvas; }
     getContainer() { return this.container; }
     resize() {}

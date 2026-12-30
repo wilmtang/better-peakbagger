@@ -153,6 +153,7 @@ consistently in Chrome and Firefox without giving the host page extension APIs.
 | `src/terrain/terrain-basemap.ts` | MAIN/pure helper | Convert compatible Leaflet raster layers and known menu choices to bounded drape specs | Fetching or assuming a layer is CORS-compatible |
 | `src/terrain/terrain-camera.ts` | pure helper | Validate and convert Leaflet↔MapLibre center/zoom | Bearing or pitch persistence |
 | `src/terrain/terrain-compass.ts` | page UI helper | Continuous shortest-arc bearing display and reset affordance | Camera state |
+| `src/terrain/summit-snap.ts` | extension-origin helper | Peak dot placement on the drawn summit, shared by the 3D frame and the standalone map | Peak data, marker elements |
 | `src/terrain/terrain-cache.ts` | extension contexts | Custom DEM protocol, best-effort CacheStorage LRU | Raster/vector basemap caching policy |
 | `src/terrain/terrain-tiles.ts` | pure helper | Bounded DEM tile enumeration: the first-paint set for prefetch, and the coarse-rung set the frame warms while a live camera rests | Network or browser APIs |
 | `src/maps/peak-markers.ts` | MAIN | Same-origin Peakbagger feed context, request validation, single-flight fetch | Frame rendering or persistence |

@@ -6,6 +6,7 @@ import * as maplibre from 'maplibre-gl';
 import type { MapMouseEvent, StyleSpecification } from 'maplibre-gl';
 import { createVisibleDeadline } from '../../ui/visible-deadline.ts';
 import { createTerrainSearchPin, TERRAIN_SEARCH_PIN_LAYER } from '../../terrain/terrain-search-pin.ts';
+import { createSummitSnap } from '../../terrain/summit-snap.ts';
 import { MAP_MAX_LATITUDE } from '../coordinate-parse.ts';
 import type { InspectionPoint } from '../map-layer-inspection.ts';
 import { readMapPoint } from '../map-location-menu.ts';
@@ -140,14 +141,26 @@ export function createPeakMapRenderer(options: RendererOptions) {
         },
     });
 
+    // In 3D a dot sits on the summit the terrain draws, so relief beside it
+    // cannot cover it. Only a settled map picks that summit: a verdict lasts
+    // until a closer zoom, so it must not come from a tile still on its way.
+    // 2D draws no relief and keeps the database point.
+    const summitSnap = createSummitSnap();
+    const dotPositions = () => {
+        const terrainShown = map.getTerrain() !== null, settled = terrainShown && map.loaded() && !map.isMoving();
+        return ({ id, longitude: lon, latitude: lat }: MapPeak): MapPoint =>
+            settled ? summitSnap.snap(map, { id, lon, lat }) : terrainShown ? summitSnap.held({ id, lon, lat }) : { lat, lon };
+    };
     const paintPeaks = () => {
         if (!ready) return;
+        const positionOf = dotPositions();
         const visible = map.getZoom() >= PEAK_MAP_ZOOM ? peaks : [];
         const ids = new Set(visible.map(peak => peak.id));
         const selectedDot = visible.find(peak => peak.id === selected && (!named
             || peak.latitude === named.point.lat && normalizeLongitude(peak.longitude) === normalizeLongitude(named.point.lon)));
         for (const [id, marker] of peakMarkers) if (!ids.has(id)) { marker.remove(); peakMarkers.delete(id); }
         for (const peak of visible) {
+            const { lat, lon } = positionOf(peak);
             let marker = peakMarkers.get(peak.id);
             if (!marker) {
                 const element = document.createElement('div');
@@ -157,13 +170,11 @@ export function createPeakMapRenderer(options: RendererOptions) {
                 // circle can vanish into the mesh while layer queries still hit it.
                 // A dot behind a mountain fades, as it does there.
                 marker = new maplibre.Marker({ element, opacityWhenCovered: 0.2, subpixelPositioning: true })
-                    .setLngLat([peak.longitude, peak.latitude]).addTo(map);
+                    .setLngLat([lon, lat]).addTo(map);
                 peakMarkers.set(peak.id, marker);
             } else {
                 const position = marker.getLngLat();
-                if (position.lat !== peak.latitude || normalizeLongitude(position.lng) !== normalizeLongitude(peak.longitude)) {
-                    marker.setLngLat([peak.longitude, peak.latitude]);
-                }
+                if (position.lat !== lat || normalizeLongitude(position.lng) !== normalizeLongitude(lon)) marker.setLngLat([lon, lat]);
             }
             marker.getElement().dataset.selected = String(peak === selectedDot);
         }
@@ -174,8 +185,9 @@ export function createPeakMapRenderer(options: RendererOptions) {
             markers.place.setLngLat([named.point.lon, named.point.lat]);
             if (!ring.isConnected) markers.place.addTo(map);
         } else markers.place.remove();
-        if (named) nameTag.show(named.name, named.point, named.summitId);
-        else if (selectedDot) nameTag.show(selectedDot.name, { lat: selectedDot.latitude, lon: selectedDot.longitude }, selectedDot.id);
+        // The tag names the drawn dot, wherever that sits.
+        if (named) nameTag.show(named.name, selectedDot ? positionOf(selectedDot) : named.point, named.summitId);
+        else if (selectedDot) nameTag.show(selectedDot.name, positionOf(selectedDot), selectedDot.id);
         else nameTag.hide();
     };
     let levelling = false;
@@ -257,6 +269,7 @@ export function createPeakMapRenderer(options: RendererOptions) {
         options.onMoving(map.getZoom(), layout);
     });
     map.on('moveend', () => { nameTag.settle(); if (active && ready) options.onCamera(camera()); });
+    map.on('idle', () => { if (active && map.getTerrain()) paintPeaks(); });
     const observer = new ResizeObserver(() => {
         if (!active || !ready) return;
         map.resize({ layout: true });
@@ -289,7 +302,7 @@ export function createPeakMapRenderer(options: RendererOptions) {
     const basemaps = createPeakBasemaps({ map, maplibre, initial: options.initialBasemap, before: TERRAIN_SEARCH_PIN_LAYER, cooldowns: options.baseCooldowns,
         onStatus: options.onStatus, onCommit: options.onBasemap });
     let terrain: ReturnType<typeof createPeakTerrain>;
-    try { terrain = createPeakTerrain(map, maplibre, options.onTerrain, options.terrainRetryAt); }
+    try { terrain = createPeakTerrain(map, maplibre, (mode, retryAt) => { paintPeaks(); options.onTerrain(mode, retryAt); }, options.terrainRetryAt); }
     catch (error) { basemaps.dispose(); throw error; }
     return {
         map, maplibre, canvas, camera, basemaps, terrain,

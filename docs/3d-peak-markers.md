@@ -163,16 +163,17 @@ behavior and the rise leash below.
    true summit where a GPS track converges. A database coordinate a few
    dozen meters off lands the ring visibly downslope at high zoom and pitch
    (the 2D map draws the identical data — flat tiles just cannot betray
-   the offset). So `snapToLocalSummit()` walks each dot uphill on the
+   the offset). So `src/terrain/summit-snap.ts`, shared with the standalone
+   map, walks each dot uphill on the
    rendered terrain (`map.queryTerrainElevation`, shrinking compass
-   strides) to the local DEM maximum, leashed by `PEAK_MARKERS.snap`.
+   strides) to the local DEM maximum, within two leashes.
    Everything fails closed to the feed's coordinates: an unreadable start
    (MapLibre reports 0 for an unloaded DEM tile, indistinguishable from the
    sea) never climbs, and a resting point that the ground keeps rising past
    is a neighboring, bigger mountain's flank — not this dot's summit — so
    it is rejected. The leash is two-dimensional: horizontal
-   (`snap.leashM`, 100 m from the feed coordinate) and vertical
-   (`snap.riseM`, 100 m of gain above the feed point's own terrain — the
+   (`LEASH_M`, 100 m from the feed coordinate) and vertical
+   (`RISE_M`, 100 m of gain above the feed point's own terrain — the
    feed carries no peak elevation, so that is the only vertical reference
    there is). The vertical leash closes the case the keeps-rising guard
    cannot see: a taller neighboring spire whose own genuine apex sits
@@ -226,9 +227,11 @@ behavior and the rise leash below.
    terrain drops to 0.2 opacity and stays clickable, here and on the standalone
    map. MapLibre tests the anchor against the loaded elevation data and ignores
    terrain within the last 1% of the camera distance, so a summit snapped as
-   above rarely fades itself. The standalone map does not snap: a dot placed
-   tens of meters behind its crest can fade when you zoom in on a summit that
-   is in plain view. A keyboard-focused dot stays opaque to keep its focus ring
+   above rarely fades itself. A dot that keeps its database point, because the
+   snap found no summit within its leashes, can still fade when you zoom in on
+   a summit that is in plain view. The standalone map snaps when the map comes
+   to rest with every tile loaded, so a slow layer delays it; its 2D view keeps
+   the database points. A keyboard-focused dot stays opaque to keep its focus ring
    readable. The circle fallback has no such state: terrain can hide its rings.
 4. **A capped feed keeps the most prominent peaks.** The native map renders
    everything the feed returns; the 3D view caps at 400 markers (prominence

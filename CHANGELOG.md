@@ -65,7 +65,8 @@
   middle of the view, and the far edges fill in as you move or zoom in.
 - **See which peaks are behind a mountain in 3D.** Peak dots hidden by terrain are
   now faint instead of looking the same as the ones in view. You can still select
-  them. This also applies to the standalone map.
+  them. This also applies to the standalone map, where 3D dots now sit on the
+  mountain's drawn summit so its own top doesn't hide them.
 - **3D keeps showing the Sentinel-2 date you picked.** The menu no longer says
   **Latest capture** while 3D loads.
 - **See the map's zoom.** Right-click a map with overlays and the last row shows

@@ -33,6 +33,7 @@ import { createTerrainSnotelMarkers } from '../snow/snotel-map-marker.ts';
 import { createSnotelMapReveal } from '../snow/snotel-map-view.ts';
 import { createTerrainSearchPin, readSearchPin } from './terrain-search-pin.ts';
 import { basemapChoices, createFramePicker } from './frame-picker.ts';
+import { createSummitSnap } from './summit-snap.ts';
 import { createFrameProtocol, MAX_MERCATOR_LAT, type PeakFeature, type TerrainDrape } from './frame-protocol.ts';
 
 export const TERRAIN_FRAME_LOAD_TIMEOUT_MS = 15000;
@@ -198,24 +199,8 @@ export const startTerrainFrame = (maplibre: typeof MapLibre, { authorize = autho
         // Extra pixels beyond the drawn ring edge that still count as a hit —
         // a small touch allowance that also absorbs the slight offset between
         // the shader's terrain sample and map.project()'s at high pitch.
-        hitSlopPx: 4,
-        // Peakbagger's database coordinate is commonly a few dozen meters off
-        // the DEM's rendered apex, which a pitched camera turns into a ring
-        // sitting visibly downslope. Each dot is walked uphill on the rendered
-        // terrain to the nearest local summit — but never further than the
-        // leash, never onto ground that keeps rising past it (that is a
-        // neighboring, bigger mountain, not this dot's summit), and never up
-        // more than the rise leash: matching the horizontal leash, 100 m of
-        // gain exceeds any plausible coordinate error times any plausible
-        // smoothed-DEM slope, so such a "summit" is a taller neighbor whose
-        // own apex sits inside the horizontal leash, or a DEM artifact. The
-        // feed carries no peak elevation, so gain above the feed point's own
-        // terrain is the only vertical reference available.
-        snap: { leashM: 100, riseM: 100, strideM: 24, finestStrideM: 3 }
+        hitSlopPx: 4
     };
-
-    // The eight compass directions a snap step can move in.
-    const COMPASS_STEPS = [[1, 0], [-1, 0], [0, 1], [0, -1], [1, 1], [1, -1], [-1, 1], [-1, -1]];
 
     let map: MapLibreMap | null = null;
     let mapElement: HTMLElement | null = null;
@@ -326,10 +311,7 @@ export const startTerrainFrame = (maplibre: typeof MapLibre, { authorize = autho
     // per source so a late rejection from an update superseded by a newer one,
     // or from a map already torn down, cannot hide/fail the current renderer.
     const sourceDataRevisions = new Map();
-    // Summit-snap verdicts by peak, recency-ordered so the least-recently used
-    // entry trims first. ~10 dense screenfuls; a long pan session stays bounded.
-    const peakSnapCache = new Map();
-    const PEAK_SNAP_CACHE_LIMIT = 4000;
+    const summitSnap = createSummitSnap();
 
     const post = (type: string, detail: Record<string, unknown> = {}) => {
         if (!parentOrigin) return;
@@ -468,7 +450,7 @@ export const startTerrainFrame = (maplibre: typeof MapLibre, { authorize = autho
         peaksUnavailable = false;
         peaksLimitedUntil = 0;
         lastPeaksBoundsKey = null;
-        peakSnapCache.clear();
+        summitSnap.clear();
         peakFeatures = [];
         for (const marker of peakMarkers) {
             try { marker.remove(); } catch (error) { /* Already detached with its map. */ }
@@ -1382,117 +1364,15 @@ export const startTerrainFrame = (maplibre: typeof MapLibre, { authorize = autho
         });
     };
 
-    // Walk one dot uphill on the rendered terrain to the local summit near
-    // its database coordinates, so it reads as "on top" once relief exists to
-    // betray a few dozen meters of coordinate error. The climb queries the
-    // same DEM the mountains are drawn from, in shrinking compass strides,
-    // leashed to snap.leashM. Everything fails closed to the feed's own
-    // coordinates:
-    // - MapLibre reports elevation 0 for a DEM tile it has not loaded, which
-    //   is indistinguishable from the sea — an unreadable start must not
-    //   "climb" toward whatever ground happens to be loaded nearby.
-    // - A resting point must be a genuine local maximum: if the ground keeps
-    //   rising in some direction just past it (a leash-length slope), the dot
-    //   is on a neighboring, bigger mountain's flank — not its own summit.
-    // - The climb may not gain more than snap.riseM: within one leash, that
-    //   much height is a taller neighboring feature's own summit (or a DEM
-    //   spike), never a plausible correction of the feed coordinate.
-    //
-    // A verdict is cached per peak and reused until the camera crosses into a
-    // higher integer zoom level. queryTerrainElevation reads whatever terrain
-    // tiles happen to be loaded, and tilting the camera can change their
-    // resolution — on a knife-edge ridge the coarser DEM's apex sits somewhere
-    // else entirely, so an uncached dot wandered with every tilt. A higher
-    // integer zoom is the only event allowed to adopt a potentially finer DEM
-    // sample; it also leaves every settle after a readable verdict free of
-    // climbing. When the zoom crossing outruns the DEM stream and the climb
-    // is unreadable, the previous verdict keeps rendering at its old zoom —
-    // never an interim hop back to the feed coordinates — and the re-climb
-    // retries on the next batch (see docs/3d-peak-markers.md, "Known
-    // limitations").
-    const climbToLocalSummit = (feature: PeakFeature) => {
-        const { leashM, riseM, strideM, finestStrideM } = PEAK_MARKERS.snap;
-        const [feedLon, feedLat] = feature.geometry.coordinates;
-        const metersPerDegreeLat = 111320;
-        const metersPerDegreeLon = metersPerDegreeLat * Math.cos(feedLat * Math.PI / 180);
-        if (!(metersPerDegreeLon > 0)) return null;
-        const elevationAt = (lon: number, lat: number) => {
-            try {
-                const elevation = map!.queryTerrainElevation([lon, lat]);
-                return Number.isFinite(elevation) ? elevation : 0;
-            } catch (error) {
-                return 0;
-            }
-        };
-        const metersFromFeed = (lon: number, lat: number) =>
-            Math.hypot((lon - feedLon) * metersPerDegreeLon, (lat - feedLat) * metersPerDegreeLat);
-        let best = elevationAt(feedLon, feedLat);
-        if (!(best! > 0)) return null;
-        const startElevation = best;
-        let lon = feedLon;
-        let lat = feedLat;
-        for (let stride = strideM; stride >= finestStrideM; stride /= 2) {
-            for (let moved = true; moved;) {
-                moved = false;
-                for (const [east, north] of COMPASS_STEPS) {
-                    const stepLon = lon + east * stride / metersPerDegreeLon;
-                    const stepLat = lat + north * stride / metersPerDegreeLat;
-                    if (metersFromFeed(stepLon, stepLat) > leashM) continue;
-                    const elevation = elevationAt(stepLon, stepLat);
-                    if (elevation! > best!) {
-                        best = elevation;
-                        lon = stepLon;
-                        lat = stepLat;
-                        moved = true;
-                    }
-                }
-            }
-        }
-        // Gaining more than the rise leash means the walk summited a taller
-        // neighboring feature inside the horizontal leash, or a DEM spike —
-        // a few dozen meters of database error never buys this much height.
-        if (best! - startElevation! > riseM) return { lon: feedLon, lat: feedLat };
-        if (lon !== feedLon || lat !== feedLat) {
-            for (const [east, north] of COMPASS_STEPS) {
-                const beyondLon = lon + east * finestStrideM / metersPerDegreeLon;
-                const beyondLat = lat + north * finestStrideM / metersPerDegreeLat;
-                if (elevationAt(beyondLon, beyondLat)! > best!) return { lon: feedLon, lat: feedLat };
-            }
-        }
-        return { lon, lat };
-    };
-
-    const snapToLocalSummit = (feature: PeakFeature) => {
+    // Put a dot on the rendered summit near its database coordinates.
+    const snapToLocalSummit = (feature: PeakFeature): PeakFeature => {
         if (!map || typeof map.queryTerrainElevation !== 'function'
             || typeof map.getZoom !== 'function') return feature;
-        const [feedLon, feedLat] = feature.geometry.coordinates;
-        const zoom = Math.floor(map.getZoom());
-        const cacheKey = `${feature.properties.id}:${feedLon}:${feedLat}`;
-        let verdict = peakSnapCache.get(cacheKey);
-        if (!verdict || verdict.zoom < zoom) {
-            const climbed = climbToLocalSummit(feature);
-            if (climbed) {
-                verdict = { zoom, lon: climbed.lon, lat: climbed.lat };
-            } else if (!verdict) {
-                // An unreadable start is missing data, not a verdict — leave
-                // the dot at the feed position and let the next batch retry.
-                return feature;
-            }
-        // An unreadable climb with a stale verdict means zooming in outran
-        // the finer DEM tile: hold the stale verdict (its zoom stays old,
-        // so the next batch re-climbs once the tile loads) rather than
-        // hopping to the feed coordinates and back off the summit.
-        }
-        // Delete-then-set refreshes recency: the cache trims from the oldest
-        // end, and dots still on screen must never be the ones trimmed.
-        peakSnapCache.delete(cacheKey);
-        peakSnapCache.set(cacheKey, verdict);
-        while (peakSnapCache.size > PEAK_SNAP_CACHE_LIMIT) {
-            peakSnapCache.delete(peakSnapCache.keys().next().value);
-        }
-        return verdict.lon === feedLon && verdict.lat === feedLat
+        const [lon, lat] = feature.geometry.coordinates;
+        const summit = summitSnap.snap(map, { id: feature.properties.id, lon, lat });
+        return summit.lon === lon && summit.lat === lat
             ? feature
-            : { ...feature, geometry: { type: 'Point', coordinates: [verdict.lon, verdict.lat] } };
+            : { ...feature, geometry: { type: 'Point', coordinates: [summit.lon, summit.lat] } };
     };
 
     const setPeakData = (features: PeakFeature[]) => {
@@ -1501,7 +1381,7 @@ export const startTerrainFrame = (maplibre: typeof MapLibre, { authorize = autho
                 .filter(feature => feature.properties.id !== focusPeakFeature!.properties.id)
                 .slice(0, PEAK_MARKERS.maxCount - 1)]
             : features;
-        const nextPeakFeatures = merged.map(snapToLocalSummit) as PeakFeature[];
+        const nextPeakFeatures = merged.map(snapToLocalSummit);
         setSourceData(PEAK_MARKERS.sourceId, {
             type: 'FeatureCollection', features: nextPeakFeatures
         }, {
