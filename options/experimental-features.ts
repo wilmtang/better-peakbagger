@@ -7,6 +7,7 @@
 import {
     EXPERIMENTAL_FEATURES, EXPERIMENTAL_FEATURE_IDS, experimentalFeatureEnabled,
 } from '../src/settings/experimental-features.ts';
+import { mountExperimentalInfo } from '../src/ui/experimental-mark.ts';
 import type { Settings, SettingsPatch } from './settings-patch-route.ts';
 
 export function initExperimentalFeatures({ save }: { save: (patch: SettingsPatch) => Promise<Settings> }) {
@@ -23,14 +24,14 @@ export function initExperimentalFeatures({ save }: { save: (patch: SettingsPatch
     const rows = EXPERIMENTAL_FEATURE_IDS.map(id => {
         const { name, description, customerFacing } = EXPERIMENTAL_FEATURES[id];
         const row = element('div', 'row check-row'), label = element('div', 'label');
-        const title = element('label', 'title', name), detail = element('span', 'desc', description);
+        const heading = element('div', 'experimental-title'), title = element('label', 'title', name), detail = element('span', 'desc', description);
         const input = element('input', '');
         input.type = 'checkbox'; input.id = `experimental-${id}`;
         title.htmlFor = input.id; detail.id = `${input.id}-desc`;
         input.setAttribute('aria-describedby', detail.id);
-        label.append(title, detail); row.append(input, label); card.append(row);
+        heading.append(title); label.append(heading, detail); row.append(input, label); card.append(row);
         input.addEventListener('change', () => void save({ experimentalFeatures: { [id]: input.checked } }));
-        return { id, row, input, customerFacing };
+        return { id, row, input, customerFacing, showInfo: mountExperimentalInfo(heading, [id]) };
     });
     // The popup's own link leaves for another section; an open popup would cover it.
     const info = document.getElementById('experimental-info')!;
@@ -38,7 +39,8 @@ export function initExperimentalFeatures({ save }: { save: (patch: SettingsPatch
     return {
         populate(settings: Settings): void {
             const development = settings.developmentInstall;
-            for (const { id, row, input, customerFacing } of rows) {
+            for (const { id, row, input, customerFacing, showInfo } of rows) {
+                showInfo(development);
                 row.hidden = !customerFacing && !development;
                 input.checked = experimentalFeatureEnabled(settings, id);
                 input.disabled = development;

@@ -3039,6 +3039,8 @@ export const standaloneGpuSuite = defineDomSuite({
             const visit = page.getByRole('button', { name: 'Open Strava’s heatmap page. Opens in a new tab.' });
             const place = (await visit.boundingBox())!;
             assert.deepEqual([place.x, place.y, place.width], [before.x, before.y, before.width], 'the action stays where Allow was');
+            // More tiles can still be on their way, and a busy action ignores the press.
+            await waitForCondition(() => visit.getAttribute('aria-disabled'), { description: 'Open Strava is ready', isReady: value => value === 'false' });
             await visit.press('Enter');
             assert.deepEqual(await page.evaluate(() => (window as unknown as { bpbOpened: unknown[] }).bpbOpened),
                 [['https://www.strava.com/maps/global-heatmap', '_blank', 'noopener,noreferrer']]);

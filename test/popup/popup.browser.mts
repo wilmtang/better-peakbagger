@@ -39,7 +39,7 @@ test('popup theme bootstrap loads before the stylesheet', () => {
         .map(node => node.getAttribute('src') || node.getAttribute('href'));
     // The shared panel stylesheet comes first so popup rules of equal
     // specificity win, and both come after the theme bootstrap.
-    assert.deepEqual(resources, ['popup-head.js', '../css/panel.css', 'popup.css']);
+    assert.deepEqual(resources, ['popup-head.js', '../css/panel.css', '../css/experimental-mark.css', 'popup.css']);
 });
 
 test('popup paints from the cached theme and reconciles the synced preference', async () => {

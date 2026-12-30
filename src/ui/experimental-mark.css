@@ -1,0 +1,57 @@
+/* Copyright (C) 2026 wilmtang <wilm.tang@outlook.com>
+ * SPDX-License-Identifier: AGPL-3.0-or-later
+ *
+ * The experimental mark and its development details. Extension pages take their
+ * colors from panel.css; Peakbagger pages cannot load it, so the same values
+ * follow each token as its fallback. */
+:is(.bpb-experimental, .bpb-experimental-corner, .bpb-experimental-inline) { color: var(--experimental-text, #5f4500); }
+html[data-bpb-theme="dark"] :is(.bpb-experimental, .bpb-experimental-corner, .bpb-experimental-inline) { color: var(--experimental-text, #ecd08c); }
+.bpb-experimental { display: inline-flex; align-items: baseline; gap: 4px; font-size: 12px; font-weight: 400; line-height: 1.3; white-space: nowrap; }
+:is(.bpb-experimental, .bpb-experimental-corner, .bpb-experimental-inline) svg { display: block; flex: none; align-self: center; width: 12px; height: 12px; }
+.bpb-experimental-inline { display: inline-block; margin-inline-start: 4px; vertical-align: -2px; }
+/* Closer to the access page's title than to the text it introduces. */
+.access-experimental { margin: -6px 0 10px; }
+
+/* The flask sits on the icon's corner, which gives way so both stay readable. */
+.bpb-experimental-host { position: relative; }
+.bpb-experimental-host > svg { mask: radial-gradient(circle 7.5px at 18px 18.5px, transparent 97%, #000); }
+.bpb-experimental-corner { position: absolute; right: 1px; bottom: 1px; pointer-events: none; }
+
+.bpb-experimental-info {
+    --exp-paper: var(--card, #f5f5f5); --exp-ink: var(--text, #1a1a1a); --exp-muted: var(--sub, #595959); --exp-rule: var(--border, #d3d3d3); --exp-focus: var(--focus, #1f5597);
+    display: inline-flex; vertical-align: middle;
+}
+html[data-bpb-theme="dark"] .bpb-experimental-info {
+    --exp-paper: var(--card, #26282a); --exp-ink: var(--text, #e4e4e2); --exp-muted: var(--sub, #a9a9a6); --exp-rule: var(--border, #404346); --exp-focus: var(--focus, #7ab6ff);
+}
+.bpb-experimental-info > button {
+    display: grid; place-items: center; flex: none; width: 28px; height: 28px; min-height: 0; margin: 0; padding: 0;
+    border: 0; border-radius: 3px; background: none; color: var(--exp-muted); cursor: pointer;
+}
+.bpb-experimental-info > button:hover { background: color-mix(in srgb, currentColor 12%, transparent); }
+.bpb-experimental-info > button:focus-visible { outline: 2px solid var(--exp-focus); outline-offset: -2px; }
+.bpb-experimental-info > button svg { width: 14px; height: 14px; }
+.bpb-experimental-info > [popover] {
+    box-sizing: border-box; width: min(320px, calc(100vw - 24px)); max-height: min(420px, calc(100dvh - 24px)); padding: 12px 14px; overflow: auto; overscroll-behavior: contain;
+    border: 1px solid var(--exp-rule); border-radius: 4px; background: var(--exp-paper); color: var(--exp-ink); box-shadow: 0 1px 4px rgb(0 0 0 / 30%);
+    font: 13px/1.45 -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif; text-align: left; white-space: normal;
+}
+.bpb-experimental-info > [popover]:focus { outline: none; }
+.bpb-experimental-info strong { display: block; font-weight: 600; }
+.bpb-experimental-info p { margin: 2px 0 0; color: var(--exp-muted); font-size: 12px; }
+.bpb-experimental-info pre {
+    margin: 8px 0 0; padding: 8px 0 0; border: 0; border-top: 1px solid var(--exp-rule); background: none; color: inherit;
+    font: 11px/1.5 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; white-space: pre-wrap; overflow-wrap: anywhere;
+}
+.bpb-experimental-info pre + strong { margin-top: 14px; }
+@supports (anchor-name: --a) and (position-area: bottom span-right) {
+    .bpb-experimental-info > [popover] {
+        inset: auto; margin: 6px 8px; position-area: bottom span-right;
+        position-try-fallbacks: flip-block, flip-inline, flip-block flip-inline;
+    }
+}
+@media (pointer: coarse) { .bpb-experimental-info > button { width: 44px; height: 44px; } }
+@media (forced-colors: active) {
+    :is(.bpb-experimental, .bpb-experimental-corner, .bpb-experimental-inline) { color: inherit; }
+    .bpb-experimental-info > [popover] { border-color: CanvasText; }
+}
