@@ -37,7 +37,7 @@ const PERSONAL_FILTER_ORDER = Object.freeze(['gps', 'tr', 'link', 'beta', 'month
 const PEAK_CARD_ORDER = Object.freeze(['sun', 'weather', 'cloud', 'snow']);
 // The first forecast slot follows the user's preference across countries.
 // Border peaks can have up to eight distinct sources (one per Nation entry).
-const PEAK_LINK_ORDER = Object.freeze(['windy', 'copernicus', 'airnow', 'avalanche',
+const PEAK_LINK_ORDER = Object.freeze(['windy', 'copernicus', 'airnow', 'cascadeclimbers', 'avalanche',
     ...Array.from({ length: 7 }, (_, index) => `avalanche-${index + 2}`)]);
 
 const REPORT_EDITOR_MODES = Object.freeze(['rich', 'markdown', 'plain']);

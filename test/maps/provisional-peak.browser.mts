@@ -46,7 +46,7 @@ test('provisional peaks mount links, weather, cloud and snow cards for their own
         }
 
         const links = [...doc.querySelectorAll<HTMLElement>('#bpb-peak-links [data-link-key]')];
-        assert.deepEqual(links.map(item => item.dataset.linkKey), ['windy', 'copernicus', 'airnow', 'avalanche'],
+        assert.deepEqual(links.map(item => item.dataset.linkKey), ['windy', 'copernicus', 'airnow', 'cascadeclimbers', 'avalanche'],
             'the Country row gates US-only links');
         assert.equal(links[0].querySelector('a')!.getAttribute('href'), 'https://www.windy.com/47.548914/-120.751269');
         const mapLinks = doc.getElementById('bpb-peak-map-links')!;

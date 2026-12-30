@@ -8,9 +8,10 @@
 // unambiguous native section.
 
 import { readPeakNations } from '../avalanche/avalanche-location.ts';
-import { PEAK_COORDINATE_LABEL, readPeakDecimalCoordinate } from '../peakbagger/peak-page-fields.ts';
+import { PEAK_COORDINATE_LABEL, parsePeakId, readPeakDecimalCoordinate } from '../peakbagger/peak-page-fields.ts';
 import { resolveAvalancheLinks } from '../avalanche/avalanche-links.ts';
 import { settings } from '../settings/settings.ts';
+import { readPeakRegions, readPeakSearchName, resolveCascadeClimbersLink } from './cascade-climbers.ts';
 import { enablePeakLinkOrder } from './peak-link-order.ts';
 
 (() => {
@@ -154,6 +155,16 @@ import { enablePeakLinkOrder } from './peak-link-order.ts';
             'Active wildfires and smoke near this peak',
             `https://fire.airnow.gov/#9/${lat}/${lon}`
         );
+    }
+
+    const peakIds = new URL(location.href).searchParams.getAll('pid');
+    const cascadeClimbers = resolveCascadeClimbersLink({
+        peakId: peakIds.length === 1 ? parsePeakId(peakIds[0]) : null,
+        name: readPeakSearchName(document),
+        regions: readPeakRegions(peakTable),
+    });
+    if (cascadeClimbers) {
+        addLink('cascadeclimbers', cascadeClimbers.label, cascadeClimbers.detail, cascadeClimbers.href);
     }
 
     const avalanche = resolveAvalancheLinks({ nations, latitude, longitude });

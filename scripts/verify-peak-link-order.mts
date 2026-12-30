@@ -70,7 +70,7 @@ try {
         body { margin: 16px; font: 13px Verdana, sans-serif; } table { width: 100%; max-width: 600px; table-layout: fixed; }
         td { padding: 4px; } a { color: #0645ad; } html[data-bpb-theme="dark"] a { color: #80bfff; }
         html[data-bpb-theme="dark"] body { background: #202020; color: #d3d3d3; }
-        </style></head><body><table class="gray"><tr><td>Latitude/Longitude (WGS84)</td><td>46.851731, -121.760395 (Dec Deg)</td></tr>
+        </style></head><body><h1>Mount Rainier, Washington</h1><table class="gray"><tr><td>Latitude/Longitude (WGS84)</td><td>46.851731, -121.760395 (Dec Deg)</td></tr>
         <tr><td>Nation</td><td>United States</td></tr><tr><td colspan="2"><b>Links</b><br><br><a id="native" href="https://example.org">Native link</a></td></tr></table></body></html>` }));
     const origin = `https://www.peakbagger.com:${fixture.port}`;
     const open = async () => {
@@ -119,7 +119,7 @@ try {
     };
     for (const theme of ['light', 'dark']) for (const [width, textScale] of [[1200, 1], [375, 1], [375, 1.5]] as const) {
         const name = `${theme}-${width}-${textScale}`;
-        await setOrder(['windy', 'copernicus', 'airnow', 'avalanche']);
+        await setOrder(['windy', 'copernicus', 'airnow', 'cascadeclimbers', 'avalanche']);
         await page.setViewportSize({ width, height: 1000 });
         await open();
         await page.evaluate(({ theme: pageTheme, textScale: pageScale }) => {
@@ -147,22 +147,22 @@ try {
         await capture(`${name}-drag`);
         await page.keyboard.press('Escape');
         await page.mouse.up(); await settled();
-        assert.deepEqual(await keys(), ['windy', 'copernicus', 'airnow', 'avalanche']);
+        assert.deepEqual(await keys(), ['windy', 'copernicus', 'airnow', 'cascadeclimbers', 'avalanche']);
         assert.deepEqual(await savedOrder(), saved);
         stable(panel, await bounds('#bpb-peak-links'), 'cancel panel bounds');
         await dragToEnd('windy');
         await page.mouse.up(); await settled();
-        assert.deepEqual(await keys(), ['copernicus', 'airnow', 'avalanche', 'windy']);
-        await page.waitForFunction(() => document.querySelector('.bpb-peak-links__status')!.textContent!.includes('position 4 of 4'));
-        await savedVisibleOrder(['copernicus', 'airnow', 'avalanche', 'windy']);
+        assert.deepEqual(await keys(), ['copernicus', 'airnow', 'cascadeclimbers', 'avalanche', 'windy']);
+        await page.waitForFunction(() => document.querySelector('.bpb-peak-links__status')!.textContent!.includes('position 5 of 5'));
+        await savedVisibleOrder(['copernicus', 'airnow', 'cascadeclimbers', 'avalanche', 'windy']);
         stable(panel, await bounds('#bpb-peak-links'), 'drop panel bounds');
         stable(native, await bounds('#native'), 'native link after drop');
         await capture(`${name}-drop`);
         await handle('windy').press('ArrowUp'); await settled();
-        assert.deepEqual(await keys(), ['copernicus', 'airnow', 'windy', 'avalanche']);
+        assert.deepEqual(await keys(), ['copernicus', 'airnow', 'cascadeclimbers', 'windy', 'avalanche']);
         assert.equal(await handle('windy').evaluate(element => element === document.activeElement), true);
         await handle('windy').press('Home'); await settled();
-        await savedVisibleOrder(['windy', 'copernicus', 'airnow', 'avalanche']);
+        await savedVisibleOrder(['windy', 'copernicus', 'airnow', 'cascadeclimbers', 'avalanche']);
         stable(panel, await bounds('#bpb-peak-links'), 'keyboard panel bounds');
         // Direct clicks and selecting link text never start a reorder gesture.
         await page.mouse.move(linkBounds.x + 4, linkBounds.y + 4); await page.mouse.down();

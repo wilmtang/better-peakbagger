@@ -1097,6 +1097,7 @@ backup or sync may later transfer the imported change.
 | Instagram | One post after **Load post**, or visible posts after this device opts into automatic loading. BPB makes no metadata, thumbnail, caption or player request before activation. Images, video or stylesheets a report loads directly from Instagram are requested when the report opens. The isolated provider page may use Instagram cookies subject to browser restrictions; its privacy policy applies. |
 | GitHub | User-triggered backups, automatic ascent backups when enabled, and device-opted-in settings/photo metadata backups and two-way climber-list sync, all to the selected repository; validation reads for an imported connection; explicit restores. |
 | Windy, Copernicus Browser, and AirNow | Only when the user follows the corresponding summit link. |
+| CascadeClimbers | Only when the user follows its link on a peak page. A search link includes the peak's name, or its parent mountain's for a subpeak. |
 | Avalanche forecast and backcountry conditions sites | Only when the user opens a planning link. Canada links include the summit coordinates; EAWS map links include a small area around the summit. Other configured destinations are gateways without coordinates. |
 
 Avalanche links are resolved from the peak's displayed coordinates and Nation

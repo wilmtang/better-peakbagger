@@ -1207,8 +1207,8 @@ viewport control with the analyzer in 2D and 3D, while saving its size separatel
 in Peakbagger page-local storage. Double-click resets the native starting size.
 The compact Sun & Moon panel follows the map without overlaying it.
 `src/maps/peak-links.ts` separately owns user-invoked weather, avalanche,
-fire/smoke, and imagery links. They remain ordinary external anchors, separate
-from the map coordinator, without fetching provider data.
+fire/smoke, imagery and CascadeClimbers links. They remain ordinary external
+anchors, separate from the map coordinator, without fetching provider data.
 Map additions beneath the native Web Map Links row recognize both the original
 table pair and the pair inside BPB's resizable columns; unrelated tables and
 ambiguous rows remain excluded. The peak-card and both real-extension smoke
