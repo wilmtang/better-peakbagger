@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { CELL_CARRIERS, cellLane, cellPointTile, cellReported, cellSourceTile, cellStatusText, cellSummary, cellTileUrl, createCellMasks, fetchCellMask,
+import { CELL_CARRIERS, cellPointTile, cellReported, cellSourceTile, cellStatusText, cellSummary, cellTileUrl, createCellMasks, fetchCellMask,
     paintCellTile, readCellMask, type CellMask } from '../../src/maps/cell-coverage.ts';
 import { createOverlayTiles, type OverlayActivityState, type OverlayTileError } from '../../src/maps/map-overlay-tiles.ts';
 import { mapOverlayCoverage, rasterTileStatus } from '../../src/maps/map-overlay-providers.ts';
@@ -53,18 +53,22 @@ test('a mask is the published alpha, and any other image is refused', () => {
     assert.throws(() => readCellMask(new Uint8ClampedArray(262144).fill(255), ATT), /Unexpected/);
     assert.throws(() => readCellMask(cellPixels('vzw'), ATT), /Unexpected/);
 });
-test('one carrier is solid, several take a lane each, and absent carriers take none', () => {
-    const one = paint(RAINIER, [solid]), two = paint(RAINIER, [solid, null, solid]), three = paint(RAINIER, [solid, solid, solid]);
-    for (let x = 0; x < 48; x++) assert.deepEqual(one(x, 5), opaque(ATT.color));
-    const count = (read: typeof one, length: number) => { const seen = new Map<string, number>();
-        for (let x = 0; x < length; x++) { const key = read(x, 5).join(); seen.set(key, (seen.get(key) || 0) + 1); } return seen; };
-    assert.deepEqual([...count(two, 72)].sort(), [[opaque(ATT.color).join(), 36], [opaque(VZW.color).join(), 36]].sort());
-    assert.deepEqual(new Set(count(three, 72).values()), new Set([24])); assert.equal(count(three, 72).size, 3);
+test('one carrier is solid, and several share touching stripes of equal width', () => {
+    for (const [z, width] of [[9, 6], [11, 6], [12, 8], [16, 8]]) {
+        const tile = tileAt(z, 46.85, -121.76), one = paint(tile, [null, solid]);
+        for (let x = 0; x < 256; x++) assert.deepEqual(one(x, 5), opaque(TMO.color));
+        for (const [masks, carriers] of [[[solid, null, solid], [ATT, VZW]], [[solid, solid, solid], [ATT, TMO, VZW]]] as const) {
+            const read = paint(tile, [...masks]), row = Array.from({ length: 256 }, (_, x) => carriers.findIndex(carrier => opaque(carrier.color).join() === read(x, 5).join()));
+            assert.ok(!row.includes(-1), `z${z}: a covered pixel is never clear`);
+            const starts = row.flatMap((lane, x) => x && lane !== row[x - 1] ? [x] : []);
+            for (let i = 1; i < starts.length; i++) { assert.equal(starts[i] - starts[i - 1], width, `z${z}`); assert.equal(row[starts[i]], (row[starts[i - 1]] + 1) % carriers.length, 'in menu order'); }
+        }
+    }
 });
-test('close stripes leave gaps, while one carrier alone stays solid', () => {
-    const near = { ...tileAt(13, 46.85, -121.76) }, three = paint(near, [solid, solid, solid]), one = paint(near, [null, solid]);
-    let clear = 0; for (let x = 0; x < 72; x++) { if (three(x, 0).join() === CLEAR.join()) clear++; assert.deepEqual(one(x, 0), opaque(TMO.color)); }
-    assert.equal(clear, 36); assert.equal(cellLane(0, 3, true), null);
+test('carrier colors differ in lightness, not only in hue', () => {
+    const lightness = CELL_CARRIERS.map(({ color }) => { const [r, g, b] = color.map(value => { const c = value / 255; return c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4; });
+        return 116 * Math.cbrt(0.2126 * r + 0.7152 * g + 0.0722 * b) - 16; }).sort((a, b) => a - b);
+    for (let i = 1; i < lightness.length; i++) assert.ok(lightness[i] - lightness[i - 1] > 25, `${lightness.map(Math.round)}`);
 });
 test('stripes continue across tile edges at every zoom', () => {
     for (const z of [8, 10, 12, 13, 16]) for (const masks of [[solid, solid], [solid, solid, solid]]) {

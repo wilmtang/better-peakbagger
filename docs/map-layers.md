@@ -251,9 +251,10 @@ reported 4G LTE to the FCC in 2021. Each carrier has a checkbox and an **Only**
 button. All three start on, and your choice is saved. With none selected the overlay
 stays on, draws nothing and makes no requests.
 
-A solid color means one selected carrier reported coverage there. Stripes show each
-of several. From zoom 12 the stripes leave gaps so contours and labels stay
-readable. A clear area has no reported LTE from the selected carriers.
+A solid color means one selected carrier reported coverage there. Where several
+did, equal stripes show each one in its menu color. Stripes touch, so covered
+ground never has clear gaps. A clear area has no reported LTE from the selected
+carriers.
 
 The map shows what carriers filed, not what a phone will do. The filings model
 outdoor, stationary service at 5 Mbps down and 1 Mbps up. Terrain, the phone and
@@ -291,7 +292,12 @@ tile inside it exists (checked at zooms 8, 10, 12 and 13 on December 29, 2026). 
 extension keeps those extents, so it asks for nothing beyond them and treats a 404
 inside one as a failure. Stripe position follows the whole map, so stripes meet at
 tile edges. Tiles are drawn to zoom 18 from the zoom-13 masks, keeping stripes one
-size on screen.
+size on screen: 6 pixels along each axis, or 8 from zoom 12.
+
+The three colors are dark blue, pink and yellow because thin stripes blend unless
+they differ in lightness, and because that difference survives color blindness. The
+cost is that Verizon's yellow matches the 20–30° slope band, so turn one of those
+layers off to read the other.
 
 ## Snow depth
 
