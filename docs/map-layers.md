@@ -372,7 +372,8 @@ Turning a layer off leaves its own disabled settings selected. Provider updates
 do not change the selected detail or move keyboard focus.
 Each row has a compact status: opacity or station count when ready,
 **Loading** with a small spinner during work, **Couldn’t load** on failure, or
-**Needs access** for BC permission. Detailed explanations and **Retry**/**Allow**
+**Needs access** when BC parcels or Strava need permission. **Needs Strava**
+means [its heatmap page has to be opened first](#strava-heatmap). Detailed explanations and **Retry**/**Allow**
 stay in that layer's settings. Turning a layer off hides stale loading/errors.
 Spinner motion stops when reduced motion is requested.
 The [regional coverage table](map-overlay-coverage.md) lists which overlays are
@@ -381,9 +382,9 @@ offered in each region. Unsupported rows stay in place with disabled toggles and
 its work. Moving back makes it available without automatically enabling it.
 Opacity preferences remain intact; partial coverage, zoom requirements,
 permissions and temporary service failures keep their distinct feedback.
-Below their zoom limits, Sentinel, snow depth, slope, public lands and cell coverage say **Zoom in** instead
+Below their zoom limits, Sentinel, snow depth, slope, public lands, cell coverage and Strava say **Zoom in** instead
 of showing stale loading/errors or an ineffective Retry. Sentinel uses its
-existing capture-search limit. Slope starts at native tile zoom 11, land and cell coverage at 8. Zooming
+existing capture-search limit. Slope starts at native tile zoom 11; land, cell coverage and Strava start at 8. Zooming
 back in restores provider feedback. Both renderers use equivalent tile zoom.
 
 Raster tiles get one automatic retry for a temporary network failure, timeout or
@@ -422,6 +423,7 @@ Map/page clicks, basemap changes and Escape leave it expanded. Switching between
 | Slope angle | 60% | [Estimated slope](#slope-accuracy) from the [chosen source](#slope-source), AWS Terrain Tiles or USGS 3DEP. Yellow 20–30°, orange 30–35°, red 35–40°, purple 40–45°, dark purple ≥45°. Below 20° and missing data are clear. Resolution varies; this is not an avalanche forecast. |
 | Public lands | 25% | USGS PAD-US 4.1 fee ownership, ParcelMap BC ownership records and southwestern Alberta regional parcels. BLM and Canadian provincial Crown land are gold; USFS is deep blue; other recorded ownership uses muted colors. Canadian coverage is partial. Uncolored areas remain unknown. Ownership does not grant public access or camping permission; this is not a private-parcel map. |
 | Cell coverage | 50% | [4G LTE coverage reported to the FCC in 2021](#cell-coverage) by AT&T, T-Mobile and Verizon. US only. Modeled for outdoors; real signal may differ. |
+| Strava heatmap (experimental) | 60% | [Where people hike, run, ride, ski, climb and paddle](#strava-heatmap), from public Strava activities in the past year. Off in Settings by default. Needs the user's permission, a Strava sign-in and a visit to Strava's own heatmap page. |
 | SNOTEL stations | Fully opaque markers | Active NRCS stations in the visible map. If activation finds none, frame the nearest station within 50 km once. Unobscured visible stations keep the camera unchanged; more than 50 visible stations asks the user to zoom in. |
 
 The slope legend lists each angle range beside a compact square swatch, using
@@ -728,6 +730,69 @@ publishing a partial tile. Even-odd filling preserves polygon holes. Both
 Canadian sources compose into the same opaque working tile before the map
 applies opacity once. Coarse, packaged public-domain Natural Earth province
 outlines select providers only; parcel records determine every colored area.
+
+## Strava heatmap
+
+**Experimental and off by default.** Turn it on in **Settings → General →
+Experimental → Strava Heatmap**. Until then no map lists it and the worker
+refuses its tiles. Turning it off removes the heatmap from open maps, cancels
+requests in flight and gives the Strava permission back. The chosen sports and
+opacity are kept. Development installs always have it on. While it is off, a
+private custom layer cannot use `content-a.strava.com` either: the permission is
+the same one, and it is given back each time.
+
+The overlay colors Strava's Global Heatmap by sport. Dark lines are quiet, bright
+ones busy. Heat is relative within each sport, so the same brightness can mean
+different counts in different places or sports. A clear area does not mean nobody
+goes there, and heat does not mean a path is open or safe.
+
+| Group | Colors | Single sports |
+| --- | --- | --- |
+| Foot (starts on) | Violet, pink, yellow | Hike, trail run, run, walk |
+| Winter | Teal to pale mint | Backcountry ski, Nordic ski, snowshoe, alpine ski, snowboard |
+| Rock climbing | Black to white | None; Strava has one set |
+| Cycling | Navy to sky blue | Mountain bike, gravel, ride |
+| Water | Olive to pale lime | Kayak, canoe, paddleboard |
+
+Ticking a group shows all of its sports, including ones not listed, such as
+swimming. Its arrow opens the single sports; picking one replaces the group, and
+ticking the group replaces them. **Only** shows that group alone. Sports in one
+group share its colors. Each pick is one more tile for every tile in view, so at
+most six can be on. The list and its rules are in `src/maps/strava-sports.ts`.
+
+Sports are drawn into one layer, the widest networks first: cycling, foot, water,
+winter, climbing. Up to 1,600 loaded tiles stay in the page's memory, so ticking
+another sport requests only that sport. If one fails, the others stay and its row
+says **Didn’t load**; **Retry** asks only for what is missing. A rate limit or
+missing access stops the remaining sports, while loaded ones stay up. Turning the
+whole overlay off and on during a limit shows nothing until the limit ends.
+
+It needs two things from the user, and says which is missing:
+
+- **Allow** grants the optional `content-a.strava.com` origin. Nothing reaches
+  Strava before that. Refusing keeps Allow in place.
+- A visit to Strava's own heatmap page, signed in, in the same browser. Being
+  signed in to Strava is not enough: it lets the tiles through only after that
+  page has been opened, and that access runs out again. The row says **Needs
+  Strava** and the action is **Open Strava**. The overlay reloads by itself when
+  the user comes back to the map from another tab or window. Nothing polls while
+  they are away. If the page was opened without leaving the map, as in a
+  background tab, turn the overlay off and on.
+
+It is unavailable in private windows. Strava receives the viewed area together
+with the user's session; see [Privacy](../PRIVACY.md#browser-permissions).
+Strava does not offer these tiles to other apps, so they can stop working
+without notice. The [plan](plans/strava-heatmap.md) records that risk and what
+still needs a check with a real account.
+
+BC parcels and Strava share one bounded worker broker (`src/background/tile-broker.ts`,
+`src/maps/tile-broker-client.ts`). The page sends integer tile coordinates; the
+worker builds the address, checks the permission, refuses redirects, limits PNGs
+to 1 MiB and 512 square pixels and runs at most 16 jobs. Strava requests include
+the browser's own cookies; no code reads them. A 401 or 403 pauses requests for
+two seconds, so one refusal answers for the whole view. A 429 pauses them until
+the time Strava gives, for up to a day, kept in session storage so a worker restart cannot retry
+early. An empty reply is quiet ground; a 404 is a failure.
 
 ## Go to coordinates on peak pages
 
@@ -1181,6 +1246,8 @@ the row's tooltip and accessible reading; no extra action or disclosure is added
   selected manager categories locally. The eight-record bound and truncated-
   response rejection remain in force; incomplete results cannot become a
   misleading “No mapped parcel” reading.
+- **Strava heatmap** has no point reading and makes no request on right-click.
+  Strava publishes no value behind the colors.
 - **Slope angle** requests the same USGS `Slope Degrees` function used by
   USGS shading, validates 0–90 degrees, and labels it an estimate. The clicked
   point must fall inside a service coverage area even if the viewport

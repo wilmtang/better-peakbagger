@@ -8,6 +8,7 @@
     import { OVERLAY_MIN_ZOOM, SLOPE_MIN_ZOOM, SLOPE_PROVIDERS } from '../map-overlay-providers.ts';
     import { CELL_SOURCE } from '../cell-coverage.ts';
     import { SENTINEL_MIN_ZOOM } from '../sentinel-core.ts';
+    import { STRAVA_HEATMAP_PAGE } from '../strava-heatmap.ts';
     import { WILDFIRE_MIN_ZOOM } from '../wildfire-core.ts';
     import type { MapControlActions, PeakMapState } from './peak-map-state.ts';
     import MapOverlayControls from './MapOverlayControls.svelte';
@@ -97,6 +98,7 @@
     {/if}
     {#if shows('cell', OVERLAY_MIN_ZOOM) && state.layers?.carriers.length}<a href={CELL_SOURCE} target="_blank" rel="noopener noreferrer">FCC LTE coverage, 2021</a>{/if}
     {#if shows('sentinel', SENTINEL_MIN_ZOOM)}<a href="https://planetarycomputer.microsoft.com/dataset/sentinel-2-l2a" target="_blank" rel="noopener noreferrer">Copernicus Sentinel-2</a>{/if}
+    {#if shows('strava', OVERLAY_MIN_ZOOM)}<a href={STRAVA_HEATMAP_PAGE} target="_blank" rel="noopener noreferrer">Strava Global Heatmap</a>{/if}
     {#if shows('snotel', 0)}<a href="https://www.nrcs.usda.gov/resources/data-and-reports/snow-and-water-interactive-map" target="_blank" rel="noopener noreferrer">NRCS SNOTEL</a>{/if}
     {#if shows('wildfire', WILDFIRE_MIN_ZOOM)}<a href="https://www.nifc.gov/" target="_blank" rel="noopener noreferrer">NIFC wildfire reports</a>{/if}
     {#each state.layers?.customCredits ?? [] as credit (credit.id)}

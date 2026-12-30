@@ -132,11 +132,12 @@ test('cancelled tile completions cannot clear a newer loading batch', async t =>
     held[1](image()); await current; assert.equal(required(states.at(-1)).complete, true); tiles.dispose();
 });
 
-for (const id of ['slope', 'land', 'snow', 'sentinel']) test(`a temporary ${id} failure recovers once without showing a terminal layer error`, async t => {
+for (const id of ['slope', 'land', 'snow', 'sentinel', 'strava']) test(`a temporary ${id} failure recovers once without showing a terminal layer error`, async t => {
     mockBitmap(t);
     let calls = 0; const errors: OverlayTileError[] = [], states: OverlayActivityState[] = [];
+    const answer = async () => ++calls === 1 ? new Response('', { status: 503 }) : new Response(png, { headers: { 'content-type': 'image/png' } });
     const tiles = createOverlayTiles({ document, retryDelayMs: 0, onError: (_id, error) => errors.push(error), onActivity: (_id, state) => states.push(state),
-        fetchImpl: async () => ++calls === 1 ? new Response('', { status: 503 }) : new Response(png, { headers: { 'content-type': 'image/png' } }) });
+        ...(id === 'strava' ? { fetchImpl: async () => { throw new Error('Strava tiles come from the worker.'); }, fetchStravaTile: answer } : { fetchImpl: answer }) });
     if (id === 'sentinel') tiles.setScenes([{ id: 'scene_new', bounds: [-122, 46, -121, 47] }]);
     try {
         await tiles.draw(id, { z: 14, x: 2666, y: 5796 }, tiles.canvas());

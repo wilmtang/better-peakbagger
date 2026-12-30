@@ -640,9 +640,9 @@ interface BasicRuntime { sendMessage?(message: unknown): Promise<{ ok?: boolean;
                     postToFrame('layerAction', { action: 'basemap', selection: data.selection });
                 } else if (data.id === 'wildfire' && data.action === 'retry') {
                     postToFrame('layerAction', { id: 'wildfire', action: 'retry' });
-                } else if (data.id === 'land' && data.action === 'granted') {
-                    postToFrame('layerAction', { id: 'land', action: 'granted' });
-                } else if (['sentinel', 'snow', 'slope', 'land', 'cell'].includes(data.id) && ['retry', 'capture'].includes(data.action)) {
+                } else if (['land', 'strava'].includes(data.id) && data.action === 'granted') {
+                    postToFrame('layerAction', { id: data.id, action: 'granted' });
+                } else if (['sentinel', 'snow', 'slope', 'land', 'cell', 'strava'].includes(data.id) && ['retry', 'capture'].includes(data.action)) {
                     postToFrame('layerAction', { id: data.id, action: data.action, capture: typeof data.capture === 'string' ? data.capture.slice(0, 120) : '' });
                 }
             } else if (data.type === 'snowStations') {

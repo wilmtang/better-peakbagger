@@ -22,6 +22,10 @@ export interface LayerStatus {
     legend?: string; legendEntries?: LayerLegendEntry[]; retryAt?: number; permission?: boolean;
     providerCooldowns?: Record<string, number>;
     pending?: boolean; error?: boolean; partial?: boolean; saved?: boolean; overflow?: boolean;
+    /** Strava's own heatmap page has to be opened before its tiles load. */
+    stravaPage?: boolean;
+    /** Strava tile sets missing somewhere in view, while others may be shown. */
+    failedSports?: string[];
     unavailable?: boolean; uncovered?: boolean; retry?: boolean; message?: string; count?: number;
     capturePending?: boolean; captureError?: boolean; analysisTime?: number; metadataError?: boolean; metadataPending?: boolean;
     captures?: { id: string; label: string; title?: string }[]; capture?: string;
@@ -33,12 +37,14 @@ export interface LayerStatus {
     legendLinks?: { label: string; href: string }[];
 }
 export interface LayerControlModel {
-    state?: unknown; landTypes?: unknown; carriers?: unknown; statuses?: Record<string, LayerStatus>;
+    state?: unknown; landTypes?: unknown; carriers?: unknown; stravaSports?: unknown; statuses?: Record<string, LayerStatus>;
     zoom?: number; coverage?: Record<string, boolean>; theme?: string;
     // The page's own loaded forecasts; absent where zones cannot be drawn.
     avalanche?: AvalancheLookup;
     // Why no overlay can draw on the current basemap; the user's choices are kept.
     blocked?: string;
+    // False hides the Strava heatmap: its experimental switch is off.
+    stravaAllowed?: boolean;
     // The confirmed shading provider, null while it is unread.
     slopeSource?: SlopeProvider | null; slopeSettingsUrl?: string; slopeSettingsFailed?: boolean;
 }
@@ -292,6 +298,7 @@ export const POINT_INSPECTION_DECISIONS = Object.freeze({
     sentinel: 'Imagery has no scalar point value; capture details are in Overlays.',
     snotel: 'Station markers have their own observation popups.',
     wildfire: 'Incident markers and perimeters have their own reported-data popups.',
+    strava: 'Heat is relative to its surroundings, so one point has no value to report.',
 });
 export function createInspectionLayers(fetchImpl: typeof fetch): InspectableMapLayer[] {
     const cellLimit = { retryAt: 0 };

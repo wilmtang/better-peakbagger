@@ -75,6 +75,7 @@ date, time, map bearing, and astronomical results remain in the Peakbagger tab.
 | Optional GitHub host access | Access to `github.com` and `api.github.com` is requested only when the user connects GitHub. It supports device-flow sign-in and the one repository the user grants. |
 | Optional ImgBB host access | Access to `api.imgbb.com` is requested only from the photo editor when the user uploads or from Settings when the user saves an API key. It does not inspect unrelated browsing. |
 | Optional custom-map provider access | `https://*/*` is declared optional to support user-selected providers. BPB requests only configured HTTPS hostnames when saving/checking a private source or approving its map access. It does not automatically gain access to all sites. The worker uses saved endpoints only and does not inject scripts or inspect provider tabs. |
+| Optional Strava map tile access | Access to `content-a.strava.com` is requested only when the user clicks **Allow** for the Strava heatmap overlay. It loads heatmap images and nothing else. It gives no access to `www.strava.com`, activities or cookies, and activity capture does not use it. |
 | Optional Instagram host access | Requested only by **Match Instagram posts to BPB’s theme** in Settings → Capture & reports → Trip report viewing. The browser grants `www.instagram.com`; BPB registers packaged code only for captioned post/Reel embeds, and activates it only inside BPB's own authenticated wrapper. It styles player chrome; it does not extract captions, media URLs, cookies or browsing history. Ordinary post loading does not require this permission. |
 | Optional Gaia GPS host access | Access to `www.gaiagps.com` is requested only when the user clicks **Send to Gaia**. It lets the extension open Gaia's map and supply the saved GPX to Gaia's visible import preview; the extension does not click Gaia's **Save** control. |
 | Optional onX host access | Access to `backcountry.onxmaps.com` is requested only when the user clicks **Send to onX**. It lets the extension open onX Backcountry's import page and supply the saved GPX to its visible preview; the extension does not click onX's **Import** control and has no access to `identity.onxmaps.com`. |
@@ -692,7 +693,7 @@ uses the selected coordinates and provider-model elevation. Sun & Moon
 calculates locally. Existing weather key and SNOTEL catalog policies apply.
 
 Map center, zoom, coordinate input, selection, disclosure and results live in
-the tab. Overlay opacity, land types and cell carriers use their existing settings. With
+the tab. Overlay opacity, land types, cell carriers and Strava sports use their existing settings. With
 **Remember map layer** on, the standalone map shares your last compatible
 basemap with Peakbagger’s 2D maps. If you choose a Peakbagger-only layer, the previous
 compatible choice stays in this browser profile for the standalone map.
@@ -784,7 +785,22 @@ include tile bounds and only parcel geometry, object IDs and ownership classes,
 never owner names or addresses. Neither service receives account credentials,
 GPX or route data. Canadian coverage is partial; clear areas mean unknown.
 These requests contain no GPX, route, Peakbagger identity or account data.
-Opacity, public-land type and cell carrier preferences use browser sync and are included in
+
+The **Strava heatmap** overlay is different: it uses your Strava sign-in. It is
+experimental and off by default in store installs. After you turn on **Strava
+Heatmap** in **Settings → General → Experimental** and the overlay on a map, it
+still sends nothing until you allow access to `content-a.strava.com`. While it is
+visible, the extension worker requests heatmap tiles for the area you view and
+the sports you picked, and the browser attaches your Strava cookies. Strava can therefore link that area and your IP address to your Strava
+account. The extension never reads, copies or stores those cookies, and sends no
+referrer, GPX, route or Peakbagger identity. Page messages carry tile
+coordinates and a listed sport, never an address. Loaded images stay in the
+page's memory until it closes; the extension does not save them. If Strava asks it to slow down, the time it may resume
+is kept until the browser closes. The overlay is refused in private windows, so
+it cannot tie private browsing to your account. To stop it, turn the overlay off.
+Turning the experimental switch off also gives the permission back.
+
+Opacity, public-land type, cell carrier and Strava sport preferences use browser sync and are included in
 settings files and GitHub settings backups; they contain no map location.
 Enabled selections remain in page memory, except an explicit native Full Screen
 action: a one-use, destination- and tab-bound session handoff lasts 30 seconds
@@ -1071,6 +1087,7 @@ backup or sync may later transfer the imported change.
 | US Forest Service cell coverage tiles (Esri ArcGIS Online) | Viewed-area tile coordinates for each selected carrier while Cell coverage is enabled; also the tile containing an explicitly right-clicked point. No credentials or referrers; `Origin` is visible. |
 | USGS 3DEP / PAD-US | Viewed-area tile bounds for enabled US public lands, and for slope shading when USGS 3DEP is its chosen source; also an explicitly right-clicked point for visible slope/land readings. No credentials or referrers. |
 | ParcelMap BC / Alberta Environment and Protected Areas | Viewed-area tile bounds when public lands is enabled in supported Canadian areas. BC images require explicit optional host access and pass transiently through the extension worker. Alberta returns only geometry, object IDs and ownership classes; explicit right-click point queries request ownership class only. No credentials or referrers; no extension-managed persistent parcel cache. |
+| Strava | Viewed-area heatmap tile coordinates and picked sports while Strava heatmap is on and the user has allowed access. The browser includes the user's Strava cookies, so Strava can link the area to the account. No referrer; not used in private windows. Activity capture is separate and runs on the Strava page. |
 | Microsoft Planetary Computer | Viewed-area bounds and date range for capture search, and satellite tiles, only while Sentinel-2 is selected in 2D or 3D. |
 | ImgBB | A user-initiated flattened image upload and later requests for its public URL. |
 | AllTrails, CalTopo, Gaia GPS, and onX Backcountry | The saved Peakbagger GPX after the matching **Send** click, including CalTopo's server-side parsing; review and final Upload, Import, and Save actions remain manual. |

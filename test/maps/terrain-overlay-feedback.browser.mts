@@ -11,7 +11,7 @@ import { createTerrainOverlays } from '../../src/terrain/terrain-overlays.ts';
 const createOverlays = (options: object) => (createTerrainOverlays as unknown as (options: object) => ReturnType<typeof createTerrainOverlays>)({ slopeSource: 'aws', ...options });
 // A status post as the assertions read it.
 interface Post {
-    type?: string; id?: string; revision?: number; pending?: boolean; error?: boolean; retry?: boolean;
+    type?: string; id?: string; revision?: number; pending?: boolean; error?: boolean; retry?: boolean; stravaPage?: boolean;
     slopeSource?: string | null; message?: string; providerCooldowns?: Record<string, number>;
     capturePending?: boolean; retryAt?: number; status?: { error?: boolean; pending?: boolean };
 }
@@ -84,7 +84,7 @@ test('terrain scene changes reload the existing raster source and leave other la
     } finally { owner.dispose(); }
 });
 
-for (const id of ['slope', 'land', 'snow']) test(`terrain ${id} retry publishes loading and keeps its painted source`, async t => {
+for (const id of ['slope', 'land', 'snow', 'strava']) test(`terrain ${id} retry publishes loading and keeps its painted source`, async t => {
     // Native PNG from slopePng(Buffer.alloc(256 * 256 * 4)). Browser suites have no Node zlib.
     const blank = Uint8Array.from(atob('iVBORw0KGgoAAAANSUhEUgAAAQAAAAEACAYAAABccqhmAAABFUlEQVR4nO3BMQEAAADCoPVP7WsIoAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAeAMBPAABPO1TCQAAAABJRU5ErkJggg=='), c => c.charCodeAt(0));
     const held: ((response: Response) => void)[] = [], posts: Post[] = [], sources = new Map<string, StubSource>(), layers = new Map<string, StyleLayer>(); let protocol!: Protocol, reloads = 0;
@@ -92,6 +92,17 @@ for (const id of ['slope', 'land', 'snow']) test(`terrain ${id} retry publishes 
     (globalThis as Extension).createImageBitmap = async () => ({ width: 256, height: 256, close() {} });
     t.after(() => { if (previous === undefined) delete (globalThis as Extension).createImageBitmap; else (globalThis as Extension).createImageBitmap = previous; });
     t.mock.method(globalThis, 'fetch', () => new Promise(resolve => held.push(resolve)));
+    if (id === 'strava') {
+        // Strava tiles come from the worker, so answer as it would.
+        const scope = globalThis as unknown as { chrome?: unknown; browser?: unknown }, { chrome, browser } = scope;
+        const sendMessage = async (message: { type: string }) => {
+            if (message.type !== 'STRAVA_TILE_GET') return undefined;
+            const response = await new Promise<Response>(resolve => held.push(resolve));
+            return response.ok ? { ok: true, image: btoa(String.fromCharCode(...new Uint8Array(await response.arrayBuffer()))) } : { ok: false, code: 'strava-sign-in-required' };
+        };
+        scope.chrome = { runtime: { sendMessage } }; scope.browser = undefined;
+        t.after(() => { scope.chrome = chrome; scope.browser = browser; });
+    }
     const map = { getStyle: () => ({ layers: [...layers.values()] }), getLayersOrder: () => [...layers.keys()], getLayer: (name: string) => layers.get(name), getSource: (name: string) => sources.get(name),
         addLayer: (layer: StyleLayer) => layers.set(layer.id, layer), addSource: (name: string, source: StubSource) => sources.set(name, { ...source, setTiles(tiles: string[]) { this.tiles = tiles; reloads++; } }),
         removeLayer: (name: string) => layers.delete(name), removeSource: (name: string) => sources.delete(name), setPaintProperty() {}, moveLayer() {} };
@@ -104,20 +115,40 @@ for (const id of ['slope', 'land', 'snow']) test(`terrain ${id} retry publishes 
         const first = draw(); await tick(); assert.equal(latest()!.pending, true);
         held.shift()!(new Response('', { status: 404 })); await assert.rejects(first);
         assert.equal(latest()!.error, true); assert.equal(latest()!.pending, false); assert.equal(latest()!.retry, true);
+        assert.equal(latest()!.stravaPage, id === 'strava', 'the outer menu learns that Strava’s page is needed');
         const originalSource = [...sources.keys()][0];
         owner.action({ id, action: 'retry' }); assert.equal(latest()!.pending, true); assert.equal(latest()!.error, false);
         assert.equal([...sources.keys()][0], originalSource, 'retry retains the painted source rather than removing good shading');
         const retrySource = [...sources.keys()][0]; owner.action({ id, action: 'retry' });
         assert.equal([...sources.keys()][0], retrySource, 'repeated actions cannot restart a pending source');
         const before = reloads; owner.action({ id, action: 'granted' });
-        assert.equal(reloads - before, id === 'land' ? 1 : 0, 'new BC access restarts a land load that began without it');
+        assert.equal(reloads - before, ['land', 'strava'].includes(id) ? 1 : 0, 'new access restarts a load that began without it');
         const next = draw(); await tick();
         owner.update({ revision: 2, state: { [id]: { enabled: true, opacity: 50 } } });
         assert.equal(latest()!.revision, 2); assert.equal(latest()!.pending, true, 'opacity updates reattach current loading to the accepted revision');
         held.shift()!(new Response(blank, { headers: { 'content-type': 'image/png' } })); await next;
-        assert.equal(latest()!.pending, false); assert.equal(latest()!.error, false); assert.equal(latest()!.retry, false);
+        assert.equal(latest()!.pending, false); assert.equal(latest()!.error, false); assert.equal(latest()!.retry, false); assert.equal(latest()!.stravaPage, false);
         const count = posts.length; owner.tileError([...sources.keys()][0], new DOMException('Cancelled.', 'AbortError') as Error);
         assert.equal(posts.length, count, 'cancelled renderer work is not a user-visible failure');
+        if (id === 'strava') {
+            const deadline = Date.now() + 120000, state = { strava: { enabled: true, opacity: 50 } };
+            const at = (revision: number, x = 326) => protocol({ url: `bpb-overlay://strava/${revision}/11/${x}/718` }, new AbortController());
+            const reloaded = reloads; owner.update({ revision: 3, state, stravaSports: ['run'] }); assert.equal(reloads, reloaded, 'the same sports redraw nothing');
+            owner.update({ revision: 4, state, stravaSports: ['run', 'winter'] }); assert.equal(reloads, reloaded + 1);
+            assert.match([...sources.values()][0].tiles[0], /strava\/1\//); assert.equal([...sources.keys()][0], originalSource, 'other sports stay up while a new one loads');
+            // MapLibre blanks a tile whose request fails, so an overtaken one must answer.
+            const overtaken = at(1); await waitUntil(() => held.length === 1, 'winter to be requested');
+            owner.update({ revision: 5, state, stravaSports: ['run', 'winter', 'ride'] });
+            assert.ok(await overtaken, 'a tile already loading keeps its last picture'); assert.ok(await at(1), 'so does one still waiting in line');
+            await assert.rejects(at(1, 327), { name: 'AbortError' }); held.length = 0;
+            const sports = ['run', 'winter', 'ride'];
+            owner.update({ revision: 6, state, stravaSports: sports, cooldowns: { strava: deadline } });
+            await assert.rejects(at(2, 327), { retryAt: deadline }); assert.equal(held.length, 0, 'a limit reached in 2D holds in 3D');
+            assert.ok(await at(2)); assert.equal(held.length, 0, 'a loaded sport needs no request');
+            owner.update({ revision: 7, state, stravaSports: sports }); assert.equal(latest()!.retryAt, deadline, 'a snapshot without the limit cannot lift it');
+            owner.update({ revision: 8, state, stravaSports: [] }); assert.equal(sources.size, 0, 'nothing picked draws nothing');
+            owner.update({ revision: 9, state, stravaSports: sports }); await assert.rejects(at(1), { name: 'AbortError' }, 'a removed layer keeps no old pictures');
+        }
         if (id === 'slope') {
             const deadline = Date.now()+120000;
             owner.update({revision:3,state:{slope:{enabled:true,opacity:50}},slopeCooldowns:{aws:deadline,usgs:Date.now()+500000}});

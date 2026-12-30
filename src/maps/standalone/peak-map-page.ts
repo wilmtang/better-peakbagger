@@ -714,6 +714,7 @@ const controls: MapControlActions = {
     saveLayers() { overlays?.save(); },
     landTypes(types) { overlays?.landTypes(types); },
     carriers(ids) { overlays?.carriers(ids); },
+    stravaSports(sports) { overlays?.stravaSports(sports); },
     capture(id) { overlays?.capture(id); },
     retryLayer(id, event) { overlays?.retry(id, event); },
 };
@@ -782,7 +783,9 @@ const island = mountIsland(PeakMapPage, { target: mount, props: {
     onRevealSnow() { closePoint({ repaint: false }); state.weatherPoint = null; state.mapOnly = false; render(); },
 } });
 
+let settingsRevision = 0;
 const apply = (next: SettingsData) => {
+    settingsRevision++;
     state.settingsPending = false;
     state.settings = next;
     if (!next.showWeather) closeForecast();
@@ -791,7 +794,8 @@ const apply = (next: SettingsData) => {
     overlays?.preferences(next); render();
     openNearby();
 };
-const unsubscribe = settings.subscribe(apply);
+// The second callback asks for every change, also one back to the value first read.
+const unsubscribe = settings.subscribe(apply, () => {});
 void settings.requireCurrent().then(next => {
     if (state.settingsPending && lifecycle.state !== 'disposed') apply(next);
 }, () => {
@@ -829,6 +833,9 @@ const lifecycle = createPageLifecycle({
     onResume() {
         stats.update();
         search.resume();
+        // A cached page heard no settings changes, so read them again.
+        const started = ++settingsRevision;
+        void settings.requireCurrent().then(next => { if (lifecycle.state === 'active' && started === settingsRevision) apply(next); }, () => {});
         if (!state.authorized) { openNearby(); return; }
         weatherCooldown.resume(); live.resume(); renderedBounds = ''; renderer?.resume(); loadCatalog();
         if (!renderer) fallbackCamera();

@@ -94,6 +94,7 @@ export interface MapControlActions {
     saveLayers(): void;
     landTypes(types: string[]): void;
     carriers(ids: string[]): void;
+    stravaSports(sports: string[]): void;
     capture(id: string): void;
     retryLayer(id: string, event: MouseEvent): void;
 }

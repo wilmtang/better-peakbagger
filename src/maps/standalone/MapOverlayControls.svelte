@@ -17,7 +17,7 @@
     let expanded = $state<string | null>(null);
     let now = $state(Date.now());
     const count = $derived(layers ? Object.values(layers.state).filter(layer => layer.enabled).length + layers.customCount : 0);
-    const failed = $derived(layers && Object.keys(layers.state).some(id => layers?.state[id].enabled && layers.statuses[id].error && !layers.statuses[id].permission && !zoomedOut(id) && !empty(id)));
+    const failed = $derived(layers && Object.keys(layers.state).some(id => layers?.state[id].enabled && layers.statuses[id].error && !layers.statuses[id].permission && !layers.statuses[id].stravaPage && !zoomedOut(id) && !empty(id)));
     // With no carrier chosen nothing is missing, even while the service is busy.
     const empty = (id: string) => id === 'cell' && !layers?.carriers.length;
     const unavailable = (id: string) => layers?.coverage[id] === false || id === 'snotel' && !layers?.snotelAllowed;
@@ -35,10 +35,12 @@
         if (!layer.enabled) return '';
         if (id === 'land' && !layers.landTypes.length) return 'No types selected';
         if (id === 'cell' && !layers.carriers.length) return cellSummary([]);
+        if (id === 'strava' && !layers.stravaSports.length) return 'No sports selected';
         if (zoomedOut(id) || status.overflow) return 'Zoom in';
         if (status.pending) return status.permission ? 'Waiting' : 'Loading';
         if (status.saved) return 'Refresh failed';
         if (status.permission) return status.partial ? 'Partly loaded' : 'Needs access';
+        if (status.stravaPage) return status.partial ? 'Partly loaded' : 'Needs Strava';
         if (status.error) return (status.retryAt ?? 0) > now ? 'Service busy' : status.partial ? 'Partly loaded' : 'Couldn’t load';
         if (id === 'avalanche' && layer.opacity) return status.note ?? '';
         if (id === 'snotel' || id === 'wildfire') return status.count == null ? 'On' : status.count + ' in view';
@@ -46,6 +48,12 @@
     }
     $effect(() => {
         if (open && !ready) setOpen(false);
+    });
+    // Before the row goes away with its switch, so focus is not lost with it.
+    $effect.pre(() => {
+        if (!layers || layers.stravaAllowed) return;
+        if (document.activeElement?.closest("[data-layer='strava'], [data-overlay='strava']")) trigger.focus({ preventScroll: true });
+        if (expanded === 'strava') expanded = null;
     });
     $effect(() => {
         const deadlines = Object.values(layers?.statuses ?? {}).map(status => status.retryAt ?? 0).filter(deadline => deadline > now);
@@ -85,11 +93,11 @@
     </button>
     <div class="bpb-layers-panel" id={uid} hidden={!open} data-bpb-map-panel>
         {#if layers}
-            {#each Schema.MAP_OVERLAY_IDS as id (id)}
+            {#each Schema.MAP_OVERLAY_IDS.filter(id => id !== 'strava' || layers.stravaAllowed) as id (id)}
                 {@const status = layers.statuses[id]}
                 {@const current = layers.state[id]}
                 <div class="bpb-layers-row" data-layer={id} data-unavailable={unavailable(id)}
-                    data-selected={id === expanded} data-status={status.error && !empty(id) ? 'error' : id === 'avalanche' ? status.pending ? 'loading' : status.note ? 'remark' : '' : undefined}>
+                    data-selected={id === expanded} data-status={status.error && !status.stravaPage && !empty(id) ? 'error' : id === 'avalanche' ? status.pending ? 'loading' : status.note ? 'remark' : '' : undefined}>
                     <label class="bpb-layers-choice">
                         <input type="checkbox" checked={current.enabled} disabled={unavailable(id)} aria-label={MAP_LAYER_LABELS[id]}
                             onchange={event => { actions.layer(id, event.currentTarget.checked); expanded = id; }}>

@@ -85,6 +85,14 @@ test('a retired Light Gray selection falls back to Esri Topographic and cannot r
     assert.throws(() => peakMapRequest('bpb-raster://L_XX/12/654/1432'), /Unapproved raster tile/);
 });
 
+test('the standalone map lets every raster overlay reach its tile protocol', () => {
+    for (const id of ['sentinel', 'land', 'snow', 'slope', 'strava']) {
+        const url = `bpb-overlay://${id}/0/12/654/1432`;
+        assert.deepEqual(peakMapRequest(url), { url });
+    }
+    assert.throws(() => peakMapRequest('bpb-overlay://other/0/12/654/1432'), /Unapproved/);
+});
+
 test('the standalone map fetches catalog rasters only through the raster protocol', () => {
     for (const entry of PEAK_BASEMAPS) {
         if (entry.kind !== 'raster') continue;
