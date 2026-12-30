@@ -773,7 +773,12 @@ export function installMapLayers(win = window as MapOwnerWindow, { fixedMap = nu
             const slope = status?.id === 'slope' ? acceptSlopeStatus(statuses.slope.providerCooldowns, status, slopeSource) : undefined;
             if (status && status.revision === revision && slope !== null) {
                 const previous = statuses[status.id].retryAt, previousLand = JSON.stringify(statuses.land.providerCooldowns);
-                statuses[status.id] = { ...statuses[status.id], ...status,
+                // Until a new 3D view has searched, it has no capture list. Keep showing
+                // the choice it was sent; only that and Latest can still be picked.
+                const known = statuses.sentinel, chosen = capture && known.capture || 'latest';
+                const captures = status.id === 'sentinel' && !status.captures && Array.isArray(known.captures)
+                    ? { capture: chosen, captures: known.captures.filter(({ id }: { id: string }) => id === 'latest' || id === chosen) } : {};
+                statuses[status.id] = { ...statuses[status.id], ...status, ...captures,
                     retryAt: status.id === 'land' ? status.retryAt : Math.max(previous || 0, status.retryAt),
                     providerCooldowns: mergeLandCooldowns(statuses[status.id].providerCooldowns, status.providerCooldowns), ...slope };
                 paint(); if (!status.pending && status.message) control.announce(statuses[status.id].message ?? '');

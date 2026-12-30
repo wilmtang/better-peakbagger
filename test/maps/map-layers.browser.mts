@@ -210,6 +210,32 @@ for (const terrain of [false, true]) test(`${terrain ? '3D' : 'native'} SNOTEL r
     } finally { env.close(); }
 });
 
+test('a new 3D view keeps naming the pinned Sentinel-2 capture until it has its own list', () => {
+    const env = setup(true), doc = env.win.document;
+    try {
+        env.view([-123.12, 49.37, -123.08, 49.39]);
+        doc.querySelector('[data-layer="sentinel"] input')!.click();
+        const picker = doc.querySelector<HTMLSelectElement>('[aria-label="Sentinel-2 capture"]')!;
+        const report = (patch: object) => env.send({ type: 'layerStatus', id: 'sentinel', retryAt: 0,
+            revision: env.messages.filter(message => message.type === 'handoffState').at(-1)!.snapshot.revision, ...patch }, '__bpbTerrain');
+        const captures = [{ id: 'latest', label: 'Latest · 12-27' }, { id: 'middle', label: '12-26' }, { id: 'old', label: '12-25' }];
+        const shown = () => [picker.value, [...picker.options].map(option => option.value).join()];
+        env.send({ type: 'layerCapture', target: { time: Date.now() - 86400000, platform: 'Sentinel-2B', orbit: '13' } }, '__bpbTerrain');
+        report({ captures, capture: 'old' });
+        assert.deepEqual(shown(), ['old', 'latest,middle,old']);
+        report({ pending: true, capturePending: true });
+        assert.deepEqual(shown(), ['old', 'latest,old'], 'the first search of a new view does not rename the choice');
+        assert.equal(picker.disabled, true);
+        report({ error: true, captureError: true, retry: true });
+        assert.deepEqual(shown(), ['old', 'latest,old'], 'a failed search offers only choices the view can apply');
+        env.send({ type: 'layerCapture', target: null }, '__bpbTerrain');
+        report({ pending: true, capturePending: true });
+        assert.deepEqual(shown(), ['latest', 'latest'], 'choosing Latest shows at once');
+        report({ captures, capture: 'latest' });
+        assert.deepEqual(shown(), ['latest', 'latest,middle,old']);
+    } finally { env.close(); }
+});
+
 test('SNOTEL overflow asks for a closer view instead of claiming zero stations', () => {
     const env = setup();
     try {
