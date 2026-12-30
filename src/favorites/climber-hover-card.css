@@ -30,6 +30,8 @@
 #bpb-climber-card .bpb-climber-card-favorite-slot > :is(.bpb-climber-card-action,.bpb-climber-card-source,.bpb-climber-card-source-sizing) { grid-area:1/1; margin-top:0; }
 #bpb-climber-card .bpb-climber-card-sizing { visibility:hidden; pointer-events:none; }
 #bpb-climber-card .bpb-climber-card-name { font-size: 17px; font-weight: 600; overflow-wrap: anywhere; }
+/* An inactive window's default highlight is pale in both themes, which hides the dark theme's text. */
+#bpb-climber-card .bpb-climber-card-name::selection { background: var(--bpb-cc-accent); color: white; }
 #bpb-climber-card a { color: var(--bpb-cc-link) !important; }
 #bpb-climber-card .bpb-climber-card-profile { font-size: .857143em; text-decoration: none; overflow-wrap:anywhere; }
 #bpb-climber-card .bpb-climber-card-profile:hover { text-decoration: underline; }
