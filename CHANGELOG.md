@@ -53,6 +53,8 @@
 - **Peak dots sit on their summits.** The standalone map now places each peak
   where Peakbagger does once it has checked the area. Areas you have already
   viewed appear right away for a week. Choose **Refresh** to check them sooner.
+- **Sun & Moon turns with the 3D peak map.** On the standalone map, the card's
+  compass now follows the map as you rotate it, as it does on peak and ascent pages.
 - **Choose where slope shading comes from.** **Settings → Map & GPX chart → Map
   controls** now offers USGS 3DEP beside the default AWS Terrain Tiles. Where the
   U.S. has 1 m lidar, USGS is more accurate up close. AWS loads new areas faster.

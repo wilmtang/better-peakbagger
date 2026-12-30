@@ -386,7 +386,7 @@
                 }}>
                     {#if model.settings}
                         {#key model.selected.id}
-                            <PeakPlanning peak={model.selected} preferences={model.settings} {cards} {onRevealSnow}
+                            <PeakPlanning peak={model.selected} preferences={model.settings} {cards} {onRevealSnow} bearing={model.bearing}
                                 active={!model.mapOnly && !temporarilyCovered && !forecastOpen} showingPoint={forecastOpen} />
                         {/key}
                     {/if}

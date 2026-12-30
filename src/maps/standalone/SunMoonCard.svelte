@@ -7,9 +7,10 @@
     import { mountainTime } from '../../time/mountain-time.ts';
     import type { MapPeak } from './peak-catalog.ts';
 
-    interface Props { readonly peak: MapPeak }
-    const { peak }: Props = $props();
+    interface Props { readonly peak: MapPeak; readonly bearing: number }
+    const { peak, bearing }: Props = $props();
     let target: HTMLElement;
+    let turn = $state.raw<((bearing: number) => void) | null>(null);
     onMount(() => {
         const state = sunState.create();
         const calculator: SunCalculator | null = createSunCalculator({ mount: target, mode: 'peak',
@@ -24,8 +25,10 @@
         calculator.render(state.setPeakSubject({ lat, lon, zone: mountainTime.resolve(lat, lon) }));
         calculator.setExpanded(false);
         updateTheme();
-        return () => { theme.disconnect(); calculator.dispose(); };
+        turn = value => calculator.setMapBearing(state.setMapBearing(value));
+        return () => { turn = null; theme.disconnect(); calculator.dispose(); };
     });
+    $effect(() => turn?.(bearing));
 </script>
 
 <div class="map-sun-card" bind:this={target}></div>

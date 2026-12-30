@@ -122,7 +122,9 @@ its marker is drawn at `A - B`; cardinal labels use the same inverse bearing.
 Native Peakbagger maps are north-up. While 3D is active,
 `src/terrain/terrain-coordinator.ts` forwards only its already authenticated,
 finite, normalized view bearing. Stop, failure, replacement, or return to 2D
-resets the compass to bearing zero. Pitch is intentionally ignored.
+resets the compass to bearing zero. The standalone map passes its own
+renderer's bearing to the card and resets it to zero when the map turns flat or
+graphics stop. Pitch is intentionally ignored.
 
 On ordinary days, an arc inside the compass runs from the level-horizon sunrise
 azimuth to the sunset azimuth through the solar-noon side of the sky. It is

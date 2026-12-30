@@ -351,7 +351,7 @@ function stopGraphics(kind: 'lost' | 'error') {
     previousCustom = overlays?.customSelection();
     const active = document.activeElement;
     const restoreFocus = focus.contains('viewport', active) || focus.contains('pointPanel', active) || focus.is('panelToggle', active);
-    renderer = null; overlays = null; state.webgl = kind; stats.rebind(); state.graphicsRetrying = false; state.mapOnly = false; state.terrainConsent = false;
+    renderer = null; overlays = null; state.webgl = kind; state.bearing = 0; stats.rebind(); state.graphicsRetrying = false; state.mapOnly = false; state.terrainConsent = false;
     state.basemap = state.basemap && { ...state.basemap, active: null };
     closePoint({ repaint: false });
     if (!view || view.zoom < PEAK_MAP_ZOOM) fallbackCamera(recoveryCamera.center);

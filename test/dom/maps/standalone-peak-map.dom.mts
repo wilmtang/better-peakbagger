@@ -1782,6 +1782,86 @@ const statsForNerds = (narrow: boolean): DomCase => ({
     },
 });
 
+const sunFollowsMap: DomCase = {
+    name: 'Sun & Moon dial turns with the 3D map and returns to north with it',
+    viewport: { width: 1280, height: 800 },
+    async run(context) {
+        const { page } = context;
+        await prepare(context);
+        await page.route('https://tiles.mapterhorn.com/**', route => {
+            const tile = /\/(\d+)\/(\d+)\/(\d+)\.webp$/.exec(new URL(route.request().url()).pathname);
+            return tile ? route.fulfill({ headers: { 'access-control-allow-origin': '*' }, contentType: 'image/webp',
+                body: syntheticDemWebp(+tile[1], +tile[2], +tile[3]) }).catch(() => {}) : route.fulfill({ status: 404, body: '' });
+        });
+        await context.open('/dist/map/peak-map.html');
+        await page.getByRole('button', { name: 'Load map' }).click();
+        const rainier = page.locator('button[data-peak-id="2296"]');
+        await rainier.click();
+        const card = page.locator('.map-sun-card');
+        await card.locator('.bpb-sun-calculator__toggle').click();
+        await card.locator('.bpb-sun-calculator__panel').waitFor();
+        // Turns relative to north; Sun and Moon keep their offset from it.
+        const dial = () => card.evaluate(root => {
+            const turn = (selector: string) => Number(/rotate\((-?[\d.]+)deg\)/.exec(root.querySelector<HTMLElement>(selector)!.style.transform)?.[1]);
+            const wrap = (angle: number) => Math.round(((angle % 360) + 360) % 360 * 100) / 100 % 360;
+            const north = turn('.bpb-sun-calculator__cardinal[data-azimuth="0"]');
+            return { north: wrap(north), sun: wrap(turn('.bpb-sun-calculator__sun') - north), moon: wrap(turn('.bpb-sun-calculator__moon-marker') - north),
+                text: root.querySelector('.bpb-sun-calculator__reading')!.textContent };
+        });
+        const needle = () => page.locator('.map-compass-needle').evaluate(node =>
+            Math.round(((Number(/rotate\((-?[\d.]+)deg\)/.exec((node as SVGElement).style.transform)?.[1]) % 360) + 360) % 360 * 100) / 100 % 360);
+        // The dial paints a frame after the needle, so compare them once both rest.
+        const matches = async (turned: boolean, description: string) => {
+            let last: unknown;
+            await waitForCondition(async () => {
+                const pair = { needle: await needle(), dial: (await dial()).north };
+                last = pair;
+                return Math.abs(pair.needle - pair.dial) < .05 && (pair.dial !== 0) === turned;
+            }, { description }).catch(error => { throw new Error(`${description}: ${JSON.stringify(last)}`, { cause: error }); });
+        };
+        await waitForCondition(async () => (await dial()).north === 0, { description: 'a flat map draws the dial north-up' });
+        const flat = await dial();
+        const sameSky = async (message: string) => {
+            const now = await dial();
+            assert.ok(Math.abs(now.sun - flat.sun) < .05 && Math.abs(now.moon - flat.moon) < .05, `${message}: ${JSON.stringify({ flat, now })}`);
+            assert.equal(now.text, flat.text, message);
+        };
+        await page.getByRole('button', { name: 'Show 3D terrain' }).click();
+        await page.getByRole('dialog', { name: 'Turn on 3D maps?' }).getByRole('button', { name: 'Enable and open 3D' }).click();
+        await page.getByRole('button', { name: 'Switch to 2D' }).waitFor();
+        const canvas = page.locator('canvas.maplibregl-canvas');
+        await canvas.press('Shift+ArrowRight');
+        await matches(true, 'the dial follows a turned map');
+        await sameSky('Sun and Moon turn with north and keep their true directions');
+        const directory = process.env.BPB_VERIFY_ARTIFACTS;
+        if (directory) {
+            await card.evaluate(root => Promise.allSettled(root.getAnimations({ subtree: true }).map(animation => animation.finished)));
+            await page.screenshot({ path: join(directory, `${context.engine}-standalone-sun-turned.png`) });
+        }
+
+        // A card opened while the map is already turned starts at its bearing.
+        await page.getByRole('button', { name: 'Peaks in view', exact: true }).click();
+        await card.waitFor({ state: 'detached' });
+        await rainier.click();
+        await matches(true, 'a new card starts at the map bearing');
+
+        await page.getByRole('button', { name: 'Reset north' }).click();
+        await matches(false, 'Reset north returns the dial to north');
+        await canvas.press('Shift+ArrowLeft');
+        await matches(true, 'the dial follows a turn the other way');
+        await page.getByRole('button', { name: 'Switch to 2D' }).click();
+        await matches(false, 'the flat map returns the dial to north');
+
+        await page.getByRole('button', { name: 'Show 3D terrain' }).click();
+        await page.getByRole('button', { name: 'Switch to 2D' }).waitFor();
+        await canvas.press('Shift+ArrowRight');
+        await matches(true, 'the dial turns again before graphics stop');
+        await loseGraphics(canvas);
+        await page.getByRole('button', { name: 'Retry map' }).waitFor();
+        await waitForCondition(async () => (await dial()).north === 0, { description: 'a stopped map leaves the dial north-up' });
+    },
+};
+
 const outdoorSearchCases = [offlineSearch(false), offlineSearch(true), coldPlaceSearch, visibleSearchOptions, compactSearch, onlinePlaceSearch('desktop'), onlinePlaceSearch('narrow'),
     onlinePlaceSearch('enlarged'), ...placeServiceCases];
 
@@ -2094,7 +2174,7 @@ const cellCoverage = (narrow: boolean): DomCase => ({
 
 export const standaloneGpuSuite = defineDomSuite({
     name: 'standalone peak map GPU',
-    cases: mapOn(atDefaultStart([cellCoverage(false), cellCoverage(true), delayedMapSettings(false), delayedMapSettings(true), pointForecast(false), graphicsActions(false), graphicsActions(true), locateOnHardware, webGlDenial, statsForNerds(false), statsForNerds(true), arrangeOverlays, avalancheZones(false), avalancheZones(true), liveSupplement(false), liveSupplement(true), liveSupplement(true, true), savedLiveAreas, ...outdoorSearchCases, {
+    cases: mapOn(atDefaultStart([cellCoverage(false), cellCoverage(true), delayedMapSettings(false), delayedMapSettings(true), pointForecast(false), graphicsActions(false), graphicsActions(true), locateOnHardware, sunFollowsMap, webGlDenial, statsForNerds(false), statsForNerds(true), arrangeOverlays, avalancheZones(false), avalancheZones(true), liveSupplement(false), liveSupplement(true), liveSupplement(true, true), savedLiveAreas, ...outdoorSearchCases, {
         name: 'native overlay choices, exact search inspections and coverage reset',
         viewport: { width: 1280, height: 800 },
         stub: { settings: { rememberMapLayer: true, mapLastLayer: 'L_XX' } },

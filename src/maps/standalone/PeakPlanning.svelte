@@ -14,18 +14,19 @@
         readonly peak: MapPeak;
         readonly preferences: SettingsData;
         readonly cards: PeakMapCards;
+        readonly bearing: number;
         readonly active: boolean;
         readonly showingPoint: boolean;
         readonly onRevealSnow: () => void;
     }
-    const { peak, preferences, cards, active, showingPoint, onRevealSnow }: Props = $props();
+    const { peak, preferences, cards, bearing, active, showingPoint, onRevealSnow }: Props = $props();
     const expanded = $state({ weather: false, cloud: false, snow: false });
 </script>
 
 <div class="peak-planning">
     {#each preferences.peakCardOrder as kind (kind)}
         {#if kind === 'sun' && preferences.showSunMoon}
-            <SunMoonCard {peak} />
+            <SunMoonCard {peak} {bearing} />
         {:else if kind === 'weather' && preferences.showWeather && !showingPoint}
             <WeatherCard {cards} location={{ kind: 'summit', subject: peak }} {active}
                 expanded={expanded.weather} onToggle={value => { expanded.weather = value; }} />
