@@ -533,7 +533,13 @@ const mount = () => {
             if (suppressed === record && !record.host.contains(document.activeElement)) suppressed = null;
             requestClose();
         }
-        if (card.contains(event.target as Node | null) && !card.contains(event.relatedTarget as Node | null)) requestClose();
+        if (card.contains(event.target as Node | null) && !card.contains(event.relatedTarget as Node | null)) {
+            // A fast pointer can jump from the name straight onto the card, so
+            // the name's own departure was never seen. Whatever the pointer
+            // reached now decides, including a return to the name.
+            hovered = recordAt(event.relatedTarget) ?? null;
+            requestClose();
+        }
     });
     listen(document, 'focusin', event => {
         if (!active) return;
