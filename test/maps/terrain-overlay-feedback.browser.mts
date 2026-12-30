@@ -147,6 +147,7 @@ for (const id of ['slope', 'land', 'snow', 'strava']) test(`terrain ${id} retry 
             assert.ok(await at(2)); assert.equal(held.length, 0, 'a loaded sport needs no request');
             owner.update({ revision: 7, state, stravaSports: sports }); assert.equal(latest()!.retryAt, deadline, 'a snapshot without the limit cannot lift it');
             owner.update({ revision: 8, state, stravaSports: [] }); assert.equal(sources.size, 0, 'nothing picked draws nothing');
+            owner.update({ revision: 9, state, stravaSports: sports }); await assert.rejects(at(1), { name: 'AbortError' }, 'a removed layer keeps no old pictures');
         }
         if (id === 'slope') {
             const deadline = Date.now()+120000;

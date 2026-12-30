@@ -543,8 +543,12 @@ export function installMapLayers(win = window as MapOwnerWindow, { fixedMap = nu
                     else {
                         // Removing a held layer reports it idle. That must not lift a limit.
                         if (['slope', 'snow', 'strava'].includes(id) && statuses[id].retryAt! > Date.now()) {
-                            const { failedSports } = activity as { failedSports?: string[] };
-                            if (failedSports && JSON.stringify(failedSports) !== JSON.stringify(statuses[id].failedSports)) { statuses[id] = { ...statuses[id], failedSports }; paint(); }
+                            const { failedSports, pending, complete } = activity as { failedSports?: string[]; pending?: boolean; complete?: boolean };
+                            // What is missing can change meanwhile, and decides what is said once the limit ends.
+                            if (failedSports) {
+                                statuses[id] = { ...statuses[id], failedSports, ...(pending ? {} : { error: !complete, retry: !complete, message: complete ? '' : 'Some map tiles are unavailable. Retry.' }) };
+                                paint();
+                            }
                             return;
                         }
                         const previous = JSON.stringify(statuses.land.providerCooldowns);

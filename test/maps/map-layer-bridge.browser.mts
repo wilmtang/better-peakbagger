@@ -89,6 +89,19 @@ test('the page hears whether Strava is switched on, and again when that changes'
         assert.equal(latest().strava, false);
     } finally { env.close(); }
 });
+test('a page that returns with the switch on still hears it go off', async () => {
+    let device: Record<string, unknown> = { experimentalFeatures: { stravaHeatmap: false } };
+    const env = setup({ localGet: async () => ({}), deviceGet: async () => ({ bpbDeviceSettings: { schemaVersion: 1, settings: device } }) });
+    const latest = () => env.messages.filter(message => message.type === 'preferences').at(-1) as unknown as { strava?: boolean };
+    try {
+        await tick(); env.send({ type: 'preferences' }); await tick(); assert.equal(latest().strava, false);
+        env.win.dispatchEvent(new env.win.PageTransitionEvent('pagehide', { persisted: true })); device = { experimentalFeatures: { stravaHeatmap: true } };
+        env.win.dispatchEvent(new env.win.PageTransitionEvent('pageshow', { persisted: true })); await tick(); await tick(); assert.equal(latest().strava, true);
+        device = { experimentalFeatures: { stravaHeatmap: false } };
+        env.listeners.forEach(listener => listener({ bpbDeviceSettings: { newValue: { schemaVersion: 1, settings: device } } }, 'local')); await tick(); await tick();
+        assert.equal(latest().strava, false);
+    } finally { env.close(); }
+});
 test('the bridge sends only a confirmed slope source and reads again on request', async () => {
     let fail = false, stored: unknown = 'usgs';
     const env = setup({ localGet: async () => ({}), deviceGet: async () => { if (fail) throw new Error('Storage unavailable'); return { bpbDeviceSettings: { schemaVersion: 1, settings: { slopeSource: stored } } }; } });

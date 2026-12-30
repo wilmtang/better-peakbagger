@@ -55,7 +55,7 @@
         return () => { list.element.remove(); fireList = null; };
     }
     let picker = $state.raw<StravaPicker | null>(null);
-    $effect(() => { picker?.update({ selected: layers.stravaSports, disabled: unavailable || !current.enabled, failed: status.permission || status.stravaPage ? [] : status.failedSports }); });
+    $effect(() => { picker?.update({ selected: layers.stravaSports, disabled: unavailable || !current.enabled, failed: status.failedSports }); });
     function mountSports(node: HTMLElement) {
         const list = createStravaPicker(node.ownerDocument, actions.stravaSports); node.append(list.element); picker = list;
         return () => { list.element.remove(); picker = null; };

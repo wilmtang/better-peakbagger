@@ -472,6 +472,22 @@ const answerStrava = async (env: ReturnType<typeof setup>, reply: object) => {
     await waitFor({ window: env.win }, request);
     env.send({ type: 'stravaTileReply', requestId: request()!.message.requestId, reply });
 };
+test('a Strava limit that ends with nothing missing leaves no error behind', async () => {
+    const env = setup(), doc = env.win.document, retryAt = Date.now() + 1500, text = () => stravaRow(env).text();
+    const asked = () => env.messages.filter(message => message.type === 'stravaTile') as unknown as { message: { requestId: string; sport: string } }[];
+    const winter = () => doc.querySelector<HTMLInputElement>('[data-overlay="strava"] [aria-label="Winter"]')!;
+    const failed = () => /Didn’t load/.test(winter().closest('.bpb-layers-land-type')!.textContent!);
+    try {
+        await answerStrava(env, { ok: true, image: '' }); await waitFor({ window: env.win }, () => !/Loading/.test(text())); winter().click();
+        const second = () => asked().find(({ message }) => message.sport === 'winter');
+        await waitFor({ window: env.win }, second);
+        env.send({ type: 'stravaTileReply', requestId: second()!.message.requestId, reply: { ok: false, code: 'rate-limit', retryAt } });
+        await waitFor({ window: env.win }, () => /Retry after/.test(text()) && failed());
+        winter().click(); await waitFor({ window: env.win }, () => !failed()); assert.match(text(), /Retry after/);
+        await waitFor({ window: env.win }, () => Date.now() > retryAt && !/Retry after/.test(text()));
+        assert.doesNotMatch(text(), /unavailable|couldn’t/); assert.equal(stravaRow(env).action.hidden, true);
+    } finally { env.close(); }
+});
 test('a Strava limit outlives a basemap that hides the overlay', async () => {
     const env = setup(), page = env.win as unknown as NativePage, retryAt = Date.now() + 600000;
     page.maptype = 'LL';

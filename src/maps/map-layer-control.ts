@@ -284,7 +284,7 @@ export function createMapLayerControl({ document: doc, onToggle = () => {}, onOp
                 if (stravaHidden && (row.row.contains(doc.activeElement) || detail.detail.contains(doc.activeElement))) trigger.focus({ preventScroll: true });
                 row.row.hidden = stravaHidden;
             }
-            detail.sports?.update({ selected: stravaSports, disabled: unavailable || held || !current.enabled, failed: status.permission || status.stravaPage ? [] : status.failedSports });
+            detail.sports?.update({ selected: stravaSports, disabled: unavailable || held || !current.enabled, failed: status.failedSports });
             row.row.dataset.unavailable = String(unavailable);
             if ((unavailable || held) && [row.checkbox, detail.slider, detail.capture].some(item => item === doc.activeElement)) row.disclosure.focus({ preventScroll: true });
             row.checkbox.checked = !unavailable && current.enabled; row.checkbox.disabled = unavailable || held || status.unavailable === true;

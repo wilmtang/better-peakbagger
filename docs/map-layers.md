@@ -680,7 +680,9 @@ outlines select providers only; parcel records determine every colored area.
 Experimental → Strava Heatmap**. Until then no map lists it and the worker
 refuses its tiles. Turning it off removes the heatmap from open maps, cancels
 requests in flight and gives the Strava permission back. The chosen sports and
-opacity are kept. Development installs always have it on.
+opacity are kept. Development installs always have it on. While it is off, a
+private custom layer cannot use `content-a.strava.com` either: the permission is
+the same one, and it is given back each time.
 
 The overlay colors Strava's Global Heatmap by sport. Dark lines are quiet, bright
 ones busy. Heat is relative within each sport, so the same brightness can mean
@@ -702,7 +704,7 @@ group share its colors. Each pick is one more tile for every tile in view, so at
 most six can be on. The list and its rules are in `src/maps/strava-sports.ts`.
 
 Sports are drawn into one layer, the widest networks first: cycling, foot, water,
-winter, climbing. Up to 1,200 loaded tiles stay in the page's memory, so ticking
+winter, climbing. Up to 1,600 loaded tiles stay in the page's memory, so ticking
 another sport requests only that sport. If one fails, the others stay and its row
 says **Didn’t load**; **Retry** asks only for what is missing. A rate limit or
 missing access stops the remaining sports, while loaded ones stay up. Turning the

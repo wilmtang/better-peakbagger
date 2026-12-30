@@ -447,7 +447,7 @@ test('sports work like land types: groups, single sports, Only and a limit that 
         status = { error: true, partial: true, retry: true, message: 'Some winter activity couldn’t load. The rest is still shown.', failedSports: ['winter'] }; paint();
         assert.equal(only.hidden, true); assert.equal(doc.activeElement, find('Winter'), 'focus stays on the row that failed');
         assert.match(find('Winter').closest('.bpb-layers-land-type')!.textContent!, /Didn’t load/);
-        assert.match(described(find('Winter')), /Didn’t load/); status = { ...status, permission: true }; paint(); assert.equal(only.hidden, false, 'missing access is not a failed sport'); status = {};
+        assert.match(described(find('Winter')), /Didn’t load/); status = {};
         sports = []; paint(); assert.equal(said(), 'Select a sport.'); assert.equal(doc.querySelector('.bpb-layers-indicator').textContent, '');
         state.strava.enabled = false; paint(); assert.ok([...doc.querySelectorAll('.bpb-sports input, .bpb-sports .bpb-layers-land-only')].every(input => input.disabled));
         assert.equal(arrow.disabled, false, 'the sports can still be looked through');

@@ -113,8 +113,9 @@ interface TileSource {
 
 // Every Strava tile costs the user's own account a request, so ticking one more
 // sport must not ask again for the ones on screen. Six sports over a 4K window
-// are about 1,000 tiles, mostly small PNGs. The least recently drawn go first.
-const STRAVA_KEPT_TILES = 1200;
+// and the tiles kept around it are about 1,400, mostly small PNGs. The least
+// recently drawn go first, so a view that does not fit would reuse nothing.
+const STRAVA_KEPT_TILES = 1600;
 const abortError = () => new DOMException('Cancelled.', 'AbortError');
 const tileKey = ({ z, x, y }: OverlayTile) => `${z}/${(x % 2 ** z + 2 ** z) % 2 ** z}/${y}`;
 // Admission is per network input. A derived output waiting on neighbors
@@ -174,7 +175,7 @@ export function createOverlayTiles({ document: doc, slopeSource: initialSlopeSou
         const pending = outcomes.some(item => item.state === 'pending');
         const failures = outcomes.flatMap(item => item.failures || []);
         const deadlines = failures.filter(error => (error.retryAt ?? 0) > Date.now()).map(error => error.retryAt!);
-        // A limit also cancels sibling tiles, which leave no outcome behind.
+        // A limited tile that scrolled away leaves no outcome behind.
         const stravaLimit = id === 'strava' ? blocked.get(id)?.retryAt ?? 0 : 0, limited = stravaLimit > Date.now();
         const reason = id === 'strava' ? failures.map(error => error.code).find(isStravaReason) : undefined;
         const state: OverlayActivityState = { pending, error: missing || limited, partial: missing && loaded, complete: !pending && !missing,
@@ -347,13 +348,13 @@ export function createOverlayTiles({ document: doc, slopeSource: initialSlopeSou
                 const failures: OverlayTileError[] = []; let completed = 0;
                 // What stopped one sport stops the rest: a limit, or access the user has to give.
                 let refused: OverlayTileError | null = null;
+                const checkLimit = () => { const held = blocked.get(id); if (held && (held.retryAt ?? 0) > Date.now()) throw held; };
                 for (const source of sources) {
                     const keptKey = source.sport ? `${source.sport}/${key}` : '', kept = stravaKept.get(keptKey);
                     try {
                         if (source.sport && kept !== undefined) keepStrava(keptKey, kept);
                         else if (source.sport) {
-                            const held = blocked.get(id);
-                            if (held && (held.retryAt ?? 0) > Date.now()) throw held;
+                            checkLimit();
                             if (refused) throw refused;
                         }
                         const providerLimit = blocked.get(`land:${source.provider}`);
@@ -369,8 +370,11 @@ export function createOverlayTiles({ document: doc, slopeSource: initialSlopeSou
                             const broker = source.provider === 'strava' ? (requested: AbortSignal) => fetchStravaTile!(coordinates, { signal: requested, sport: source.sport! })
                                 : source.provider === 'bc' && fetchBCTile ? (requested: AbortSignal) => fetchBCTile(coordinates, { signal: requested, landTypes: selected }) : undefined;
                             const image = kept !== undefined ? kept && await createImageBitmap(kept, { colorSpaceConversion: 'none', premultiplyAlpha: 'none' })
-                                : await retryTransient(() => bitmap(source.url, controller.signal, broker, id, slope, source.sport ? blob => keepStrava(keptKey, blob) : undefined),
-                                    { signal: controller.signal, delayMs: retryDelayMs });
+                                : await retryTransient(() => {
+                                    if (source.sport) checkLimit(); // Another tile may have met it before the second try.
+                                    return bitmap(source.url, controller.signal, broker, id, slope, source.sport ? blob => keepStrava(keptKey, blob) : undefined);
+                                },
+                                { signal: controller.signal, delayMs: retryDelayMs });
                             if (!image) { completed++; continue; }
                             try {
                                 if (disposed || controller.signal.aborted || id === 'sentinel' && revision !== generation) throw abortError();
@@ -395,7 +399,8 @@ export function createOverlayTiles({ document: doc, slopeSource: initialSlopeSou
                         const err = sourceError as OverlayTileError;
                         if (!['land', 'strava'].includes(id) || controller.signal.aborted || err?.name === 'AbortError') throw sourceError;
                         if (id === 'strava') {
-                            (outcome.failedSports ??= []).push(source.sport!);
+                            // Missing access is no sport's own failure.
+                            if (!isStravaReason(err?.code)) (outcome.failedSports ??= []).push(source.sport!);
                             if (err?.code === 'rate-limit' && blocked.get(id) !== err) {
                                 const known = blocked.get(id)?.retryAt ?? 0, held = retainLimit(id, err);
                                 // Other tiles keep going: each one stops at the limit by itself, and

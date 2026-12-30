@@ -141,14 +141,17 @@ test('missing access or a limit stops the other sports at once, while loaded one
 test('a sport that was turned off leaves the map even when nothing can replace it', async t => {
     let down = false; const env = harness(t, async () => { if (down) throw fail('tile-unavailable'); return image(); });
     const canvas = env.tiles.canvas(); await env.draw(tile, canvas); down = true; env.cleared.length = 0;
-    env.tiles.setStravaSports(['run', 'winter']); await env.draw(tile, canvas);
+    env.tiles.setStravaSports(['run', 'winter']); await env.draw(tile, canvas); env.cleared.length = 0;
     env.tiles.setStravaSports(['water']); await assert.rejects(env.draw(tile, canvas));
-    assert.equal(env.cleared.at(-1), canvas);
+    assert.ok(env.cleared.includes(canvas));
+    const kept = env.tiles.canvas(); down = false; env.tiles.setStravaSports(['ride']); await env.draw({ ...tile, x: 1 }, kept); down = true; env.cleared.length = 0;
+    env.tiles.setStravaSports(['ride', 'winter']); await assert.rejects(env.draw({ ...tile, x: 2 }, kept));
+    assert.equal(env.cleared.includes(kept), false, 'a picked sport is not wiped by a failed reload');
 });
 
 test('a limit met by one tile lets the others finish with what they have', async t => {
-    let limited = false; const asked: string[] = [];
-    const env = harness(t, async (_at, { sport }) => { asked.push(sport); if (limited) throw fail('rate-limit', { retryAt: Date.now() + 600000 }); return image(); });
+    let limited = false; const asked: string[] = [], retryAt = Date.now() + 600000;
+    const env = harness(t, async (_at, { sport }) => { asked.push(sport); if (limited) throw fail('rate-limit', { retryAt }); return image(); });
     const shown = Array.from({ length: 8 }, (_, i) => ({ at: { ...tile, x: tile.x + i }, canvas: env.tiles.canvas() }));
     const redraw = () => Promise.allSettled(shown.map(({ at, canvas }) => env.draw(at, canvas)));
     await redraw(); limited = true; asked.length = 0; env.colored.length = 0;
@@ -171,4 +174,27 @@ test('a sixth sport over a large window asks only for itself', async t => {
 
 test('a tile that never started still gets a readable message', () => {
     assert.equal(rasterTileStatus('strava', { error: true, partial: true, failedSports: [] }).message, 'Some activity couldn’t load. The rest is still shown.');
+});
+
+test('tiles drawn again outlive older ones when the store is full', async t => {
+    const asked: number[] = [], env = harness(t, async at => { asked.push(at.x); return image(); });
+    for (let x = 0; x < 1600; x++) await env.draw({ ...tile, x });
+    await env.draw({ ...tile, x: 0 }); await env.draw({ ...tile, x: 1600 }); asked.length = 0;
+    await env.draw({ ...tile, x: 0 }); assert.deepEqual(asked, [], 'the tile in view is kept');
+    await env.draw({ ...tile, x: 1 }); assert.deepEqual(asked, [1], 'the least recently drawn one went');
+});
+
+test('a second try stops at a limit another tile met first', async t => {
+    const asked: number[] = [], retryAt = Date.now() + 600000; let limit!: () => void;
+    const env = harness(t, (at) => { asked.push(at.x); return at.x === 1 ? Promise.resolve().then(() => { limit(); throw fail('temporary', { transient: true }); })
+        : new Promise((_resolve, reject) => { limit = () => reject(fail('rate-limit', { retryAt })); }); });
+    const results = await Promise.allSettled([env.draw({ ...tile, x: 2 }), env.draw({ ...tile, x: 1 })]);
+    assert.ok(results.every(result => result.status === 'rejected')); assert.deepEqual(asked.sort(), [1, 2]);
+});
+
+test('missing access marks no sport as failed', async t => {
+    for (const code of ['strava-permission-required', 'strava-sign-in-required', 'strava-private-window']) {
+        const env = harness(t, async () => { throw fail(code); }); await assert.rejects(env.draw());
+        assert.deepEqual(env.status().failedSports, [], code); assert.equal(env.status().error, true);
+    }
 });

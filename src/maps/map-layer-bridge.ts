@@ -170,6 +170,7 @@ export function installMapLayerBridge({ ownerWindow = window, storage = chrome.s
             if (snapshot) post({ type: 'handoff', snapshot });
         }, () => {});
     }
+    let settingsRevision = 0;
     const readSwitches = (next: SettingsData) => {
         unitSettings = next; settingsReady = true; stravaAllowed = experimentalFeatureEnabled(next, 'stravaHeatmap');
         allowed = next.showSnotel === true; if (!allowed) cancel();
@@ -178,8 +179,8 @@ export function installMapLayerBridge({ ownerWindow = window, storage = chrome.s
     const unsubscribe = settings.subscribe(next => {
         const stored = (next as Record<string, unknown>)[OVERLAY_PREFERENCES_KEY];
         if (stored != null) preferences = Schema.mapOverlayPreferences(stored);
-        readSwitches(next);
-    });
+        settingsRevision++; readSwitches(next);
+    }, () => {}); // The second callback asks for every change, also one back to the value first read.
     void settings.requireCurrent().then(next => {
         if (!settingsReady) readSwitches(next);
     }, () => { if (!settingsReady) { settingsReady = true; allowed = false; announce(); } });
@@ -191,7 +192,8 @@ export function installMapLayerBridge({ ownerWindow = window, storage = chrome.s
         // A cached page heard no settings changes, so read them again.
         onResume: () => {
             active = true; slopeReader.refresh();
-            void settings.requireCurrent().then(next => { if (active) readSwitches(next); }, () => {});
+            const started = ++settingsRevision;
+            void settings.requireCurrent().then(next => { if (active && started === settingsRevision) readSwitches(next); }, () => {});
         },
         onDispose: () => {
             active = false; cancel(); cancelTiles(); unsubscribe(); slopeReader.dispose(); removeSettingsLink(); client.clear();

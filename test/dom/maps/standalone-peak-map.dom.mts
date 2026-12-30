@@ -2913,6 +2913,22 @@ export const standaloneGpuSuite = defineDomSuite({
             assert.equal(tiles.length, total);
             await page.evaluate(() => chrome.storage.local.set({ bpbDeviceSettings: { schemaVersion: 1, settings: { experimentalFeatures: { peakMap: true, stravaHeatmap: true } } } }));
             await row.waitFor(); assert.equal(await page.getByRole('checkbox', { name: 'Strava heatmap', exact: true }).isChecked(), false, 'it comes back off');
+            // A page frozen for Back/Forward misses changes and learns them by reading.
+            await page.evaluate(() => {
+                const local = chrome.storage.local, get = local.get;
+                dispatchEvent(new PageTransitionEvent('pagehide', { persisted: true }));
+                local.get = (async () => ({ bpbDeviceSettings: { schemaVersion: 1, settings: { experimentalFeatures: { peakMap: true, stravaHeatmap: false } } } })) as unknown as typeof local.get;
+                Object.assign(window, { restoreStorage: () => { local.get = get; } });
+                dispatchEvent(new PageTransitionEvent('pageshow', { persisted: true }));
+            });
+            await row.waitFor({ state: 'detached' });
+            await page.locator('.bpb-layers-row[data-layer=slope]').waitFor();
+            // Back to the last value this page was told about, which is still news to it.
+            await page.evaluate(() => {
+                (window as unknown as { restoreStorage(): void }).restoreStorage();
+                return chrome.storage.local.set({ bpbDeviceSettings: { schemaVersion: 1, settings: { experimentalFeatures: { peakMap: true, stravaHeatmap: true } } } });
+            });
+            await row.waitFor();
         },
     })), {
         name: 'graphics recovery retains public-land backoff after a partial load',

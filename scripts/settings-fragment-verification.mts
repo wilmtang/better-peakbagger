@@ -91,7 +91,9 @@ export const settingsFragmentLanded = (value: unknown, hash: string): boolean =>
     const landing = value as SettingsFragmentLanding;
     return landing.hash === hash && !landing.missing
         && landing.scroll !== undefined && landing.expected !== undefined
-        && Math.abs(landing.scroll - landing.expected) <= 1
+        // Chrome sometimes stops one whole pixel short of a fractional position:
+        // half a pixel of rounding plus that pixel.
+        && Math.abs(landing.scroll - landing.expected) <= 1.5
         && landing.current === landing.owner
         && landing.rootScroll === 0 && landing.bodyScroll === 0 && landing.behavior === '';
 };
