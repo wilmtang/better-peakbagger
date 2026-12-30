@@ -16,7 +16,8 @@ injected into Peakbagger cannot load that file, so they repeat its values.
    single primary action. Green, amber and red mean Strong/success,
    Probable/warning and failure. Map, weather and chart colors belong to their
    data.
-2. **Lines, not boxes.** Group with space and a 1px rule. A border goes around a
+2. **Lines, not boxes.** Group with space and a 1px rule. One rule separates two
+   groups: rows that belong together share a card, never one card each. A border goes around a
    region that scrolls or floats, or that is the outermost block on an ascent
    page. A card inside a native table cell has only a header rule. Never nest a
    bordered box in a bordered box.
@@ -37,6 +38,15 @@ injected into Peakbagger cannot load that file, so they repeat its values.
    color.
 8. **No ornament.** No contour art, hero icons, dashed drop frames, tinted
    callouts with a colored side stripe, or logo tiles beside a title.
+
+## Dropdowns
+
+Chrome pins its native arrow to the border of any recolored `<select>`, whatever
+the padding. `src/theme/panel.css` draws an inset arrow on extension pages. Every
+other dropdown calls `insetSelectArrow()` from
+[`src/ui/select-arrow.ts`](../src/ui/select-arrow.ts). The arrow's inset equals
+the text's. Map pickers are the exception. They keep the browser's look in light
+and draw an arrow at the same control size in dark, so a theme change moves nothing.
 
 ## Palette
 

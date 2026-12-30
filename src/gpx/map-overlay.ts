@@ -76,6 +76,7 @@ export interface MapOverlay {
     ensureRouteOverlay(): boolean;
     getTerrainBasemap(): ActiveBasemap | null;
     enumerateTerrainBasemaps(): BasemapDrape[];
+    nativePickerWidth(): number | null;
 }
 
 export const createMapOverlay = <TSettings>({
@@ -114,14 +115,15 @@ export const createMapOverlay = <TSettings>({
     // resolve the Ascent page's MasterMap frame and delegate.
     const nativeBasemaps = () => {
         const B = terrainBasemap;
-        if (!B) return { basemap: null, basemaps: [] };
+        if (!B) return { basemap: null, basemaps: [], pickerWidth: null };
         try {
             const iframeWin = findMapIframe()?.contentWindow as OverlayFrameWindow | null | undefined;
             return B.fromWindow(iframeWin as never, iframeWin?.mapsPlaceholder as never);
-        } catch { return { basemap: null, basemaps: [] }; } // Peakbagger may replace or restrict its map frame.
+        } catch { return { basemap: null, basemaps: [], pickerWidth: null }; } // Peakbagger may replace or restrict its map frame.
     };
     const getTerrainBasemap = (): ActiveBasemap | null => nativeBasemaps().basemap;
     const enumerateTerrainBasemaps = (): BasemapDrape[] => nativeBasemaps().basemaps;
+    const nativePickerWidth = (): number | null => nativeBasemaps().pickerWidth;
 
     const ensureRouteOverlay = (): boolean => {
         if (!getRouteSegments().length) return false;
@@ -266,6 +268,7 @@ export const createMapOverlay = <TSettings>({
         ensureRouteOverlay,
         getTerrainBasemap,
         enumerateTerrainBasemaps,
+        nativePickerWidth,
     };
 };
 

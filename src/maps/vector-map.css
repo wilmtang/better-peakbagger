@@ -16,7 +16,7 @@
 .bpb-vector-credits { position: absolute; z-index: 800; bottom: 0; left: 0; box-sizing: border-box; max-width: calc(100% - 65px); pointer-events: auto; }
 .bpb-vector-credits[hidden] { display: none !important; }
 .bpb-vector-credits[data-provider="maptoolkit"] { left: auto; right: 0; max-width: calc(100% - 20px); }
-.bpb-vector-maptoolkit-logo { position: absolute; z-index: 800; left: 10px; bottom: calc(var(--bpb-vector-credit-height, 18px) + 4px); width: 89px; height: 28px; background-position: center; background-size: contain; background-repeat: no-repeat; }
+.bpb-vector-maptoolkit-logo { position: absolute; z-index: 800; left: 10px; bottom: calc(var(--bpb-vector-logo-base, 18px) + 4px); width: 89px; height: 28px; background-position: center; background-size: contain; background-repeat: no-repeat; }
 .bpb-vector-maptoolkit-logo[hidden] { display: none !important; }
 .bpb-vector-maptoolkit-logo:focus-visible { outline: 2px solid #fff; outline-offset: 2px; box-shadow: 0 0 0 2px #1f5597; }
 :root[data-bpb-theme="dark"] .bpb-vector-status { background: #26282a; color: #e4e4e2; }

@@ -59,8 +59,9 @@ html[data-bpb-theme="dark"] :where(#bpb-summit-cloud) {
 #bpb-summit-cloud [data-state="clear"] { border-top-color: #378477; }
 #bpb-summit-cloud [data-state="partial"] { border-top-color: #ad7828; }
 #bpb-summit-cloud :is([data-state="inside"], [data-state="blocked"]) { border-top-color: #64799b; }
-/* One quiet reading surface; forecast states stay on the hourly color strips. */
-#bpb-summit-cloud .bpb-cloud-result { display: grid; min-width: 0; gap: 4px; margin: 12px 0; padding: 10px 0; border-block: 1px solid var(--cloud-border); overflow-wrap: anywhere; }
+/* One quiet reading surface; forecast states stay on the hourly color strips.
+   The details below draw the rule that ends it. */
+#bpb-summit-cloud .bpb-cloud-result { display: grid; min-width: 0; gap: 4px; margin: 12px 0 0; padding: 10px 0; border-top: 1px solid var(--cloud-border); overflow-wrap: anywhere; }
 #bpb-summit-cloud .bpb-cloud-selected-clock { font-size: 12px; color: var(--cloud-sub); font-variant-numeric: tabular-nums; }
 #bpb-summit-cloud .bpb-cloud-prediction { font-size: 14px; font-weight: 600; }
 #bpb-summit-cloud .bpb-cloud-confidence { font-size: 12px; color: var(--cloud-sub); }

@@ -514,7 +514,7 @@ test('GPX analyzer adds a thick, segment-preserving route casing behind native L
     assert.equal(terrainToggle.getAttribute('aria-label'), 'Cancel loading 3D terrain');
     const terrainInit = terrainMessages.find(message => message.type === 'init')!;
     assert.deepEqual(JSON.parse(JSON.stringify(terrainInit.routeSegments)), expectedSegments);
-    assert.deepEqual(Object.keys(terrainInit).sort(), ['__bpbTerrain', 'basemap', 'basemaps', 'cacheLimitMb', 'camera', 'dir', 'routeSegments', 'routeStyle', 'theme', 'type']);
+    assert.deepEqual(Object.keys(terrainInit).sort(), ['__bpbTerrain', 'basemap', 'basemaps', 'cacheLimitMb', 'camera', 'dir', 'pickerWidth', 'routeSegments', 'routeStyle', 'theme', 'type']);
     assert.deepEqual(JSON.parse(JSON.stringify(terrainInit.camera)), { center: [48.72, -121.79], zoom: 14 });
     assert.equal(terrainInit.cacheLimitMb, 512);
     // The active layer (the test selects L_MT above) drapes from its shared

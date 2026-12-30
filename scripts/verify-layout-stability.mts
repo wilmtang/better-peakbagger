@@ -112,6 +112,52 @@ async function assertActionFocus(page: Page, selector: string, label: string) {
 async function capture(page: Page, label: string, reference = false) {
     if (output && captureRequested(reference)) await page.screenshot({ path: path.join(output, `${label}.png`) });
 }
+// A native arrow sits against the border of any select with its own colors.
+// Map pickers keep the browser's own size and have their own theme check.
+async function assertInsetSelectArrows(page: Page, surface: string) {
+    for (const frame of page.frames()) {
+        const cramped = await frame.evaluate(() => [...document.querySelectorAll('select')].filter(select => {
+            if (select.matches('#selmap, .bpb-terrain-picker') || !select.checkVisibility() || select.multiple || select.size > 1) return false;
+            const owned = select.closest('[id^="bpb-"], [class*="bpb-"], [id^="pbaf-"], [data-bpb-card]') || location.pathname.startsWith('/dist/');
+            const style = getComputedStyle(select), position = style.backgroundPositionX.match(/([\d.]+)px/);
+            return owned && (style.appearance !== 'none' || style.backgroundImage === 'none'
+                || !position || Number(position[1]) < 4 || parseFloat(style.paddingRight) < Number(position[1]) + 12);
+        }).map(select => select.id || select.className || select.getAttribute('aria-label')));
+        assert.deepEqual(cramped, [], `${surface}: dropdown arrows need space from the border and the text`);
+    }
+}
+// One rule separates two groups. A second one with nothing between them is a
+// stacked pair of borders, such as two cards in a section or a list above a footer.
+async function assertSingleRules(page: Page, surface: string) {
+    const doubled = await page.evaluate(() => {
+        const painted = (color: string) => color !== 'transparent' && !/[,/] 0\)$/.test(color);
+        const label = (element: Element) => element.id || element.className || element.tagName;
+        const shown = (element: Element) => element.checkVisibility({ visibilityProperty: true, opacityProperty: true });
+        const rules: { y: number, left: number, right: number, element: Element }[] = [], content: DOMRect[] = [];
+        const text = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
+        while (text.nextNode()) {
+            if (!text.currentNode.textContent!.trim() || !shown(text.currentNode.parentElement!)) continue;
+            const range = document.createRange(); range.selectNodeContents(text.currentNode);
+            content.push(...range.getClientRects());
+        }
+        for (const element of document.body.querySelectorAll('*')) {
+            if (element.closest('svg')?.contains(element.parentElement) || !shown(element)) continue;
+            const box = element.getBoundingClientRect(), style = getComputedStyle(element);
+            if (element.matches('svg, img, canvas, iframe, video, button, input, select, textarea')) { content.push(box); continue; }
+            const owned = element.closest('[id^="bpb-"], [class*="bpb-"], [id^="pbaf-"], [data-bpb-card]') || location.pathname.startsWith('/dist/');
+            if (!owned || box.width < 60 || parseFloat(style.borderLeftWidth) || parseFloat(style.borderRightWidth)) continue;
+            const top = parseFloat(style.borderTopWidth), bottom = parseFloat(style.borderBottomWidth);
+            if (top && painted(style.borderTopColor)) rules.push({ y: box.top, left: box.left, right: box.right, element });
+            if (bottom && painted(style.borderBottomColor)) rules.push({ y: box.bottom - bottom, left: box.left, right: box.right, element });
+        }
+        return rules.flatMap(upper => rules.filter(lower => {
+            const gap = lower.y - upper.y, left = Math.max(upper.left, lower.left), right = Math.min(upper.right, lower.right);
+            return gap > 2.5 && gap < 40 && right - left > .6 * Math.min(upper.right - upper.left, lower.right - lower.left)
+                && !content.some(box => box.width > 1 && box.bottom > upper.y + 1 && box.top < lower.y - 1 && box.right > left && box.left < right);
+        }).map(lower => `${label(upper.element)} / ${label(lower.element)}: ${Math.round(lower.y - upper.y)}px`));
+    });
+    assert.deepEqual(doubled, [], `${surface}: two rules with nothing between them`);
+}
 async function load(page: Page, origin: string, file: string, initialize: (context: { theme: string }) => unknown, argument: { theme: string }) {
     await page.addInitScript(initialize, argument);
     await page.goto(`${origin}/dist/${file}`);
@@ -1577,6 +1623,8 @@ try {
                     const pageErrors: string[] = [];
                     page.on('pageerror', (error: Error) => pageErrors.push(error.message));
                     await check(page, origin, variant);
+                    await assertInsetSelectArrows(page, surface);
+                    await assertSingleRules(page, surface);
                     // Exercise disposal while the page can still provide
                     // evidence; context.close() otherwise hides cleanup errors.
                     await page.evaluate(() => window.dispatchEvent(new Event('pagehide')));

@@ -68,8 +68,9 @@ honors the provider; the existing terrain mesh and route stay in place. See
 the [3D map guide](3d-map.md) for mode-specific behavior.
 
 The official Maptoolkit logo and clickable copyright links stay visible while
-that basemap is displayed. The logo is packaged locally; no remote branding
-script is loaded. The Community Service is proprietary and subject to its
+that basemap is displayed, with a Mapterhorn credit for its elevation shading.
+The logo is packaged locally; no remote branding script is loaded. The
+Community Service is proprietary and subject to its
 [eligibility, attribution and usage terms](https://www.maptoolkit.org/tos).
 It is used for interactive maps, with normal browser caching and no offline
 tile archives or extension-managed tile storage.
@@ -781,8 +782,10 @@ standalone map, **Inspect point** offers the row by touch.
 **Map zoom** uses the 256 px scale of the [accuracy comparison](#which-source-is-more-accurate).
 MapLibre counts from 512 px, so its **Camera zoom** is one lower. **Slope status**
 describes the shading layer, not the USGS reading at the selected point.
-**Finest tiles** is the closest zoom BPB requests, not the detail of the
-elevation data. Unknown values show an em dash. On a Google or Bing basemap,
+**Slope tiles** gives the closest zoom BPB requests for that layer, not the detail
+of the elevation data. **Renderer** reads **Leaflet + MapLibre** on Maptoolkit
+Hiking in 2D: MapLibre draws the vector basemap, and Leaflet shows it and
+everything above it. Unknown values show an em dash. On a Google or Bing basemap,
 which hides the Leaflet map, there is no zoom to report.
 
 [map-stats.ts](../src/maps/map-stats.ts) formats the readings and owns the panel.

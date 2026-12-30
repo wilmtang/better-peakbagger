@@ -13,7 +13,7 @@ test('a MapLibre view reports the 256 px zoom, the raw camera and how far slope 
     const view = describeMapStats(reading());
     assert.equal(view.label, 'Map zoom'); assert.equal(view.zoom, '16.25');
     assert.deepEqual(view.rows, { renderer: 'MapLibre · 3D', camera: '15.25', angle: '45° / 315°', size: '1,024 × 768 px',
-        source: 'AWS Terrain Tiles', status: 'Active · 60%', tiles: 'Zoom 15' });
+        source: 'AWS Terrain Tiles', status: 'Active · 60%', tiles: 'Up to zoom 15' });
     assert.equal(view.note, 'Zooming past 15 enlarges the shading without adding terrain detail.');
 });
 

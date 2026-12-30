@@ -26,7 +26,7 @@ html:has(.bpb-rs-notice) { scrollbar-gutter: stable; }
 .bpb-rs-notice .bpb-rs-choice { appearance: none; background: none; color: var(--rs-secondary); border: 0; border-bottom: 2px solid transparent; border-radius: 0; padding: 10px 0; min-height: 44px; font: .923em/1.5 Tahoma, Geneva, sans-serif; cursor: pointer; text-align: left; }
 .bpb-rs-notice .bpb-rs-choice[aria-pressed="true"] { color: var(--rs-ink); border-bottom-color: var(--rs-blue); }
 .bpb-rs-notice .bpb-rs-select-label { display: flex; align-items: center; gap: 8px; width: 100%; padding: 7px 0; font-size: .923em; }
-.bpb-rs-notice .bpb-rs-select { min-width: 0; max-width: 100%; flex: 1; padding: 6px; color: var(--rs-ink); font: inherit; background: var(--rs-source); border: 1px solid var(--rs-rule); border-radius: 3px; }
+.bpb-rs-notice .bpb-rs-select { min-width: 0; max-width: 100%; flex: 1; padding: 6px 8px; color: var(--rs-ink); font: inherit; background: var(--rs-source); border: 1px solid var(--rs-rule); border-radius: 3px; }
 .bpb-rs-notice .bpb-rs-code { margin: 0; padding: 14px; block-size: 14rem; max-inline-size: 100%; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; background: var(--rs-source); color: var(--rs-ink); font: .923em/1.8 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; tab-size: 4; }
 .bpb-rs-notice .bpb-rs-code code { font: inherit; background: none; color: inherit; padding: 0; white-space: inherit; }
 .bpb-rs-notice :is(summary, button, select, pre):focus-visible { outline: 2px solid var(--rs-blue); outline-offset: 2px; }

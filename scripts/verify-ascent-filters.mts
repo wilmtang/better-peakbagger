@@ -121,6 +121,13 @@ export async function verifyAscentFilters(
         assert.ok(Math.abs((after.following.y - before.following.y) - (after.table.height - before.table.height)) <= 1,
             `${label}: following native content moved beyond the intended list-height change`);
     };
+    const assertEvenToolbar = ({ bar, filters }: Snapshot, label: string) => {
+        for (const [index, control] of filters.entries()) {
+            const above = control.y - bar.y;
+            const below = bar.y + bar.height - control.y - control.height;
+            assert.ok(Math.abs(above - below) <= 1, `${label}: toolbar control ${index} has ${above}px above and ${below}px below`);
+        }
+    };
     await capture(page, `${variant.name}-ascent-filters-idle`);
     const before = await snapshot();
     const month = page.getByRole('combobox', { name: 'Ascent month' });
@@ -179,6 +186,8 @@ export async function verifyAscentFilters(
     if (variant.width === 1280 && variant.zoom === 1) {
         await page.setViewportSize({ width: 2048, height: 900 });
         const wide = await snapshot();
+        assertEvenToolbar(wide, 'with ignored climbers');
+        await capture(page, `${variant.name}-ascent-filters-wide-ignored`);
         const target = (await page.locator('.pbaf-chip[data-filter-key="fav"]').boundingBox())!;
         // Click the same physical point twice: selection must not move the
         // active pointer target, including on the user's wider screenshot size.
@@ -188,11 +197,31 @@ export async function verifyAscentFilters(
             await stable(wide, `wide favorite ${pressed}`);
             await capture(page, `${variant.name}-ascent-filters-wide-${pressed}`);
         }
+        // Opening the word input deliberately moves the later filters. It must not
+        // push the count onto a new line and drop the table.
+        for (const width of [1512, 1760, 2048]) {
+            await page.setViewportSize({ width, height: 900 });
+            const closed = await snapshot();
+            for (const pressed of ['true', 'false']) {
+                await page.locator('.pbaf-chip[data-filter-key="tr"]').evaluate((button: HTMLElement) => button.click());
+                await page.waitForFunction((open: boolean) => document.querySelector<HTMLElement>('.pbaf-words')!.hidden !== open, pressed === 'true');
+                const current = await snapshot();
+                assert.ok(Math.abs(current.bar.height - closed.bar.height) <= 1 && Math.abs(current.table.y - closed.table.y) <= 1,
+                    `${width}px, trip reports ${pressed}: toolbar height went from ${closed.bar.height}px to ${current.bar.height}px`);
+            }
+        }
         await page.setViewportSize({ width: variant.width, height: 900 });
     }
     await page.evaluate(() => (globalThis as FilterProbeGlobal).__clearIgnores!());
     await page.waitForFunction(() => document.querySelector<HTMLElement>('.bpb-report-reveal')!.hidden);
     const noIgnores = await snapshot();
+    if (variant.width === 1280 && variant.zoom === 1) {
+        // On one line the taller count row must not leave spare room under the controls.
+        await page.setViewportSize({ width: 2048, height: 900 });
+        assertEvenToolbar(await snapshot(), 'without ignored climbers');
+        await capture(page, `${variant.name}-ascent-filters-single-line`);
+        await page.setViewportSize({ width: variant.width, height: 900 });
+    }
     const favoriteChip = page.locator('.pbaf-chip[data-filter-key="fav"]');
     await favoriteChip.evaluate((button: HTMLElement) => button.focus({ preventScroll: true }));
     await page.keyboard.press('Enter');

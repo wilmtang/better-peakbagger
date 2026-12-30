@@ -21,23 +21,29 @@ export function basemapChoices(drapes: readonly { name: string }[], vectors: rea
     ];
 }
 
+// The native picker's width as the page reports it, or 0 for none worth using.
+export const readPickerWidth = (value: unknown): number =>
+    typeof value === 'number' && Number.isFinite(value) && value >= 1 && value <= 600 ? Math.round(value) : 0;
+
 export function createFramePicker(doc: Document) {
-    let element: HTMLSelectElement | null = null, reservedLabels: string | null = null;
+    let element: HTMLSelectElement | null = null, reservedFor: string | null = null, nativeWidth = 0;
     // Reserve the widest label's width so the picker never jumps; text scales
     // with the font and the arrow does not, so enlarged text stays reserved.
     const reserve = () => {
         const picker = element, metrics = doc.createElement('canvas').getContext('2d');
         const labels = [...picker?.options || []].map(option => option.textContent || '').join('\n');
-        if (!picker?.isConnected || !metrics || labels === reservedLabels) return;
-        reservedLabels = labels;
+        if (!picker?.isConnected || !metrics || `${nativeWidth}\n${labels}` === reservedFor) return;
+        reservedFor = `${nativeWidth}\n${labels}`;
         const style = getComputedStyle(picker);
         metrics.font = `${style.fontStyle} ${style.fontWeight} ${style.fontSize} ${style.fontFamily}`;
         const text = Math.max(...[...picker.options].map(option => metrics.measureText(option.textContent || '').width));
-        picker.style.width = `calc(${(text / parseFloat(style.fontSize)).toFixed(3)}em + 40px)`;
+        picker.style.width = `max(${(text / parseFloat(style.fontSize)).toFixed(3)}em + 40px, ${nativeWidth}px)`;
     };
     return {
         attach(picker: HTMLSelectElement) { element = picker; },
-        detach() { element = null; reservedLabels = null; },
+        detach() { element = null; reservedFor = null; },
+        // Applied at the next paint.
+        match(width: unknown) { nativeWidth = readPickerWidth(width); },
         reserve,
         paint(choices: readonly PickerChoice[], selection: string) {
             if (!element) return;

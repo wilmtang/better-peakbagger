@@ -2058,6 +2058,15 @@ test('the 3D base map control wears the native picker palette in both themes', (
     assert.equal(value(rule(`${dark} .bpb-terrain-picker-box`), 'border-color'), value(box, 'border-color')?.replace(' !important', ''));
     assert.equal(value(rule(`${dark} .bpb-terrain-picker`), 'border-color'), value(native('html[data-bpb-theme="dark"] #selmap'), 'border-color')?.replace(' !important', ''));
     assert.equal(value(rule('#bpb-terrain-map .bpb-terrain-picker-box'), 'border'), '2px solid #000');
+    // The drawn arrow and the padding that keeps each browser's native size.
+    for (const property of ['appearance', 'padding', 'background']) {
+        assert.equal(value(rule(`${dark} .bpb-terrain-picker`), property),
+            value(native('html[data-bpb-theme="dark"] #selmap'), property)?.replace(' !important', ''), property);
+    }
+    const overrides = (source: string, selector: string) => source.split(`${selector} {`).slice(2)
+        .map(block => block.split('}')[0].replaceAll(' !important', '').trim());
+    assert.equal(overrides(css, `${dark} .bpb-terrain-picker`).length, 2, 'Firefox size and forced-colors arrow');
+    assert.deepEqual(overrides(css, `${dark} .bpb-terrain-picker`), overrides(nativeMapDarkCss, 'html[data-bpb-theme="dark"] #selmap'));
 });
 
 test('a lent 2D paint drapes above the loading vector map, retires once its tiles load and never outlives the choice', async () => {

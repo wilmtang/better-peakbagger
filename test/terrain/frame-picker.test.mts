@@ -4,7 +4,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 
-import { basemapChoices } from '../../src/terrain/frame-picker.ts';
+import { basemapChoices, readPickerWidth } from '../../src/terrain/frame-picker.ts';
 
 test('3D picker choices keep drape indexes, then the extension\'s own choices', () => {
     const choices = basemapChoices([{ name: 'CalTopo' }, { name: '' }, { name: 'OpenTopoMap' }],
@@ -16,4 +16,9 @@ test('3D picker choices keep drape indexes, then the extension\'s own choices', 
         { id: 'maptoolkit', label: 'Maptoolkit Hiking', disabled: true, added: true },
         { id: 'terrain', label: 'Terrain only', added: true },
     ]);
+});
+
+test('the page can only report a plausible native picker width', () => {
+    assert.equal(readPickerWidth(184.4), 184);
+    for (const bad of [undefined, null, '184', NaN, Infinity, 0, -5, 601, {}]) assert.equal(readPickerWidth(bad), 0);
 });

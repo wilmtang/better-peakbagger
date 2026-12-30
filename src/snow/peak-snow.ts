@@ -1,6 +1,7 @@
 // Copyright (C) 2026 wilmtang <wilm.tang@outlook.com>
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
+import { insetSelectArrow } from '../ui/select-arrow.ts';
 import type { PlanningCardHost } from '../ui/planning-card-host.ts';
 import { dom } from '../ui/dom.ts';
 import { units, type UnitMeasurementKey } from '../ui/units.ts';
@@ -74,6 +75,7 @@ export function mountPeakSnow({ client: sharedClient, embedded }: { client?: Sno
     // An explicit empty form owner keeps native selection/Enter behavior while
     // preventing implicit submission of Peakbagger's surrounding ASP.NET form.
     const select = element('select', { id: `${ID}-station`, form: '', 'aria-label': 'SNOTEL station', 'aria-describedby': `${ID}-status`, disabled: '' }, [element('option', { text: 'Loading stations…', value: '' })]);
+    insetSelectArrow(select);
     // Keep controls outside the readings region so catalog errors can still
     // be retried and an empty coverage result never hides the focused action.
     const stationControls = element('div', { class: 'bpb-snow-station-controls' }, [

@@ -18,7 +18,7 @@
 .bpb-profile-note { color: #595959; font-size: 12px; }
 .bpb-profile-actions { display: flex; gap: 8px; align-items: flex-start; order: -1; }
 .bpb-profile-actions > * { flex: 0 1 auto; }
-.bpb-profile-actions button { display: grid; min-width: 0; overflow-wrap: anywhere; }
+.bpb-profile-actions button { display: grid; align-items: center; min-width: 0; overflow-wrap: anywhere; }
 .bpb-profile-actions button > span, .bpb-profile-actions button::after { grid-area: 1 / 1; }
 /* Reserve each action's labels without stretching it across the page. The empty
  * first slot keeps Cancel anchored while cancellation is pending. */

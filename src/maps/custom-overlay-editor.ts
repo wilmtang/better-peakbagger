@@ -1,5 +1,6 @@
 // Copyright (C) 2026 wilmtang <wilm.tang@outlook.com>
 // SPDX-License-Identifier: AGPL-3.0-or-later
+import { insetSelectArrow } from '../ui/select-arrow.ts';
 import { isPeakbaggerPageOrigin } from '../peakbagger/peakbagger-origin.ts';
 import { readCustomSource, customUrl, readCustomRegistry } from './custom-overlay-schema.ts';
 import { createCustomParser } from './custom-overlay-parser.ts';
@@ -254,6 +255,7 @@ if (parent === window) {
         return box.height;
     };
 
+    document.querySelectorAll('select').forEach(insetSelectArrow);
     for (const button of document.querySelectorAll<HTMLButtonElement>('.info')) {
         const tip = tipFor(button);
         if (!tip) continue;
@@ -383,6 +385,7 @@ if (parent === window) {
             caption.htmlFor = inputId;
             if (key === 'geometry') {
                 const select = document.createElement('select');
+                insetSelectArrow(select);
                 select.id = inputId;
                 for (const item of ['point', 'line', 'polygon']) {
                     const option = document.createElement('option');

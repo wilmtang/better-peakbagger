@@ -1,7 +1,7 @@
 // Copyright (C) 2026 wilmtang <wilm.tang@outlook.com>
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-import { ADDED_BASEMAPS_LABEL, MAPTOOLKIT_BASEMAP, NATIVE_MAP_ACTIVE, NATIVE_PICKER_READY, RESTORE_MAPTOOLKIT, VECTOR_BASEMAPS, VECTOR_MESSAGE, readVectorView, readVectorPaint, vectorBasemap } from './vector-basemap.ts';
+import { ADDED_BASEMAPS_LABEL, MAPTOOLKIT_BASEMAP, NATIVE_MAP_ACTIVE, NATIVE_PICKER_READY, RESTORE_MAPTOOLKIT, VECTOR_BASEMAPS, VECTOR_FOOTER_EVENT, VECTOR_MESSAGE, readVectorView, readVectorPaint, vectorBasemap } from './vector-basemap.ts';
 import { REGIONAL_BASEMAPS } from './basemap-codes.ts';
 import type { VectorBasemap, VectorPaint } from './vector-basemap.ts';
 import { createPageLifecycle } from '../ui/page-lifecycle.ts';
@@ -102,16 +102,26 @@ export function bindVectorMap(win: LeafletWindow, map: LeafletMap, select: HTMLS
     container.append(logo); L.DomEvent.disableClickPropagation(logo);
     const renderCredits = () => {
         credits.dataset.provider = basemap.id;
-        credits.replaceChildren('© ', creditLink('https://www.maptoolkit.com/copyright/', 'Maptoolkit'), ' © ', creditLink('https://www.openstreetmap.org/copyright', 'Openstreetmap'));
+        credits.replaceChildren('© ', creditLink('https://www.maptoolkit.com/copyright/', 'Maptoolkit'), ' © ', creditLink('https://www.openstreetmap.org/copyright', 'Openstreetmap'),
+            // The Hiking style shades its relief from Mapterhorn's elevation tiles.
+            ' © ', creditLink('https://mapterhorn.com/attribution/', 'Mapterhorn'));
         for (const link of credits.querySelectorAll('a')) { link.target = '_blank'; link.rel = 'noopener noreferrer'; }
     };
     renderCredits();
     credits.hidden = true; container.append(credits);
     L.DomEvent.disableClickPropagation(credits);
-    const creditResize = new win.ResizeObserver(() => {
-        if (!credits.hidden) container.style.setProperty('--bpb-vector-credit-height', `${credits.offsetHeight}px`);
-    });
-    creditResize.observe(credits);
+    // Leaflet's bottom-left corner holds the scale, which paints over anything
+    // under it. The logo stands above it, and on a map narrow enough for the
+    // credits to reach the scale, the corner moves above the credits.
+    const corner = container.querySelector<HTMLElement>('.leaflet-bottom.leaflet-left');
+    const placeCredits = () => {
+        const height = credits.offsetHeight, scale = corner?.offsetHeight ?? 0, meet = !credits.hidden && credits.offsetLeft < (corner?.offsetWidth ?? 0);
+        if (corner) corner.style.marginBottom = meet ? `${height}px` : '';
+        if (!credits.hidden) container.style.setProperty('--bpb-vector-logo-base', `${meet ? height + scale : Math.max(height, scale)}px`);
+        win.dispatchEvent(new win.CustomEvent(VECTOR_FOOTER_EVENT));
+    };
+    const creditResize = new win.ResizeObserver(placeCredits);
+    creditResize.observe(credits); creditResize.observe(container); if (corner) creditResize.observe(corner);
     const pickerKey = (event: Event) => event.stopPropagation();
     // Some native shells place the picker inside Leaflet's keyboard target.
     // Arrow keys belong to that picker while it has focus, not to map panning.
@@ -371,7 +381,7 @@ export function bindVectorMap(win: LeafletWindow, map: LeafletMap, select: HTMLS
         stop(); if (!handingOff) post('dispose'); for (const element of elements.values()) element.remove(); elements.clear();
         if (vectorBasemap(select.value)) select.value = previous;
         group.remove(); status.remove(); credits.remove(); logo.remove(); creditResize.disconnect();
-        container.style.removeProperty('--bpb-vector-credit-height');
+        container.style.removeProperty('--bpb-vector-logo-base'); if (corner) corner.style.marginBottom = '';
         if (select.style.width === reservedPickerWidth) select.style.width = previousWidth;
         if (surround?.dataset.bpbVectorPicker === id) {
             if (previousSurroundId === undefined) delete surround.dataset.bpbVectorPicker;

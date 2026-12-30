@@ -441,6 +441,7 @@ interface BasicRuntime { sendMessage?(message: unknown): Promise<{ ok?: boolean;
         theme: data.theme,
         basemap: data.basemap,
         basemaps: data.basemaps,
+        pickerWidth: data.pickerWidth,
         cacheLimitMb: data.cacheLimitMb,
         zoomControl: nativeZoomControl()
     });

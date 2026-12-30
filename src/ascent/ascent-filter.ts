@@ -8,6 +8,7 @@
 // needed. Buddy
 // and peak-list pages reuse only the sorter; they have no beta filter surface.
 
+import { insetSelectArrow } from '../ui/select-arrow.ts';
 import { settings as S } from '../settings/settings.ts';
 import { settingsSchema as Schema } from '../settings/settings-schema.ts';
 import { favoriteClimbers as F } from '../favorites/favorite-climbers.ts';
@@ -707,15 +708,17 @@ html[data-bpb-theme="dark"] {
     /* The light ring is too dark for this bar; WCAG 1.4.11 asks for 3:1. */
     --pbaf-focus: #7ab6ff;
 }
-#pbaf-bar { position: sticky; top: 0; z-index: 400; box-sizing: border-box; max-width: calc(100vw - 24px); margin: 10px 0; padding: 8px 12px;
+#pbaf-bar { position: sticky; top: 0; z-index: 400; box-sizing: border-box; max-width: calc(100vw - 24px); margin: 10px 0; padding: 6px 12px;
     background: var(--pbaf-bar-bg); border: 1px solid var(--pbaf-bar-border); box-shadow: var(--pbaf-bar-shadow);
-    display: flex; flex-wrap: wrap; align-items: center; gap: 6px;
+    display: flex; flex-wrap: wrap; align-items: center; gap: 2px 6px;
     font: 13px/1.4 Tahoma, Geneva, sans-serif; color: var(--pbaf-bar-text); }
 #pbaf-bar * { box-sizing: border-box; }
-/* The count and ignored-climber detail can wrap onto another line independently. */
+/* The count and ignored-climber detail can wrap onto another line independently.
+   Each control centers in the 32px line the count reserves, so a single-line
+   bar keeps equal space above and below. */
 .pbaf-label, .pbaf-reset, .pbaf-filter-item { align-self: flex-start; }
-.pbaf-label { line-height: 28px; font-weight: 600; color: var(--pbaf-label); margin-right: 2px; }
-.pbaf-filter-item { position: relative; display: inline-flex; flex-wrap: wrap; align-items: center; gap: 5px 7px; margin-block-start: 1px; }
+.pbaf-label { line-height: 32px; font-weight: 600; color: var(--pbaf-label); margin-right: 2px; }
+.pbaf-filter-item { position: relative; display: inline-flex; flex-wrap: wrap; align-items: center; gap: 5px 7px; margin-block: 3px; }
 .pbaf-filter-item[data-pbaf-dragging] { z-index: 2; pointer-events: none; }
 .pbaf-filter-item[data-pbaf-settling] { z-index: 2; pointer-events: none; }
 .pbaf-chip { appearance: none; display: inline-flex; align-items: center; gap: 5px; padding: 3px 11px;
@@ -758,33 +761,34 @@ html[data-bpb-theme="dark"] {
     background-image: radial-gradient(circle, currentColor 1.2px, transparent 1.5px); background-size: 5px 5px; }
 @media (forced-colors: active) {
     .pbaf-month-grip::before { forced-color-adjust: preserve-parent-color; }
+    /* The active fill is gone here, so the grey arrow is the visible one. */
+    #pbaf-bar .pbaf-month select[data-active] { --bpb-select-chevron: initial; }
 }
 .pbaf-month-grip:is(:hover, [aria-expanded="true"]) { background: var(--pbaf-chip-border); color: var(--pbaf-bar-text); }
 .pbaf-month-grip:focus-visible { outline: 2px solid var(--pbaf-focus); outline-offset: 1px; }
 .pbaf-month { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 4px 6px; color: var(--pbaf-muted); }
-.pbaf-month select { font: inherit; cursor: pointer; padding: 3px 6px; min-height: 26px; border-radius: 3px;
+.pbaf-month select { font: inherit; cursor: pointer; padding: 3px var(--bpb-select-inset, 8px); min-height: 26px; border-radius: 3px;
     border: 1px solid var(--pbaf-chip-border); background: var(--pbaf-chip-bg); color: var(--pbaf-input-text); }
 .pbaf-month select:hover { border-color: var(--pbaf-hover-border); }
 .pbaf-month select:focus-visible { outline: 2px solid var(--pbaf-focus); outline-offset: 2px; }
-.pbaf-month select[data-active] { background: var(--pbaf-chip-on-bg); color: var(--pbaf-chip-on-text); border-color: var(--pbaf-chip-on-border); }
+.pbaf-month select[data-active] { --bpb-select-chevron: var(--bpb-select-chevron-light); background: var(--pbaf-chip-on-bg); color: var(--pbaf-chip-on-text); border-color: var(--pbaf-chip-on-border); }
 .pbaf-month option, .pbaf-month optgroup { background: var(--pbaf-chip-bg); color: var(--pbaf-input-text); }
-.pbaf-month-group select { padding-inline: 3px; }
 @media (max-width: 300px) {
     .pbaf-month-group .pbaf-month { font-size: 12px; }
-    .pbaf-month-group select { padding-inline: 2px; }
+    .pbaf-month select { --bpb-select-inset: 4px; }
 }
 .pbaf-spacer { flex: 1 1 auto; }
 .pbaf-status { color: var(--pbaf-muted); white-space: nowrap; }
 .pbaf-status b, .pbaf-status-slot b { color: var(--pbaf-strong); font-weight: 600; font-variant-numeric: tabular-nums;
     display:inline-block; inline-size:var(--pbaf-status-digits, auto); text-align:right; }
 .pbaf-status-slot, .pbaf-ignored-detail { display:grid; align-items:center; }
+.pbaf-status-slot { min-block-size:32px; }
 .pbaf-status-slot > *, .pbaf-ignored-detail > * { grid-area:1 / 1; }
 .pbaf-reservation { visibility:hidden; pointer-events:none; }
 .pbaf-ignored-detail { font-size:12px; }
 .pbaf-results { display:grid; grid-template-columns:minmax(0,1fr) auto; align-items:start; align-self:flex-start;
     gap:4px 8px; min-inline-size:0; max-inline-size:100%; }
 .pbaf-results .pbaf-status { white-space:normal; }
-.pbaf-results > .pbaf-status-slot { min-block-size:32px; }
 /* Keep this group at the end even when it wraps onto a line without the spacer,
    so a chip that widens cannot swing it across a wide bar. */
 @media (min-width: 601px) { .pbaf-results { margin-inline-start:auto; } }
@@ -793,6 +797,26 @@ html[data-bpb-theme="dark"] {
 #pbaf-bar .pbaf-results > .bpb-report-tools[hidden] { display:none; }
 .pbaf-result-utilities { grid-column:1 / -1; }
 #pbaf-bar .pbaf-result-utilities[hidden] { display:none; }
+/* Wide bars put the ignored detail before the count, where its reserved space
+   joins the spacer, so ignored climbers leave no blank second line. The width
+   also fits the open trip-report input: opening it must not wrap this group. */
+@media (min-width: 1760px) {
+    .pbaf-results { grid-template-columns:auto minmax(0,1fr) auto; }
+    #pbaf-bar .pbaf-results > .pbaf-ignore-tools:not([hidden]) { display:contents; }
+    .pbaf-results > .pbaf-status-slot { grid-area:1 / 2; }
+    .pbaf-results .pbaf-ignored-detail { grid-area:1 / 1; align-self:center; margin-inline-end:8px; }
+    .pbaf-results .pbaf-ignored-detail > span::before { content:"Ignored: "; }
+    .pbaf-results .bpb-report-reveal { grid-area:1 / 3; }
+}
+/* A short list has only the month filter. Its controls share the same line, and
+   the ignored detail ends it. */
+#pbaf-bar > .pbaf-month { align-self:flex-start; margin-block:3px; }
+#pbaf-bar > .bpb-report-tools { align-self:flex-start; margin:0; }
+#pbaf-bar > .pbaf-note { align-self:flex-start; margin-block:7px; }
+#pbaf-bar > .bpb-report-tools > .pbaf-status { line-height:32px; }
+@media (min-width: 1600px) {
+    #pbaf-bar > .bpb-report-tools > .pbaf-ignore-tools:not([hidden]) { grid-auto-flow:column; align-items:baseline; gap:0 8px; }
+}
 /* Feedback wraps beneath its actions. Its text must not size this right-aligned
    group, or Retry jumps sideways when the message changes or clears. */
 .pbaf-result-utilities > .bpb-list-error { flex:0 0 auto; inline-size:0; min-inline-size:100%; }
@@ -802,7 +826,7 @@ html[data-bpb-theme="dark"] {
 }
 .pbaf-table-scroll { max-inline-size:calc(100vw - 24px); overflow-x:auto; }
 .pbaf-table-scroll:focus-visible { outline:2px solid var(--pbaf-focus); outline-offset:2px; }
-.pbaf-reset { appearance: none; min-height: 28px; margin: 0; padding: 3px 5px; border-radius: 3px;
+.pbaf-reset { appearance: none; min-height: 28px; margin: 2px 0; padding: 3px 5px; border-radius: 3px;
     border: 1px solid var(--pbaf-hover-border); background: var(--pbaf-bar-bg); color: var(--pbaf-hover-text);
     font: inherit; font-weight: 400; white-space: nowrap; cursor: pointer; }
 .pbaf-reset:hover { background: var(--pbaf-chip-on-bg); color: var(--pbaf-chip-on-text); }
@@ -861,6 +885,7 @@ const buildMonthFilter = (state: FilterState, onChange: () => void) => {
         ...MONTH_RANGES.map(option),
         dom.element('optgroup', { label: 'Single month' }, MONTHS.map(option)),
     ]);
+    insetSelectArrow(select);
     const label = dom.element('label', { class: 'pbaf-month', text: 'Ascent month' }, select);
     select.addEventListener('change', () => {
         state.month = monthChoice(select.value)?.value ?? '';

@@ -22,6 +22,7 @@
 // matching Add/Edit success in this tab. Validation and navigation failures
 // therefore keep the local recovery copy.
 
+import { insetSelectArrow } from '../ui/select-arrow.ts';
 import { installReportLocalPhotos } from './report-local-photos.ts';
 import { createInstagramPresentation } from './instagram-ui.ts';
 import { createStableText } from '../ui/stable-text.ts';
@@ -183,6 +184,7 @@ interface DraftMutationReply { ok?: boolean; written?: boolean; removed?: boolea
 
     const tools = el('div', 'bpb-re-tools');
     const blockFormat = el<HTMLSelectElement>('select', 'bpb-re-format');
+    insetSelectArrow(blockFormat);
     blockFormat.setAttribute('aria-label', 'Block style');
     blockFormat.title = 'Block style';
     for (const [value, label] of [

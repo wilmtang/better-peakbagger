@@ -430,10 +430,28 @@ test('native Stats follows its Leaflet map, closes on the map’s Escape and dro
         env.send({ type: 'preferences', snotel: true, slopeSource: 'usgs' }); await frames(env); assert.equal(stat(env, 'source'), 'USGS 3DEP');
         nativeSwitch(env, 'GG', 'picker'); await nativeSettled(env); await frames(env);
         assert.equal(zoom(), '—'); assert.equal(stat(env, 'renderer'), 'Google Maps'); assert.equal(note(), 'Slope unavailable on this map');
+        nativeSwitch(env, 'BB', 'picker'); await nativeSettled(env); await frames(env); assert.equal(stat(env, 'renderer'), 'Bing Maps', 'a direct switch between covering maps renames the renderer');
         nativeSwitch(env, 'LL', 'picker'); await nativeSettled(env); await frames(env); assert.equal(zoom(), '10.50');
         assert.equal(escape(doc.body), false, 'Escape elsewhere on the page is not this map’s'); assert.ok(doc.querySelector('.bpb-map-stats'));
         assert.equal(escape(map), true); assert.equal(doc.querySelector('.bpb-map-stats'), null); assert.equal(listeners(), 0);
         assert.equal(escape(map), false, 'the next press is free for the page');
+    } finally { env.close(); }
+});
+
+test('native Stats names MapLibre only while a vector basemap is what Leaflet shows', async () => {
+    const env = setup(), page = env.win as unknown as { mapsPlaceholder: { eachLayer(callback: (layer: object) => void): void } };
+    const layers: { options: { bpbVector?: boolean }; painted?: object | null }[] = [{ options: {} }];
+    page.mapsPlaceholder.eachLayer = callback => layers.forEach(callback);
+    const changed = async (type: string) => { for (const handler of env.events.get(type) ?? []) handler({ target: page.mapsPlaceholder }); await frames(env); };
+    try {
+        openStats(env).click(); assert.equal(stat(env, 'renderer'), 'Leaflet');
+        const vector: typeof layers[number] = { options: { bpbVector: true }, painted: null };
+        layers.push(vector); await changed('layeradd');
+        assert.equal(stat(env, 'renderer'), 'Leaflet', 'Leaflet tiles stay on screen until the first vector frame');
+        vector.painted = {}; layers.shift(); await changed('layerremove');
+        assert.equal(stat(env, 'renderer'), 'Leaflet + MapLibre');
+        layers.splice(0, 1, { options: {} }); await changed('layeradd');
+        assert.equal(stat(env, 'renderer'), 'Leaflet');
     } finally { env.close(); }
 });
 

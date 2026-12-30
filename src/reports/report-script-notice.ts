@@ -1,5 +1,6 @@
 // Copyright (C) 2026 wilmtang <wilm.tang@outlook.com>
 // SPDX-License-Identifier: AGPL-3.0-or-later
+import { insetSelectArrow } from '../ui/select-arrow.ts';
 import type { ScriptInspection } from './report-script-source.ts';
 
 export function createScriptNotice(doc: Document, inspection: ScriptInspection): HTMLDetailsElement | null {
@@ -45,6 +46,7 @@ export function createScriptNotice(doc: Document, inspection: ScriptInspection):
         } else {
             const label = node('label','bpb-rs-select-label','Blocked source ');
             const picker = node('select','bpb-rs-select');
+            insetSelectArrow(picker);
             labels.forEach((text, index) => { const option = node('option','',text); option.value = String(index); picker.append(option); });
             picker.addEventListener('change', () => select(picker.selectedIndex)); label.append(picker); choices.append(label);
         }

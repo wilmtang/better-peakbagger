@@ -454,6 +454,8 @@ html[data-bpb-theme='dark'] .map-viewport { --map-ground: #2a2c2e; }
 #bpb-peak-weather.bpb-planning-content [role="tab"] { white-space: normal; }
 #peak-map .planning-error { padding: 8px 12px; }
 .map-sun-card { min-width: 0; }
+/* One row of the planning list, ruled like its neighbors. */
+.peak-planning .map-sun-card .bpb-sun-calculator { margin: 0; border-width: 0 0 1px; border-color: var(--border); background: transparent; }
 
 #bpb-peak-weather.bpb-planning-content {
     --bpb-card-bg: var(--card); --bpb-card-text: var(--text); --bpb-card-sub: var(--sub);

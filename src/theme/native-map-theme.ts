@@ -56,8 +56,20 @@ html[data-bpb-theme="dark"] #selboxdiv {
     color: #e4e4e2 !important;
     border-color: #404346 !important;
 }
+/* Chrome moves the arrow of a recolored select against its border, so draw it.
+   The padding keeps each browser's native size: a theme change moves nothing. */
 html[data-bpb-theme="dark"] #selmap {
     border-color: #74787c !important;
+    appearance: none;
+    padding: 1px 12px 1px 4px;
+    background: #1b1c1e url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 12'%3E%3Cpath d='m3 4.5 3 3 3-3' fill='none' stroke='%23a9a9a6' stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E") right 1px center / 12px 12px no-repeat !important;
+}
+@supports (-moz-appearance: none) {
+    html[data-bpb-theme="dark"] #selmap { padding-right: 22px; background-position-x: right 5px !important; }
+}
+/* The palette replaces the dark fill but not the arrow. This grey suits both. */
+@media (forced-colors: active) {
+    html[data-bpb-theme="dark"] #selmap { background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 12'%3E%3Cpath d='m3 4.5 3 3 3-3' fill='none' stroke='%23808080' stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E") !important; }
 }
 html[data-bpb-theme="dark"] #selmap:focus-visible {
     outline: 2px solid #7ab6ff;

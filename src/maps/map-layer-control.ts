@@ -1,6 +1,7 @@
 // Copyright (C) 2026 wilmtang <wilm.tang@outlook.com>
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
+import { insetSelectArrow } from '../ui/select-arrow.ts';
 import { opensIn } from './map-point-actions.ts';
 import { settingsSchema as Schema } from '../settings/settings-schema.ts';
 import { createSlopeSourceRow, mountSlopeAccuracy } from './slope-accuracy.ts';
@@ -137,7 +138,7 @@ export function createMapLayerControl({ document: doc, onToggle = () => {}, onOp
             slider.addEventListener('change', () => onCommit());
         }
         if (key === 'sentinel') {
-            capture = node('select'); capture.setAttribute('aria-label', 'Sentinel-2 capture');
+            capture = node('select'); insetSelectArrow(capture); capture.setAttribute('aria-label', 'Sentinel-2 capture');
             capture.addEventListener('change', () => {
                 capture!.title = capture!.selectedOptions[0]?.title || '';
                 onCapture(capture!.value);
@@ -215,28 +216,33 @@ export function createMapLayerControl({ document: doc, onToggle = () => {}, onOp
     panel.append(well); element.append(trigger, panel, live);
     const position = () => {
         if (!rect) return;
-        const width = win.innerWidth || doc.documentElement.clientWidth || 320;
-        const height = win.innerHeight || 800;
+        // Rects and the viewport are on-screen pixels, but styles and offsets are
+        // scaled again by any CSS zoom on the page, so work in the page's pixels.
+        const zoom = element.parentElement?.currentCSSZoom || 1;
+        const width = (win.innerWidth || doc.documentElement.clientWidth || 320) / zoom;
+        const height = (win.innerHeight || 800) / zoom;
+        const scrollX = win.scrollX / zoom, scrollY = win.scrollY / zoom;
+        const map = { left: rect.left / zoom, top: rect.top / zoom, bottom: rect.bottom / zoom, width: rect.width / zoom, height: rect.height / zoom };
         // Keep the whole row (Overlays plus any tool slot) inside the viewport.
         const row = Math.max(102, trigger.offsetWidth + [...slots.values()].reduce((sum, slot) => sum + (slot.offsetWidth ? slot.offsetWidth + 8 : 0), 0));
-        const left = Math.max(8, Math.min(rect.left - win.scrollX + 10, width - row - 8));
-        const top = rect.top + 10;
-        const viewportTop = top - win.scrollY;
-        element.hidden = rect.width < 120 || rect.height < 80 || rect.bottom - win.scrollY < 42 || rect.top - win.scrollY > height - 30;
+        const left = Math.max(8, Math.min(map.left - scrollX + 10, width - row - 8));
+        const top = map.top + 10;
+        const viewportTop = top - scrollY;
+        element.hidden = map.width < 120 || map.height < 80 || map.bottom - scrollY < 42 || map.top - scrollY > height - 30;
         // Dark mode positions body, making it the containing block. Light
         // mode's static body uses the document origin instead. Neither may
         // make the button depend on a scroll callback to follow the page.
         const parent = element.offsetParent;
         const parentRect = parent && (parent !== doc.body || win.getComputedStyle(parent).position !== 'static')
             ? parent.getBoundingClientRect() : null;
-        const originX = parentRect ? parentRect.left + win.scrollX + parent!.clientLeft - parent!.scrollLeft : 0;
-        const originY = parentRect ? parentRect.top + win.scrollY + parent!.clientTop - parent!.scrollTop : 0;
-        element.style.left = `${left + win.scrollX - originX}px`; element.style.top = `${top - originY}px`;
+        const originX = parentRect ? parentRect.left / zoom + scrollX + parent!.clientLeft - parent!.scrollLeft : 0;
+        const originY = parentRect ? parentRect.top / zoom + scrollY + parent!.clientTop - parent!.scrollTop : 0;
+        element.style.left = `${left + scrollX - originX}px`; element.style.top = `${top - originY}px`;
         panel.style.width = `${Math.min(232, width - 16)}px`;
         panel.style.left = `${Math.min(0, width - 8 - left - Math.min(232, width - 16))}px`;
         const panelTop = Number.parseFloat(win.getComputedStyle(panel).top) || 38;
-        const inset = getFooterInset();
-        const bottom = Number.isFinite(inset) && inset > 0 ? Math.min(height, rect.bottom - win.scrollY - inset) : height;
+        const inset = getFooterInset() / zoom;
+        const bottom = Number.isFinite(inset) && inset > 0 ? Math.min(height, map.bottom - scrollY - inset) : height;
         panel.style.maxHeight = `${Math.max(40, bottom - Math.max(8, viewportTop) - panelTop - 8)}px`;
         // Tool panels in the same row share the Overlays panel's geometry.
         element.style.setProperty('--bpb-map-panel-width', panel.style.width);

@@ -68,8 +68,9 @@ html[data-bpb-theme="dark"] #bpb-ascent-gpx-details {
 #bpb-ascent-weather :is(.bpb-weather-status, .bpb-weather-save-notice):not(:empty) { color: var(--bpb-weather-sub); font-size: 12px; margin: 10px 0; }
 #bpb-ascent-weather .bpb-weather-status[data-kind="rate-limit"] { color: var(--bpb-weather-text); }
 #bpb-ascent-weather[aria-busy="true"]:not([data-refreshing]) .bpb-weather-feedback { min-height: 70px; }
-/* The daily estimate is one reading surface; metrics remain an unboxed grid. */
-#bpb-ascent-weather .bpb-weather-result { min-width: 0; margin: 10px 0; padding: 12px 0; border-block: 1px solid var(--bpb-weather-border); overflow-wrap: anywhere; }
+/* The daily estimate is one reading surface; metrics remain an unboxed grid.
+   Whatever follows it draws the rule between them. */
+#bpb-ascent-weather .bpb-weather-result { min-width: 0; margin: 10px 0 0; padding: 12px 0; border-top: 1px solid var(--bpb-weather-border); overflow-wrap: anywhere; }
 #bpb-ascent-weather .bpb-weather-condition { display: flex; align-items: center; gap: 12px; margin: 0 0 8px; }
 #bpb-ascent-weather .bpb-weather-condition > div { min-width: 0; }
 #bpb-ascent-weather .bpb-weather-icon { width: 32px; height: 32px; flex: 0 0 auto; }
@@ -85,7 +86,7 @@ html[data-bpb-theme="dark"] #bpb-ascent-gpx-details {
 #bpb-ascent-weather .bpb-weather-model { border-top: 1px solid var(--bpb-weather-border); padding: 10px 0; display: flex; align-items: center; flex-wrap: wrap; gap: 8px 24px; }
 #bpb-ascent-weather .bpb-weather-model > div:first-child { flex: 1 1 240px; max-width: 360px; min-width: 0; }
 #bpb-ascent-weather label { display: block; margin: 0 0 4px; color: var(--bpb-weather-sub); font-size: 12px; }
-#bpb-ascent-weather select { display: block; width: 100%; margin: 0; padding: 8px 10px; border: 1px solid var(--bpb-weather-border); border-radius: 3px; color: var(--bpb-weather-text); background: var(--bpb-weather-control); font: inherit; }
+#bpb-ascent-weather select { display: block; width: 100%; margin: 0; padding: 8px; border: 1px solid var(--bpb-weather-border); border-radius: 3px; color: var(--bpb-weather-text); background: var(--bpb-weather-control); font: inherit; }
 #bpb-ascent-weather .bpb-weather-model-description { display: grid; min-height: 1.45em; padding-top: 20px; flex: 1 1 180px; min-width: 0; font-size: 12px; }
 #bpb-ascent-weather .bpb-weather-model-description > span { grid-area: 1 / 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 #bpb-ascent-weather .bpb-weather-model-description > span:first-child:not([hidden]) + span { visibility: hidden; }

@@ -413,6 +413,7 @@
 
 .bpb-terrain-consent-primary {
     display: grid;
+    align-content: center;
     background: #1f5597;
     color: #ffffff;
 }
@@ -608,8 +609,16 @@ html:has(.bpb-terrain-frame-body),
 
 #bpb-terrain-map[data-theme="dark"] .bpb-terrain-picker {
     border-color: #74787c;
-    background: #1b1c1e;
+    appearance: none;
+    padding: 1px 12px 1px 4px;
+    background: #1b1c1e url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 12'%3E%3Cpath d='m3 4.5 3 3 3-3' fill='none' stroke='%23a9a9a6' stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E") right 1px center / 12px 12px no-repeat;
     color: #e4e4e2;
+}
+@supports (-moz-appearance: none) {
+    #bpb-terrain-map[data-theme="dark"] .bpb-terrain-picker { padding-right: 22px; background-position-x: right 5px; }
+}
+@media (forced-colors: active) {
+    #bpb-terrain-map[data-theme="dark"] .bpb-terrain-picker { background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 12'%3E%3Cpath d='m3 4.5 3 3 3-3' fill='none' stroke='%23808080' stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E"); }
 }
 
 /* Keep keyboard focus inside the border, as the native picker does. */
