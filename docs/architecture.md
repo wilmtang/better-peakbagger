@@ -139,9 +139,8 @@ Assembly has three owners.
 
 Classic browser entry points become self-contained IIFE bundles. ES imports
 determine module evaluation order inside a bundle. Chart.js and marked remain
-copied browser globals ordered by the manifest. `@photostructure/tz-lookup` is bundled directly
-into its content-script consumers so page code cannot clobber the offline
-resolver. SunCalc is bundled only into the MAIN-world GPX Analyzer (which
+copied browser globals ordered by the manifest. The time zone borders load the
+same way; see [Time zone borders](#time-zone-borders). SunCalc is bundled only into the MAIN-world GPX Analyzer (which
 also owns the track-less saved-ascent summit card) and Peak-map consumers for
 Sun and Moon position, Sun rise/set, and Moon phase; their shared scoped
 stylesheet is listed only on those two manifest entries. The extension-owned
@@ -152,6 +151,35 @@ shared module remain separate, unmodified package artifacts.
 The worker ships once as `dist/background.js`. Chrome references it as the
 service worker and Firefox references the same file as its background script.
 There is no parallel raw-source worker list and no `importScripts` fallback.
+
+### Time zone borders
+
+Exact borders are too large to ship: `geo-tz` holds about 30 MB. The build turns
+them into one 1.2 MB data file instead of committing a copy or bundling one into
+each script.
+
+```text
+geo-tz (npm, updated by Dependabot)
+  → scripts/time-zone-borders.mts    joins tiles, simplifies to 100 m, checks for gaps
+  → dist/vendor/time-zones.js        publishes globalThis.BPBTimeZones
+  → src/time/time-zone-at.ts         coordinate → IANA zone, synchronous, about 0.2 ms
+  → src/time/mountain-time.ts        clocks and dates through the browser's Intl
+```
+
+- **Loading.** Chrome injects a file only once per page and `run_at`, even for two
+  worlds, and separate manifest entries run in no fixed order. So the isolated
+  world loads the file at `document_start`, and each MAIN entry that reads it lists
+  it first at `document_end`. The terrain frame and the standalone map load it in
+  their own pages. A synchronous lookup lets cards build without a waiting state.
+- **Trust.** The borders are public data. In the MAIN world a page could replace
+  them, as it could Chart.js, and would change only the clocks it shows.
+- **Failure.** Without the file, or with a zone the browser does not know, times
+  use the labelled longitude estimate.
+- **License.** The file is a derivative of OpenStreetMap data under the ODbL.
+  `THIRD_PARTY_NOTICES.txt` and `ACKNOWLEDGEMENTS.md` carry the credit.
+
+See [mountain-local-time.md](mountain-local-time.md) for the method, accuracy and
+update process.
 
 ### Surface ownership
 
@@ -174,7 +202,7 @@ There is no parallel raw-source worker list and no `importScripts` fallback.
 | Wildfire data and rendering | `src/maps/wildfire-core.ts`, `src/maps/wildfire-client.ts`, `src/maps/wildfire-session.ts`, `src/maps/wildfire-leaflet.ts`, `src/terrain/terrain-wildfires.ts` | Fixed WF-only NIFC queries, validated public identities/geometry and independent component freshness; bounded page-memory viewport transactions owned by the visible renderer. Typed metadata alone crosses the frame bridge, with retry-only actions and no privileged API exposure. Native vectors retain priority. |
 | Map location menu | `src/maps/map-location-menu.ts`, `src/maps/map-stats.ts`, `src/maps/map-elevation.ts`, `src/maps/peak-weather-map.ts` | Shared MAIN-world coordinates and approximate terrain elevation on native and 3D maps; explicit right-click, bounded credential-free Mapterhorn reads and tab-memory tiles. Independent of weather/3D opt-outs; forecast requests stay with the isolated peak weather card. Its last row shows the map zoom and opens Stats for nerds, a per-map panel of renderer and slope-layer readings that makes no requests. |
 | Peak card layout | `src/maps/peak-cards.ts`, `src/ui/peak-card-layout.ts` | Isolated owner of standalone Sun & Moon, weather and snow column placement, row ordering and disclosures. Uses schema-validated synced settings and the worker's patch queue; never widens page-world settings writes. The MAIN-world sun calculator retains its native disclosure handler. Native map and legend remain outside the reorderable rows. |
-| Mountain time and Sun/Moon planning | `src/time/mountain-time.ts`, `src/sun/sun-position.ts`, `src/sun/sun-state.ts`, `src/sun/sun-calculator.ts`, `src/sun/ascent-summit-sun.ts` | Pure offline zone/civil-time and astronomy policy plus ephemeral Peak/GPX interaction state and shared DOM presentation; no storage owner. The track-less ascent card alone reads the native peak page for summit coordinates |
+| Mountain time and Sun/Moon planning | `src/time/mountain-time.ts`, `src/time/time-zone-at.ts`, `src/sun/sun-position.ts`, `src/sun/sun-state.ts`, `src/sun/sun-calculator.ts`, `src/sun/ascent-summit-sun.ts` | Pure offline zone/civil-time and astronomy policy plus ephemeral Peak/GPX interaction state and shared DOM presentation; no storage owner. The track-less ascent card alone reads the native peak page for summit coordinates |
 | Terrain lifecycle, bridge, and renderer | `src/terrain/terrain-coordinator.ts`, `src/terrain/terrain-lifecycle.ts`, `src/terrain/terrain-map.ts`, `src/terrain/terrain-frame.ts`, `src/terrain/terrain-frame-runtime.ts` | Shared MAIN-world state machine and parked-frame TTL, trusted-event activation in the isolated bridge, a feature-gated extension-frame entry, and the renderer runtime |
 | Full Screen and Peak maps | `src/maps/big-map.ts`, `src/maps/peak-map.ts` | MAIN-world native-map coordinators |
 | Peakbagger document lifecycle | `src/ui/page-lifecycle.ts` | Shared persisted `pagehide` suspend, `pageshow` revalidation, and non-persisted terminal disposal for analyzer, map, and upload surfaces |
@@ -191,7 +219,8 @@ There is no parallel raw-source worker list and no `importScripts` fallback.
 | ImgBB integration | `src/background/photo-routes.ts`, `src/photos/imgbb-auth.ts`, `src/photos/imgbb-client.ts`, `options/imgbb.ts` | Optional permission, device-local BYOK credential leased only to the exact packaged photo page for direct upload, scoped report return; no account gallery or remote deletion |
 | Manual settings transfer | `src/settings/settings-transfer.ts`, `src/background/settings-file-routes.ts`, `options/settings-backup.ts` | Versioned known-setting file with a 1 MiB UTF-8 import ceiling and bounded parsed structure; manual files include private map definitions/parameters, while saved account credentials require opt-in. Exact-options-page worker revalidation and reads/writes, live account credential validation, confirmation and unencrypted-private-file warning. GitHub snapshots exclude private definitions/credentials. |
 
-Extend the owning surface rather than publishing cross-feature globals. Two
+Extend the owning surface rather than publishing cross-feature globals.
+`globalThis.BPBTimeZones` holds only the packaged time zone borders. Two
 deliberate page-realm globals bridge worker-injected functions where an ES
 import cannot cross: `globalThis.BPBProviderPage` owns provider extraction, and
 `globalThis.BPBPeakbaggerPage` owns only capture's login and summit-box request
@@ -983,7 +1012,7 @@ state, is maintained in
 [gpx-data-quality.md](gpx-data-quality.md#resulting-chart).
 
 Clock times use the climb's local timezone resolved offline from the starting
-coordinate with packaged `tz-lookup`. Failure falls back to a labelled
+coordinate with the [packaged borders](#time-zone-borders). Failure falls back to a labelled
 longitude estimate and never breaks the panel or sends coordinates to a time
 service. When a saved GPX looks like local time labelled as UTC, the panel offers
 a reversible local reading and never applies it alone. See

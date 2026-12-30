@@ -4,6 +4,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 
+import '../helpers/time-zones.mts';
 import { mountainTime as MountainTime } from '../../src/time/mountain-time.ts';
 
 test('mountain time resolves ordinary and unusual political offsets offline', () => {

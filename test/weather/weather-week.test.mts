@@ -7,6 +7,7 @@ import { createPeakWeatherClient, peakWeatherRequestUrl,
     validatePeakWeatherResponse, weatherRequestUrl, validateWeatherResponse, type WeatherDateWindow } from '../../src/weather/open-meteo-client.ts';
 import { PEAK_WEATHER_MODELS } from '../../src/weather/peak-weather-models.ts';
 import { WEATHER_MODELS } from '../../src/weather/weather-models.ts';
+import '../helpers/time-zones.mts';
 import { required } from '../helpers/required.mts';
 
 const models = [required(PEAK_WEATHER_MODELS.find(model => model.id === 'gfs_global'))];

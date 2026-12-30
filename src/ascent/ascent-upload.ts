@@ -90,7 +90,7 @@ type CodedError = Error & { code?: string; settingsUnavailable?: boolean };
     // ---- Offline timezone: track start coordinate → UTC offset -------------
     //
     // Provider metadata carries an activity's local start; a bare file does
-    // not. Resolve the IANA zone from the tz-lookup raster bundled into this
+    // not. Resolve the IANA zone from the borders packaged beside this
     // content script and read its offset at the track's start instant via Intl
     // — entirely offline, per docs/mountain-local-time.md.
     // Failures fall back to the longitude estimate, exactly as the analyzer's.

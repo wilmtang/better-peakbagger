@@ -89,29 +89,19 @@ rich-text editor.
 - License: MIT
 - Packaged license text: `THIRD_PARTY_NOTICES.txt`
 
-### tz-lookup
+### geo-tz and timezone-boundary-builder
 
-Better Peakbagger bundles PhotoStructure's maintained copy of Dark Sky's
-`tz-lookup`, unchanged, into the scripts that show a mountain's local time. It
-turns a coordinate into an IANA time zone entirely offline.
+Better Peakbagger packages time zone borders, simplified to about 100 m from
+`geo-tz`, so it can show a mountain's local time entirely offline. `geo-tz` takes
+them from timezone-boundary-builder, which draws them from OpenStreetMap.
 
-- Project: [@photostructure/tz-lookup](https://github.com/photostructure/tz-lookup)
-- Source: [@photostructure/tz-lookup](https://www.npmjs.com/package/@photostructure/tz-lookup)
-- License: CC0-1.0 (public-domain dedication)
-- Data: simplified from
-  [timezone-boundary-builder](https://github.com/evansiroky/timezone-boundary-builder),
-  © OpenStreetMap contributors, available under the
+- Project: [geo-tz](https://github.com/evansiroky/node-geo-tz) (MIT)
+- Data: [timezone-boundary-builder](https://github.com/evansiroky/timezone-boundary-builder),
+  © [OpenStreetMap contributors](https://www.openstreetmap.org/copyright), under the
   [Open Database License](https://opendatacommons.org/licenses/odbl/1-0/)
-- Packaged license text: `vendor/tz-lookup-LICENSE.txt` (copied from the npm package at build time)
-
-### US–Canada border
-
-Better Peakbagger packages a simplified US–Canada border so mountain clocks use
-the right country's time zone. It is derived from the US Census Bureau's 2025
-TIGER/Line state boundaries.
-
-- Source: [TIGER/Line Shapefiles](https://www.census.gov/geographies/mapping-files/time-series/geo/tiger-line-file.html)
-- License: public domain (US government work)
+- The packaged `vendor/time-zones.js` is a derivative database under the same
+  license.
+- Packaged license text: `vendor/geo-tz-LICENSE.txt` and `THIRD_PARTY_NOTICES.txt`
 
 ### SunCalc
 

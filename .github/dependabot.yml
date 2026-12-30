@@ -88,12 +88,12 @@ updates:
           - rope-sequence
           - style-mod
           - suncalc
-          - "@photostructure/tz-lookup"
           - w3c-keyname
       # Copied into dist/vendor as browser builds.
       copied-runtime:
         patterns:
           - chart.js
+          - geo-tz
           - maplibre-gl
           - marked
       # Build and test only. Never reaches dist/, so never reaches a user.

@@ -378,7 +378,7 @@ test("Firefox metadata preserves the project's or-later license grant", async ()
         ['Chart.js', 'chart'],
         ['Marked', 'marked'],
         ['MapLibre GL JS', 'maplibre'],
-        ['tz-lookup', 'tzLookup'],
+        ['geo-tz', 'geoTz'],
         ['SunCalc', 'sunCalc'],
         ['Svelte', 'svelte'],
     ]) {
@@ -400,10 +400,10 @@ test("Firefox metadata preserves the project's or-later license grant", async ()
     assert.ok(metadata.version.approval_notes.includes(
         `ProseMirror view ${dependencyVersions.prosemirrorView}`,
     ));
-    assert.doesNotMatch(metadata.version.approval_notes, /build-free|darkskyapp/);
+    assert.doesNotMatch(metadata.version.approval_notes, /build-free|tz-lookup/);
     assert.ok(metadata.version.approval_notes.includes(
-        `npmjs.com/package/@photostructure/tz-lookup/v/${dependencyVersions.tzLookup}`,
-    ), 'reviewers must be sent to the package that is actually bundled');
+        `npmjs.com/package/geo-tz/v/${dependencyVersions.geoTz}`,
+    ), 'reviewers must be sent to the package the borders come from');
     assert.match(metadata.version.approval_notes, /tiles\.mapterhorn\.com/);
     assert.match(metadata.version.approval_notes,
         new RegExp(`parks a loaded renderer idle and non-interactive for up to ${
@@ -889,7 +889,8 @@ test('generated notices cover the real editor and copied runtime graph', async (
         'chart.js',
         'maplibre-gl',
         'marked',
-        '@photostructure/tz-lookup',
+        'geo-tz',
+        'Time zone borders (timezone-boundary-builder, OpenStreetMap)',
         'suncalc',
         'svelte',
         'esm-env',

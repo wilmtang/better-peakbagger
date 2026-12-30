@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { ARCHIVE_BEST_MATCH, WEATHER_MODELS, eligibleWeatherModels, type WeatherModel } from '../../src/weather/weather-models.ts';
 import { createWeatherClient, weatherRequestUrl, validateWeatherResponse } from '../../src/weather/open-meteo-client.ts';
+import '../helpers/time-zones.mts';
 import { required } from '../helpers/required.mts';
 
 const summit = { latitude: 46.851731, longitude: -121.760395, elevation: 4391 };

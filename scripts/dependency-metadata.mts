@@ -25,7 +25,7 @@ export const REVIEWED_DEPENDENCIES: Readonly<Record<string, ReviewedDependency>>
     chart: { packageName: 'chart.js', label: 'Chart.js', shipped: true },
     marked: { packageName: 'marked', label: 'Marked', shipped: true },
     maplibre: { packageName: 'maplibre-gl', label: 'MapLibre GL JS', shipped: true },
-    tzLookup: { packageName: '@photostructure/tz-lookup', label: 'tz-lookup', shipped: true },
+    geoTz: { packageName: 'geo-tz', label: 'geo-tz', shipped: true },
     sunCalc: { packageName: 'suncalc', label: 'SunCalc', shipped: true },
     tiptap: { packageName: '@tiptap/core', label: 'TipTap core', shipped: true },
     prosemirrorView: {
@@ -140,7 +140,7 @@ export function validateReviewedDependencyMetadata({
         'Chart.js',
         'Marked',
         'MapLibre GL JS',
-        'tz-lookup',
+        'geo-tz',
         'SunCalc',
         'TipTap',
         'Svelte',

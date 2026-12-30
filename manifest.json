@@ -94,7 +94,7 @@
         "https://peakbagger.com/*"
       ],
       "js": [
-        "content/map-layers.js", "content/vector-map.js"
+        "vendor/time-zones.js", "content/map-layers.js", "content/vector-map.js"
       ],
       "css": [
         "css/map-layers.css", "css/vector-map.css", "css/experimental-mark.css"
@@ -245,6 +245,24 @@
     },
     {
       "matches": [
+        "https://www.peakbagger.com/Peak.aspx*",
+        "https://www.peakbagger.com/peak.aspx*",
+        "https://peakbagger.com/Peak.aspx*",
+        "https://peakbagger.com/peak.aspx*",
+        "https://www.peakbagger.com/climber/ascent.aspx*",
+        "https://www.peakbagger.com/climber/Ascent.aspx*",
+        "https://peakbagger.com/climber/ascent.aspx*",
+        "https://peakbagger.com/climber/Ascent.aspx*",
+        "https://www.peakbagger.com/climber/ascentedit.aspx*",
+        "https://www.peakbagger.com/climber/AscentEdit.aspx*",
+        "https://peakbagger.com/climber/ascentedit.aspx*",
+        "https://peakbagger.com/climber/AscentEdit.aspx*"
+      ],
+      "js": ["vendor/time-zones.js"],
+      "run_at": "document_start"
+    },
+    {
+      "matches": [
         "https://www.peakbagger.com/climber/ascent.aspx*",
         "https://www.peakbagger.com/climber/Ascent.aspx*",
         "https://peakbagger.com/climber/ascent.aspx*",
@@ -296,6 +314,7 @@
       ],
       "js": [
         "vendor/chart.umd.min.js",
+        "vendor/time-zones.js",
         "content/gpx-analyzer.js"
       ],
       "css": [
@@ -457,7 +476,7 @@
         "https://peakbagger.com/peak.aspx*"
       ],
       "js": [
-        "content/peak-map.js"
+        "vendor/time-zones.js", "content/peak-map.js"
       ],
       "css": [
         "css/sun-calculator.css"

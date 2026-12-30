@@ -55,8 +55,8 @@ test('3D terrain showcase uses the production renderer with a synthetic route', 
         assert.match(source, /runtime:\s*\{\s*getURL:\s*path\s*=>\s*new URL\(/,
             `${name} terrain bridge requires an absolute chrome.runtime.getURL() result`);
     }
-    assert.doesNotMatch(terrainShowcase, /vendor\/tz-lookup\.js/,
-        'the analyzer bundle owns the timezone raster instead of a page global');
+    assert.match(terrainShowcase, /vendor\/time-zones\.js[\s\S]*content\/gpx-analyzer\.js/,
+        'the showcase loads the time zone borders before the scripts that read them, as the manifest does');
     assert.match(terrainShowcase, /enable3dMap:\s*true/);
     assert.doesNotMatch(terrainShowcase, /bpb-terrain-disclosure/);
     assert.match(terrainGpx, /Synthetic Mount Baker terrain check/);

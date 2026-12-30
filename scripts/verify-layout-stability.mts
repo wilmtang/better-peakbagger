@@ -84,7 +84,12 @@ if (output) await mkdir(output, { recursive: true });
 const assets = new Map();
 let fixtureDirectory: string;
 async function asset(file: string) {
-    if (!assets.has(file)) assets.set(file, await readFile(path.join(projectRoot, 'dist', file)));
+    if (!assets.has(file)) {
+        const source = await readFile(path.join(projectRoot, 'dist', file));
+        // The manifest loads the time zone borders ahead of the bundles that read them.
+        assets.set(file, file.startsWith('content/') && source.includes('BPBTimeZones')
+            ? Buffer.concat([await asset('vendor/time-zones.js'), source]) : source);
+    }
     return assets.get(file);
 }
 export const geometry = async (page: Page, selector: string) => page.locator(selector).evaluate((element: FixtureElement) => {

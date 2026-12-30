@@ -20,6 +20,7 @@
 //   node scripts/build.mts --watch    rebuild on source/asset change
 
 import { patchMapLibreTerrainLod } from './maplibre-terrain-lod-patch.mts';
+import { timeZoneScript } from './time-zone-borders.mts';
 import {
     access,
     copyFile,
@@ -112,7 +113,8 @@ export async function copyAssets(outputDir: string, {
             const source = await readFile(nodeModule(from), 'utf8');
             const { version } = JSON.parse(await readFile(nodeModule('maplibre-gl/package.json'), 'utf8')) as { version: string };
             await writeFile(dest, patchMapLibreTerrainLod(source, version));
-        } else await copyFile(nodeModule(from), dest);
+        } else if (to === 'vendor/time-zones.js') await writeFile(dest, await timeZoneScript());
+        else await copyFile(nodeModule(from), dest);
     }
 }
 

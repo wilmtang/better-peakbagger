@@ -77,8 +77,8 @@ cannot move the chart selection, map marker, native map, or 3D highlight.
 ## Timezone and daylight-saving behavior
 
 `src/time/mountain-time.ts` is the shared clock policy for the GPX chart and the
-calculator. It resolves coordinates through the packaged `tz-lookup` raster,
-[corrected near the US–Canada border](mountain-local-time.md#near-the-uscanada-border), and
+calculator. It resolves coordinates through the
+[packaged time zone borders](mountain-local-time.md#where-the-timezone-comes-from) and
 uses the browser's `Intl` timezone data. The Peak surface resolves the summit;
 the GPX surface continues to use the route's starting coordinate even if the
 track crosses a political timezone boundary.
@@ -181,7 +181,7 @@ no point has a usable date gets a shorter message.
 
 Coordinates, dates, times, and results remain ephemeral in the Peakbagger tab.
 The calculator adds no permission, setting, storage key, provider request,
-telemetry, or developer service. SunCalc, its BSD license, `tz-lookup`, and the
+telemetry, or developer service. SunCalc, its BSD license, the time zone borders, and the
 shared calculator stylesheet are packaged with the extension; no CDN or runtime
 code download is used.
 

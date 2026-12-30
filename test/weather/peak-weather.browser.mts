@@ -35,7 +35,7 @@ interface HeldRequest { url: string; init: RequestOptions; resolve: (response: R
 
 const [peak, bundle] = await Promise.all([
     readFile(new URL('../fixtures/pages/peak-rainier.html', import.meta.url), 'utf8'),
-    readFile(new URL('../../dist/content/peak-weather.js', import.meta.url), 'utf8'),
+    builtBundle('content/peak-weather.js'),
 ]);
 // The stylesheets the manifest injects with peak-weather.js, so layout and
 // scrolling match the extension on the page.

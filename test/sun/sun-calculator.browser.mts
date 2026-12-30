@@ -6,6 +6,7 @@ import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import test from 'node:test';
 
+import '../helpers/page-time-zones.mts';
 import { sunCalculator as SunCalculator } from '../../src/sun/sun-calculator.ts';
 import type {
     SunCalculator as SunCalculatorInstance,

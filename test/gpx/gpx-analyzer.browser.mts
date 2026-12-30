@@ -11,7 +11,7 @@ import { readCompressedGpxFixture } from '../helpers/gpx-fixtures.mts';
 import { suspectSegments, segmentsGpx } from '../helpers/suspect-gpx.mts';
 import { localAsUtcGpx, localAsUtcWithStrayPointGpx } from '../helpers/local-as-utc-gpx.mts';
 
-// The MAIN-world analyzer bundle carries tz-lookup, metrics, basemap, the
+// The MAIN-world analyzer bundle carries metrics, basemap, the
 // peak-marker feed, schema, and the analyzer itself.
 const analyzerBundle = await builtBundle('content/gpx-analyzer.js');
 const capitolRegressionGpx =

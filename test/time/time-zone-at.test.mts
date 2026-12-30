@@ -2,72 +2,93 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 import assert from 'node:assert/strict';
+import { readFile } from 'node:fs/promises';
 import test from 'node:test';
 
-import raster from '@photostructure/tz-lookup';
+import { find } from 'geo-tz/all';
 
+import '../helpers/time-zones.mts';
 import { mountainTime } from '../../src/time/mountain-time.ts';
-import { timeZoneAt, zoneCountry } from '../../src/time/time-zone-at.ts';
+import { timeZoneAt } from '../../src/time/time-zone-at.ts';
+import { encodeNumber, numberReader } from '../../src/time/time-zone-codec.ts';
 
+const exact = find;
 const check = (points: Record<string, [lat: number, lon: number, zone: string]>): void => {
     for (const [name, [lat, lon, zone]] of Object.entries(points)) assert.equal(timeZoneAt(lat, lon), zone, name);
 };
 
-test('peaks just inside the US keep US clocks', () => {
+test('peaks beside a border keep their own clock', () => {
     check({
         'Mount Shuksan': [48.8309, -121.6031, 'America/Los_Angeles'],
         'Mount Baker': [48.7768, -121.8145, 'America/Los_Angeles'],
         'American Border Peak': [48.9930, -121.6500, 'America/Los_Angeles'],
-        'Smith Peak, Idaho': [48.8600, -116.6200, 'America/Los_Angeles'],
-        'Kintla Peak': [48.9437, -114.1716, 'America/Denver'],
-        'Mount Cleveland': [48.9250, -113.8480, 'America/Denver'],
-        'Turtle Mountains, North Dakota': [48.8400, -100.1000, 'America/Chicago'],
-        'Northwest Angle': [49.3000, -95.0500, 'America/Chicago'],
-        'Point Roberts': [48.9850, -123.0600, 'America/Los_Angeles'],
-    });
-    const fairweather = timeZoneAt(58.9064, -137.5265);
-    assert.match(fairweather, /^America\/(?:Yakutat|Juneau|Sitka)$/, 'Mount Fairweather');
-});
-
-test('peaks just inside Canada keep Canadian clocks', () => {
-    check({
         'Slesse Mountain': [49.0206, -121.5920, 'America/Vancouver'],
-        'Mount Frosty': [49.0170, -120.8400, 'America/Vancouver'],
+        'Smith Peak, Idaho': [48.8600, -116.6200, 'America/Los_Angeles'],
+        'Idaho, 5 km from Montana': [48.5000, -116.1200, 'America/Los_Angeles'],
+        'Mount Cleveland': [48.9250, -113.8480, 'America/Denver'],
         'Mount Blakiston': [49.0950, -114.0360, 'America/Edmonton'],
-        'Mount Logan': [60.5670, -140.4050, 'America/Dawson'],
-        'Mount Ratz': [57.3930, -132.3030, 'America/Vancouver'],
-        'Mount Carleton': [47.3780, -66.8760, 'America/Moncton'],
-        'Mont Mégantic': [45.4550, -71.1520, 'America/Toronto'],
+        'Turtle Mountains, North Dakota': [48.8400, -100.1000, 'America/Chicago'],
+        'Mount Fairweather, Alaska side': [58.9050, -137.5350, 'America/Yakutat'],
+        'Quebec, north of Maine': [47.5000, -68.9500, 'America/Toronto'],
+        'Cerro San Valentín, Chile': [-46.5950, -73.3450, 'America/Coyhaique'],
+        'Muztagh Ata, Xinjiang': [38.2800, 75.1200, 'Asia/Urumqi'],
     });
 });
 
-test('places away from the border, and other countries, keep the packaged answer', () => {
-    check({
-        'Mount Rainier': [46.8523, -121.7603, 'America/Los_Angeles'],
-        'Denali': [63.0692, -151.0070, 'America/Anchorage'],
-        'Mount Robson': [53.1106, -119.1566, 'America/Edmonton'],
-        'Mount Washington': [44.2706, -71.3033, 'America/New_York'],
-        'Pico de Orizaba': [19.0300, -97.2700, 'America/Mexico_City'],
-        'Mont Blanc': [45.8326, 6.8652, 'Europe/Paris'],
+test('every catalog summit has the exact zone, or sits within 150 m of it', async () => {
+    const { peaks } = JSON.parse(await readFile(new URL('../../src/maps/standalone/peak-catalog.json', import.meta.url), 'utf8')) as {
+        peaks: [number, string, string, number, number][];
+    };
+    const wrong = peaks.filter(([, , , lat, lon]) => {
+        const zone = timeZoneAt(lat, lon);
+        if (exact(lat, lon).includes(zone)) return false;
+        // Many summits are the border. The packaged one is simplified to 100 m.
+        const step = 0.00135, scale = Math.cos(lat * Math.PI / 180);
+        return !Array.from({ length: 16 }, (_, index) => index * Math.PI / 8).some(bearing =>
+            exact(lat + step * Math.cos(bearing), lon + step * Math.sin(bearing) / scale).includes(zone));
     });
-    assert.throws(() => timeZoneAt(91, 0), RangeError, 'the resolver still handles a rejected coordinate');
+    assert.ok(peaks.length > 5000);
+    assert.deepEqual(wrong.map(([, , name]) => name), []);
 });
 
-test('every zone near the border has a country, so a data update cannot skip the check', () => {
-    const unknown = new Set<string>();
-    for (let lat = 41; lat < 72; lat += 0.2) {
-        for (let lon = -142; lon < -66; lon += 0.2) {
-            const zone = raster(lat, lon);
-            if (!zone.startsWith('Etc/') && !zoneCountry(zone)) unknown.add(zone);
-        }
+test('land and sea across the whole world match the exact zones', () => {
+    let seed = 11, wrong = 0;
+    const random = () => (seed = seed * 48_271 % 2_147_483_647) / 2_147_483_647;
+    for (let index = 0; index < 3000; index++) {
+        const lat = Math.asin(random() * 2 - 1) * 180 / Math.PI, lon = random() * 360 - 180;
+        if (!exact(lat, lon).includes(timeZoneAt(lat, lon))) wrong++;
     }
-    assert.deepEqual([...unknown], []);
+    assert.ok(wrong <= 2, `${wrong} of 3000 points differ`);
 });
 
-test('regions that changed zones after 2019 use their current one', () => {
-    check({ 'Cerro San Valentín, Chile': [-46.5950, -73.3450, 'America/Coyhaique'] });
+test('the edges of the world and unusable input are handled', () => {
+    check({
+        'Wrangel Island, west of the date line': [71.2, 179.9, 'Asia/Anadyr'],
+        'the antimeridian from the east': [71.2, -180, 'Asia/Anadyr'],
+        'the antimeridian from the west': [71.2, 180, 'Asia/Anadyr'],
+        'the South Pole': [-90, 0, 'Antarctica/McMurdo'],
+        'the open Pacific': [30, -150, 'Etc/GMT+10'],
+        'the Gulf of Guinea': [0, 0, 'Etc/GMT'],
+    });
+    for (const [lat, lon] of [[91, 0], [0, 181], [NaN, 0], [0, Infinity]]) assert.throws(() => timeZoneAt(lat, lon), RangeError);
 });
 
-test('the shared mountain clock uses the border', () => {
+test('a page without the borders falls back to the labelled estimate', () => {
+    const borders = globalThis.BPBTimeZones;
+    globalThis.BPBTimeZones = undefined;
+    try {
+        assert.deepEqual(mountainTime.resolve(48.8309, -121.6031), { timeZone: null, offsetMs: -8 * 3_600_000, estimated: true });
+    } finally {
+        globalThis.BPBTimeZones = borders;
+    }
     assert.equal(mountainTime.resolve(48.8309, -121.6031)?.timeZone, 'America/Los_Angeles');
+});
+
+test('the compact numbers survive a round trip', () => {
+    const numbers = [0, 1, -1, 22, 23, -23, 45, 46, 57, 1057, -1058, 720_000, -720_000];
+    const text = numbers.map(encodeNumber).join('');
+    assert.doesNotMatch(text, /["\\]|[^\x20-\x7e]/, 'safe inside a JSON string');
+    const reader = numberReader(text);
+    assert.deepEqual(numbers.map(() => reader.next()), numbers);
+    assert.equal(reader.position(), text.length);
 });

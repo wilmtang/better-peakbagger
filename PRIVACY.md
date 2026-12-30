@@ -275,7 +275,7 @@ same rules as activity capture:
   latitude, longitude, elevation, and timestamp; waypoint coordinates and
   names; and the track name when capture settings allow it.
 - Timezone lookup runs offline from the track's starting coordinate using
-  packaged `tz-lookup` data.
+  packaged time zone borders.
 - Peakbagger receives the same post-login summit-corridor lookups.
 - Applying the result replaces the upload field with the privacy-reduced GPX
   and uses the same 30-minute expiry, exactly-once GPS Preview, and manual-Save
@@ -342,7 +342,7 @@ acknowledgement cannot silently replay a possible delivery.
   and otherwise only a complete saved ascent date plus an ephemeral preview
   time. A saved ascent without a GPS track calculates at its summit on the
   complete ascent date, also with an ephemeral preview time.
-- Timezone lookup and astronomy run locally with packaged `tz-lookup` and
+- Timezone lookup and astronomy run locally with packaged time zone borders and
   SunCalc code. The displayed Moon position, phase, and illuminated percentage
   use the same selected instant as the Sun position. The calculator adds no
   permission or storage key and does not persist its coordinate, date, time,

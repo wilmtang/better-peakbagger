@@ -696,7 +696,7 @@ const run = async () => {
         // 2. Formatting Helpers
         // Clock times and day boundaries use the climb's local time, not the
         // viewer's. The track's starting coordinate resolves to an IANA zone
-        // via the offline tz-lookup raster bundled into this script, so
+        // via the offline time zone borders loaded before this script, so
         // Intl applies the political zone and DST rules for the trip's date.
         // If the resolver or formatter throws, the offset falls back to solar time
         // rounded to the whole hour from the start longitude, and the stats

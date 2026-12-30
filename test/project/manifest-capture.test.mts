@@ -234,7 +234,7 @@ test('3D terrain is isolated from Peakbagger globals in an extension-owned frame
     const analyzerEntry = contentEntry('content/gpx-analyzer.js');
     assert.ok(analyzerEntry);
     assert.equal(analyzerEntry.world, 'MAIN');
-    assert.deepEqual(analyzerEntry.js, ['vendor/chart.umd.min.js', 'content/gpx-analyzer.js']);
+    assert.deepEqual(analyzerEntry.js, ['vendor/chart.umd.min.js', 'vendor/time-zones.js', 'content/gpx-analyzer.js']);
     assert.deepEqual(analyzerEntry.css, ['css/sun-calculator.css']);
     assert.deepEqual(bundleSources('content/gpx-analyzer.js'),
         ['ui/units.ts', 'ui/dom.ts', 'ui/page-lifecycle.ts', 'gpx/gpx-parse.ts', 'gpx/gpx-time-cursor.ts', 'gpx/gpx-local-clock.ts', 'gpx/map-route-limits.ts', 'gpx/gpx-metrics.ts', 'gpx/gpx-segment-diagnostics.ts', 'gpx/map-frame-lifecycle.ts', 'gpx/map-viewport.ts', 'gpx/map-overlay.ts', 'gpx/gpx-panel-css.ts', 'terrain/terrain-basemap.ts', 'terrain/terrain-camera.ts', 'terrain/terrain-compass.ts', 'terrain/terrain-coordinator.ts', 'terrain/terrain-failure.ts', 'maps/peak-markers.ts', 'peakbagger/peakbagger-origin.ts', 'peakbagger/peakbagger-cloudflare.ts', 'peakbagger/peakbagger-response.ts', 'peakbagger/peakbagger-error.ts', 'peakbagger/peakbagger-request.ts', 'settings/settings-schema.ts', 'settings/page-settings-client.ts', 'theme/theme-resolve.ts', 'ascent/ascent-page.ts', 'time/mountain-time.ts', 'sun/sun-position.ts', 'sun/sun-state.ts', 'sun/sun-calculator.ts', 'peakbagger/peak-page-fields.ts', 'ascent/ascent-weather-subject.ts', 'sun/ascent-summit-sun.ts', 'gpx/gpx-analyzer.ts']);
@@ -304,6 +304,42 @@ test('3D terrain is isolated from Peakbagger globals in an extension-owned frame
         'public CORS tiles must not broaden persistent extension host access');
 });
 
+test('every script that reads the time zone borders finds them loaded', async () => {
+    // Whether an entry runs on the plainest page another entry's pattern names.
+    const runsOn = ({ matches }: ContentScript, pattern: string) => matches.some(match =>
+        new RegExp(`^${match.split('*').map(part => part.replace(/[.?/]/g, '\\$&')).join('.*')}$`).test(pattern.replaceAll('*', '')));
+    const readers = (await Promise.all(ENTRIES.map(async ({ out }) =>
+        (await fs.readFile(new URL(`../../dist/${out}`, import.meta.url), 'utf8')).includes('BPBTimeZones') ? out : null))).filter(out => out !== null);
+    assert.ok(readers.includes('content/gpx-analyzer.js') && readers.includes('content/ascent-editor.js'));
+    for (const out of readers) {
+        if (!out.startsWith('content/')) continue;
+        const entry = contentEntry(out);
+        assert.ok(entry, `${out} is a manifest script`);
+        // Separate entries run in no fixed order, so a bundle's own entry lists
+        // the borders first or they load at an earlier run_at.
+        const own = entry.js.indexOf('vendor/time-zones.js');
+        const before = manifest.content_scripts.some(other => other.run_at === 'document_start' && other.world === entry.world
+            && other.js.includes('vendor/time-zones.js') && (other.all_frames || !entry.all_frames)
+            && entry.matches.every(match => runsOn(other, match)));
+        assert.ok(own >= 0 ? own < entry.js.indexOf(out) : entry.run_at === 'document_end' && before, `${out} loads after the borders`);
+    }
+    // Chrome injects a file once per page and run_at, even when a second entry
+    // wants it in the other world. That entry would silently go without.
+    for (const [index, first] of manifest.content_scripts.entries()) {
+        for (const second of manifest.content_scripts.slice(index + 1)) {
+            if (first.world === second.world || first.run_at !== second.run_at
+                || !(first.matches.some(match => runsOn(second, match)) || second.matches.some(match => runsOn(first, match)))) continue;
+            assert.deepEqual(first.js.filter(script => second.js.includes(script)), [], 'two worlds share a script in one pass');
+        }
+    }
+    const pages = readers.filter(out => !out.startsWith('content/'));
+    assert.deepEqual(pages.sort(), ['map/peak-map.js', 'terrain/terrain-frame.js']);
+    const [terrain, gate] = await Promise.all(['terrain/terrain.html', 'src/maps/standalone/peak-map-gate.ts']
+        .map(file => fs.readFile(new URL(`../../${file}`, import.meta.url), 'utf8')));
+    assert.match(terrain, /<script defer src="\.\.\/vendor\/time-zones\.js">[\s\S]*terrain-frame\.js/);
+    assert.match(gate, /vendor\/time-zones\.js[\s\S]*peak-map\.js/);
+});
+
 test('Full Screen GPS maps get a narrow read-only bridge and a MAIN-world Leaflet enhancer', () => {
     const bridgeEntry = contentEntry('content/big-map-bridge.js');
     const pageEntry = contentEntry('content/big-map.js');
@@ -355,24 +391,11 @@ test('ascent editor integration is isolated to Peakbagger and capture never auto
     const draftEntry = contentEntry('content/ascent-editor.js');
     assert.ok(draftEntry);
     assert.ok(draftEntry.matches.every(pattern => pattern.includes('peakbagger.com/climber/')));
-    // The Markdown parser remains a separately loaded vendor script; the
-    // offline tz-lookup raster is bundled into the consumer below.
+    // The Markdown parser remains a separately loaded vendor script.
     assert.deepEqual(draftEntry.js, ['vendor/marked.umd.js', 'content/ascent-editor.js']);
     assert.deepEqual(draftEntry.css, ['css/report-editor.css', 'css/ascent-upload.css']);
     assert.deepEqual(bundleSources('content/ascent-editor.js'),
         ['ui/units.ts', 'ui/page-lifecycle.ts', 'capture/match-confidence.ts', 'capture/upload-limits.ts', 'peakbagger/peakbagger-origin.ts', 'ascent/ascent-draft.ts', 'gpx/gpx-parse.ts', 'gpx/map-route-limits.ts', 'gpx/gpx-metrics.ts', 'settings/settings-schema.ts', 'settings/settings.ts', 'gpx/gpx-attachment.ts', 'ascent/ascent-upload.ts', 'ascent/ascent-saved.ts', 'ascent/ascent-delete.ts', 'reports/report-markup.ts', 'reports/report-drafts.ts', 'ui/dom.ts', 'ui/runtime-message.ts', 'photos/report-photo.ts', 'photos/photo-project.ts', 'reports/report-local-photos.ts', 'reports/report-editor.ts']);
-    const timezoneConsumers = await Promise.all([
-        'src/ascent/ascent-upload.ts',
-        'src/time/mountain-time.ts',
-        'src/time/time-zone-at.ts',
-    ].map(path => fs.readFile(new URL(`../../${path}`, import.meta.url), 'utf8')));
-    // The raster alone picks the wrong country near the US–Canada border, so
-    // only the border-aware lookup may read it.
-    assert.deepEqual(timezoneConsumers.map(source => /from ['"]@photostructure\/tz-lookup['"]/.test(source)), [false, false, true]);
-    for (const source of timezoneConsumers) {
-        assert.match(source, /timeZoneAt/);
-        assert.doesNotMatch(source, /globalThis\.tzlookup/);
-    }
     const runtimeSource = await Promise.all([
         'src/ascent/ascent-draft.ts',
         'src/background/background.ts',
@@ -457,7 +480,7 @@ test('Peak-page 3D uses a narrow settings bridge, MAIN coordinator, and isolated
     assert.equal(settingsBridge.world, undefined);
 
     assert.ok(pageCoordinator);
-    assert.deepEqual(pageCoordinator.js, ['content/peak-map.js']);
+    assert.deepEqual(pageCoordinator.js, ['vendor/time-zones.js', 'content/peak-map.js']);
     assert.deepEqual(pageCoordinator.css, ['css/sun-calculator.css']);
     assert.deepEqual(bundleSources('content/peak-map.js'),
         ['ui/page-lifecycle.ts', 'peakbagger/peakbagger-origin.ts', 'terrain/terrain-basemap.ts', 'terrain/terrain-camera.ts', 'terrain/terrain-compass.ts', 'terrain/terrain-coordinator.ts', 'terrain/terrain-failure.ts', 'maps/peak-markers.ts', 'settings/settings-schema.ts', 'theme/theme-resolve.ts', 'time/mountain-time.ts', 'sun/sun-position.ts', 'sun/sun-state.ts', 'sun/sun-calculator.ts', 'maps/peak-map.ts']);

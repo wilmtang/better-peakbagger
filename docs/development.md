@@ -872,17 +872,16 @@ exactly by `package-lock.json`. The build sources them from `node_modules` into
   `scripts/maplibre-terrain-lod-patch.mts`; worker/shared code stays verbatim.
   Dependency upgrades must review or remove that patch. The native terrain-frame
   entry imports the main module directly and sets the packaged worker URL.
-- **`@photostructure/tz-lookup`** ships only CommonJS, so Vite bundles it into
-  each script that shows mountain time.
+- **geo-tz** is data. The build compacts its borders into `vendor/time-zones.js`
+  with `scripts/time-zone-borders.mts`. The first build after an update takes
+  about 25 seconds longer; later builds reuse `node_modules/.cache`.
 
 Chart and marked stay **separately-loaded browser globals** because the manifest
-orders their browser artifacts. MapLibre is a local native ESM dependency, and
-tz-lookup is an ordinary bundled dependency: manifest content scripts cannot be
-module entry points, and bundling avoids exposing its resolver through the page
-namespace.
+orders their browser artifacts, and the time zone borders load the same way so
+one page shares one copy. MapLibre is a local native ESM dependency.
 "Zero globals" means no Better Peakbagger module uses a global as an internal
-dependency; it does not refer to third-party UMD APIs or the provider boundary
-below.
+dependency; it does not refer to third-party UMD APIs, the time zone data or the
+provider boundary below.
 
 To add or update a runtime dependency:
 

@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { hourlyWeatherSeries as peakHourlySeries, hourlyWeatherColumns as peakHourlyConditions, hourlyWeatherColumns, type WeatherSample, type WeatherWindow } from '../../src/weather/weather-hourly-table.ts';
 import { weatherDayWindow } from '../../src/weather/weather-day.ts';
 import { mountainTime } from '../../src/time/mountain-time.ts';
+import '../helpers/time-zones.mts';
 import { required } from '../helpers/required.mts';
 
 const HOUR = 3600_000;

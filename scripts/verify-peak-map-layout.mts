@@ -59,6 +59,21 @@ try {
             link: rect(Array.from(document.querySelectorAll('a')).find((link: PageValue) => link.textContent.includes('Full Screen Map'))),
         };
     });
+    // Both worlds on this page read the packaged time zone borders. Without them
+    // the clock is only an estimate.
+    assert.match(await page.locator('.bpb-sun-calculator__header-zone').textContent() ?? '', /^P[SD]T$/, 'Mount Shuksan keeps Pacific time');
+    const bordersLoaded = (file: string) => Promise.all((['MAIN', 'ISOLATED'] as const).map(world => worker.evaluate(async ([name, target]) => {
+        const [tab] = await chrome.tabs.query({ url: `https://www.peakbagger.com/${name}*` });
+        const [found] = await chrome.scripting.executeScript({ target: { tabId: tab.id! }, world: target as 'MAIN' | 'ISOLATED', func: () => 'BPBTimeZones' in globalThis });
+        return found.result;
+    }, [file, world])));
+    assert.deepEqual(await bordersLoaded('Peak.aspx'), [true, true], 'both worlds of a Peak page receive the borders');
+    for (const file of ['climber/ascent.aspx', 'climber/ascentedit.aspx']) {
+        const other = await context.newPage();
+        await other.goto(`https://www.peakbagger.com:${fixture.port}/${file}?aid=1`);
+        assert.deepEqual(await bordersLoaded(file), [true, true], `both worlds of ${file} receive the borders`);
+        await other.close();
+    }
     for (const theme of ['light', 'dark']) {
         await worker.evaluate(value => chrome.storage.sync.set({ bpbSettings: {
             theme: value, enable3dMap: true, showSunMoon: true,

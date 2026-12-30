@@ -5,6 +5,7 @@ import { weatherPeakWindow, summarizeWeatherWeek } from '../../src/weather/weath
 import { PEAK_BEST_MATCH, PEAK_WEATHER_MODELS, eligiblePeakWeatherModels, resolvePeakWeatherModels } from '../../src/weather/peak-weather-models.ts';
 import { ARCHIVE_BEST_MATCH } from '../../src/weather/weather-models.ts';
 import { weatherRequestUrl, peakWeatherRequestUrl, validatePeakWeatherResponse, createPeakWeatherClient } from '../../src/weather/open-meteo-client.ts';
+import '../helpers/time-zones.mts';
 import { weatherFixture, weatherModelFixture } from '../helpers/weather-fixture.mts';
 import { required } from '../helpers/required.mts';
 

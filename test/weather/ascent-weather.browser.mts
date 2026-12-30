@@ -10,7 +10,7 @@ import { rect } from '../helpers/page-types.mts';
 const [ascent, peak, bundle, layoutBundle, challenge] = await Promise.all([
     readFile(new URL('../fixtures/pages/climber-ascent.html', import.meta.url), 'utf8'),
     readFile(new URL('../fixtures/pages/peak-rainier.html', import.meta.url), 'utf8'),
-    readFile(new URL('../../dist/content/ascent-weather.js', import.meta.url), 'utf8'),
+    builtBundle('content/ascent-weather.js'),
     readFile(new URL('../../dist/content/ascent-layout.js', import.meta.url), 'utf8'),
     readFile(new URL('../fixtures/pages/cloudflare-challenge.html', import.meta.url), 'utf8'),
 ]);

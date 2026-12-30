@@ -13,8 +13,8 @@
 // significant for independent side-effect roots, and is pinned by tests.
 // Vendor globals (Chart and marked) are still delivered as separate copied
 // scripts loaded ahead of the bundles that read them — see the manifest — so
-// they are not listed as bundle sources here. tz-lookup is bundled into its
-// consumers, while the extension-owned terrain frame imports MapLibre as ESM.
+// they are not listed as bundle sources here. The time zone borders are data in
+// the same form. The extension-owned terrain frame imports MapLibre as ESM.
 
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -259,6 +259,8 @@ export const GENERATED_FILES = [
 // Reviewed overrides are reserved for shipped material that has no npm package
 // root for the metafile inventory to discover.
 export const NON_PACKAGE_NOTICES = [
+    { key: 'time-zone-borders', name: 'Time zone borders (timezone-boundary-builder, OpenStreetMap)', version: 'as packaged in geo-tz',
+        license: 'ODbL-1.0', noticeFile: 'third_party/time-zone-borders-NOTICE.txt' },
     { key: 'maptoolkit-attribution-logo', name: 'Maptoolkit attribution logo', version: '2026-10-31',
         license: 'LicenseRef-Maptoolkit-Community-Attribution', noticeFile: 'third_party/maptoolkit-attribution-NOTICE.txt' },
     { key: 'fit-file-parser-raw', name: 'fit-file-parser raw reader (locally modified)', version: '6.2.3',
@@ -297,5 +299,7 @@ export const VENDOR_COPY = [
     ['marked/LICENSE', 'vendor/marked-LICENSE.txt'],
     ['chart.js/LICENSE.md', 'vendor/chart-LICENSE.txt'],
     ['maplibre-gl/LICENSE.txt', 'vendor/maplibre-LICENSE.txt'],
-    ['@photostructure/tz-lookup/LICENSE', 'vendor/tz-lookup-LICENSE.txt'],
+    // Compacted during the build; see time-zone-borders.mts.
+    ['geo-tz/data/timezones.geojson.geo.dat', 'vendor/time-zones.js'],
+    ['geo-tz/LICENSE.md', 'vendor/geo-tz-LICENSE.txt'],
 ];

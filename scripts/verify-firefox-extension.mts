@@ -1938,6 +1938,9 @@ async function main() {
         canvasTop: document.querySelector('#bpb-gpx-analysis canvas').getBoundingClientRect().top,
       };`;
         interface ClosedSun { expanded: string; reading: string; events: string; point: string; height: number; canvasTop: number }
+        const sunClock = await driver.executeScript('return document.querySelector(".bpb-sun-calculator__limitation").textContent;') as string;
+        assertState(/^Times in \S/.test(sunClock) && !sunClock.includes('estimated'),
+            'Firefox did not load the time zone borders ahead of the GPX Sun', { sunClock });
         const closedSunAtRest = await driver.executeScript(`${closedSun} return state;`) as ClosedSun;
         await driver.actions().move({ origin: analyzerCanvas, x: 20, y: 0 }).perform();
         const closedSunHovered = await waitForScript<ClosedSun>(driver,

@@ -4,6 +4,7 @@ import { readFile } from 'node:fs/promises';
 import { cloudAtElevation, predictModelCloud, predictSummitCloud, type CloudDataset } from '../../src/weather/summit-cloud-core.ts';
 import { SUMMIT_CLOUD_MODELS, summitCloudModel, resolveSummitCloudModels } from '../../src/weather/summit-cloud-models.ts';
 import { summitCloudRequest, readSummitCloudResponse, createSummitCloudClient } from '../../src/weather/summit-cloud-client.ts';
+import '../helpers/time-zones.mts';
 import { cloudSubject as subject, cloudTime as time, cloudDataset, cloudResponse } from '../helpers/summit-cloud-fixture.mts';
 
 const model = summitCloudModel('gfs_global'), day = { start: time, end: time + 24 * 3600000 };

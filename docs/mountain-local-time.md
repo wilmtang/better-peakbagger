@@ -19,60 +19,62 @@ each capture instant, while selection and catalog queries keep UTC timestamps.
 
 ## Where the timezone comes from
 
-The track's **starting coordinate** is resolved to an IANA timezone by
-[`@photostructure/tz-lookup`](https://www.npmjs.com/package/@photostructure/tz-lookup), a
-dependency-free ~73 KB raster that answers entirely offline. The locked npm
-package ships CommonJS, so esbuild bundles it directly into the consumers that
-need mountain time: `dist/content/gpx-analyzer.js`,
-`dist/content/ascent-editor.js`, `dist/content/peak-map.js`,
-`dist/content/map-layers.js`, and `dist/terrain/terrain-frame.js`. The shared
-`src/time/mountain-time.ts` module is the only authored owner of resolution,
-formatting, local-day comparison, and editable civil-time conversion. There is
-no page-owned global for Peakbagger or another extension to replace.
+The track's **starting coordinate** is resolved to an IANA time zone entirely
+offline, from exact borders packaged with the extension.
+`src/time/time-zone-at.ts` looks the zone up, and `src/time/mountain-time.ts` is
+the only authored owner of formatting, local-day comparison, and editable
+civil-time conversion.
 
-- **Why not an accurate polygon library?** `geo-tz` carries ~100 MB of
-  boundary data and needs Node file access — unusable in a content script.
+- **Where do the borders come from?** [`geo-tz`](https://github.com/evansiroky/node-geo-tz),
+  which packages timezone-boundary-builder's OpenStreetMap borders. It holds about
+  30 MB and needs Node file access, so a content script cannot use it directly.
+- **How do they fit?** Each build makes `vendor/time-zones.js`, about 1.2 MB, from
+  the installed `geo-tz`; see [Keeping the zones current](#keeping-the-zones-current).
+- **Why not a small lookup table?** The extension used `tz-lookup`, whose cells are
+  up to about 50 km tall and spill across borders. Mount Shuksan read
+  `America/Vancouver`. That was harmless until British Columbia, Alberta and
+  Manitoba stopped changing their clocks, which put US peaks an hour out in winter.
 - **Why not a web lookup service?** Sending coordinates off the page would
-  violate the extension's privacy model. The raster never touches the
-  network.
+  violate the extension's privacy model. The lookup never touches the network.
 - **Why the start point and not the summit?** The trailhead decides which
   side of a zone border (or of a border peak) the trip's civil time belongs
   to: an Everest climb approached from Nepal should read in Nepal time even
-  though the summit's raster cell resolves to `Asia/Shanghai`.
+  though the summit is on the border with `Asia/Shanghai`.
 
 Given the zone, `Intl.DateTimeFormat` renders wall-clock times with the
 zone's real political offset and DST for the trip's date, while respecting
 the viewer's 12/24-hour locale preference. Day boundaries come from the
 zone's `YYYY-MM-DD` (`en-CA`) date of each timestamp.
 
-### Near the US–Canada border
-
-The raster's cells are up to about 50 km tall and spill across borders. That was
-harmless while both sides kept the same clock. British Columbia, Alberta and
-Manitoba now stay on daylight time all year, so in winter Mount Shuksan, which
-the raster places in `America/Vancouver`, read an hour late.
-
-`src/time/time-zone-at.ts` is the only reader of the raster. When the raster's
-zone belongs to the other side of the border, it uses the nearest zone on the
-right side. The border is `src/time/us-canada-border.json`, a 16 KB outline
-simplified from public-domain US Census data to about 100 m from the Pacific to
-Lake of the Woods and in Alaska, and about 450 m farther east. To rebuild it, run
-`scripts/generate-us-canada-border.mts` with the source file it names.
-
-Lines inside a country and other international borders still follow the raster.
-Northern Idaho within about 15 km of Montana, for example, reads Mountain time.
-
 ### Keeping the zones current
 
-`@photostructure/tz-lookup` is the maintained copy of Dark Sky's `tz-lookup`,
-which last changed in 2019. It is rebuilt when countries move zones, so its
-updates matter: Chile's Aysén region, for example, has had its own zone since
-2025. It is just as coarse as the original, so it does not replace the border
-correction. After an update, check that `US_ZONE` and `CANADA_ZONE` in
-`src/time/time-zone-at.ts` still name every zone it returns in both countries;
-`test/time/time-zone-at.test.mts` fails when one is missing. A zone newer than the
-browser's own data, such as `America/Coyhaique` in Chrome 128, uses the labelled
-longitude estimate described below.
+`geo-tz` is a normal npm dependency, so Dependabot proposes each new release.
+`scripts/time-zone-borders.mts` then compacts it during the build:
+
+1. `geo-tz` cuts every zone into tiles. The script keeps only lines with a
+   different zone on each side and joins them across tiles.
+2. It simplifies each border to 100 m and stores it once, with the zone on either
+   side. Where two zones claim the same land, the smaller claim wins; the only
+   large case is Xinjiang, which reads `Asia/Urumqi`.
+3. The build fails if any border has a loose end, because a gap could give a
+   distant place's zone.
+
+This takes about 25 seconds. The result is cached in `node_modules/.cache` until
+`geo-tz` or the script changes. `test/time/time-zone-at.test.mts` compares every
+summit in the bundled catalog with `geo-tz` itself, so an update that breaks the
+lookup cannot merge.
+
+The packaged file holds borders only. Clock rules and daylight saving come from
+the browser. A zone newer than the browser's own data, such as `America/Coyhaique`
+in Chrome 128, uses the labelled longitude estimate described below.
+
+### How a lookup works
+
+`timeZoneAt` finds the nearest border directly east of the point; the zone on that
+border's west side is the answer. It reads the borders straight from their compact
+text and takes about 0.2 ms. The open sea gives a nautical zone such as
+`Etc/GMT+10`. A summit within about 100 m of a border, such as the Matterhorn, can
+get either side's zone.
 
 ## Converting an editable mountain clock to an instant
 
@@ -168,23 +170,22 @@ changed.
 Every point on earth has a zone, but two failure paths are real, and both of
 them must degrade instead of breaking the analysis panel:
 
-1. **Out-of-range coordinates.** `tzlookup` throws
+1. **Out-of-range coordinates.** `timeZoneAt` throws
    `RangeError: invalid coordinates` for anything outside |lat| ≤ 90 /
    |lon| ≤ 180. The analyzer excludes these before timezone resolution and
    reports the coordinate-quality loss instead of passing malformed data into
    the lookup.
-2. **tzdata rename skew.** The raster returns zone ids frozen at the tzdata
-   edition it was built from; the browser's ICU has its own. After a rename
-   (`Europe/Kiev` → `Europe/Kyiv`), `new Intl.DateTimeFormat({ timeZone })`
-   can throw on an id the browser no longer (or does not yet) know. ICU
-   keeps aliases, so this is rare — but the vendored raster is frozen while
-   users' browsers update for years.
+2. **tzdata skew.** The borders name zones as of the `geo-tz` release in the
+   build; the browser's ICU has its own list. After a rename or a new zone,
+   `new Intl.DateTimeFormat({ timeZone })` can throw on an id the browser does
+   not know. ICU keeps aliases, so this is rare.
 
 **Fallback:** on either failure, times use solar time rounded to the whole hour
 from the start longitude (`Math.round(lon / 15)`), and the hint honestly
 changes to *"(UTC−8, estimated from longitude)"*. The chart never dies on an
-uncaught timezone exception. Because the resolver is a bundled import, a
-missing dependency is a build failure rather than a runtime ordering state.
+uncaught timezone exception. The same fallback applies if `vendor/time-zones.js`
+is missing; `test/project/manifest-capture.test.mts` checks that it loads ahead of
+every script that reads it.
 
 ## Performance
 

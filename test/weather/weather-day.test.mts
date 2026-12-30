@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { mountainTime } from '../../src/time/mountain-time.ts';
 import { weatherDayWindow, summarizeWeatherDay, hourlyWeatherCondition, knownWeatherCode, type WeatherDayWindow, type WeatherSample } from '../../src/weather/weather-day.ts';
+import '../helpers/time-zones.mts';
 import { required } from '../helpers/required.mts';
 
 const now = Date.parse('2026-10-10T12:00:00Z');

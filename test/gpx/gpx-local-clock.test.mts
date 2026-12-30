@@ -3,6 +3,7 @@
 
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import '../helpers/time-zones.mts';
 import { suggestLocalClock } from '../../src/gpx/gpx-local-clock.ts';
 import { mountainTime } from '../../src/time/mountain-time.ts';
 

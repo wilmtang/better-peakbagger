@@ -7,6 +7,7 @@ import test from 'node:test';
 import { mountainTime as MountainTime } from '../../src/time/mountain-time.ts';
 import { sunState as SunState, type SunCalculationInput, type SunResult } from '../../src/sun/sun-state.ts';
 import type { MoonVisibilityInterval } from '../../src/sun/sun-position.ts';
+import '../helpers/time-zones.mts';
 import { required } from '../helpers/required.mts';
 
 const resultFor = ({ mapBearing = 0 }: { mapBearing?: number } = {}): SunResult => Object.freeze({

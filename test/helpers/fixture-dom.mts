@@ -233,8 +233,13 @@ export const checkoutFileUrl = (file: string) =>
 export async function builtBundle(file: string): Promise<string> {
     const response = await fetch(`/dist/${file.split('/').map(encodeURIComponent).join('/')}`);
     if (!response.ok) throw new Error(`Missing built file dist/${file}: HTTP ${response.status}`);
-    return response.text();
+    const source = await response.text();
+    return file.startsWith('content/') ? withTimeZones(source) : source;
 }
+
+// The manifest loads the time zone borders ahead of the bundles that read them.
+const withTimeZones = async (source: string): Promise<string> =>
+    source.includes('BPBTimeZones') ? `${await builtBundle('vendor/time-zones.js')}\n${source}` : source;
 
 // Bundle a test harness entry (test/helpers/ or test/dom/runtime/) as a
 // classic IIFE for FixtureDom evaluation without adding test-only exports to
@@ -244,7 +249,7 @@ export async function iifeBundle(file: string, { globalName }: { globalName?: st
     const query = globalName ? `?globalName=${encodeURIComponent(globalName)}` : '';
     const response = await fetch(`/__bpb_iife__/${encoded}${query}`);
     if (!response.ok) throw new Error(`Unable to bundle ${file}: HTTP ${response.status}`);
-    return response.text();
+    return withTimeZones(await response.text());
 }
 
 // Evaluate built bundles into a fixture window, in order, as classic scripts.

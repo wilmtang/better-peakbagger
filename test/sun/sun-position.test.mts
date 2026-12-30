@@ -6,6 +6,7 @@ import test from 'node:test';
 
 import { mountainTime as MountainTime } from '../../src/time/mountain-time.ts';
 import { sunPosition as SunPosition, type CalculateSunPositionInput } from '../../src/sun/sun-position.ts';
+import '../helpers/time-zones.mts';
 import { required } from '../helpers/required.mts';
 
 const calculate = (input: CalculateSunPositionInput) => required(SunPosition.calculate(input));

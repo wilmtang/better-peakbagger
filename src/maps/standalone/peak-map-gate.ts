@@ -28,10 +28,14 @@ const apply = (next: SettingsData) => {
     if (!enabled) { showNotice(true); return; }
     loaded = true;
     notice.remove();
-    const script = document.createElement('script');
-    script.type = 'module';
-    script.src = 'peak-map.js';
-    document.body.append(script);
+    for (const [src, type] of [['../vendor/time-zones.js', ''], ['peak-map.js', 'module']]) {
+        const script = document.createElement('script');
+        script.type = type;
+        script.src = src;
+        // Run in this order, as two scripts in the page would.
+        script.async = false;
+        document.body.append(script);
+    }
 };
 
 const read = () => {

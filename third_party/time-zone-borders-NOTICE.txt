@@ -1,0 +1,12 @@
+Time zone borders
+Contains information from OpenStreetMap and timezone-boundary-builder.
+© OpenStreetMap contributors: https://www.openstreetmap.org/copyright
+Source: https://github.com/evansiroky/timezone-boundary-builder
+Packaged by: https://github.com/evansiroky/node-geo-tz
+License: Open Database License (ODbL) 1.0
+https://opendatacommons.org/licenses/odbl/1-0/
+
+Better Peakbagger simplifies the borders to about 100 m and stores each one once
+in vendor/time-zones.js. That file is a derivative database and is available
+under the same license. scripts/time-zone-borders.mts in the source repository
+produces it: https://github.com/wilmtang/better-peakbagger

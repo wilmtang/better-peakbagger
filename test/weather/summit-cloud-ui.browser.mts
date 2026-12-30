@@ -1,13 +1,13 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
-import { fixtureDom } from '../helpers/fixture-dom.mts';
+import { builtBundle, fixtureDom } from '../helpers/fixture-dom.mts';
 import { settingsSchema } from '../../src/settings/settings-schema.ts';
 import { cloudResponseForUrl } from '../helpers/summit-cloud-fixture.mts';
 
 const [html, bundle, layout] = await Promise.all([
     readFile(new URL('../fixtures/pages/peak-rainier.html', import.meta.url), 'utf8'),
-    readFile(new URL('../../dist/content/summit-cloud.js', import.meta.url), 'utf8'),
+    builtBundle('content/summit-cloud.js'),
     readFile(new URL('../../dist/content/peak-cards.js', import.meta.url), 'utf8'),
 ]);
 const wait = async (predicate: () => unknown) => {

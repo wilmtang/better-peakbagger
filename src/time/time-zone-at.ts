@@ -1,60 +1,81 @@
 // Copyright (C) 2026 wilmtang <wilm.tang@outlook.com>
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-import raster from '@photostructure/tz-lookup';
+import { numberReader, type TimeZoneBorders } from './time-zone-codec.ts';
 
-import border from './us-canada-border.json' with { type: 'json' };
-
-type Point = readonly number[];
-type Country = 'us' | 'canada';
-
-const US_ZONE = /^America\/(?:Anchorage|Boise|Chicago|Denver|Detroit|Indiana\/.+|Juneau|Kentucky\/.+|Los_Angeles|Menominee|New_York|North_Dakota\/.+|Sitka|Yakutat)$/;
-const CANADA_ZONE = /^America\/(?:Atikokan|Blanc-Sablon|Cambridge_Bay|Creston|Dawson|Dawson_Creek|Edmonton|Fort_Nelson|Glace_Bay|Goose_Bay|Halifax|Inuvik|Iqaluit|Moncton|Rankin_Inlet|Regina|St_Johns|Swift_Current|Toronto|Vancouver|Whitehorse|Winnipeg)$/;
-export const zoneCountry = (zone: string): Country | null =>
-    US_ZONE.test(zone) ? 'us' : CANADA_ZONE.test(zone) ? 'canada' : null;
-
-// The border closed around the US side, well clear of either coast.
-const US_AREAS: readonly (readonly Point[])[] = [
-    [...border.contiguous, [-66.9, 20], [-130, 20], [-130, 48.5]],
-    [...border.alaska, [-141, 75], [-180, 75], [-180, 50], [-150, 50]],
-];
-
-function contains(area: readonly Point[], lat: number, lon: number): boolean {
-    let inside = false;
-    let [previousLon, previousLat] = area.at(-1)!;
-    for (const [pointLon, pointLat] of area) {
-        if ((pointLat > lat) !== (previousLat > lat)
-            && lon < (previousLon - pointLon) * (lat - pointLat) / (previousLat - pointLat) + pointLon) inside = !inside;
-        [previousLon, previousLat] = [pointLon, pointLat];
-    }
-    return inside;
+declare global {
+    // Published by vendor/time-zones.js, which the build makes from geo-tz. It
+    // loads ahead of every bundle that needs it, as Chart.js does, so a page
+    // never carries a copy in each bundle.
+    var BPBTimeZones: TimeZoneBorders | undefined;
 }
 
-const countryAt = (lat: number, lon: number): Country =>
-    US_AREAS.some(area => contains(area, lat, lon)) ? 'us' : 'canada';
+interface Border {
+    // The zone on each side, seen along the border: its position in `zones`
+    // plus one, or 0 on the open sea.
+    readonly left: number;
+    readonly right: number;
+    readonly x: number;
+    readonly y: number;
+    readonly south: number;
+    readonly north: number;
+    readonly east: number;
+    readonly start: number;
+    readonly end: number;
+}
 
-const SEARCH_STEP_DEG = 0.05;
-const SEARCH_LIMIT_DEG = 4;
-const SEARCH_BEARINGS = Array.from({ length: 16 }, (_, index) => index * Math.PI / 8);
+let indexed: { readonly data: TimeZoneBorders; readonly borders: readonly Border[] } | null = null;
+function bordersOf(data: TimeZoneBorders): readonly Border[] {
+    if (indexed?.data === data) return indexed.borders;
+    const borders: Border[] = [];
+    const reader = numberReader(data.borders);
+    for (let start = 0; reader.position() < data.borders.length;) {
+        const [left, right, x, y, south, north, east, length] = Array.from({ length: 8 }, () => reader.next());
+        borders.push({ left, right, x, y, south, north, east, start, end: start + length });
+        start += length;
+    }
+    indexed = { data, borders };
+    return borders;
+}
 
-// The packaged raster's cells are up to about 50 km tall and spill across the
-// border, where the two countries can keep different clocks. When the cell
-// belongs to the other country, use the nearest zone on this side.
+const nauticalZone = (lon: number): string => {
+    const hours = Math.round(lon / 15);
+    return hours ? `Etc/GMT${hours > 0 ? '-' : '+'}${Math.abs(hours)}` : 'Etc/GMT';
+};
+
+/**
+ * The IANA time zone at a coordinate, or the nautical zone on the open sea.
+ * Throws when the coordinate is invalid or the packaged borders did not load;
+ * callers fall back to the labelled longitude estimate.
+ */
 export function timeZoneAt(lat: number, lon: number): string {
-    const zone = raster(lat, lon);
-    const found = zoneCountry(zone);
-    // West of this the only US neighbour is Russia.
-    if (!found || lon < -142 || lon > -66 || lat < 41) return zone;
-    const country = countryAt(lat, lon);
-    if (country === found) return zone;
-    const lonScale = 1 / Math.cos(lat * Math.PI / 180);
-    for (let distance = SEARCH_STEP_DEG; distance < SEARCH_LIMIT_DEG; distance += SEARCH_STEP_DEG) {
-        for (const bearing of SEARCH_BEARINGS) {
-            const nearLat = lat + distance * Math.cos(bearing);
-            const nearLon = lon + distance * lonScale * Math.sin(bearing);
-            const near = raster(nearLat, nearLon);
-            if (zoneCountry(near) === country && countryAt(nearLat, nearLon) === country) return near;
+    if (!(Math.abs(lat) <= 90 && Math.abs(lon) <= 180)) throw new RangeError('invalid coordinates');
+    const data = globalThis.BPBTimeZones;
+    if (!data) throw new Error('Time zone borders are not loaded.');
+    // The source data ends just short of the antimeridian on both sides.
+    const pointX = (Math.max(-179.999, Math.min(lon, 179.999)) + 180) / data.step;
+    let pointY = (lat + 90) / data.step;
+    // Borders meet only at grid positions, so between grid lines the nearest one
+    // to the east is never a tie.
+    if (Number.isInteger(pointY)) pointY += lat > 0 ? -1e-6 : 1e-6;
+
+    // The nearest border to the east has this point's zone on its west side.
+    let nearest = Infinity, zone = 0;
+    for (const border of bordersOf(data)) {
+        if (border.south > pointY || border.north < pointY || border.east < pointX) continue;
+        const reader = numberReader(data.points, border.start);
+        let { x, y } = border;
+        while (reader.position() < border.end) {
+            const nextX = x + reader.next(), nextY = y + reader.next();
+            if ((y > pointY) !== (nextY > pointY)) {
+                const crossing = x + (nextX - x) * (pointY - y) / (nextY - y);
+                if (crossing >= pointX && crossing < nearest) {
+                    nearest = crossing;
+                    zone = nextY > y ? border.left : border.right;
+                }
+            }
+            x = nextX; y = nextY;
         }
     }
-    return zone;
+    return zone ? data.zones[zone - 1] : nauticalZone(lon);
 }

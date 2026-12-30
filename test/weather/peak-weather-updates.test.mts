@@ -1,5 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import '../helpers/time-zones.mts';
 import { PEAK_WEATHER_MODELS, type PeakWeatherModel } from '../../src/weather/peak-weather-models.ts';
 import { peakModelUpdateDomains, validatePeakModelUpdate, createPeakModelUpdateClient } from '../../src/weather/peak-weather-updates.ts';
 

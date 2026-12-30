@@ -4,6 +4,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createSentinelSession, type SentinelSessionOptions, type SentinelStatus, type SentinelViewInput } from '../../src/maps/sentinel-session.ts';
 import type { SearchSentinelOptions, SentinelCapture, SentinelScene, SentinelTarget } from '../../src/maps/sentinel-core.ts';
+import '../helpers/time-zones.mts';
 import { required } from '../helpers/required.mts';
 const tick = () => new Promise(resolve => setImmediate(resolve));
 const now = Date.now() - 86400000;

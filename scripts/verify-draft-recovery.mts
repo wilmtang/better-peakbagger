@@ -69,10 +69,11 @@ try {
         .replace(/(<form\b[^>]*\baction=")[^"]*/i, '$1')
         .replace(/<textarea\b[^>]*id="JournalText"[\s\S]*?<\/textarea>/i, '')
         .replace('</head>', '<link rel="stylesheet" href="/report-editor.css"></head>')
-        .replace('</body>', '<p id="verifier-following">Following native content</p><script src="/draft.js"></script></body>');
+        .replace('</body>', '<p id="verifier-following">Following native content</p><script src="/time-zones.js"></script><script src="/draft.js"></script></body>');
     const assets = new Map<string, [string, string | Buffer]>([
         ['/report-editor.css', ['text/css', await readFile(process.env.BPB_DRAFT_RECOVERY_CSS || 'dist/css/report-editor.css')]],
         ['/draft.js', ['text/javascript', await readFile(process.env.BPB_DRAFT_RECOVERY_BUNDLE || 'dist/content/ascent-editor.js')]],
+        ['/time-zones.js', ['text/javascript', await readFile('dist/vendor/time-zones.js')]],
         ['/climber/ascentedit.aspx', ['text/html', base]],
         ['/away', ['text/html', '<!doctype html><title>Away</title><p>Reviewing another page</p>']],
     ]);
