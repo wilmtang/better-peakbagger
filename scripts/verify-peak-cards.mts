@@ -260,11 +260,17 @@ export async function verifyPeakCards({
             const refresh = card.querySelector('.bpb-snow-refresh')!.getBoundingClientRect();
             const station = card.querySelector('select')!.getBoundingClientRect();
             const header = card.querySelector('header')!.getBoundingClientRect();
+            const caption = card.querySelector('.bpb-snow-station-controls > .bpb-snow-label')!.getBoundingClientRect();
+            const body = getComputedStyle(card.querySelector('.bpb-peak-card-body')!);
             const icon = card.querySelector('h2 .bpb-snow-icon');
             return {
                 refresh: { top: refresh.top, height: refresh.height, left: refresh.left },
                 station: { top: station.top, height: station.height, right: station.right },
-                headerBottom: header.bottom,
+                // Past the shared header rule, body padding and selector label,
+                // only the label's own margins may separate the two. Any other
+                // row, even an empty toolbar's margin, shows up here.
+                aboveStation: station.top - header.bottom - caption.height
+                    - parseFloat(body.borderTopWidth) - parseFloat(body.paddingTop),
                 icon: icon ? {
                     hidden: icon.getAttribute('aria-hidden'),
                     focusable: icon.getAttribute('focusable'),
@@ -276,7 +282,7 @@ export async function verifyPeakCards({
         assert.ok(Math.abs(layout.refresh.top - layout.station.top) <= 1, `${label}: Refresh shares the station selector row: ${JSON.stringify(layout)}`);
         assert.ok(Math.abs(layout.refresh.height - layout.station.height) <= 1, `${label}: station actions have matching heights`);
         assert.ok(layout.refresh.left - layout.station.right >= 6 && layout.refresh.left - layout.station.right <= 12, `${label}: station actions keep a compact gap`);
-        assert.ok(layout.station.top - layout.headerBottom <= 30, `${label}: no standalone Refresh row above the selector`);
+        assert.ok(layout.aboveStation <= 10, `${label}: no standalone Refresh row above the selector: ${JSON.stringify(layout)}`);
         assert.ok(layout.icon && layout.icon.width > 20 && layout.icon.width < 24 && Math.abs(layout.icon.height - layout.icon.width) <= .1,
             `${label}: a snow icon matches the other title icons: ${JSON.stringify(layout.icon)}`);
         assert.equal(layout.icon.hidden, 'true');
