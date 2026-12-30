@@ -662,7 +662,7 @@ async function verifyFirefox({ temporaryRoot, origin, providerOrigin, setPng, de
             }
             await driver.switchTo().window(settings);
             await wait(async () => (await driver.getCurrentUrl()).endsWith('options/options.html#map-chart-map'), 'fixed map controls destination');
-            await wait(() => evaluate(() => !document.querySelector<HTMLInputElement>('#slope-source input')!.disabled), 'slope source is ready');
+            await wait(() => evaluate(() => document.querySelector<HTMLInputElement>('#slope-source input')?.disabled === false), 'slope source is ready');
             await click(`#slope-source input[value="${source}"]`);
             await wait(() => evaluate(() => document.getElementById('status')!.textContent === 'Slope source saved.'), 'slope source saved');
             if (screenshots) await writeFile(path.join(screenshots, `slope-source-firefox-${source}.png`), await driver.takeScreenshot(), 'base64');
