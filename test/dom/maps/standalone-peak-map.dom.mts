@@ -688,9 +688,9 @@ const atDefaultStart = (cases: DomCase[]) => cases.map(item => ({ timezoneId: 'U
 
 // The page loads the map only while its experimental switch is on.
 const mapOn = (cases: DomCase[]) => cases.map((item): DomCase => {
-    const record = item.stub?.local?.bpbDeviceSettings as { settings?: object } | undefined;
+    const record = item.stub?.local?.bpbDeviceSettings as { settings?: { experimentalFeatures?: object } } | undefined;
     return { ...item, stub: { ...item.stub, local: { ...item.stub?.local,
-        bpbDeviceSettings: { schemaVersion: 1, settings: { ...record?.settings, experimentalFeatures: { peakMap: true } } } } } };
+        bpbDeviceSettings: { schemaVersion: 1, settings: { ...record?.settings, experimentalFeatures: { ...record?.settings?.experimentalFeatures, peakMap: true } } } } } };
 });
 
 const gateProbe = (page: DomContext['page']) => {
@@ -1927,7 +1927,8 @@ export const standaloneGpuSuite = defineDomSuite({
             const overlays = page.locator('.bpb-layers-trigger');
             await overlays.click();
             assert.deepEqual(await page.locator('.bpb-layers-row:not([hidden])').evaluateAll(rows =>
-                rows.map(row => (row as HTMLElement).dataset.layer)), ['sentinel', 'snow', 'slope', 'land', 'snotel', 'wildfire', 'avalanche', 'strava']);
+                rows.map(row => (row as HTMLElement).dataset.layer)), ['sentinel', 'snow', 'slope', 'land', 'snotel', 'wildfire', 'avalanche'],
+            'the experimental Strava heatmap is not offered until its switch is on');
             await page.getByRole('link', { name: 'Add custom layer…' }).waitFor();
             const slope = page.getByRole('checkbox', { name: 'Slope angle', exact: true });
             await slope.check();
@@ -2803,9 +2804,9 @@ export const standaloneGpuSuite = defineDomSuite({
             assert.deepEqual(await geometry(), panel);
         },
     })), ...(['light', 'dark'] as const).map((theme): DomCase => ({
-        name: 'the Strava heatmap asks for its one origin, explains a sign-in and loads in ' + theme,
+        name: 'the Strava heatmap asks for its one origin, explains a sign-in and loads each sport in ' + theme,
         viewport: theme === 'light' ? { width: 1280, height: 875 } : { width: 390, height: 844 },
-        stub: { settings: { theme } },
+        stub: { settings: { theme }, local: { bpbDeviceSettings: { schemaVersion: 1, settings: { experimentalFeatures: { stravaHeatmap: true } } } } },
         async run(context) {
             const { page } = context;
             await prepare(context);
@@ -2883,6 +2884,35 @@ export const standaloneGpuSuite = defineDomSuite({
             await shot('loaded');
             assert.ok(tiles.every(tile => !Object.hasOwn(tile, 'url')), 'the page never names an address');
             assert.equal(permissions.length, 2);
+            assert.ok(tiles.every(tile => tile.sport === 'run'), 'only the picked sport is asked for');
+            const sport = (name: string) => page.locator('.bpb-sports').getByRole('checkbox', { name, exact: true });
+            const loaded = tiles.length, settled = () => page.locator('.bpb-layers-feedback').getByText('Dark lines are quiet trails, bright ones are busy.').waitFor();
+            await settled();
+            const winter = sport('Winter'); await winter.focus(); await afterRender(page);
+            const at = (await winter.boundingBox())!;
+            await winter.press('Space'); await waitForCondition(async () => tiles.length > loaded, { description: 'the new sport loads' }); await settled();
+            assert.deepEqual([...new Set(tiles.slice(loaded).map(tile => tile.sport))], ['winter'], 'sports already on the map are not asked for again');
+            assert.deepEqual(await winter.boundingBox(), at, 'loading does not move the list'); assert.ok(await winter.evaluate(node => node === document.activeElement));
+            const arrow = page.getByRole('button', { name: 'Show foot sports', exact: true }), target = (await arrow.boundingBox())!;
+            assert.ok(target.width >= 44 && target.height >= 44, 'arrow target ' + JSON.stringify(target));
+            await arrow.press('Enter'); await sport('Hike').press('Space'); await sport('Trail run').press('Space'); await settled();
+            assert.equal(await sport('Foot').evaluate(node => (node as HTMLInputElement).indeterminate), true);
+            for (const name of ['Run', 'Walk', 'Cycling']) await sport(name).press('Space');
+            await page.locator('.bpb-layers-feedback').getByText('Up to 6 at once. Untick one to add another.').waitFor();
+            const water = sport('Water'); await water.press('Space');
+            assert.equal(await water.isChecked(), false); assert.ok(await water.evaluate(node => node === document.activeElement), 'a full list keeps focus');
+            assert.equal(await page.locator('.bpb-layers-panel').evaluate(node => node.scrollWidth > node.clientWidth), false, 'nothing is cut off sideways');
+            await sport('Foot').scrollIntoViewIfNeeded(); await shot('sports');
+            // The switch can be turned off in Settings while this map is open.
+            await sport('Foot').focus();
+            const total = tiles.length;
+            await page.evaluate(() => chrome.storage.local.set({ bpbDeviceSettings: { schemaVersion: 1, settings: { experimentalFeatures: { peakMap: true, stravaHeatmap: false } } } }));
+            await row.waitFor({ state: 'detached' });
+            assert.ok(await page.locator('.bpb-layers-trigger').evaluate(node => node === document.activeElement), 'focus moves to the button that is left');
+            assert.equal(await page.locator('.bpb-sports').count(), 0); assert.equal(await page.getByRole('link', { name: 'Strava Global Heatmap' }).count(), 0, 'its credit leaves with it');
+            assert.equal(tiles.length, total);
+            await page.evaluate(() => chrome.storage.local.set({ bpbDeviceSettings: { schemaVersion: 1, settings: { experimentalFeatures: { peakMap: true, stravaHeatmap: true } } } }));
+            await row.waitFor(); assert.equal(await page.getByRole('checkbox', { name: 'Strava heatmap', exact: true }).isChecked(), false, 'it comes back off');
         },
     })), {
         name: 'graphics recovery retains public-land backoff after a partial load',

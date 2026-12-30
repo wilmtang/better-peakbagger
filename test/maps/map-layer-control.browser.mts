@@ -416,6 +416,46 @@ test('land checkboxes support mixed selection, Only, empty selection and regiona
     control.dispose(); dom.window.close();
 });
 
+test('sports work like land types: groups, single sports, Only and a limit that keeps focus', () => {
+    const dom = new FixtureDom('<body></body>'), doc = dom.window.document;
+    let sports: string[] = ['run'], status: Record<string, unknown> = {}, allowed = true;
+    const state = Schema.mapOverlayState({ strava: { enabled: true } });
+    const paint = () => control.render({ state, stravaSports: sports, stravaAllowed: allowed, statuses: { strava: status } });
+    const control = createMapLayerControl({ document: doc as unknown as Document, onStravaSports(value) { sports = value; paint(); } });
+    doc.body.append(control.element); paint(); control.trigger.click(); doc.querySelector('[data-layer="strava"] button').click();
+    const find = (name: string) => doc.querySelector(`[data-overlay="strava"] [aria-label="${name}"]`);
+    const said = () => doc.querySelector('[data-overlay="strava"] .bpb-layers-feedback > span').textContent!, count = () => doc.querySelector('.bpb-sports-head span').textContent!;
+    const described = (box: { getAttribute(name: string): string | null }) => box.getAttribute('aria-describedby')!.split(' ').map(id => doc.getElementById(id)!.textContent).join(' ');
+    try {
+        assert.match(said(), /Dark lines are quiet/); assert.equal(count(), '1 on, up to 6');
+        const foot = find('Foot'), arrow = find('Show foot sports'), hike = find('Hike');
+        assert.equal(hike.closest('.bpb-sports-list')!.hidden, true); arrow.focus(); arrow.click();
+        assert.equal(hike.closest('.bpb-sports-list')!.hidden, false); assert.equal(arrow.getAttribute('aria-expanded'), 'true');
+        assert.equal(arrow.getAttribute('aria-label'), 'Hide foot sports'); assert.equal(find('All foot sports').checked, true);
+        hike.focus(); hike.click();
+        assert.deepEqual(sports, ['sport_Hike']); assert.equal(doc.activeElement, hike); assert.equal(foot.checked, false); assert.equal(foot.indeterminate, true);
+        assert.match(foot.closest('.bpb-layers-land-type')!.textContent!, /1 picked/);
+        foot.click(); assert.deepEqual(sports, ['run']); assert.equal(foot.indeterminate, false); assert.equal(foot.checked, true);
+        for (const name of ['Hike', 'Trail run', 'Run', 'Walk', 'Winter', 'Cycling']) find(name).click();
+        assert.equal(count(), '6 on, up to 6'); assert.match(said(), /Up to 6 at once/);
+        const water = find('Water'); water.focus(); water.click();
+        assert.equal(water.getAttribute('aria-disabled'), 'true'); assert.equal(water.checked, false); assert.equal(sports.length, 6);
+        assert.equal(doc.activeElement, water); assert.match(described(water), /Up to 6 at once/);
+        status = { pending: true, message: 'Loading Strava activity…' }; paint(); assert.match(described(water), /Up to 6 at once/, 'the reason does not depend on what else is said'); status = {}; paint();
+        assert.equal(find('Backcountry ski').getAttribute('aria-disabled'), 'false', 'a swap inside a group is no extra set');
+        const only = find('Show only winter sports'); only.focus(); only.click(); assert.deepEqual(sports, ['winter']); assert.equal(doc.activeElement, only);
+        status = { error: true, partial: true, retry: true, message: 'Some winter activity couldn’t load. The rest is still shown.', failedSports: ['winter'] }; paint();
+        assert.equal(only.hidden, true); assert.equal(doc.activeElement, find('Winter'), 'focus stays on the row that failed');
+        assert.match(find('Winter').closest('.bpb-layers-land-type')!.textContent!, /Didn’t load/);
+        assert.match(described(find('Winter')), /Didn’t load/); status = { ...status, permission: true }; paint(); assert.equal(only.hidden, false, 'missing access is not a failed sport'); status = {};
+        sports = []; paint(); assert.equal(said(), 'Select a sport.'); assert.equal(doc.querySelector('.bpb-layers-indicator').textContent, '');
+        state.strava.enabled = false; paint(); assert.ok([...doc.querySelectorAll('.bpb-sports input, .bpb-sports .bpb-layers-land-only')].every(input => input.disabled));
+        assert.equal(arrow.disabled, false, 'the sports can still be looked through');
+        find('Winter').focus(); allowed = false; arrow.focus(); paint();
+        assert.equal(doc.querySelector('[data-layer="strava"]').hidden, true); assert.equal(doc.querySelector('[data-overlay="strava"]').hidden, true); assert.equal(doc.activeElement, control.trigger);
+    } finally { control.dispose(); dom.window.close(); }
+});
+
 test('wildfire details omit raster opacity and preserve open source-link focus on report updates', () => {
     const dom = new FixtureDom('<body></body>'), document = dom.window.document;
     const control = createMapLayerControl({ document: document as unknown as Document }); document.body.append(control.element);

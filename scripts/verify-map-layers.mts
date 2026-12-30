@@ -860,6 +860,14 @@ try {
     await waitForCondition(heatPixels, { description: 'Strava heat painted on the native map', timeoutMs: 30000, intervalMs: 500, isReady: values => values[0] > 1000 });
     assert.ok(stravaRequests.every(url => /^https:\/\/content-a\.strava\.com\/identified\/globalheat\/run\/grayscale\/\d+\/\d+\/\d+\.png\?v=20&missing=empty$/.test(url)), 'only heatmap tiles are requested');
     if (output) await page.screenshot({ path: path.join(output, 'strava-native.png') });
+    const firstSport = stravaRequests.length;
+    await page.getByRole('checkbox', { name: 'Winter', exact: true }).check();
+    await waitForCondition(async () => stravaRequests.length, { description: 'winter tiles are requested', timeoutMs: 20000, isReady: count => count > firstSport });
+    await wait(() => document.querySelector('.bpb-layers-detail:not([hidden])')?.textContent.includes('Dark lines are quiet trails'), 'both sports have loaded');
+    assert.ok((stravaRequests as string[]).slice(firstSport).every((url: string) => url.includes('/globalheat/winter/')), 'foot tiles already on the map are not requested again');
+    if (output) await page.screenshot({ path: path.join(output, 'strava-sports-native.png') });
+    await page.getByRole('button', { name: 'Show only foot sports', exact: true }).click();
+    await waitForCondition(heatPixels, { description: 'foot heat alone', timeoutMs: 20000, isReady: values => values[0] > 1000 });
     await stravaOpacity.fill('0'); await stravaOpacity.dispatchEvent('input');
     await waitForCondition(heatPixels, { description: 'zero Strava opacity', isReady: values => values[0] < 1000 });
     await page.getByRole('checkbox', { name: 'Strava heatmap', exact: true }).uncheck();

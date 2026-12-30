@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 import { settingsSchema as Schema, type SlopeProvider } from '../settings/settings-schema.ts';
+import { experimentalFeatureEnabled } from '../settings/experimental-features.ts';
 import { settings, type SettingsData } from '../settings/settings.ts';
 import { createSnotelClient, type SnotelClient, type SnotelStorage } from '../snow/snotel-client.ts';
 import { readSnotelMapStations } from '../snow/snotel-map-data.ts';
@@ -11,7 +12,7 @@ import { overlayBounds, viewportStations } from './map-overlay-providers.ts';
 import { createPageLifecycle } from '../ui/page-lifecycle.ts';
 import { readLayerSnapshot } from './map-layer-protocol.ts';
 import { readBCTileCoordinates } from './bc-land-client.ts';
-import { readStravaCoordinates } from './strava-heatmap.ts';
+import { readStravaCoordinates, readStravaSport } from './strava-heatmap.ts';
 import { watchSlopeSource } from './slope-source.ts';
 import { installSettingsLink } from '../ui/settings-link.ts';
 import { trustedActions } from '../background/trusted-actions.ts';
@@ -26,7 +27,7 @@ const TILE_BROKERS = [
         permission: 'bcPermission', selector: '[data-bpb-bc-permission="true"]', request: 'BC_LAND_PERMISSION_REQUEST',
         granted: 'BC_LAND_PERMISSION_GRANTED', page: 'bc-land/access.html' },
     { tile: 'stravaTile', get: 'STRAVA_TILE_GET', cancel: 'STRAVA_TILE_CANCEL', coordinates: readStravaCoordinates,
-        fields: () => ({}),
+        fields: (message: { sport?: unknown }) => ({ sport: readStravaSport(message.sport) }),
         permission: 'stravaPermission', selector: '[data-bpb-strava-permission="true"]', request: 'STRAVA_PERMISSION_REQUEST',
         granted: 'STRAVA_PERMISSION_GRANTED', page: 'strava-heatmap/access.html' },
 ];
@@ -45,7 +46,7 @@ export interface MapLayerBridge {
 export function installMapLayerBridge({ ownerWindow = window, storage = chrome.storage.local,
     client = createSnotelClient({ storage }) }: MapLayerBridgeOptions = {}): MapLayerBridge {
     const post = (detail: Record<string, unknown>) => ownerWindow.postMessage({ __bpbMapLayers: true, dir: 'toPage', ...detail }, ownerWindow.location.origin);
-    let allowed = false, active = true, revision = 0, controller: AbortController | null = null, preferences = Schema.mapOverlayPreferences(), retryAt = 0;
+    let allowed = false, stravaAllowed = false, active = true, revision = 0, controller: AbortController | null = null, preferences = Schema.mapOverlayPreferences(), retryAt = 0;
     let handoff: ReturnType<typeof readLayerSnapshot> = null, settingsReady = false, preferencesReady = false, preferencesRevision = 0;
     let unitSettings: SettingsData = Schema.clean({});
     let slopeSource: SlopeProvider | null = null, slopeSourceFailed = false;
@@ -59,7 +60,7 @@ export function installMapLayerBridge({ ownerWindow = window, storage = chrome.s
     // user's selection before the strict read can authorize station requests.
     const announce = () => {
         if (active && settingsReady && preferencesReady) post({
-            type: 'preferences', preferences, snotel: allowed,
+            type: 'preferences', preferences, snotel: allowed, strava: stravaAllowed,
             units: unitSettings.units, elevationUnits: unitSettings.elevationUnits,
             slopeSource, slopeSourceFailed, mapSettingsUrl: chrome.runtime?.getURL?.('options/options.html#map-chart-map'),
         });
@@ -73,7 +74,7 @@ export function installMapLayerBridge({ ownerWindow = window, storage = chrome.s
         if (data.type === 'slopeSource') { slopeReader.refresh(); return; }
         const broker = TILE_BROKERS.find(item => item.tile === data.type);
         if (broker) {
-            const message = data.message as { type?: unknown; requestId?: unknown; coordinates?: unknown; landTypes?: unknown } | null | undefined;
+            const message = data.message as { type?: unknown; requestId?: unknown; coordinates?: unknown; landTypes?: unknown; sport?: unknown } | null | undefined;
             if (!message || message.type !== broker.get && message.type !== broker.cancel
                 || typeof message.requestId !== 'string' || !/^[a-z0-9-]{1,80}$/i.test(message.requestId)) return;
             const { requestId } = message, get = message.type === broker.get, reply = `${broker.tile}Reply`;
@@ -169,24 +170,29 @@ export function installMapLayerBridge({ ownerWindow = window, storage = chrome.s
             if (snapshot) post({ type: 'handoff', snapshot });
         }, () => {});
     }
+    const readSwitches = (next: SettingsData) => {
+        unitSettings = next; settingsReady = true; stravaAllowed = experimentalFeatureEnabled(next, 'stravaHeatmap');
+        allowed = next.showSnotel === true; if (!allowed) cancel();
+        announce();
+    };
     const unsubscribe = settings.subscribe(next => {
-        unitSettings = next; settingsReady = true;
         const stored = (next as Record<string, unknown>)[OVERLAY_PREFERENCES_KEY];
         if (stored != null) preferences = Schema.mapOverlayPreferences(stored);
-        allowed = next.showSnotel === true; if (!allowed) cancel(); announce();
+        readSwitches(next);
     });
     void settings.requireCurrent().then(next => {
-        if (settingsReady) return;
-        unitSettings = next; settingsReady = true;
-        allowed = next.showSnotel === true; announce();
+        if (!settingsReady) readSwitches(next);
     }, () => { if (!settingsReady) { settingsReady = true; allowed = false; announce(); } });
     void settings.preferences(OVERLAY_PREFERENCES_KEY).then(next => {
         if (preferencesRevision === 0) preferences = Schema.mapOverlayPreferences((next as Record<string, unknown>)[OVERLAY_PREFERENCES_KEY]);
     }, () => {}).finally(() => { preferencesReady = true; announce(); });
     const lifecycle = createPageLifecycle({ ownerWindow,
         onSuspend: () => { active = false; cancel(); cancelTiles(); },
-        // A cached page heard no settings changes, so read the source again.
-        onResume: () => { active = true; slopeReader.refresh(); },
+        // A cached page heard no settings changes, so read them again.
+        onResume: () => {
+            active = true; slopeReader.refresh();
+            void settings.requireCurrent().then(next => { if (active) readSwitches(next); }, () => {});
+        },
         onDispose: () => {
             active = false; cancel(); cancelTiles(); unsubscribe(); slopeReader.dispose(); removeSettingsLink(); client.clear();
             ownerWindow.removeEventListener('message', handler);

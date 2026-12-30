@@ -93,6 +93,7 @@ export interface MapControlActions {
     opacity(id: string, value: number): void;
     saveLayers(): void;
     landTypes(types: string[]): void;
+    stravaSports(sports: string[]): void;
     capture(id: string): void;
     retryLayer(id: string, event: MouseEvent): void;
 }

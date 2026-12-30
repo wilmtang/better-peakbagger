@@ -703,6 +703,7 @@ const controls: MapControlActions = {
     opacity(id, value) { overlays?.opacity(id, value); },
     saveLayers() { overlays?.save(); },
     landTypes(types) { overlays?.landTypes(types); },
+    stravaSports(sports) { overlays?.stravaSports(sports); },
     capture(id) { overlays?.capture(id); },
     retryLayer(id, event) { overlays?.retry(id, event); },
 };
@@ -818,6 +819,8 @@ const lifecycle = createPageLifecycle({
     onResume() {
         stats.update();
         search.resume();
+        // A cached page heard no settings changes, so read them again.
+        void settings.requireCurrent().then(next => { if (lifecycle.state === 'active') apply(next); }, () => {});
         if (!state.authorized) { openNearby(); return; }
         weatherCooldown.resume(); live.resume(); renderedBounds = ''; renderer?.resume(); loadCatalog();
         if (!renderer) fallbackCamera();

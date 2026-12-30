@@ -125,8 +125,8 @@ html[data-bpb-theme='dark'] .map-viewport { --map-ground: #2a2c2e; }
 .map-tools .bpb-layers-row { min-height: 44px; }
 .map-tools .bpb-layers-disclosure { width: 44px; height: 44px; }
 #peak-map .bpb-layers-feedback:not(.bpb-slope-key *) { grid-template-columns: minmax(0, 1fr) max(44px, 4.8em); }
-.map-tools .bpb-layers-feedback [role='status'] { align-self: center; }
-.map-tools .bpb-slope-key .bpb-layers-feedback [role='status'] { align-self: start; }
+.map-tools .bpb-layers-said { align-self: center; }
+.map-tools .bpb-slope-key .bpb-layers-said { align-self: start; }
 .map-tools .bpb-layers-detail[data-overlay='avalanche'] .bpb-layers-feedback > * { align-self: baseline; }
 .map-tools .bpb-layers-detail[data-overlay='avalanche'] .bpb-layers-recovery { justify-self: end; }
 .map-tools .bpb-layers-recovery, .map-tools .bpb-layers-retry { min-height: 44px; }
@@ -135,6 +135,10 @@ html[data-bpb-theme='dark'] .map-viewport { --map-ground: #2a2c2e; }
 @media (pointer: coarse) { .map-tools .bpb-layers-place { min-height: calc(2.8em + 4px + 26px); } }
 .map-tools .bpb-layers-retry { display: block; text-align: center; }
 #peak-map .map-tools .bpb-layers-retry:focus-visible { outline-offset: -2px; }
+/* Every control in this panel is a full touch target, and so is each sport. */
+.map-tools .bpb-sports .bpb-layers-land-type label, .map-tools .bpb-sports .bpb-layers-land-only { min-height: 44px; }
+.map-tools .bpb-sports .bpb-layers-land-only { min-width: 44px; }
+.map-tools .bpb-sports-more { width: 44px; height: 44px; }
 .map-layer-source { color: var(--sub); }
 .map-layer-links { display: flex; flex-wrap: wrap; gap: 2px 12px; margin-bottom: 7px; }
 .map-layer-source + .bpb-slope-key { margin-top: 7px; }

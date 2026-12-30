@@ -366,7 +366,7 @@ Map/page clicks, basemap changes and Escape leave it expanded. Switching between
 | Sentinel-2 | 100% | Natural-color imagery from a selected satellite pass in the past 30 days. Clouds and gaps can obscure terrain. |
 | Slope angle | 60% | [Estimated slope](#slope-accuracy) from the [chosen source](#slope-source), AWS Terrain Tiles or USGS 3DEP. Yellow 20–30°, orange 30–35°, red 35–40°, purple 40–45°, dark purple ≥45°. Below 20° and missing data are clear. Resolution varies; this is not an avalanche forecast. |
 | Public lands | 25% | USGS PAD-US 4.1 fee ownership, ParcelMap BC ownership records and southwestern Alberta regional parcels. BLM and Canadian provincial Crown land are gold; USFS is deep blue; other recorded ownership uses muted colors. Canadian coverage is partial. Uncolored areas remain unknown. Ownership does not grant public access or camping permission; this is not a private-parcel map. |
-| Strava heatmap | 60% | [Where people run, walk and hike](#strava-heatmap), from public Strava activities in the past year. Needs the user's permission, a Strava sign-in and a visit to Strava's own heatmap page. |
+| Strava heatmap (experimental) | 60% | [Where people hike, run, ride, ski, climb and paddle](#strava-heatmap), from public Strava activities in the past year. Off in Settings by default. Needs the user's permission, a Strava sign-in and a visit to Strava's own heatmap page. |
 | SNOTEL stations | Fully opaque markers | Active NRCS stations in the visible map. If activation finds none, frame the nearest station within 50 km once. Unobscured visible stations keep the camera unchanged; more than 50 visible stations asks the user to zoom in. |
 
 The slope legend lists each angle range beside a compact square swatch, using
@@ -676,10 +676,37 @@ outlines select providers only; parcel records determine every colored area.
 
 ## Strava heatmap
 
-The overlay colors Strava's Global Heatmap for foot sports: violet for low
-activity, pink for medium, yellow for high. Heat is relative, so the same color
-can mean different counts in different places. A clear area does not mean nobody
+**Experimental and off by default.** Turn it on in **Settings → General →
+Experimental → Strava Heatmap**. Until then no map lists it and the worker
+refuses its tiles. Turning it off removes the heatmap from open maps, cancels
+requests in flight and gives the Strava permission back. The chosen sports and
+opacity are kept. Development installs always have it on.
+
+The overlay colors Strava's Global Heatmap by sport. Dark lines are quiet, bright
+ones busy. Heat is relative within each sport, so the same brightness can mean
+different counts in different places or sports. A clear area does not mean nobody
 goes there, and heat does not mean a path is open or safe.
+
+| Group | Colors | Single sports |
+| --- | --- | --- |
+| Foot (starts on) | Violet, pink, yellow | Hike, trail run, run, walk |
+| Winter | Teal to pale mint | Backcountry ski, Nordic ski, snowshoe, alpine ski, snowboard |
+| Rock climbing | Black to white | None; Strava has one set |
+| Cycling | Navy to sky blue | Mountain bike, gravel, ride |
+| Water | Olive to pale lime | Kayak, canoe, paddleboard |
+
+Ticking a group shows all of its sports, including ones not listed, such as
+swimming. Its arrow opens the single sports; picking one replaces the group, and
+ticking the group replaces them. **Only** shows that group alone. Sports in one
+group share its colors. Each pick is one more tile for every tile in view, so at
+most six can be on. The list and its rules are in `src/maps/strava-sports.ts`.
+
+Sports are drawn into one layer, the widest networks first: cycling, foot, water,
+winter, climbing. Up to 1,200 loaded tiles stay in the page's memory, so ticking
+another sport requests only that sport. If one fails, the others stay and its row
+says **Didn’t load**; **Retry** asks only for what is missing. A rate limit or
+missing access stops the remaining sports, while loaded ones stay up. Turning the
+whole overlay off and on during a limit shows nothing until the limit ends.
 
 It needs two things from the user, and says which is missing:
 

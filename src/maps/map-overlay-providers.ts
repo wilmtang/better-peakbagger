@@ -4,6 +4,7 @@ import { forecastCoverage } from '../avalanche/forecast-coverage.ts';
 import { CANADIAN_LAND_CLASSES, landCoverage, bcLandTileUrl, albertaLandTileUrl, intersectsWrapped, regionCoverage, US_REGIONS, US_TERRITORY_BOUNDS } from './canadian-land.ts';
 import { SNOW_DEPTH_SERVICE, SNOW_DEPTH_BOUNDS } from './snow-depth.ts';
 import { SENTINEL_LATITUDES } from './sentinel-core.ts';
+import { stravaGroupNames } from './strava-sports.ts';
 import { STRAVA_ATTRIBUTION, STRAVA_REASONS, type StravaReason } from './strava-heatmap.ts';
 import { settingsSchema as Schema, type SlopeProvider } from '../settings/settings-schema.ts';
 
@@ -28,7 +29,7 @@ export const slopeStatusText = (source: SlopeProvider, kind: SlopeStatusKind) =>
 export interface OverlayTile { z: number; x: number; y: number; }
 interface RasterActivity {
     pending?: boolean; error?: boolean; partial?: boolean; permission?: boolean;
-    retryAt?: number; providerCooldowns?: Record<string, number>; reason?: StravaReason;
+    retryAt?: number; providerCooldowns?: Record<string, number>; reason?: StravaReason; failedSports?: string[];
 }
 export const US_LAND_SERVICE = 'https://edits.nationalmap.gov/arcgis/rest/services/PAD-US/PAD_US_4_1/MapServer';
 const SNOW_REGIONS = ['ak', 'az', 'ca', 'co', 'id', 'mt', 'nm', 'nv', 'or', 'sd', 'ut', 'wa', 'wy'].map(state => `us_${state}`);
@@ -123,9 +124,9 @@ export function rasterTileStatus(id: string, activity: RasterActivity, slope: Sl
         message: slope && (activity.error || activity.pending)
             ? slopeStatusText(slope, activity.error ? activity.partial ? 'partial' : 'failed' : 'loading') : '' };
     if (id === 'strava') return { pending: activity.pending, error: activity.error, partial: activity.partial === true,
-        permission: activity.permission === true, retryAt: activity.retryAt || 0,
+        permission: activity.permission === true, retryAt: activity.retryAt || 0, failedSports: activity.failedSports ?? [],
         message: activity.reason ? STRAVA_REASONS[activity.reason] : activity.retryAt ? STRAVA_BUSY
-            : activity.error ? activity.partial ? 'Some activity couldn’t load. Available activity is still shown.' : 'Strava’s heatmap couldn’t load. Try again.'
+            : activity.error ? activity.partial ? `${['Some', stravaGroupNames(activity.failedSports ?? []), 'activity'].filter(Boolean).join(' ')} couldn’t load. The rest is still shown.` : 'Strava’s heatmap couldn’t load. Try again.'
                 : activity.pending ? rasterLoadingText(id, slope) : '' };
     return { pending: activity.pending, error: activity.error, partial: activity.partial === true,
         permission: land && activity.permission === true, retryAt: land ? activity.retryAt || 0 : 0,

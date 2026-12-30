@@ -17,6 +17,7 @@ export interface LeafletOverlayState {
     enabled: boolean;
     opacity: number;
     landTypes?: string[];
+    stravaSports?: string[];
     retryAt?: number;
     providerCooldowns?: Record<string, number>;
     // Slope only. Null holds the layer until a choice is confirmed.
@@ -127,6 +128,7 @@ export function createLeafletOverlays({ win, map, onError, onActivity, slopeSour
             record.failed = true; if (!record.loaded) done(error, canvas);
         }).finally(() => { if (controllers.get(canvas) === controller) controllers.delete(canvas); });
     };
+    const nothingPicked = (id: string, state: LeafletOverlayState) => (id === 'land' ? state.landTypes : id === 'strava' ? state.stravaSports : undefined)?.length === 0;
     const remove = (id: string) => {
         const layer = layers.get(id); if (layer) { map.removeLayer(layer); layers.delete(id); }
         tiles.cancel(id);
@@ -190,7 +192,12 @@ export function createLeafletOverlays({ win, map, onError, onActivity, slopeSour
                 // even if a replacement fails. Ordinary pans retain tiles.
                 if (tiles.setLandTypes(state.landTypes)) remove(id);
             }
-            if (!state.enabled || state.opacity === 0 || id === 'land' && state.landTypes?.length === 0) { remove(id); return; }
+            // Tiles stay up while a new sport loads into them. A sport turned off
+            // leaves at once, because the others are drawn from kept tiles.
+            if (id === 'strava' && tiles.setStravaSports(state.stravaSports)) {
+                for (const record of records.values()) if (record.id === id) draw(record);
+            }
+            if (!state.enabled || state.opacity === 0 || nothingPicked(id, state)) { remove(id); return; }
             if ((state.retryAt ?? 0) > Date.now() && !mounted(id) && !(id === 'land' && Object.keys(state.providerCooldowns || {}).length)) return;
             if (id === 'sentinel' && !hasScenes) return; // Wait for a validated capture.
             (mounted(id) || add(id)).setOpacity(state.opacity / 100);
@@ -210,7 +217,7 @@ export function createLeafletOverlays({ win, map, onError, onActivity, slopeSour
             if (id === 'wildfire') { wildfire?.retry(); return; }
             const state = states.get(id);
             if (!state?.enabled || state.opacity === 0 || (state.retryAt ?? 0) > Date.now()
-                || id === 'land' && state.landTypes?.length === 0 || id === 'sentinel' && !hasScenes) return;
+                || nothingPicked(id, state) || id === 'sentinel' && !hasScenes) return;
             if (!tiles.retry(id)) return;
             if (!mounted(id)) { add(id).setOpacity(state.opacity / 100); return; }
             const visible = [...records.values()].filter(record => record.id === id);

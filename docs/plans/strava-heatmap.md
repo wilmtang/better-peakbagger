@@ -1,9 +1,10 @@
 # Strava Global Heatmap overlay
 
 **Implemented on `feature/strava-heatmap`, not released.** Overlays → Strava
-heatmap shows where people run, walk and hike over the selected base map: on
-native maps, Full Screen, 3D and the standalone peak map. It is off by default.
-Each user grants the browser permission themselves, and Strava sees their own
+heatmap shows where people hike, run, ride, ski, climb and paddle over the
+selected base map: on native maps, Full Screen, 3D and the standalone peak map.
+It is experimental: its switch in Settings is off by default, and so is the
+overlay. Each user grants the browser permission themselves, and Strava sees their own
 sign-in.
 
 **Read before releasing:** Strava's terms prohibit this. A user's browser
@@ -38,14 +39,16 @@ Asking Strava for permission remains the way to remove the first three.
 | Permission | One optional origin, `https://content-a.strava.com/*`. No `cookies` permission, no header rewriting, no `www.strava.com` access. |
 | Sign-in | The worker's `fetch` includes credentials, so the browser attaches the user's Strava cookies. No extension code reads, copies or stores them. |
 | Asking | The **Allow** click requests access. Where the browser refuses a prompt from a web page, Allow opens the packaged `strava-heatmap/access.html`, whose own click asks. |
-| Layer | `run`, Strava's name for all foot sports. Grayscale tiles, zoom 8–15, enlarged beyond. 60% opacity, above slope and below custom layers. |
-| Color | Violet to pink to yellow, from one table that also makes the legend. Tiles are colored at native resolution before scaling, so narrow paths stay visible. |
+| Switch | `stravaHeatmap` in `src/settings/experimental-features.ts`, off by default. Off hides the row on every map, makes the worker refuse tiles and gives the permission back. |
+| Sports | Five groups that open to 15 single sports, up to six at once, chosen by the owner on December 29, 2026 from mocks. `run`, Strava's name for all foot sports, starts on. Ids come from the reference extension's list. |
+| Layer | Grayscale tiles for each picked sport, drawn into one layer. Zoom 8–15, enlarged beyond. 60% opacity, above slope and below custom layers. |
+| Color | One dark-to-bright ramp for each group, from one table that also makes the menu's swatches. Tiles are colored at native resolution before scaling, so narrow paths stay visible. |
 | Point readings | None. Strava documents no calibrated value, so right-click makes no heatmap request. |
 
 [Map documentation](../map-layers.md#strava-heatmap) describes the behavior and
 [Privacy](../../PRIVACY.md#browser-permissions) the data flow.
 
-Left out: a sport selector, palettes, `@2x` tiles, the signed-out low-zoom
+Left out: user-chosen palettes, ball sports, skating and similar, `@2x` tiles, the signed-out low-zoom
 tiles, automatic cookie renewal and a separate **Open this area in Strava**
 link. The overlay's settings link to Strava's own heatmap page instead.
 
@@ -90,7 +93,9 @@ with a signed-in Strava account, in Chrome and Firefox:
    opening Strava's heatmap page starts the tiles loading. The overlay now sends
    the user there and reloads when they return.
 4. Zoom 15 is really the closest native zoom.
-5. The browser sends Strava's cookies from the worker. A synthetic probe did in
+5. Every listed sport id returns tiles, and each group's colors stay readable on
+   real heat. Quiet climbing approaches are faint on dark satellite imagery.
+6. The browser sends Strava's cookies from the worker. A synthetic probe did in
    Chrome for Testing 161 and Firefox 162; Strava's own cookie settings were
    not observed.
 

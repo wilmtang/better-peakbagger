@@ -70,8 +70,23 @@ test('opacity announcements wait for saved preferences as well as settings', asy
         finish({ bpbMapOverlayOpacityV1: { sentinel: 31, slope: 42, land: 73 } }); await tick();
         const announcements = env.messages.filter(message => message.type === 'preferences');
         assert.equal(announcements.length, 1);
-        assert.deepEqual(JSON.parse(JSON.stringify(announcements[0].preferences)), { sentinel: 31, snow: 60, slope: 42, land: 73, snotel: 100, wildfire: 100, avalanche: 40, strava: 60, landTypes: [...Schema.MAP_LAND_TYPE_IDS] });
+        assert.deepEqual(JSON.parse(JSON.stringify(announcements[0].preferences)), { sentinel: 31, snow: 60, slope: 42, land: 73, snotel: 100, wildfire: 100, avalanche: 40, strava: 60, landTypes: [...Schema.MAP_LAND_TYPE_IDS], stravaSports: ['run'] });
         assert.equal(announcements[0].snotel, true);
+    } finally { env.close(); }
+});
+test('the page hears whether Strava is switched on, and again when that changes', async () => {
+    let device: Record<string, unknown> = {};
+    const env = setup({ localGet: async () => ({}), deviceGet: async () => ({ bpbDeviceSettings: { schemaVersion: 1, settings: device } }) });
+    const latest = () => env.messages.filter(message => message.type === 'preferences').at(-1) as unknown as { strava?: boolean };
+    try {
+        await tick(); env.send({ type: 'preferences' }); await tick(); assert.equal(latest().strava, false, 'off until chosen');
+        device = { experimentalFeatures: { stravaHeatmap: true } };
+        env.listeners.forEach(listener => listener({ bpbDeviceSettings: { newValue: { schemaVersion: 1, settings: device } } }, 'local')); await tick(); await tick();
+        assert.equal(latest().strava, true);
+        // A page in the Back/Forward cache hears nothing and has to read again.
+        env.win.dispatchEvent(new env.win.PageTransitionEvent('pagehide', { persisted: true })); device = { experimentalFeatures: { stravaHeatmap: false } };
+        env.win.dispatchEvent(new env.win.PageTransitionEvent('pageshow', { persisted: true })); await tick(); await tick();
+        assert.equal(latest().strava, false);
     } finally { env.close(); }
 });
 test('the bridge sends only a confirmed slope source and reads again on request', async () => {
@@ -145,7 +160,7 @@ test('the isolated map service persists bounded preferences only and rejects for
     try {
         await tick(); env.send({ type: 'preferences' }); await tick(); assert.equal(env.requests.length, 0);
         env.send({ type: 'save', preferences: { sentinel: 150, slope: -5, land: 33.8, snotel: 5, enabled: true, url: 'https://example.com' } }); await tick();
-        assert.deepEqual(JSON.parse(JSON.stringify(env.local.bpbMapOverlayOpacityV1)), { sentinel: 100, snow: 60, slope: 0, land: 34, snotel: 100, wildfire: 100, avalanche: 40, strava: 60, landTypes: [...Schema.MAP_LAND_TYPE_IDS] });
+        assert.deepEqual(JSON.parse(JSON.stringify(env.local.bpbMapOverlayOpacityV1)), { sentinel: 100, snow: 60, slope: 0, land: 34, snotel: 100, wildfire: 100, avalanche: 40, strava: 60, landTypes: [...Schema.MAP_LAND_TYPE_IDS], stravaSports: ['run'] });
         const request = { type: 'stations', requestId: 1, bounds: [-122, 46, -121, 47] };
         env.send(request, 'https://example.com'); env.send(request, env.win.location.origin, null); env.send({ ...request, bounds: [-122, -200, -121, 47] });
         await tick(); assert.equal(env.requests.length, 0);
@@ -167,20 +182,21 @@ test('the BC relay narrows coordinate requests, rejects foreign senders and neve
         assert.ok(!calls.some(call => call.type === 'BC_LAND_PERMISSION_REQUEST'));
     } finally { env.close(); }
 });
-test('the Strava relay forwards coordinates alone and never prompts on scripted clicks', async () => {
+test('the Strava relay forwards one listed sport and its coordinates, and never prompts on scripted clicks', async () => {
     const env = setup(), calls: Record<string, unknown>[] = [];
     env.win.chrome.runtime = { sendMessage: async (message: Record<string, unknown>) => { calls.push(message); return { ok: false, code: 'strava-permission-required' }; } };
     try {
-        const message = { type: 'STRAVA_TILE_GET', requestId: 'one', coordinates: { z: 12, x: 637, y: 1315 }, url: 'https://evil.example/', landTypes: ['CROWN'], sport: 'all' };
+        const message = { type: 'STRAVA_TILE_GET', requestId: 'one', coordinates: { z: 12, x: 637, y: 1315 }, url: 'https://evil.example/', landTypes: ['CROWN'], sport: 'winter' };
+        env.send({ type: 'stravaTile', message: { ...message, sport: 'all' } });
         env.send({ type: 'stravaTile', message }, 'https://evil.example/');
         env.send({ type: 'stravaTile', message: { ...message, coordinates: { z: 16, x: 0, y: 0 } } });
         env.send({ type: 'stravaTile', message: { ...message, type: 'BC_LAND_TILE_GET' } });
         env.send({ type: 'stravaTile', message: { ...message, type: 'STRAVA_PERMISSION_REQUEST' } });
         env.send({ type: 'stravaTile', message }); await tick();
-        assert.deepEqual(JSON.parse(JSON.stringify(calls)), [{ type: 'STRAVA_TILE_GET', requestId: 'one', coordinates: { z: 12, x: 637, y: 1315 } }]);
+        assert.deepEqual(JSON.parse(JSON.stringify(calls)), [{ type: 'STRAVA_TILE_GET', requestId: 'one', coordinates: { z: 12, x: 637, y: 1315 }, sport: null }, { type: 'STRAVA_TILE_GET', requestId: 'one', coordinates: { z: 12, x: 637, y: 1315 }, sport: 'winter' }], 'an unlisted sport is dropped, so the worker refuses it');
         assert.ok(env.messages.some(reply => reply.type === 'stravaTileReply' && reply.reply?.code === 'strava-permission-required'));
         const button = env.win.document.createElement('button'); button.dataset.bpbStravaPermission = 'true'; env.win.document.body.append(button); button.click(); await tick();
-        assert.equal(calls.length, 1, 'a scripted click asks for nothing');
+        assert.equal(calls.length, 2, 'a scripted click asks for nothing');
     } finally { env.close(); }
 });
 for (const { name, granted, page, other, reply } of [

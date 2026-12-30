@@ -31,6 +31,7 @@
         if (unavailable(id)) return id === 'snotel' && !layers.snotelAllowed ? 'Off in Settings' : 'Outside coverage';
         if (!layer.enabled) return '';
         if (id === 'land' && !layers.landTypes.length) return 'No types selected';
+        if (id === 'strava' && !layers.stravaSports.length) return 'No sports selected';
         if (zoomedOut(id) || status.overflow) return 'Zoom in';
         if (status.pending) return status.permission ? 'Waiting' : 'Loading';
         if (status.saved) return 'Refresh failed';
@@ -43,6 +44,12 @@
     }
     $effect(() => {
         if (open && !ready) setOpen(false);
+    });
+    // Before the row goes away with its switch, so focus is not lost with it.
+    $effect.pre(() => {
+        if (!layers || layers.stravaAllowed) return;
+        if (document.activeElement?.closest("[data-layer='strava'], [data-overlay='strava']")) trigger.focus({ preventScroll: true });
+        if (expanded === 'strava') expanded = null;
     });
     $effect(() => {
         const deadlines = Object.values(layers?.statuses ?? {}).map(status => status.retryAt ?? 0).filter(deadline => deadline > now);
@@ -82,7 +89,7 @@
     </button>
     <div class="bpb-layers-panel" id={uid} hidden={!open} data-bpb-map-panel>
         {#if layers}
-            {#each Schema.MAP_OVERLAY_IDS as id (id)}
+            {#each Schema.MAP_OVERLAY_IDS.filter(id => id !== 'strava' || layers.stravaAllowed) as id (id)}
                 {@const status = layers.statuses[id]}
                 {@const current = layers.state[id]}
                 <div class="bpb-layers-row" data-layer={id} data-unavailable={unavailable(id)}

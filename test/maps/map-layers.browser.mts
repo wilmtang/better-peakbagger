@@ -51,7 +51,7 @@ function setup(terrain = false, { preferences = true, fetchImpl = (async () => {
     const owner = installMapLayers(win as unknown as OwnerWindow);
     const send = (detail: Record<string, unknown>, kind = '__bpbMapLayers') => win.dispatchEvent(new win.MessageEvent('message', {
         source: win as unknown as Window, origin: win.location.origin, data: { [kind]: true, dir: 'toPage', ...detail } }));
-    if (preferences) send({ type: 'preferences', snotel: true, slopeSource: 'aws' });
+    if (preferences) send({ type: 'preferences', snotel: true, strava: true, slopeSource: 'aws' });
     if (terrain) { win.dispatchEvent(new win.MessageEvent('message', { source: win as unknown as Window, origin: win.location.origin, data: { __bpbTerrain: true, dir: 'toCS', type: 'init' } })); send({ type: 'loaded' }, '__bpbTerrain'); send({ type: 'layerView', bounds, zoom: 16 }, '__bpbTerrain'); }
     const toggle = () => win.document.querySelector('[data-layer="snotel"] input')!.click();
     const request = () => messages.filter(message => message.__bpbMapLayers && message.type === 'stations').at(-1);
@@ -486,6 +486,52 @@ test('a Strava limit outlives a basemap that hides the overlay', async () => {
     } finally { env.close(); }
 });
 
+for (const terrain of [false, true]) test(`${terrain ? '3D' : 'native'} Strava sports save and travel in validated renderer snapshots`, () => {
+    const env = setup(terrain, { preferences: false }), doc = env.win.document;
+    const latest = (type: string) => env.messages.filter(message => message.type === type).at(-1)! as unknown as { preferences: { stravaSports: string[] }; snapshot: { stravaSports: string[] } };
+    const click = (name: string) => doc.querySelector<HTMLElement>(`[data-overlay="strava"] [aria-label="${name}"]`)!.click();
+    try {
+        env.send({ type: 'preferences', snotel: true, strava: true, preferences: { stravaSports: ['winter', '../x'], strava: 35 } });
+        doc.querySelector<HTMLElement>('[data-layer="strava"] input')!.click();
+        assert.equal(doc.querySelector<HTMLInputElement>('[data-overlay="strava"] [aria-label="Winter"]')!.checked, true);
+        click('Foot'); assert.deepEqual(latest('save').preferences.stravaSports, ['run', 'winter']);
+        assert.deepEqual(latest('handoffState').snapshot.stravaSports, ['run', 'winter']);
+        click('Show only cycling sports'); assert.deepEqual(latest('handoffState').snapshot.stravaSports, ['ride']);
+        const saves = env.messages.filter(message => message.type === 'save').length;
+        click('Show only cycling sports'); assert.equal(env.messages.filter(message => message.type === 'save').length, saves, 'the same choice is not saved again');
+        click('Cycling'); assert.deepEqual(latest('save').preferences.stravaSports, []);
+        assert.match(doc.querySelector('[data-overlay="strava"] .bpb-layers-feedback')!.textContent!, /Select a sport/);
+        env.send({ type: 'preferences', snotel: true, strava: true, preferences: { stravaSports: ['water'] } });
+        assert.equal(doc.querySelector<HTMLInputElement>('[data-overlay="strava"] [aria-label="Water"]')!.checked, false, 'late saved preferences cannot overwrite a new choice');
+    } finally { env.close(); }
+});
+for (const terrain of [false, true]) test(`${terrain ? '3D' : 'native'} turning the experimental switch off takes Strava off the map and out of the menu`, async () => {
+    const env = setup(terrain), doc = env.win.document, row = doc.querySelector<HTMLElement>('[data-layer="strava"]')!;
+    const drawn = () => (env.messages.filter(message => message.type === 'layers').at(-1) as unknown as { snapshot?: { state: { strava: { enabled: boolean } } } } | undefined)?.snapshot?.state.strava.enabled;
+    try {
+        assert.equal(row.hidden, false); row.querySelector<HTMLElement>('input')!.click();
+        doc.querySelector<HTMLElement>('[data-overlay="strava"] [aria-label="Show only winter sports"]')!.click();
+        if (terrain) await waitFor({ window: env.win }, () => drawn() === true);
+        env.send({ type: 'preferences', snotel: true, strava: false, slopeSource: 'aws' });
+        assert.equal(row.hidden, true); assert.equal(doc.querySelector<HTMLElement>('[data-overlay="strava"]')!.hidden, true);
+        if (terrain) await waitFor({ window: env.win }, () => drawn() === false); else assert.ok(env.removed.some(layer => (layer as { id?: string }).id === 'strava'));
+        env.send({ type: 'preferences', snotel: true, strava: true, slopeSource: 'aws' });
+        assert.equal(row.hidden, false); assert.equal(row.querySelector('input')!.checked, false, 'it comes back off');
+        assert.equal(doc.querySelector<HTMLInputElement>('[data-overlay="strava"] [aria-label="Winter"]')!.checked, true, 'the sports are kept');
+    } finally { env.close(); }
+});
+
+for (const on of [true, false]) test(`a handed-over Strava overlay waits for the switch, then ${on ? 'draws' : 'stays away'}`, () => {
+    const env = setup(false, { preferences: false }), doc = env.win.document, drawn = () => env.rasterLayers.some(layer => layer.id === 'strava');
+    try {
+        env.send({ type: 'handoff', snapshot: { revision: 1, state: { strava: { enabled: true, opacity: 60 } }, stravaSports: ['winter'] } });
+        assert.equal(drawn(), false, 'nothing is drawn before the switch is known');
+        env.send({ type: 'preferences', snotel: true, strava: on, slopeSource: 'aws' });
+        assert.equal(drawn(), on); const row = doc.querySelector<HTMLElement>('[data-layer="strava"]')!;
+        assert.equal(row.hidden, !on); assert.equal(row.querySelector('input')!.checked, on);
+        if (on) assert.equal(doc.querySelector<HTMLInputElement>('[data-overlay="strava"] [aria-label="Winter"]')!.checked, true);
+    } finally { env.close(); }
+});
 const stravaRow = (env: ReturnType<typeof setup>) => {
     const doc = env.win.document, action = doc.querySelector<HTMLButtonElement>('[data-overlay="strava"] .bpb-layers-retry')!;
     return { action, text: () => doc.querySelector('[data-overlay="strava"] .bpb-layers-feedback')!.textContent!, status: () => doc.querySelector('[data-layer="strava"] .bpb-layers-row-status')!.textContent };

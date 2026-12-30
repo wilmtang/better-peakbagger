@@ -16,6 +16,7 @@
 
 import { photoToolPreferences as ToolPreferences } from '../photos/photo-tool-preferences.ts';
 import { customOverlaySchema } from '../maps/custom-overlay-schema.ts';
+import { readStravaSports } from '../maps/strava-sports.ts';
 import { MAPTOOLKIT_CODE, REGIONAL_BASEMAPS } from '../maps/basemap-codes.ts';
 import { cleanExperimentalChoices, type ExperimentalChoices } from './experimental-features.ts';
 
@@ -63,7 +64,7 @@ const mapLandTypes = (value?: unknown) => value === undefined ? [...MAP_LAND_TYP
 const mapOverlayPreferences = (value?: unknown) => ({ ...Object.fromEntries(MAP_OVERLAY_IDS.map(id => [id,
     !['snotel', 'wildfire'].includes(id) && Number.isFinite(fields(value)[id])
         ? Math.round(Math.max(0, Math.min(100, fields(value)[id] as number))) : MAP_OVERLAY_OPACITY[id as keyof typeof MAP_OVERLAY_OPACITY],
-])), landTypes: mapLandTypes(fields(value).landTypes) });
+])), landTypes: mapLandTypes(fields(value).landTypes), stravaSports: readStravaSports(fields(value).stravaSports) });
 const mapOverlayState = (value?: unknown) => {
     const preferences = mapOverlayPreferences(Object.fromEntries(MAP_OVERLAY_IDS.map(id => [id, fields(fields(value)[id]).opacity])));
     return Object.fromEntries(MAP_OVERLAY_IDS.map(id => [id, {

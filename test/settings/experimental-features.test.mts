@@ -49,6 +49,13 @@ test('every listed feature has the text Settings needs', () => {
     }
 });
 
+test('the Strava heatmap is off for store installs until someone turns it on', () => {
+    const settings = Schema.clean({ developmentInstall: false });
+    assert.equal(experimentalFeatureEnabled(settings, 'stravaHeatmap'), false);
+    assert.equal(experimentalFeatureEnabled({ ...settings, experimentalFeatures: { stravaHeatmap: true } }, 'stravaHeatmap'), true);
+    assert.match(EXPERIMENTAL_FEATURES.stravaHeatmap.description, /could stop working or affect your Strava account/);
+});
+
 test('stored choices keep only known features and booleans', () => {
     assert.deepEqual(cleanExperimentalChoices({ summitCloud: false, sentinel: false, maptoolkit: false }), { summitCloud: false }, 'graduated features drop out');
     assert.deepEqual(cleanExperimentalChoices({ summitCloud: 'no' }), {});

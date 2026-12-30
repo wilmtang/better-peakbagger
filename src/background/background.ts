@@ -50,6 +50,7 @@ import { terrainActivation as TerrainActivation } from './terrain-activation.ts'
 import { createMapLayerHandoff } from './map-layer-handoff.ts';
 import { createBCLandRoutes } from './bc-land-routes.ts';
 import { createStravaHeatmapRoutes } from './strava-heatmap-routes.ts';
+import { experimentalFeatureEnabled } from '../settings/experimental-features.ts';
 import { createCustomOverlayStore } from './custom-overlay-store.ts';
 import { createCustomPrivateStore } from './custom-private-store.ts';
 import { createCustomLayerRelay } from './custom-layer-relay.ts';
@@ -3777,7 +3778,8 @@ type DraftMap = Record<string, DraftRecord>;
                 return actual.protocol === expected.protocol && actual.host === expected.host && actual.pathname === expected.pathname && !actual.username && !actual.password;
             } catch { return false; }
         } } as unknown as Parameters<typeof createBCLandRoutes>[0];
-    const bcLandRoutes = createBCLandRoutes(tileSenders), stravaRoutes = createStravaHeatmapRoutes(tileSenders);
+    const bcLandRoutes = createBCLandRoutes(tileSenders), stravaRoutes = createStravaHeatmapRoutes({ ...tileSenders,
+        enabled: async () => experimentalFeatureEnabled(await Settings.requireCurrent(), 'stravaHeatmap') } as unknown as Parameters<typeof createStravaHeatmapRoutes>[0]);
     const tileHandlers = { ...bcLandRoutes.handlers, ...stravaRoutes.handlers } as unknown as Record<string, RouteHandler>;
     const captureControlTypes = new Set([
         'CAPTURE_START', 'CAPTURE_STATUS', 'CAPTURE_CANCEL', 'CAPTURE_CLEAR',
@@ -4345,10 +4347,13 @@ type DraftMap = Record<string, DraftRecord>;
     });
     ext.storage.onChanged.addListener(githubRoutes.onStorageChanged);
     Settings.subscribe(githubRoutes.onSettingsChanged);
+    Settings.subscribe(() => runDetachedCleanup('Strava heatmap switch', stravaRoutes.settingsChanged));
     Settings.subscribe(() => { if (globalThis.indexedDB) runDetachedCleanup('Garmin preferences', garminImports.settingsChanged); });
     if (globalThis.indexedDB) runDetachedCleanup('Garmin startup', garminImports.reconcile);
     // Gives keys saved before the flag existed one; see imgbb-auth.ts.
     runDetachedCleanup('ImgBB key flag', () => ImgbbAuth.keyStore.syncFlag());
+    // A prompt can be answered after the switch was turned off.
+    ext.permissions?.onAdded?.addListener(() => runDetachedCleanup('Strava heatmap access granted', stravaRoutes.settingsChanged));
     ext.permissions?.onRemoved?.addListener(() => {
         runDetachedCleanup('Strava heatmap access change', stravaRoutes.accessChanged);
         if (globalThis.indexedDB) runDetachedCleanup('Garmin permission change', garminImports.accessChanged);

@@ -1,6 +1,6 @@
 // Copyright (C) 2026 wilmtang <wilm.tang@outlook.com>
 // SPDX-License-Identifier: AGPL-3.0-or-later
-import { readStravaCoordinates, STRAVA_PERMISSION, stravaTileUrl } from '../maps/strava-heatmap.ts';
+import { readStravaCoordinates, readStravaSport, STRAVA_PERMISSION, stravaTileUrl } from '../maps/strava-heatmap.ts';
 import { requestDeadline } from '../net/request-deadline.ts';
 import { cancelResponseBody, rateLimitError, readRetryAt } from '../net/rate-limit.ts';
 import { temporaryHttpStatus } from '../net/retry-transient.ts';
@@ -22,11 +22,13 @@ function pauseUntil(response: Response): number {
 
 export interface StravaHeatmapRouteOptions extends TileSenderChecks {
     ext: typeof chrome;
+    /** Whether the experimental switch is on. Strava hears nothing while it is off. */
+    enabled: () => Promise<boolean>;
     fetchImpl?: (url: string, init?: RequestInit) => Promise<Response>;
 }
 export type StravaTileResult = { ok: true; image: string } | { ok: false; code?: string; retryAt?: number };
 
-export function createStravaHeatmapRoutes({ ext, fetchImpl = globalThis.fetch, ...senders }: StravaHeatmapRouteOptions) {
+export function createStravaHeatmapRoutes({ ext, enabled, fetchImpl = globalThis.fetch, ...senders }: StravaHeatmapRouteOptions) {
     const broker = createTileJobs(senders), { jobs } = broker;
     const access = createTilePermission({ ext, permission: STRAVA_PERMISSION, page: 'strava-heatmap/access.html', isPeakbaggerSender: senders.isPeakbaggerSender });
     let retryAt = 0, signedOutUntil = 0, restored: Promise<void> | null = null;
@@ -38,8 +40,8 @@ export function createStravaHeatmapRoutes({ ext, fetchImpl = globalThis.fetch, .
     const refusal = (): StravaTileResult | null => retryAt > Date.now() ? { ok: false, code: 'rate-limit', retryAt }
         : signedOutUntil > Date.now() ? { ok: false, code: 'strava-sign-in-required' } : null;
     const get = async (message: Record<string, unknown>, sender: TileSender): Promise<StravaTileResult> => {
-        const coordinates = readStravaCoordinates(message.coordinates), id = broker.owner(message, sender);
-        if (!id || !coordinates) return { ok: false, code: 'forbidden' };
+        const coordinates = readStravaCoordinates(message.coordinates), sport = readStravaSport(message.sport), id = broker.owner(message, sender);
+        if (!id || !coordinates || !sport) return { ok: false, code: 'forbidden' };
         // The worker's cookies belong to the ordinary profile. Using them here
         // would tie private browsing to the user's Strava account.
         if (sender.tab?.incognito) return { ok: false, code: 'strava-private-window' };
@@ -48,6 +50,7 @@ export function createStravaHeatmapRoutes({ ext, fetchImpl = globalThis.fetch, .
         jobs.set(id, deadline);
         let response: Response | undefined;
         try {
+            if (!await deadline.run(enabled())) return { ok: false, code: 'forbidden' };
             if (!await deadline.run(ext.permissions.contains(STRAVA_PERMISSION))) return { ok: false, code: 'strava-permission-required' };
             await deadline.run(restore());
             if (deadline.signal?.aborted) return { ok: false };
@@ -55,7 +58,7 @@ export function createStravaHeatmapRoutes({ ext, fetchImpl = globalThis.fetch, .
             if (refused) return refused;
             // The browser attaches the user's own Strava cookies. No code here
             // sees them, and no response header leaves this function.
-            response = await deadline.run(fetchImpl(stravaTileUrl(coordinates),
+            response = await deadline.run(fetchImpl(stravaTileUrl(coordinates, sport),
                 { signal: deadline.signal, credentials: 'include', referrerPolicy: 'no-referrer', redirect: 'error' }));
             if (response.status === 429) {
                 retryAt = Math.max(retryAt, pauseUntil(response));
@@ -91,6 +94,14 @@ export function createStravaHeatmapRoutes({ ext, fetchImpl = globalThis.fetch, .
             STRAVA_PERMISSION_REQUEST: access.request,
         },
         cancelTab(tabId: number): void { broker.cancelTab(tabId); access.forgetTab(tabId); },
+        /** The switch may have been turned off, or access granted after that. Stop
+         *  at once and give the Strava permission back. Settings that cannot be
+         *  read change nothing. */
+        async settingsChanged(): Promise<void> {
+            if (await enabled()) return;
+            broker.cancelAll();
+            if (await ext.permissions.contains(STRAVA_PERMISSION)) await ext.permissions.remove(STRAVA_PERMISSION);
+        },
         /** Site access changed. Stop work the user no longer allows. */
         async accessChanged(): Promise<void> {
             if (jobs.size && !await ext.permissions.contains(STRAVA_PERMISSION).catch(() => false)) broker.cancelAll();

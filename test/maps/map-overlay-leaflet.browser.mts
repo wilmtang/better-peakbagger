@@ -210,15 +210,17 @@ for (const id of ['slope', 'land', 'snow', 'sentinel', 'strava']) test(`${id} re
         });
     }, L: { GridLayer: gridLayer(Grid) } };
     const owner = createLeafletOverlays({ slopeSource: 'aws', win: overlayWindow(win), map: overlayMap(map), ...(id === 'strava' ? { bridgeWindow: stravaBridge(win.fetch) } : {}),
-        onError: (_id, error: OverlayTileError) => { limited = error.retryAt ?? 0; } });
+        onError: (_id, error: OverlayTileError) => { limited = Math.max(limited, error.retryAt ?? 0); } });
     try {
         if (id === 'sentinel') owner.scenes([{ id: 'scene_new', bounds: [-122, 46, -121, 47] }], 60);
         else owner.set(id, { enabled: true, opacity: 60 });
         await waitUntil(() => canvases.length === 3 && done.get(canvases[1]!) === 'loaded' && held.length === 2);
         const painted = canvases[1]!.painted; assert.ok(Number(painted) > 0);
         held[1]!(new Response('', { status: 429, headers: { 'retry-after': '120' } }));
+        // Strava's other tiles are not cancelled: they may have loaded sports to draw.
+        if (id === 'strava') held[0]!(new Response('', { status: 404 }));
         await waitUntil(() => done.has(canvases[0]!) && done.has(canvases[2]!) && limited > 0);
-        assert.equal(done.get(canvases[0]!), id === 'land' ? 'Error' : 'AbortError'); assert.equal(done.get(canvases[2]!), id === 'strava' ? 'Error' : 'RateLimitError');
+        assert.equal(done.get(canvases[0]!), ['land', 'strava'].includes(id) ? 'Error' : 'AbortError'); assert.equal(done.get(canvases[2]!), id === 'strava' ? 'Error' : 'RateLimitError');
         owner.retry(id); await nextTurn(); assert.equal(calls, 3, 'the provider cooldown cannot be bypassed');
         now = limited + 1; owner.retry(id);
         await waitUntil(() => canvases.every(canvas => done.get(canvas) === 'loaded'));

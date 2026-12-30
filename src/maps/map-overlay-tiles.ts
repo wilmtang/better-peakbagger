@@ -6,6 +6,7 @@ import { validateSlopeImage } from './slope-image.ts';
 import { sentinelTileUrl } from './sentinel-core.ts';
 import { SLOPE_MIN_ZOOM, overlayTileUrl, tileBounds, publicLandTileSources, mapOverlayCoverage, type OverlayTile } from './map-overlay-providers.ts';
 import { drawAlbertaLand } from './canadian-land.ts';
+import { readStravaSports, stravaDrawOrder } from './strava-sports.ts';
 import { colorStravaTile, isStravaReason, type StravaReason } from './strava-heatmap.ts';
 import { requestDeadline } from '../net/request-deadline.ts';
 import { rateLimitError, cancelResponseBody } from '../net/rate-limit.ts';
@@ -35,6 +36,8 @@ export interface OverlayActivityState {
     permission?: boolean;
     // Strava only: what the user has to do before tiles can load.
     reason?: StravaReason;
+    // Strava only: the picked tile sets that are missing somewhere in view.
+    failedSports?: string[];
     retryAt?: number;
     providerCooldowns?: Record<string, number>;
 }
@@ -43,7 +46,7 @@ export type OverlayBCTileFetch = (
     coordinates: OverlayTile,
     options: { signal: AbortSignal; landTypes: string[] },
 ) => Promise<Response>;
-export type OverlayStravaTileFetch = (coordinates: OverlayTile, options: { signal: AbortSignal }) => Promise<Response>;
+export type OverlayStravaTileFetch = (coordinates: OverlayTile, options: { signal: AbortSignal; sport: string }) => Promise<Response>;
 
 export interface OverlayTilesOptions {
     document: Document;
@@ -63,6 +66,8 @@ export interface OverlayTilesOptions {
 export interface OverlayTiles {
     setScenes(next: readonly OverlayScene[]): void;
     setLandTypes(value: unknown): boolean;
+    // Replaces the picked sports. Tiles already on screen can be drawn again.
+    setStravaSports(value: unknown): boolean;
     cancel(id?: string): void;
     // Replaces the slope provider, cancelling its predecessor's work.
     setSlopeSource(source: SlopeProvider | null): boolean;
@@ -81,6 +86,7 @@ interface TileOutcome {
     state: 'pending' | 'loaded' | 'failed';
     partial?: boolean;
     failures?: OverlayTileError[];
+    failedSports?: string[];
 }
 
 interface ActivityBatch {
@@ -102,8 +108,13 @@ interface TileSource {
     provider?: string;
     kind?: string;
     bbox?: number[];
+    sport?: string;
 }
 
+// Every Strava tile costs the user's own account a request, so ticking one more
+// sport must not ask again for the ones on screen. Six sports over a 4K window
+// are about 1,000 tiles, mostly small PNGs. The least recently drawn go first.
+const STRAVA_KEPT_TILES = 1200;
 const abortError = () => new DOMException('Cancelled.', 'AbortError');
 const tileKey = ({ z, x, y }: OverlayTile) => `${z}/${(x % 2 ** z + 2 ** z) % 2 ** z}/${y}`;
 // Admission is per network input. A derived output waiting on neighbors
@@ -133,7 +144,13 @@ export function createOverlayQueue() {
 export function createOverlayTiles({ document: doc, slopeSource: initialSlopeSource = 'aws', fetchImpl = globalThis.fetch, fetchBCTile, fetchStravaTile, includeBC = true,
     onError = () => {}, onActivity = () => {}, retryDelayMs = 350, acquire = createOverlayQueue() }: OverlayTilesOptions): OverlayTiles {
     let scenes: OverlayScene[] = [], generation = 0, disposed = false;
-    let landTypes = Schema.mapLandTypes(), slopeSource = initialSlopeSource;
+    let landTypes = Schema.mapLandTypes(), stravaSports = readStravaSports(), slopeSource = initialSlopeSource;
+    // Null records that Strava has nothing there.
+    const stravaKept = new Map<string, Blob | null>(), stravaShown = new WeakMap<HTMLCanvasElement, readonly string[]>();
+    const keepStrava = (key: string, blob: Blob | null) => {
+        stravaKept.delete(key); stravaKept.set(key, blob);
+        if (stravaKept.size > STRAVA_KEPT_TILES) stravaKept.delete(stravaKept.keys().next().value!);
+    };
     const flights = new Set<ActiveFlight>(), blocked = new Map<string, OverlayTileError>();
     const retainLimit = (key: string, error: OverlayTileError): OverlayTileError => {
         // Reuse the recorded error so earlier tile outcomes see an extended
@@ -161,7 +178,8 @@ export function createOverlayTiles({ document: doc, slopeSource: initialSlopeSou
         const stravaLimit = id === 'strava' ? blocked.get(id)?.retryAt ?? 0 : 0, limited = stravaLimit > Date.now();
         const reason = id === 'strava' ? failures.map(error => error.code).find(isStravaReason) : undefined;
         const state: OverlayActivityState = { pending, error: missing || limited, partial: missing && loaded, complete: !pending && !missing,
-            ...(id === 'strava' ? { permission: reason === 'strava-permission-required', reason, retryAt: limited ? stravaLimit : 0 } : {}),
+            ...(id === 'strava' ? { permission: reason === 'strava-permission-required', reason, retryAt: limited ? stravaLimit : 0,
+                failedSports: stravaSports.filter(sport => outcomes.some(item => item.failedSports?.includes(sport))) } : {}),
             ...(id === 'land' ? { permission: failures.some(error => error.code === 'bc-permission-required'),
                 retryAt: !loaded && failures.length > 0 && deadlines.length === failures.length ? Math.min(...deadlines) : 0,
                 providerCooldowns: landCooldowns() } : {}) };
@@ -177,7 +195,7 @@ export function createOverlayTiles({ document: doc, slopeSource: initialSlopeSou
         }
         abortFlights(id);
     };
-    const bitmap = async (url: string, signal: AbortSignal, broker: ((signal: AbortSignal) => Promise<Response>) | undefined, id: string, slope: SlopeProvider | null): Promise<ImageBitmap | null> => {
+    const bitmap = async (url: string, signal: AbortSignal, broker: ((signal: AbortSignal) => Promise<Response>) | undefined, id: string, slope: SlopeProvider | null, keep?: (blob: Blob | null) => void): Promise<ImageBitmap | null> => {
         const deadline = requestDeadline.createRequestDeadline();
         const abort = () => deadline.abort(); signal.addEventListener('abort', abort, { once: true });
         let response: Response | undefined;
@@ -200,7 +218,7 @@ export function createOverlayTiles({ document: doc, slopeSource: initialSlopeSou
                 }
                 throw error;
             }
-            if (id === 'strava' && response.status === 204) return null; // Nothing recorded here.
+            if (id === 'strava' && response.status === 204) { keep?.(null); return null; } // Nothing recorded here.
             if (!response.ok || !response.headers.get('content-type')?.startsWith('image/')) throw Object.assign(new Error('Map tiles unavailable.'),
                 { status: response.status, transient: temporaryHttpStatus(response.status) });
             const terrain = id === 'slope' && slope === 'aws';
@@ -230,6 +248,7 @@ export function createOverlayTiles({ document: doc, slopeSource: initialSlopeSou
             if (signal.aborted) { image.close(); throw abortError(); }
             if (terrain && (image.width !== 256 || image.height !== 256)) { image.close(); throw new Error('Invalid terrain dimensions.'); }
             if (image.width > 1024 || image.height > 1024) { image.close(); throw new Error('Map tile too large.'); }
+            keep?.(blob);
             return image;
         } finally { cancelResponseBody(response); signal.removeEventListener('abort', abort); deadline.clear(); }
     };
@@ -239,6 +258,11 @@ export function createOverlayTiles({ document: doc, slopeSource: initialSlopeSou
             const next = Schema.mapLandTypes(value);
             if (JSON.stringify(next) === JSON.stringify(landTypes)) return false;
             landTypes = next; cancel('land'); return true;
+        },
+        setStravaSports(value) {
+            const next = readStravaSports(value);
+            if (JSON.stringify(next) === JSON.stringify(stravaSports)) return false;
+            stravaSports = next; cancel('strava'); return true;
         },
         cancel,
         setSlopeSource(source) {
@@ -251,7 +275,9 @@ export function createOverlayTiles({ document: doc, slopeSource: initialSlopeSou
             if (typeof retryAt === 'number' && Number.isFinite(retryAt) && retryAt > Date.now()) {
                 if (id === 'slope' && !slope) return;
                 retainLimit(limitKey(id, slope), Object.assign(new Error('Map service is busy.'), { code: 'rate-limit', retryAt, ...(id === 'slope' ? { slopeSource: slope! } : {}) }));
-                if (id !== 'slope' || slope === slopeSource) abortFlights(id);
+                // Strava's work checks the limit before each request, and still has
+                // kept sports to draw.
+                if (id !== 'strava' && (id !== 'slope' || slope === slopeSource)) abortFlights(id);
             }
         },
         retry(id) {
@@ -286,8 +312,9 @@ export function createOverlayTiles({ document: doc, slopeSource: initialSlopeSou
             const slope = slopeSource, local = id === 'slope' && slope === 'aws';
             if (id === 'slope' && !slope) throw abortError();
             const limit = blocked.get(limitKey(id, slope));
-            if (limit && (limit.retryAt ?? 0) > Date.now()) throw limit;
-            const controller = new AbortController(), flight: ActiveFlight = { id, controller }, revision = generation, selected = landTypes;
+            // Sports already loaded can still be shown during a limit.
+            if (id !== 'strava' && limit && (limit.retryAt ?? 0) > Date.now()) throw limit;
+            const controller = new AbortController(), flight: ActiveFlight = { id, controller }, revision = generation, selected = landTypes, sports = stravaSports;
             const abort = () => controller.abort(); signal?.addEventListener('abort', abort, { once: true }); flights.add(flight);
             const batch = activity.get(id) || { outcomes: new Map<string, TileOutcome>() };
             const key = tileKey(coordinates), outcome: TileOutcome = { state: 'pending' };
@@ -312,14 +339,23 @@ export function createOverlayTiles({ document: doc, slopeSource: initialSlopeSou
                 const coverage = mapOverlayCoverage([west, south, east, north]) as Record<string, boolean> | null;
                 const supported = coverage?.[id] !== false && (!local || coordinates.z >= SLOPE_MIN_ZOOM);
                 if (id === 'strava' && !fetchStravaTile) throw new Error('Strava tiles need the extension worker.');
-                const sources: TileSource[] = !supported ? [] : id === 'strava' ? [{ url: '', provider: 'strava' }] : id === 'land' ? publicLandTileSources(coordinates, selected).filter(source => includeBC || source.provider !== 'bc')
+                const sources: TileSource[] = !supported ? [] : id === 'strava' ? stravaDrawOrder(sports).map(sport => ({ url: '', provider: 'strava', sport })) : id === 'land' ? publicLandTileSources(coordinates, selected).filter(source => includeBC || source.provider !== 'bc')
                     : (id === 'sentinel' ? intersecting.map(scene => sentinelTileUrl(scene.id)
                         .replace('{z}', String(coordinates.z)).replace('{x}', String(coordinates.x)).replace('{y}', String(coordinates.y)))
                         : [local ? terrainTileUrl(coordinates) : overlayTileUrl(id, coordinates)])
                         .map(url => ({ url }));
                 const failures: OverlayTileError[] = []; let completed = 0;
+                // What stopped one sport stops the rest: a limit, or access the user has to give.
+                let refused: OverlayTileError | null = null;
                 for (const source of sources) {
+                    const keptKey = source.sport ? `${source.sport}/${key}` : '', kept = stravaKept.get(keptKey);
                     try {
+                        if (source.sport && kept !== undefined) keepStrava(keptKey, kept);
+                        else if (source.sport) {
+                            const held = blocked.get(id);
+                            if (held && (held.retryAt ?? 0) > Date.now()) throw held;
+                            if (refused) throw refused;
+                        }
                         const providerLimit = blocked.get(`land:${source.provider}`);
                         if (id === 'land' && providerLimit && (providerLimit.retryAt ?? 0) > Date.now()) throw providerLimit;
                         if (source.kind === 'parcels') {
@@ -330,10 +366,11 @@ export function createOverlayTiles({ document: doc, slopeSource: initialSlopeSou
                             }, { signal: controller.signal, delayMs: retryDelayMs });
                             context.drawImage(parcelCanvas, 0, 0);
                         } else {
-                            const broker = source.provider === 'strava' ? (requested: AbortSignal) => fetchStravaTile!(coordinates, { signal: requested })
+                            const broker = source.provider === 'strava' ? (requested: AbortSignal) => fetchStravaTile!(coordinates, { signal: requested, sport: source.sport! })
                                 : source.provider === 'bc' && fetchBCTile ? (requested: AbortSignal) => fetchBCTile(coordinates, { signal: requested, landTypes: selected }) : undefined;
-                            const image = await retryTransient(() => bitmap(source.url, controller.signal, broker, id, slope),
-                                { signal: controller.signal, delayMs: retryDelayMs });
+                            const image = kept !== undefined ? kept && await createImageBitmap(kept, { colorSpaceConversion: 'none', premultiplyAlpha: 'none' })
+                                : await retryTransient(() => bitmap(source.url, controller.signal, broker, id, slope, source.sport ? blob => keepStrava(keptKey, blob) : undefined),
+                                    { signal: controller.signal, delayMs: retryDelayMs });
                             if (!image) { completed++; continue; }
                             try {
                                 if (disposed || controller.signal.aborted || id === 'sentinel' && revision !== generation) throw abortError();
@@ -342,7 +379,7 @@ export function createOverlayTiles({ document: doc, slopeSource: initialSlopeSou
                                     const native = doc.createElement('canvas'); native.width = image.width; native.height = image.height;
                                     const ink = native.getContext('2d')!; ink.drawImage(image, 0, 0);
                                     const pixels = ink.getImageData(0, 0, image.width, image.height);
-                                    colorStravaTile(pixels.data); ink.putImageData(pixels, 0, 0);
+                                    colorStravaTile(pixels.data, source.sport!); ink.putImageData(pixels, 0, 0);
                                     context.drawImage(native, 0, 0, 256, 256);
                                 } else context.drawImage(image, 0, 0, 256, 256);
                                 if (local) {
@@ -356,22 +393,38 @@ export function createOverlayTiles({ document: doc, slopeSource: initialSlopeSou
                         completed++;
                     } catch (sourceError) {
                         const err = sourceError as OverlayTileError;
-                        if (id !== 'land' || controller.signal.aborted || err?.name === 'AbortError') throw sourceError;
-                        failures.push(err?.code === 'rate-limit' ? retainLimit(`land:${source.provider}`, err) : err);
+                        if (!['land', 'strava'].includes(id) || controller.signal.aborted || err?.name === 'AbortError') throw sourceError;
+                        if (id === 'strava') {
+                            (outcome.failedSports ??= []).push(source.sport!);
+                            if (err?.code === 'rate-limit' && blocked.get(id) !== err) {
+                                const known = blocked.get(id)?.retryAt ?? 0, held = retainLimit(id, err);
+                                // Other tiles keep going: each one stops at the limit by itself, and
+                                // has to draw its kept sports or clear one that was turned off.
+                                failures.push(held);
+                                if (held.retryAt! > known) onError(id, held);
+                            } else failures.push(err);
+                            if (isStravaReason(err?.code)) refused = err;
+                        } else failures.push(err?.code === 'rate-limit' ? retainLimit(`land:${source.provider}`, err) : err);
                     }
                 }
                 if (controller.signal.aborted) throw abortError();
                 if (failures.length && !completed) throw Object.assign(failures[0], { tileFailures: failures });
                 const output = canvas.getContext('2d')!; output.clearRect(0, 0, 256, 256); output.drawImage(working, 0, 0);
+                if (id === 'strava') stravaShown.set(canvas, sports);
                 outcome.state = failures.length ? 'failed' : 'loaded'; outcome.partial = failures.length > 0; outcome.failures = failures;
-                if (failures.length) onError(id, failures[0]);
+                if (failures.length && (id !== 'strava' || failures[0].code !== 'rate-limit')) onError(id, failures[0]);
                 return canvas;
             } catch (error) {
                 let err = error as OverlayTileError;
+                // Nothing could replace these pixels, but a sport the user turned
+                // off must not stay on the map.
+                if (!controller.signal.aborted && stravaShown.get(canvas)?.some(sport => !sports.includes(sport))) {
+                    canvas.getContext('2d')!.clearRect(0, 0, 256, 256); stravaShown.delete(canvas);
+                }
                 if (!controller.signal.aborted && err?.name !== 'AbortError' && batch.outcomes.get(key) === outcome) {
                     outcome.state = 'failed';
                     outcome.failures = err?.tileFailures || [err];
-                    if (id !== 'slope' || err?.code !== 'rate-limit') {
+                    if (!['slope', 'strava'].includes(id) || err?.code !== 'rate-limit') {
                         if (id !== 'land' && err?.code === 'rate-limit') { err = retainLimit(id, err); abortFlights(id); }
                         onError(id, err);
                     }
@@ -383,6 +436,6 @@ export function createOverlayTiles({ document: doc, slopeSource: initialSlopeSou
             }
         },
         canvas() { const canvas = doc.createElement('canvas'); canvas.width = canvas.height = 256; return canvas; },
-        dispose() { disposed = true; cancel(); scenes = []; blocked.clear(); },
+        dispose() { disposed = true; cancel(); scenes = []; blocked.clear(); stravaKept.clear(); },
     };
 }

@@ -23,7 +23,9 @@ import { overlayBounds, mapOverlayCoverage, OVERLAY_MIN_ZOOM, publicLandInfo, ra
 import { sentinelTarget } from '../sentinel-core.ts';
 import { createSnowDepthMetadata, SNOW_DEPTH_LEGEND } from '../snow-depth.ts';
 import { WILDFIRE_LEGEND } from '../wildfire-core.ts';
-import { STRAVA_LEGEND, STRAVA_LEGEND_ENTRIES, STRAVA_LINKS, STRAVA_PERMISSION, STRAVA_RETURN_GAP_MS, openStravaHeatmap } from '../strava-heatmap.ts';
+import { STRAVA_LEGEND, STRAVA_LINKS, STRAVA_PERMISSION, STRAVA_RETURN_GAP_MS, openStravaHeatmap } from '../strava-heatmap.ts';
+import { readStravaSports } from '../strava-sports.ts';
+import { experimentalFeatureEnabled } from '../../settings/experimental-features.ts';
 import { slopeOwnsFill } from '../avalanche-style.ts';
 import type { SummitPoint } from '../map-summit.ts';
 import { createForecastLayer } from '../../avalanche/forecast-layer.ts';
@@ -35,6 +37,8 @@ type OverlayStatus = LayerStatus & { metadataRetryAt?: number; loadedAt?: number
 export interface PeakOverlayView {
     state: LayerState;
     landTypes: string[];
+    stravaSports: string[];
+    stravaAllowed: boolean;
     statuses: Record<string, OverlayStatus>;
     coverage: Record<string, boolean>;
     zoom: number;
@@ -68,7 +72,7 @@ export const layerZoom = (zoom: number) => zoom + 1; // Provider zoom is the nat
 export function createPeakMapOverlays({ renderer, customHost, client, subject, onView, previous, previousCustom }: Options) {
     const { map, maplibre } = renderer;
     let state = Schema.mapOverlayState(previous?.state);
-    let landTypes = Schema.mapLandTypes(previous?.landTypes);
+    let landTypes = Schema.mapLandTypes(previous?.landTypes), stravaSports = readStravaSports(previous?.stravaSports);
     let statuses: Record<string, OverlayStatus> = {
         sentinel: { legend: 'Copernicus Sentinel-2 · Microsoft Planetary Computer. Scene clouds can obscure coverage.' },
         snow: { legend: SNOW_DEPTH_LEGEND },
@@ -79,7 +83,7 @@ export function createPeakMapOverlays({ renderer, customHost, client, subject, o
         snotel: { legend: 'NRCS active stations in the visible map. Station observations may differ from route conditions.' },
         wildfire: { legend: WILDFIRE_LEGEND },
         avalanche: {}, // The forecast layer owns its own row.
-        strava: { legend: STRAVA_LEGEND, legendEntries: STRAVA_LEGEND_ENTRIES, legendLinks: STRAVA_LINKS },
+        strava: { legend: STRAVA_LEGEND, legendLinks: STRAVA_LINKS },
     };
     for (const id of Schema.MAP_OVERLAY_IDS) {
         if (id === 'slope' || id === 'avalanche') continue; // Their deadlines follow their providers.
@@ -87,7 +91,7 @@ export function createPeakMapOverlays({ renderer, customHost, client, subject, o
         if (retryAt && retryAt > Date.now()) statuses[id] = { ...statuses[id], retryAt, retry: true, error: true, message: 'Map service is busy. Try again later.' };
     }
     const access: Record<string, 'pending' | 'denied' | undefined> = {};
-    let active = true, snotelAllowed = false, menuOpen = false, touched = !!previous;
+    let active = true, snotelAllowed = false, stravaAllowed = false, menuOpen = false, touched = !!previous;
     let revision = 0, capture: ReturnType<typeof sentinelTarget> = null, inspectionKey = '';
     let stationTimer: ReturnType<typeof setTimeout> | undefined, stationOwner: AbortController | null = null;
     let stations: SnotelMapStation[] = [], stationViewKey = '', nearbyId: number | null = null, nearbyReady = false, cardAvailable = false;
@@ -122,7 +126,7 @@ export function createPeakMapOverlays({ renderer, customHost, client, subject, o
         },
         onChange() { if (active) announce(); } });
     forecasts.adopt(readForecastCooldowns(previous?.statuses.avalanche?.providerCooldowns));
-    const drawn = (id: string) => state[id].enabled && state[id].opacity > 0 && (id !== 'land' || landTypes.length > 0);
+    const drawn = (id: string) => state[id].enabled && state[id].opacity > 0 && (id !== 'land' || landTypes.length > 0) && (id !== 'strava' || stravaSports.length > 0);
     const announce = () => {
         // Opening the menu or changing opacity can replay the last tile error
         // while the browser still owns the permission prompt.
@@ -140,7 +144,7 @@ export function createPeakMapOverlays({ renderer, customHost, client, subject, o
             }
         }
         forecasts.draw(engine.avalanche);
-        onView({ state: Schema.mapOverlayState(state), landTypes: [...landTypes], statuses: visible,
+        onView({ state: Schema.mapOverlayState(state), landTypes: [...landTypes], stravaSports: [...stravaSports], stravaAllowed, statuses: visible,
             coverage, zoom, snotelAllowed, slopeSource, slopeSettingsFailed, customCount: custom.snapshot().custom.length, customCredits: custom.credits() });
     };
     const updateStatus = (id: string, patch: OverlayStatus) => {
@@ -173,7 +177,7 @@ export function createPeakMapOverlays({ renderer, customHost, client, subject, o
         updateStatus('snow', { ...next, retryAt: Math.max(next.metadataRetryAt, statuses.snow.retryAt ?? 0) });
         if (next.metadataRetryAt > Date.now()) apply(false);
     } });
-    const snapshot = () => ({ state, landTypes, capture, revision, menuOpen, ...custom.snapshot(),
+    const snapshot = () => ({ state, landTypes, stravaSports, capture, revision, menuOpen, ...custom.snapshot(),
         cooldowns: Object.fromEntries(Schema.MAP_OVERLAY_IDS.map(id => [id, statuses[id].retryAt])),
         landCooldowns: statuses.land.providerCooldowns, slopeCooldowns: statuses.slope.providerCooldowns });
     const apply = (inspectionChanged = true) => {
@@ -188,7 +192,7 @@ export function createPeakMapOverlays({ renderer, customHost, client, subject, o
         announce();
     };
     const save = () => {
-        const preferences = Schema.mapOverlayPreferences({ ...Object.fromEntries(Schema.MAP_OVERLAY_IDS.map(id => [id, state[id].opacity])), landTypes });
+        const preferences = Schema.mapOverlayPreferences({ ...Object.fromEntries(Schema.MAP_OVERLAY_IDS.map(id => [id, state[id].opacity])), landTypes, stravaSports });
         void settings.set({ bpbMapOverlayOpacityV1: preferences }).catch(() => {});
     };
     const updateSnowMetadata = () => metadata.update(active && state.snow.enabled && state.snow.opacity > 0 && coverage.snow !== false && zoom >= OVERLAY_MIN_ZOOM);
@@ -313,16 +317,18 @@ export function createPeakMapOverlays({ renderer, customHost, client, subject, o
         preferences(next: SettingsData) {
             snotelAllowed = next.showSnotel;
             if (!snotelAllowed) state.snotel.enabled = false;
+            stravaAllowed = experimentalFeatureEnabled(next, 'stravaHeatmap');
+            if (!stravaAllowed) { state.strava.enabled = false; access.strava = undefined; }
             if (!touched) {
-                const { landTypes: savedTypes, ...opacity } = Schema.mapOverlayPreferences(next.bpbMapOverlayOpacityV1 ?? undefined);
-                landTypes = savedTypes;
+                const { landTypes: savedTypes, stravaSports: savedSports, ...opacity } = Schema.mapOverlayPreferences(next.bpbMapOverlayOpacityV1 ?? undefined);
+                landTypes = savedTypes; stravaSports = savedSports;
                 state = Schema.mapOverlayState(Object.fromEntries(Schema.MAP_OVERLAY_IDS.map(id => [id, { ...state[id], opacity: (opacity as Record<string, number>)[id] }])));
             }
             refresh();
         },
         setOpen(value: boolean) { menuOpen = value; slopeSettingsFailed = false; apply(false); },
         select(id: string, enabled: boolean) {
-            if (!active || !state[id] || coverage[id] === false || id === 'snotel' && !snotelAllowed) return;
+            if (!active || !state[id] || coverage[id] === false || id === 'snotel' && !snotelAllowed || id === 'strava' && !stravaAllowed) return;
             state[id].enabled = enabled; touched = true;
             if (access[id] === 'denied') access[id] = undefined;
             if (!enabled) {
@@ -341,6 +347,16 @@ export function createPeakMapOverlays({ renderer, customHost, client, subject, o
             if (!active) return;
             landTypes = Schema.mapLandTypes(value); touched = true; if (access.land === 'denied') access.land = undefined;
             updateStatus('land', { pending: false, error: false, partial: false, permission: false, message: '', retry: false, retryAt: 0 });
+            apply(); save();
+        },
+        stravaSports(value: string[]) {
+            if (!active) return;
+            stravaSports = readStravaSports(value); touched = true;
+            const status = statuses.strava;
+            // A limit or missing access holds for every sport. Other failures belong to the last choice.
+            if (!status.permission && !status.stravaPage && (status.retryAt ?? 0) <= Date.now()) {
+                updateStatus('strava', { pending: false, error: false, partial: false, retry: false, message: '', failedSports: [] });
+            }
             apply(); save();
         },
         capture(id: string) { if (active) engine.action({ id: 'sentinel', action: 'capture', capture: id }); },

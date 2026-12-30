@@ -132,9 +132,21 @@ for (const id of ['slope', 'land', 'snow', 'strava']) test(`terrain ${id} retry 
         assert.equal(posts.length, count, 'cancelled renderer work is not a user-visible failure');
         if (id === 'strava') {
             const deadline = Date.now() + 120000, state = { strava: { enabled: true, opacity: 50 } };
-            owner.update({ revision: 3, state, cooldowns: { strava: deadline } });
-            await assert.rejects(draw(), { retryAt: deadline }); assert.equal(held.length, 0, 'a limit reached in 2D holds in 3D');
-            owner.update({ revision: 4, state }); assert.equal(latest()!.retryAt, deadline, 'a snapshot without the limit cannot lift it');
+            const at = (revision: number, x = 326) => protocol({ url: `bpb-overlay://strava/${revision}/11/${x}/718` }, new AbortController());
+            const reloaded = reloads; owner.update({ revision: 3, state, stravaSports: ['run'] }); assert.equal(reloads, reloaded, 'the same sports redraw nothing');
+            owner.update({ revision: 4, state, stravaSports: ['run', 'winter'] }); assert.equal(reloads, reloaded + 1);
+            assert.match([...sources.values()][0].tiles[0], /strava\/1\//); assert.equal([...sources.keys()][0], originalSource, 'other sports stay up while a new one loads');
+            // MapLibre blanks a tile whose request fails, so an overtaken one must answer.
+            const overtaken = at(1); await waitUntil(() => held.length === 1, 'winter to be requested');
+            owner.update({ revision: 5, state, stravaSports: ['run', 'winter', 'ride'] });
+            assert.ok(await overtaken, 'a tile already loading keeps its last picture'); assert.ok(await at(1), 'so does one still waiting in line');
+            await assert.rejects(at(1, 327), { name: 'AbortError' }); held.length = 0;
+            const sports = ['run', 'winter', 'ride'];
+            owner.update({ revision: 6, state, stravaSports: sports, cooldowns: { strava: deadline } });
+            await assert.rejects(at(2, 327), { retryAt: deadline }); assert.equal(held.length, 0, 'a limit reached in 2D holds in 3D');
+            assert.ok(await at(2)); assert.equal(held.length, 0, 'a loaded sport needs no request');
+            owner.update({ revision: 7, state, stravaSports: sports }); assert.equal(latest()!.retryAt, deadline, 'a snapshot without the limit cannot lift it');
+            owner.update({ revision: 8, state, stravaSports: [] }); assert.equal(sources.size, 0, 'nothing picked draws nothing');
         }
         if (id === 'slope') {
             const deadline = Date.now()+120000;

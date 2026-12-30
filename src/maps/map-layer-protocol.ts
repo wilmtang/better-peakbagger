@@ -1,5 +1,6 @@
 // Copyright (C) 2026 wilmtang <wilm.tang@outlook.com>
 // SPDX-License-Identifier: AGPL-3.0-or-later
+import { readStravaSports } from './strava-sports.ts';
 import { settingsSchema as Schema, type SlopeProvider } from '../settings/settings-schema.ts';
 import { FORECAST_COVERAGE } from '../avalanche/forecast-coverage.ts';
 import { readWildfireRecords } from './wildfire-core.ts';
@@ -59,7 +60,7 @@ export function readLayerSnapshot(input: unknown) {
     // The snapshot deliberately carries no slope source. Every receiver reads the
     // confirmed setting itself; only per-provider deadlines travel.
     return { revision: value.revision, state: Schema.mapOverlayState(value.state), capture: sentinelTarget(value.capture), menuOpen: value.menuOpen === true, cooldowns,
-        landCooldowns: readLandCooldowns(value.landCooldowns), slopeCooldowns: readSlopeCooldowns(value.slopeCooldowns), forecastCooldowns: readForecastCooldowns(value.forecastCooldowns), landTypes: Schema.mapLandTypes(value.landTypes), custom: Schema.customOverlay.selection(value.custom),
+        landCooldowns: readLandCooldowns(value.landCooldowns), slopeCooldowns: readSlopeCooldowns(value.slopeCooldowns), forecastCooldowns: readForecastCooldowns(value.forecastCooldowns), landTypes: Schema.mapLandTypes(value.landTypes), stravaSports: readStravaSports(value.stravaSports), custom: Schema.customOverlay.selection(value.custom),
         customSession: typeof value.customSession === 'string' && /^[a-z0-9-]{1,80}$/i.test(value.customSession) ? value.customSession : '',
         customRevision: Number.isSafeInteger(value.customRevision) ? value.customRevision : 0,
         customOpacity: Object.fromEntries(Schema.customOverlay.selection(value.custom).filter(item => Number.isFinite(value.customOpacity?.[item.id]) && value.customOpacity![item.id]! >= 0 && value.customOpacity![item.id]! <= 100).map(item => [item.id, value.customOpacity![item.id]!])),
@@ -79,6 +80,7 @@ export function readLayerStatus(input: unknown) {
         ...(value.id === 'slope' ? { slopeSource: Schema.slopeSource(value.slopeSource) } : {}),
         retry: value.retry === true, permission: ['land', 'strava'].includes(value.id) && value.permission === true,
         stravaPage: value.id === 'strava' && value.stravaPage === true,
+        ...(value.id === 'strava' ? { failedSports: readStravaSports(value.failedSports ?? []) } : {}),
         retryAt: cooldownEntry(value.retryAt),
         message: text(value.message), capture: text(value.capture, 120), target: sentinelTarget(value.target),
         captures: Array.isArray(value.captures) ? value.captures.slice(0, 100).map((choice: Fields | null | undefined) => ({ id: text(choice?.id, 120), label: text(choice?.label, 180), title: text(choice?.title, 180) })) : undefined };

@@ -4,7 +4,8 @@
     import { createSlopeSourceRow, mountSlopeAccuracy } from '../slope-accuracy.ts';
     import { SLOPE_SETTINGS_FAILED } from '../map-overlay-providers.ts';
     import { LAND_GUIDANCE, MAP_LAYER_LABELS } from '../map-layer-control.ts';
-    import { STRAVA_PAGE_ACTION } from '../strava-heatmap.ts';
+    import { STRAVA_PAGE_ACTION, STRAVA_SCALE } from '../strava-heatmap.ts';
+    import { createStravaPicker, stravaLimitNote, type StravaPicker } from '../strava-sport-picker.ts';
     import { opensIn } from '../map-point-actions.ts';
     import { createWildfireList, type WildfireList } from '../wildfire-details.ts';
     import type { PeakOverlayView } from './peak-map-overlays.ts';
@@ -41,13 +42,23 @@
         }
     });
     const said = $derived(id === 'slope' && layers.slopeSettingsFailed ? SLOPE_SETTINGS_FAILED : unavailable ? id === 'snotel' && !layers.snotelAllowed ? 'Turn on SNOTEL snow observations in Settings.' : 'Outside coverage'
-        : zoomedOut && current.enabled ? 'Zoom in to see this layer.' : status.message ?? '');
+        : zoomedOut && current.enabled ? 'Zoom in to see this layer.' : id !== 'strava' ? status.message ?? ''
+            : !current.enabled ? 'Turn on to show this overlay.' : !layers.stravaSports.length ? 'Select a sport.'
+                : status.message || stravaLimitNote(layers.stravaSports));
+    // How to read the map is no news, so it stays out of the live message.
+    const hint = $derived(id === 'strava' && !said ? STRAVA_SCALE : '');
     const busy = $derived(!!retryBlocked || !status.retry);
     let fireList = $state.raw<WildfireList | null>(null);
     $effect(() => { fireList?.update(status.fires ?? []); });
     function mountFires(node: HTMLElement) {
         const list = createWildfireList(node.ownerDocument); node.append(list.element); fireList = list;
         return () => { list.element.remove(); fireList = null; };
+    }
+    let picker = $state.raw<StravaPicker | null>(null);
+    $effect(() => { picker?.update({ selected: layers.stravaSports, disabled: unavailable || !current.enabled, failed: status.permission || status.stravaPage ? [] : status.failedSports }); });
+    function mountSports(node: HTMLElement) {
+        const list = createStravaPicker(node.ownerDocument, actions.stravaSports); node.append(list.element); picker = list;
+        return () => { list.element.remove(); picker = null; };
     }
     const accuracy = (node: HTMLElement) => mountSlopeAccuracy(node, () => layers.zoom);
     const settingsUrl = (globalThis.browser || chrome).runtime.getURL('options/options.html#map-chart-map');
@@ -67,7 +78,7 @@
     <!-- The avalanche rating has its own place above, so this shows only trouble.
          It stays rendered while empty, or a screen reader could miss the first message. -->
     <div class="bpb-layers-feedback" data-empty={id === 'avalanche' && !said && !showRetry || undefined} data-kind={status.error && !status.stravaPage ? 'error' : undefined}>
-        <span role="status">{said}</span>
+        <span class="bpb-layers-said"><span role="status">{said}</span>{hint}</span>
         <span class="bpb-layers-recovery">
             <button type="button" class="bpb-layers-retry" hidden={!showRetry} aria-disabled={busy}
                 aria-label={status.permission ? id === 'strava' ? 'Allow Strava access' : 'Allow BC land maps' : status.stravaPage ? STRAVA_PAGE_ACTION : actionLabel}
@@ -92,7 +103,7 @@
     {#if id === 'slope'}
         <div class="bpb-layers-detail-title" {@attach accuracy}>{MAP_LAYER_LABELS[id]}</div>
         <div {@attach mountProvider}></div>
-    {:else if id !== 'land'}
+    {:else if id !== 'land' && id !== 'strava'}
         <div class="bpb-layers-detail-title">{MAP_LAYER_LABELS[id]}</div>
     {/if}
     {#if id === 'avalanche'}
@@ -106,12 +117,17 @@
                 </div>
             </div>
         {/if}
-    {:else if id !== 'slope'}{@render feedback()}{/if}
+    {:else if id !== 'slope' && id !== 'strava'}{@render feedback()}{/if}
     {#if showOpacity}
         <label class="bpb-layers-opacity" for={uid}>Opacity <output for={uid}>{current.opacity}%</output></label>
         <input id={uid} type="range" min="0" max="100" step="1" value={current.opacity} disabled={!eligible}
             aria-label={MAP_LAYER_LABELS[id] + ' opacity'}
             oninput={event => actions.opacity(id, event.currentTarget.valueAsNumber)} onchange={actions.saveLayers}>
+    {/if}
+    {#if id === 'strava'}
+        <!-- Above the list, so a message never moves the sport under the pointer. -->
+        {@render feedback()}
+        <div {@attach mountSports}></div>
     {/if}
     {#if id === 'sentinel'}
         <select aria-label="Sentinel-2 capture" value={status.capture || 'latest'} disabled={!eligible || !!(status.capturePending ?? status.pending)}

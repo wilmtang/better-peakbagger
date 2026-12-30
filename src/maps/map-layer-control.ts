@@ -8,7 +8,9 @@ import { OVERLAY_MIN_ZOOM, SLOPE_MIN_ZOOM, SLOPE_PROVIDERS, SLOPE_SETTINGS_FAILE
 import { createWildfireList } from './wildfire-details.ts';
 import { WILDFIRE_MIN_ZOOM, WILDFIRE_SOURCE } from './wildfire-core.ts';
 import { SENTINEL_MIN_ZOOM } from './sentinel-core.ts';
-import { STRAVA_PAGE_ACTION } from './strava-heatmap.ts';
+import { STRAVA_PAGE_ACTION, STRAVA_SCALE } from './strava-heatmap.ts';
+import { createStravaPicker, stravaLimitNote, type StravaPicker } from './strava-sport-picker.ts';
+import { readStravaSports } from './strava-sports.ts';
 
 import { registerLayerInspection, notifyLayerInspection } from './map-layer-inspection.ts';
 import type { LayerControlModel, LayerLegendEntry } from './map-layer-inspection.ts';
@@ -26,7 +28,7 @@ export const mapLayerNeedsZoom = (id: string, zoom: number) => id === 'sentinel'
 
 interface ControlOptions {
     document: Document; onToggle?: (id: string, enabled: boolean) => void; onOpacity?: (id: string, opacity: number) => void;
-    onCommit?: () => void; onLandTypes?: (types: string[]) => void; onCapture?: (capture: string) => void;
+    onCommit?: () => void; onLandTypes?: (types: string[]) => void; onStravaSports?: (sports: string[]) => void; onCapture?: (capture: string) => void;
     onRetry?: (id: string) => void; onOpen?: (open: boolean) => void; getFooterInset?: () => number;
 }
 interface Row {
@@ -34,7 +36,7 @@ interface Row {
     amount: HTMLSpanElement; spinner: HTMLSpanElement; rowStatus: HTMLSpanElement;
 }
 interface Detail {
-    fireList: ReturnType<typeof createWildfireList> | null; analysis: HTMLParagraphElement | null; detail: HTMLElement;
+    sports: StravaPicker | null; fireList: ReturnType<typeof createWildfireList> | null; analysis: HTMLParagraphElement | null; detail: HTMLElement;
     slider: HTMLInputElement | null; output: HTMLOutputElement | null; capture: HTMLSelectElement | null;
     legend: HTMLDivElement; caption: HTMLDivElement; guidance: HTMLDivElement | null; place: { element: HTMLElement; text: HTMLElement; links: HTMLElement } | null; placeKey: string; types: HTMLDivElement | null;
     allTypes: HTMLInputElement | null; typeCount: HTMLSpanElement | null;
@@ -44,7 +46,7 @@ interface Detail {
 }
 // Presentation only. The owner supplies validated state and performs all I/O.
 export function createMapLayerControl({ document: doc, onToggle = () => {}, onOpacity = () => {},
-    onCommit = () => {}, onLandTypes = () => {}, onCapture = () => {}, onRetry = () => {}, onOpen = () => {}, getFooterInset = () => 0 }: ControlOptions) {
+    onCommit = () => {}, onLandTypes = () => {}, onStravaSports = () => {}, onCapture = () => {}, onRetry = () => {}, onOpen = () => {}, getFooterInset = () => 0 }: ControlOptions) {
     const win = doc.defaultView;
     if (!win) throw new Error('Layer control requires a live document');
     const node = <K extends keyof HTMLElementTagNameMap>(tag: K, className?: string, text?: string): HTMLElementTagNameMap[K] => {
@@ -110,7 +112,7 @@ export function createMapLayerControl({ document: doc, onToggle = () => {}, onOp
         const detail = node('section', 'bpb-layers-detail'); detail.hidden = true;
         detail.dataset.overlay = key;
         detail.setAttribute('aria-label', `${LABELS[key]} settings`);
-        if (key !== 'land') {
+        if (!['land', 'strava'].includes(key)) {
             const title = node('div', 'bpb-layers-detail-title', LABELS[key]);
             // A blocked basemap has its own scale, so no row applies to it.
             if (key === 'slope') removeAccuracy = mountSlopeAccuracy(title, () => model.blocked ? undefined : model.zoom);
@@ -128,7 +130,7 @@ export function createMapLayerControl({ document: doc, onToggle = () => {}, onOp
             slider.id = `${id}-${key}`; slider.setAttribute('aria-label', `${LABELS[key]} opacity`); caption.htmlFor = slider.id;
             const ends = node('div', 'bpb-layers-opacity-ends'); ends.setAttribute('aria-hidden', 'true');
             ends.append(node('span', '', 'Clear'), node('span', '', 'Solid'));
-            if (key === 'land') {
+            if (['land', 'strava'].includes(key)) {
                 const line = node('div', 'bpb-layers-opacity-line'); line.append(caption, slider, output); detail.append(line);
             } else detail.append(caption, slider, ends);
             slider.addEventListener('input', () => onOpacity(key, Number(slider!.value)));
@@ -157,6 +159,7 @@ export function createMapLayerControl({ document: doc, onToggle = () => {}, onOp
                 onLandTypes([...selected]);
             });
         }
+        const sports = key === 'strava' ? createStravaPicker(doc, picked => onStravaSports(picked)) : null;
         const fireList = key === 'wildfire' ? createWildfireList(doc) : null;
         if (fireList) detail.append(fireList.element);
         const analysis = key === 'snow' ? node('p', 'bpb-snow-depth-time') : null;
@@ -185,7 +188,9 @@ export function createMapLayerControl({ document: doc, onToggle = () => {}, onOp
         });
         retry.addEventListener('blur', () => { const recovery = details.get(key)!; recovery.recovering = false; recovery.reloading = false; recovery.feedback.style.minHeight = ''; paint(); });
         action.append(retry); feedback.append(status, action);
-        if (fireList) detail.insertBefore(feedback, fireList.element);
+        // Above the list, so a message never moves the sport under the pointer.
+        if (sports) { detail.insertBefore(feedback, legend); detail.insertBefore(sports.element, legend); }
+        else if (fireList) detail.insertBefore(feedback, fireList.element);
         else if (analysis) detail.insertBefore(feedback, analysis);
         else if (key === 'slope') {
             // The short angle list leaves room for status and Retry beside it.
@@ -205,7 +210,7 @@ export function createMapLayerControl({ document: doc, onToggle = () => {}, onOp
             paint();
         });
         rows.set(key, { row, checkbox, disclosure, value, amount, spinner, rowStatus });
-        details.set(key, { fireList, analysis, detail, slider, output, capture, legend, caption, guidance, place, placeKey: '', types, allTypes, typeCount, typeRows, feedback, status, retry, captureKey: '', guidanceKey: '', legendKey: '', typesKey: '' });
+        details.set(key, { sports, fireList, analysis, detail, slider, output, capture, legend, caption, guidance, place, placeKey: '', types, allTypes, typeCount, typeRows, feedback, status, retry, captureKey: '', guidanceKey: '', legendKey: '', typesKey: '' });
     }
     panel.append(well); element.append(trigger, panel, live);
     const position = () => {
@@ -244,6 +249,7 @@ export function createMapLayerControl({ document: doc, onToggle = () => {}, onOp
         const nextRetry = Math.min(...Object.values(model.statuses || {}).map(status => status.retryAt || 0).filter(value => value > Date.now()));
         if (Number.isFinite(nextRetry)) cooldownTimer = win.setTimeout(paint, Math.max(1, Math.min(86400000, nextRetry - Date.now() + 1)));
         element.dataset.theme = model.theme === 'dark' ? 'dark' : 'light';
+        if (expanded === 'strava' && model.stravaAllowed === false) expanded = null;
         panel.hidden = !open; well.hidden = !open || !expanded;
         trigger.setAttribute('aria-expanded', String(open));
         const state = Schema.mapOverlayState(model.state);
@@ -254,8 +260,9 @@ export function createMapLayerControl({ document: doc, onToggle = () => {}, onOp
         slopeProvider.update(model.slopeSource ?? null, model.slopeSettingsUrl);
         const blocked = model.blocked || '';
         note.textContent = blocked; note.hidden = !blocked;
-        const active = blocked ? [] : Schema.MAP_OVERLAY_IDS.filter(key => state[key].enabled && model.coverage?.[key] !== false);
-        const failed = active.some(key => (key !== 'land' || hasLandTypes) && !needsZoom(key) && (key === 'snotel' || state[key].opacity > 0) && model.statuses?.[key]?.error && !model.statuses[key].permission && !model.statuses[key].stravaPage);
+        const stravaSports = readStravaSports(model.stravaSports), stravaHidden = model.stravaAllowed === false;
+        const active = blocked ? [] : Schema.MAP_OVERLAY_IDS.filter(key => state[key].enabled && !(key === 'strava' && stravaHidden) && model.coverage?.[key] !== false);
+        const failed = active.some(key => (key !== 'land' || hasLandTypes) && (key !== 'strava' || stravaSports.length > 0) && !needsZoom(key) && (key === 'snotel' || state[key].opacity > 0) && model.statuses?.[key]?.error && !model.statuses[key].permission && !model.statuses[key].stravaPage);
         indicator.dataset.kind = failed ? 'error' : active.length ? 'active' : 'off';
         trigger.setAttribute('aria-label', `Overlays${blocked ? ', unavailable on this basemap' : active.length ? `, ${active.length} active` : ''}${failed ? ', overlay unavailable' : ''}`);
         for (const key of Schema.MAP_OVERLAY_IDS) {
@@ -263,7 +270,7 @@ export function createMapLayerControl({ document: doc, onToggle = () => {}, onOp
             const unavailable = model.coverage?.[key] === false;
             // Held, not cleared: the user's choice returns with a supported basemap.
             const held = !unavailable && !!blocked;
-            const noTypes = key === 'land' && !hasLandTypes;
+            const noTypes = key === 'land' && !hasLandTypes || key === 'strava' && !stravaSports.length;
             const shown = !unavailable && !held && current.enabled && !noTypes && (key === 'snotel' || current.opacity > 0);
             const zoomedOut = shown && needsZoom(key);
             const kind = unavailable ? 'coverage' : held ? 'basemap' : !shown ? '' : zoomedOut ? 'zoom' : status.pending ? 'loading' : status.saved ? 'saved' : status.overflow ? 'zoom' : status.permission || status.stravaPage ? 'permission' : status.error ? 'error' : status.uncovered ? 'coverage' : '';
@@ -273,6 +280,11 @@ export function createMapLayerControl({ document: doc, onToggle = () => {}, onOp
                     : kind === 'coverage' ? 'No coverage' : kind === 'basemap' ? 'Not on this map' : kind === 'error' ? cooldown ? 'Service busy' : status.captureError ? 'Search failed' : status.partial ? 'Partly loaded' : 'Couldn’t load' : '';
             const heldRecovery = shown && !zoomedOut && detail.recovering && doc.activeElement === detail.retry && !status.permission && !status.stravaPage;
             const recovered = heldRecovery && !status.pending && !status.error;
+            if (key === 'strava') {
+                if (stravaHidden && (row.row.contains(doc.activeElement) || detail.detail.contains(doc.activeElement))) trigger.focus({ preventScroll: true });
+                row.row.hidden = stravaHidden;
+            }
+            detail.sports?.update({ selected: stravaSports, disabled: unavailable || held || !current.enabled, failed: status.permission || status.stravaPage ? [] : status.failedSports });
             row.row.dataset.unavailable = String(unavailable);
             if ((unavailable || held) && [row.checkbox, detail.slider, detail.capture].some(item => item === doc.activeElement)) row.disclosure.focus({ preventScroll: true });
             row.checkbox.checked = !unavailable && current.enabled; row.checkbox.disabled = unavailable || held || status.unavailable === true;
@@ -353,9 +365,9 @@ export function createMapLayerControl({ document: doc, onToggle = () => {}, onOp
             detail.feedback.dataset.kind = recovered ? 'success' : kind;
             const busy = key === 'slope' && model.slopeSource ? `${SLOPE_PROVIDERS[model.slopeSource].name} is busy` : 'Service busy';
             detail.status.textContent = key === 'slope' && model.slopeSettingsFailed ? SLOPE_SETTINGS_FAILED : unavailable ? 'No coverage here.' : held ? '' : !current.enabled ? status.unavailable ? status.message || '' : 'Turn on to show this overlay.'
-                : noTypes ? 'Select a land type.' : !shown ? 'Increase opacity to show this overlay.' : zoomedOut ? `Zoom in for ${key === 'wildfire' ? 'reported fires' : key === 'sentinel' ? 'imagery' : key === 'land' ? 'public lands' : key === 'snow' ? 'snow depth' : key === 'strava' ? 'Strava activity' : 'slope shading'}.`
+                : noTypes ? key === 'strava' ? 'Select a sport.' : 'Select a land type.' : !shown ? 'Increase opacity to show this overlay.' : zoomedOut ? `Zoom in for ${key === 'wildfire' ? 'reported fires' : key === 'sentinel' ? 'imagery' : key === 'land' ? 'public lands' : key === 'snow' ? 'snow depth' : key === 'strava' ? 'Strava activity' : 'slope shading'}.`
                     // Avalanche messages name each busy provider themselves.
-                    : cooldown && key !== 'avalanche' ? `${status.saved ? 'Showing loaded locations. ' : ''}${busy}. Retry after ${new Date(status.retryAt || 0).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}.` : status.message || (recovered ? 'Overlay refreshed.' : '');
+                    : cooldown && key !== 'avalanche' ? `${status.saved ? 'Showing loaded locations. ' : ''}${busy}. Retry after ${new Date(status.retryAt || 0).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}.` : status.message || (recovered ? 'Overlay refreshed.' : key === 'strava' ? stravaLimitNote(stravaSports) || STRAVA_SCALE : '');
             if (detail.place) {
                 // Clear keeps the space, so the slider stays under the pointer at 0%.
                 detail.place.element.hidden = unavailable || held || !current.enabled; detail.place.element.style.visibility = shown ? '' : 'hidden';

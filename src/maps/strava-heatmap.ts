@@ -1,9 +1,11 @@
 // Copyright (C) 2026 wilmtang <wilm.tang@outlook.com>
 // SPDX-License-Identifier: AGPL-3.0-or-later
-// Strava's Global Heatmap: where people recorded runs, walks and hikes in the
-// past year. The worker asks with the user's own Strava session, only after the
-// user grants this one origin. Nothing here reads or stores a Strava cookie.
+// Strava's Global Heatmap: where people recorded public activities in the past
+// year, one set of tiles for each sport or group in strava-sports.ts. The worker
+// asks with the user's own Strava session, only after the user grants this one
+// origin. Nothing here reads or stores a Strava cookie.
 import { brokerRetryAt, createBrokerTileFetch, createPageBrokerSend, readBrokerCoordinates, readBrokerImage, type BrokerCoordinates, type BrokerTileFetch } from './tile-broker-client.ts';
+import { stravaGroup, type StravaGroup } from './strava-sports.ts';
 
 const STRAVA_TILE_ORIGIN = 'https://content-a.strava.com';
 export const STRAVA_PERMISSION: { origins: string[] } = { origins: [`${STRAVA_TILE_ORIGIN}/*`] };
@@ -13,30 +15,40 @@ export const STRAVA_MAX_TILE_ZOOM = 15; // Closer views enlarge these tiles.
 export const STRAVA_ATTRIBUTION = `<a href="${STRAVA_HEATMAP_PAGE}">Strava Global Heatmap</a>`;
 
 export const readStravaCoordinates = (value: unknown) => readBrokerCoordinates(value, STRAVA_MIN_ZOOM, STRAVA_MAX_TILE_ZOOM);
-// `run` is Strava's name for all foot sports: runs, trail runs, walks and hikes.
-export const stravaTileUrl = ({ z, x, y }: BrokerCoordinates) =>
-    `${STRAVA_TILE_ORIGIN}/identified/globalheat/run/grayscale/${z}/${x}/${y}.png?v=20&missing=empty`;
+/** One of the listed tile sets, or null. Nothing else ever becomes part of a URL. */
+export const readStravaSport = (value: unknown): string | null => stravaGroup(value) ? value as string : null;
+export const stravaTileUrl = ({ z, x, y }: BrokerCoordinates, sport: string) =>
+    `${STRAVA_TILE_ORIGIN}/identified/globalheat/${sport}/grayscale/${z}/${x}/${y}.png?v=20&missing=empty`;
 
-// Violet to pink to yellow, clear of the slope bands' reds and topo-map blues.
-const RAMP = [[0, 91, 33, 182], [128, 219, 39, 119], [255, 253, 224, 71]];
-const LOOKUP = Uint8ClampedArray.from({ length: 256 * 4 }, (_, i) => {
-    const heat = i >> 2, channel = i & 3;
-    // No activity is clear. The faintest recorded path stays visible.
-    if (channel === 3) return heat ? 90 + 165 * Math.sqrt(heat / 255) : 0;
-    const from = heat < 128 ? 0 : 1, [start, ...low] = RAMP[from], [end, ...high] = RAMP[from + 1];
-    return low[channel] + (high[channel] - low[channel]) * (heat - start) / (end - start);
-});
-const swatch = (heat: number) => `rgb(${[...LOOKUP.subarray(heat * 4, heat * 4 + 3)].join(',')})`;
-export const STRAVA_LEGEND_ENTRIES = [{ label: 'Low', color: swatch(24) }, { label: 'Medium', color: swatch(128) }, { label: 'High', color: swatch(240) }];
-export const STRAVA_LEGEND = 'Relative activity from public runs, walks and hikes recorded on Strava in the past year. A clear area doesn’t mean nobody goes there, and heat doesn’t mean a path is open or safe. '
-    + 'Uses your Strava sign-in, so Strava can see the areas you view.';
+// One lookup per group, built when that group is first drawn.
+const LOOKUPS = new Map<string, Uint8ClampedArray>();
+const lookup = (group: StravaGroup) => {
+    let table = LOOKUPS.get(group.id);
+    if (!table) {
+        table = Uint8ClampedArray.from({ length: 256 * 4 }, (_, i) => {
+            const heat = i >> 2, channel = i & 3;
+            // No activity is clear. The faintest recorded path stays visible.
+            if (channel === 3) return heat ? 90 + 165 * Math.sqrt(heat / 255) : 0;
+            const upper = heat >= 128, [low, high] = upper ? [group.ramp[1], group.ramp[2]] : [group.ramp[0], group.ramp[1]];
+            return low[channel] + (high[channel] - low[channel]) * (upper ? (heat - 128) / 127 : heat / 128);
+        });
+        LOOKUPS.set(group.id, table);
+    }
+    return table;
+};
+/** The colors a group is drawn in, quiet to busy, for its row in the menu. */
+export const stravaSwatch = ({ ramp }: StravaGroup) => `linear-gradient(90deg, ${ramp.map(color => `rgb(${color.join(', ')})`).join(', ')})`;
+export const STRAVA_LEGEND = 'Public Strava activities from the past year. A clear area doesn’t mean nobody goes there, and heat doesn’t mean a route is open or safe. '
+    + 'Strava can see the areas you view.';
+export const STRAVA_SCALE = 'Dark lines are quiet trails, bright ones are busy.';
 export const STRAVA_LINKS = [{ label: 'View on Strava', href: STRAVA_HEATMAP_PAGE }];
 
-/** Colors grayscale intensity in place, at the tile's native resolution. */
-export function colorStravaTile(pixels: Uint8ClampedArray): void {
+/** Colors one sport's grayscale intensity in place, at the tile's native resolution. */
+export function colorStravaTile(pixels: Uint8ClampedArray, sport: string): void {
+    const table = lookup(stravaGroup(sport)!);
     for (let i = 0; i < pixels.length; i += 4) {
         const heat = pixels[i + 3] ? pixels[i] * 4 : 0;
-        for (let channel = 0; channel < 4; channel++) pixels[i + channel] = LOOKUP[heat + channel];
+        for (let channel = 0; channel < 4; channel++) pixels[i + channel] = table[heat + channel];
     }
 }
 
@@ -59,15 +71,15 @@ export const STRAVA_RETURN_GAP_MS = 4000;
 export const openStravaHeatmap = (win: Window): void => { win.open(STRAVA_HEATMAP_PAGE, '_blank', 'noopener,noreferrer'); };
 
 export type StravaTileMessage =
-    | { type: 'STRAVA_TILE_GET'; coordinates: BrokerCoordinates | null; requestId: string }
+    | { type: 'STRAVA_TILE_GET'; coordinates: BrokerCoordinates | null; sport: string | null; requestId: string }
     | { type: 'STRAVA_TILE_CANCEL'; requestId: string };
 const cancel = (requestId: string): StravaTileMessage => ({ type: 'STRAVA_TILE_CANCEL', requestId });
-type NoExtra = Record<never, never>;
+type Sport = { sport: string };
 
 /** Resolves to the tile, or an empty 204 where Strava has nothing to draw. */
-export function createStravaTileFetch(send: (message: StravaTileMessage) => Promise<unknown>): BrokerTileFetch<NoExtra> {
-    return createBrokerTileFetch<StravaTileMessage, NoExtra>({ send, cancel,
-        request: (requestId, coordinates) => ({ type: 'STRAVA_TILE_GET', coordinates: readStravaCoordinates(coordinates), requestId }),
+export function createStravaTileFetch(send: (message: StravaTileMessage) => Promise<unknown>): BrokerTileFetch<Sport> {
+    return createBrokerTileFetch<StravaTileMessage, Sport>({ send, cancel,
+        request: (requestId, coordinates, { sport }) => ({ type: 'STRAVA_TILE_GET', coordinates: readStravaCoordinates(coordinates), sport: readStravaSport(sport), requestId }),
         accept(reply) {
             if (reply?.ok) return reply.image === '' ? new Response(null, { status: 204 }) : readBrokerImage(reply.image, 'Invalid Strava tile.');
             if (reply?.code === 'rate-limit') throw Object.assign(new Error('Strava is busy. Try again later.'), {
@@ -79,7 +91,7 @@ export function createStravaTileFetch(send: (message: StravaTileMessage) => Prom
     });
 }
 
-export function createPageStravaTileFetch(win: Window): BrokerTileFetch<NoExtra> & { dispose(): void } {
+export function createPageStravaTileFetch(win: Window): BrokerTileFetch<Sport> & { dispose(): void } {
     const page = createPageBrokerSend<StravaTileMessage>(win, { tile: 'stravaTile', reply: 'stravaTileReply', cancelType: 'STRAVA_TILE_CANCEL' });
     return Object.assign(createStravaTileFetch(page.send), { dispose: () => page.dispose(cancel) });
 }

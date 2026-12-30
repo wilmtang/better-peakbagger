@@ -23,6 +23,8 @@ export interface LayerStatus {
     pending?: boolean; error?: boolean; partial?: boolean; saved?: boolean; overflow?: boolean;
     /** Strava's own heatmap page has to be opened before its tiles load. */
     stravaPage?: boolean;
+    /** Strava tile sets missing somewhere in view, while others may be shown. */
+    failedSports?: string[];
     unavailable?: boolean; uncovered?: boolean; retry?: boolean; message?: string; count?: number;
     capturePending?: boolean; captureError?: boolean; analysisTime?: number; metadataError?: boolean; metadataPending?: boolean;
     captures?: { id: string; label: string; title?: string }[]; capture?: string;
@@ -34,12 +36,14 @@ export interface LayerStatus {
     legendLinks?: { label: string; href: string }[];
 }
 export interface LayerControlModel {
-    state?: unknown; landTypes?: unknown; statuses?: Record<string, LayerStatus>;
+    state?: unknown; landTypes?: unknown; stravaSports?: unknown; statuses?: Record<string, LayerStatus>;
     zoom?: number; coverage?: Record<string, boolean>; theme?: string;
     // The page's own loaded forecasts; absent where zones cannot be drawn.
     avalanche?: AvalancheLookup;
     // Why no overlay can draw on the current basemap; the user's choices are kept.
     blocked?: string;
+    // False hides the Strava heatmap: its experimental switch is off.
+    stravaAllowed?: boolean;
     // The confirmed shading provider, null while it is unread.
     slopeSource?: SlopeProvider | null; slopeSettingsUrl?: string; slopeSettingsFailed?: boolean;
 }
