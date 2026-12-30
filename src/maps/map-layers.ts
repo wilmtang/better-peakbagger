@@ -3,24 +3,25 @@
 
 import { createCustomOverlayControl } from './custom-overlay-control.ts';
 import { settingsSchema as Schema, type SlopeProvider } from '../settings/settings-schema.ts';
-import { createMapLayerControl } from './map-layer-control.ts';
+import { createMapLayerControl, mapLayerNeedsZoom } from './map-layer-control.ts';
 import { createLeafletOverlays } from './map-overlay-leaflet.ts';
 import { createSentinelSession } from './sentinel-session.ts';
 import { createSnowDepthMetadata, SNOW_DEPTH_LEGEND } from './snow-depth.ts';
 import { WILDFIRE_LEGEND } from './wildfire-core.ts';
-import { STRAVA_LEGEND, STRAVA_LEGEND_ENTRIES, STRAVA_LINKS } from './strava-heatmap.ts';
+import { STRAVA_LEGEND, STRAVA_LEGEND_ENTRIES, STRAVA_LINKS, STRAVA_RETURN_GAP_MS, openStravaHeatmap } from './strava-heatmap.ts';
 import { createLeafletAvalanche, type AvalancheLeaflet, type AvalancheMap } from './avalanche-leaflet.ts';
 import { slopeOwnsFill, type AvalancheView } from './avalanche-style.ts';
 import { createMapSummit } from './map-summit.ts';
 import { createForecastLayer } from '../avalanche/forecast-layer.ts';
 import type { ForecastShape } from '../avalanche/forecast-shapes.ts';
 import { sentinelTarget } from './sentinel-core.ts';
-import { OVERLAY_MIN_ZOOM, SLOPE_BANDS, SLOPE_LEGEND, publicLandInfo, overlayBounds, rasterLoadingText, rasterTileStatus, SLOPE_SETTINGS_FAILED, SLOPE_SOURCE_FAILED, slopeStatusText, viewportStations, mapOverlayCoverage, offersRetry } from './map-overlay-providers.ts';
+import { OVERLAY_MIN_ZOOM, SLOPE_BANDS, SLOPE_LEGEND, publicLandInfo, overlayBounds, rasterLoadingText, rasterTileStatus, SLOPE_SETTINGS_FAILED, SLOPE_SOURCE_FAILED, slopeStatusText, viewportStations, mapOverlayCoverage, needsStravaPage, offersRetry } from './map-overlay-providers.ts';
 import { readLayerSnapshot, readLayerStatus, acceptSlopeStatus, mergeLandCooldowns, mergeSlopeCooldowns, readAttributionInset, readMapCenter, readTerrainStats, type TerrainStats } from './map-layer-protocol.ts';
 import { readSnotelMapStations, type SnotelMapStation } from '../snow/snotel-map-data.ts';
 import { createSnotelMapReveal } from '../snow/snotel-map-view.ts';
 import { createMapFrameLifecycle } from '../gpx/map-frame-lifecycle.ts';
 import { createPageLifecycle } from '../ui/page-lifecycle.ts';
+import { watchPageReturn } from '../ui/page-return.ts';
 import { createMapLocationMenu } from './map-location-menu.ts';
 import { bindMapLocationMenu } from './peak-weather-map.ts';
 import { createMapSearchTarget, type SearchBinding } from './map-search-target.ts';
@@ -30,7 +31,7 @@ import { readPeakMapContext } from '../peakbagger/peak-map-context.ts';
 interface OverlayState { enabled: boolean; opacity: number; }
 interface OverlayStatus {
     legend?: string; legendEntries?: { label: string; color: string; value?: string }[]; retryAt?: number; pending?: boolean; error?: boolean;
-    retry?: boolean; saved?: boolean; overflow?: boolean; count?: number; message?: string; partial?: boolean; permission?: boolean;
+    retry?: boolean; saved?: boolean; overflow?: boolean; count?: number; message?: string; partial?: boolean; permission?: boolean; stravaPage?: boolean;
     providerCooldowns?: Record<string, number>; unavailable?: boolean; metadataRetryAt?: number; metadataPending?: boolean; guidanceKeys?: (string | false)[]; [field: string]: unknown;
 }
 // The minimal page-owned Leaflet contract this owner reads.
@@ -388,27 +389,37 @@ export function installMapLayers(win = window as MapOwnerWindow, { fixedMap = nu
             else binding?.sentinel.select(value);
         },
         onRetry(id: string) {
-            if (coverage?.[id] === false || !state[id].enabled) return;
-            if (id === 'snow') snowMetadata.retry();
-            if (id === 'slope' && !slopeSource) {
-                statuses.slope = { ...statuses.slope, pending: true, error: false, message: 'Reading your slope source…' };
-                paint(); post({ type: 'slopeSource' });
-                if (frameMode) terrain('layerAction', { action: 'retry', id });
-                return;
-            }
-            if (id === 'avalanche') forecasts.retry();
-            else if (id === 'snotel') loadStations();
-            else if (frameMode) {
-                statuses[id] = { ...statuses[id], pending: true, error: false, retry: true,
-                    message: id === 'wildfire' ? 'Loading fire reports…' : id === 'sentinel' ? 'Finding captures…' : rasterLoadingText(id, slopeSource) };
-                paint(); terrain('layerAction', { action: 'retry', id });
-            }
-            else if (id === 'sentinel') binding?.sentinel.retry();
-            else { statuses[id] = { ...statuses[id], pending: true, error: false, permission: false, retry: true,
-                message: id === 'wildfire' ? 'Loading fire reports…' : rasterLoadingText(id, slopeSource) }; binding?.engine.retry(id); paint(); }
+            if (id === 'strava' && statuses.strava.stravaPage) openStravaHeatmap(win); else retry(id);
         },
         onOpen() { slopeSettingsFailed = false; relay(); },
     });
+    function retry(id: string) {
+        if (coverage?.[id] === false || !state[id].enabled) return;
+        if (id === 'snow') snowMetadata.retry();
+        if (id === 'slope' && !slopeSource) {
+            statuses.slope = { ...statuses.slope, pending: true, error: false, message: 'Reading your slope source…' };
+            paint(); post({ type: 'slopeSource' });
+            if (frameMode) terrain('layerAction', { action: 'retry', id });
+            return;
+        }
+        if (id === 'avalanche') forecasts.retry();
+        else if (id === 'snotel') loadStations();
+        else if (frameMode) {
+            statuses[id] = { ...statuses[id], pending: true, error: false, retry: true,
+                message: id === 'wildfire' ? 'Loading fire reports…' : id === 'sentinel' ? 'Finding captures…' : rasterLoadingText(id, slopeSource) };
+            paint(); terrain('layerAction', { action: 'retry', id });
+        }
+        else if (id === 'sentinel') binding?.sentinel.retry();
+        else { statuses[id] = { ...statuses[id], pending: true, error: false, permission: false, retry: true,
+            message: id === 'wildfire' ? 'Loading fire reports…' : rasterLoadingText(id, slopeSource) }; binding?.engine.retry(id); paint(); }
+    }
+    // Strava lets tiles through once its own page has been opened, in any tab.
+    // Coming back is the moment to look again; nothing polls while it is away.
+    const pageReturn = watchPageReturn(win, () => {
+        const status = statuses.strava, zoom = frameMode ? terrainView?.zoom : binding?.map.getZoom();
+        if (active && status.stravaPage && !status.pending && (status.retryAt || 0) <= Date.now() && state.strava.opacity > 0
+            && drawable() && zoom !== undefined && !mapLayerNeedsZoom('strava', zoom)) retry('strava');
+    }, STRAVA_RETURN_GAP_MS);
     custom = createCustomOverlayControl({ win, panel: control.element.querySelector('.bpb-layers-panel'), onChange: () => { revision++; relay(); post({ type: 'handoffState', snapshot: snapshot() }); },
         readView: () => frameMode && terrainView ? terrainView
             : binding ? { center: binding.map.getCenter(), zoom: binding.map.getZoom() } : null });
@@ -508,7 +519,7 @@ export function installMapLayers(win = window as MapOwnerWindow, { fixedMap = nu
                         paint();
                         if (previous !== JSON.stringify(statuses.slope.providerCooldowns)) { relay(); post({ type: 'handoffState', snapshot: snapshot() }); }
                     }
-                    else { statuses[id] = { ...statuses[id], pending: false, error: true, retry: true, permission: error?.code === 'bc-permission-required', retryAt: Math.max(statuses[id].retryAt || 0, error?.retryAt || 0),
+                    else { statuses[id] = { ...statuses[id], pending: false, error: true, retry: true, stravaPage: false, permission: error?.code === 'bc-permission-required', retryAt: Math.max(statuses[id].retryAt || 0, error?.retryAt || 0),
                         message: error?.code === 'bc-permission-required' ? 'Allow BC parcel maps.' : 'Some map tiles are unavailable. Retry.' }; paint();
                     if ((error?.retryAt ?? 0) > Date.now()) { relay(); post({ type: 'handoffState', snapshot: snapshot() }); } }
                 }, onActivity(id: string, activity: Parameters<typeof offersRetry>[0]) {
@@ -519,7 +530,7 @@ export function installMapLayers(win = window as MapOwnerWindow, { fixedMap = nu
                         if (['slope', 'snow', 'strava'].includes(id) && statuses[id].retryAt! > Date.now()) return;
                         const previous = JSON.stringify(statuses.land.providerCooldowns);
                         statuses[id] = { ...statuses[id], ...rasterTileStatus(id, activity, slopeSource), ...(id === 'slope' ? { retryAt: statuses.slope.retryAt } : {}),
-                            retry: offersRetry(activity, statuses[id].retry) };
+                            retry: offersRetry(activity, statuses[id].retry), stravaPage: needsStravaPage(activity, statuses[id].stravaPage) };
                         paint();
                         if (id === 'land' && previous !== JSON.stringify(statuses.land.providerCooldowns)) { relay(); post({ type: 'handoffState', snapshot: snapshot() }); }
                     }
@@ -763,7 +774,7 @@ export function installMapLayers(win = window as MapOwnerWindow, { fixedMap = nu
             if (frameMode) paint();
             post({ type: 'preferences' });
         },
-        onDispose() { disposed = true; active = false; summit.cancel(); forecasts.dispose(); snowMetadata.dispose(); releaseContainer(); stopPolling(); clearTimeout(stationTimer!); if (relayFrame !== null) win.cancelAnimationFrame(relayFrame);
+        onDispose() { disposed = true; active = false; pageReturn.dispose(); summit.cancel(); forecasts.dispose(); snowMetadata.dispose(); releaseContainer(); stopPolling(); clearTimeout(stationTimer!); if (relayFrame !== null) win.cancelAnimationFrame(relayFrame);
             post({ type: 'cancel' }); unbind(); frameLifecycle.dispose(); themeObserver.disconnect(); custom?.dispose(); search?.dispose(); control.dispose(); locationMenu.dispose(); stats.dispose();
             win.removeEventListener('message', handle); win.removeEventListener('scroll', scrolled, true); doc.removeEventListener('keydown', escapeTerrainStats, true); panelObserver?.disconnect(); win.removeEventListener('resize', position); win.removeEventListener('bpb-overlay-yield', yieldMap); win.removeEventListener('bpb-map-owner', activeMap); },
     });

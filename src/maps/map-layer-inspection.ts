@@ -21,6 +21,8 @@ export interface LayerStatus {
     legend?: string; legendEntries?: LayerLegendEntry[]; retryAt?: number; permission?: boolean;
     providerCooldowns?: Record<string, number>;
     pending?: boolean; error?: boolean; partial?: boolean; saved?: boolean; overflow?: boolean;
+    /** Strava's own heatmap page has to be opened before its tiles load. */
+    stravaPage?: boolean;
     unavailable?: boolean; uncovered?: boolean; retry?: boolean; message?: string; count?: number;
     capturePending?: boolean; captureError?: boolean; analysisTime?: number; metadataError?: boolean; metadataPending?: boolean;
     captures?: { id: string; label: string; title?: string }[]; capture?: string;

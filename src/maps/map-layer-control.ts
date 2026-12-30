@@ -8,6 +8,7 @@ import { OVERLAY_MIN_ZOOM, SLOPE_MIN_ZOOM, SLOPE_PROVIDERS, SLOPE_SETTINGS_FAILE
 import { createWildfireList } from './wildfire-details.ts';
 import { WILDFIRE_MIN_ZOOM, WILDFIRE_SOURCE } from './wildfire-core.ts';
 import { SENTINEL_MIN_ZOOM } from './sentinel-core.ts';
+import { STRAVA_PAGE_ACTION } from './strava-heatmap.ts';
 
 import { registerLayerInspection, notifyLayerInspection } from './map-layer-inspection.ts';
 import type { LayerControlModel, LayerLegendEntry } from './map-layer-inspection.ts';
@@ -172,6 +173,8 @@ export function createMapLayerControl({ document: doc, onToggle = () => {}, onOp
         retry.addEventListener('click', () => {
             const current = model.statuses?.[key];
             if (model.coverage?.[key] === false || current?.pending || (current?.retryAt || 0) > Date.now() || current?.permission) return;
+            // The answer is on another page, so there is no recovery to follow here.
+            if (current?.stravaPage) { onRetry(key); return; }
             const recovery = details.get(key)!; recovery.recovering = true; recovery.reloading = retry.textContent === 'Reload';
             // Long errors can make a zoomed menu scroll. Shrinking feedback at
             // activation clamps that scroll and moves the focused action. Hold
@@ -252,7 +255,7 @@ export function createMapLayerControl({ document: doc, onToggle = () => {}, onOp
         const blocked = model.blocked || '';
         note.textContent = blocked; note.hidden = !blocked;
         const active = blocked ? [] : Schema.MAP_OVERLAY_IDS.filter(key => state[key].enabled && model.coverage?.[key] !== false);
-        const failed = active.some(key => (key !== 'land' || hasLandTypes) && !needsZoom(key) && (key === 'snotel' || state[key].opacity > 0) && model.statuses?.[key]?.error && !model.statuses[key].permission);
+        const failed = active.some(key => (key !== 'land' || hasLandTypes) && !needsZoom(key) && (key === 'snotel' || state[key].opacity > 0) && model.statuses?.[key]?.error && !model.statuses[key].permission && !model.statuses[key].stravaPage);
         indicator.dataset.kind = failed ? 'error' : active.length ? 'active' : 'off';
         trigger.setAttribute('aria-label', `Overlays${blocked ? ', unavailable on this basemap' : active.length ? `, ${active.length} active` : ''}${failed ? ', overlay unavailable' : ''}`);
         for (const key of Schema.MAP_OVERLAY_IDS) {
@@ -263,12 +266,12 @@ export function createMapLayerControl({ document: doc, onToggle = () => {}, onOp
             const noTypes = key === 'land' && !hasLandTypes;
             const shown = !unavailable && !held && current.enabled && !noTypes && (key === 'snotel' || current.opacity > 0);
             const zoomedOut = shown && needsZoom(key);
-            const kind = unavailable ? 'coverage' : held ? 'basemap' : !shown ? '' : zoomedOut ? 'zoom' : status.pending ? 'loading' : status.saved ? 'saved' : status.overflow ? 'zoom' : status.permission ? 'permission' : status.error ? 'error' : status.uncovered ? 'coverage' : '';
+            const kind = unavailable ? 'coverage' : held ? 'basemap' : !shown ? '' : zoomedOut ? 'zoom' : status.pending ? 'loading' : status.saved ? 'saved' : status.overflow ? 'zoom' : status.permission || status.stravaPage ? 'permission' : status.error ? 'error' : status.uncovered ? 'coverage' : '';
             const cooldown = (status.retryAt || 0) > Date.now();
             const summary = kind === 'loading' ? status.permission ? 'Waiting' : 'Loading'
-                : kind === 'saved' ? 'Refresh failed' : kind === 'zoom' ? 'Zoom in' : kind === 'permission' ? status.partial ? 'Partly loaded' : 'Needs access'
+                : kind === 'saved' ? 'Refresh failed' : kind === 'zoom' ? 'Zoom in' : kind === 'permission' ? status.partial ? 'Partly loaded' : status.stravaPage ? 'Needs Strava' : 'Needs access'
                     : kind === 'coverage' ? 'No coverage' : kind === 'basemap' ? 'Not on this map' : kind === 'error' ? cooldown ? 'Service busy' : status.captureError ? 'Search failed' : status.partial ? 'Partly loaded' : 'Couldn’t load' : '';
-            const heldRecovery = shown && !zoomedOut && detail.recovering && doc.activeElement === detail.retry && !status.permission;
+            const heldRecovery = shown && !zoomedOut && detail.recovering && doc.activeElement === detail.retry && !status.permission && !status.stravaPage;
             const recovered = heldRecovery && !status.pending && !status.error;
             row.row.dataset.unavailable = String(unavailable);
             if ((unavailable || held) && [row.checkbox, detail.slider, detail.capture].some(item => item === doc.activeElement)) row.disclosure.focus({ preventScroll: true });
@@ -395,10 +398,10 @@ export function createMapLayerControl({ document: doc, onToggle = () => {}, onOp
             // The avalanche rating has its own place above, so this shows only trouble.
             // It stays rendered while empty, or a screen reader could miss the first message.
             if (key === 'avalanche') detail.feedback.toggleAttribute('data-empty', !showRetry && !detail.status.textContent);
-            detail.retry.textContent = ['wildfire', 'snow'].includes(key) ? status.error ? 'Retry' : 'Refresh' : status.permission ? 'Allow' : status.error ? 'Retry' : (heldRecovery && !status.pending || detail.reloading) ? 'Reload' : 'Retry';
+            detail.retry.textContent = ['wildfire', 'snow'].includes(key) ? status.error ? 'Retry' : 'Refresh' : status.permission ? 'Allow' : status.stravaPage ? 'Open Strava' : status.error ? 'Retry' : (heldRecovery && !status.pending || detail.reloading) ? 'Reload' : 'Retry';
             detail.retry.dataset.bpbBcPermission = String(key === 'land' && status.permission === true);
             detail.retry.dataset.bpbStravaPermission = String(key === 'strava' && status.permission === true);
-            detail.retry.setAttribute('aria-label', status.permission ? key === 'strava' ? 'Allow Strava access' : 'Allow BC land maps' : detail.retry.textContent);
+            detail.retry.setAttribute('aria-label', status.permission ? key === 'strava' ? 'Allow Strava access' : 'Allow BC land maps' : status.stravaPage ? STRAVA_PAGE_ACTION : detail.retry.textContent);
             detail.retry.setAttribute('aria-disabled', String(status.pending === true || (status.retryAt || 0) > Date.now()));
             detail.retry.title = (status.retryAt || 0) > Date.now() ? `Try again after ${new Date(status.retryAt || 0).toLocaleTimeString()}` : '';
         }

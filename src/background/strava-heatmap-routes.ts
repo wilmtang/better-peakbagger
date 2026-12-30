@@ -7,9 +7,10 @@ import { temporaryHttpStatus } from '../net/retry-transient.ts';
 import { createTileJobs, createTilePermission, MAX_TILE_JOBS, readTilePng, type TileSender, type TileSenderChecks } from './tile-broker.ts';
 
 export const STRAVA_COOLDOWN_KEY = 'bpbStravaHeatmapRetryAtV1';
-// One refusal answers for every tile of a view. It lapses before anyone could
-// sign in on Strava and come back to press Retry.
-const SIGN_IN_PAUSE_MS = 5000;
+// One refusal answers for every tile of a view. It must lapse before anyone
+// could open Strava's heatmap page and come back, because the return reloads.
+// Quick repeat returns wait longer than this: STRAVA_RETURN_GAP_MS.
+const SIGN_IN_PAUSE_MS = 2000;
 // Readers of a deadline reject one 24 hours away or more. A longer wait is held
 // for as long as they allow, never cut to the few minutes of a missing one.
 const LONGEST_PAUSE_MS = 24 * 3600_000 - 1000;

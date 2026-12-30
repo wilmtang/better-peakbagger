@@ -14,14 +14,16 @@ import { BC_LAND_PERMISSION } from '../canadian-land.ts';
 import { createCustomOverlayControl } from '../custom-overlay-control.ts';
 import { acceptSlopeStatus, mergeLandCooldowns, readForecastCooldowns, readLandCooldowns, readLayerStatus, readSlopeCooldowns } from '../map-layer-protocol.ts';
 import { watchSlopeSource } from '../slope-source.ts';
+import { watchPageReturn } from '../../ui/page-return.ts';
 import { installSettingsLink } from '../../ui/settings-link.ts';
 import { trustedActions } from '../../background/trusted-actions.ts';
+import { mapLayerNeedsZoom } from '../map-layer-control.ts';
 import { registerLayerInspection, notifyLayerInspection, type LayerStatus } from '../map-layer-inspection.ts';
 import { overlayBounds, mapOverlayCoverage, OVERLAY_MIN_ZOOM, publicLandInfo, rasterLoadingText, SLOPE_BANDS, SLOPE_LEGEND, viewportStations } from '../map-overlay-providers.ts';
 import { sentinelTarget } from '../sentinel-core.ts';
 import { createSnowDepthMetadata, SNOW_DEPTH_LEGEND } from '../snow-depth.ts';
 import { WILDFIRE_LEGEND } from '../wildfire-core.ts';
-import { STRAVA_LEGEND, STRAVA_LEGEND_ENTRIES, STRAVA_LINKS, STRAVA_PERMISSION } from '../strava-heatmap.ts';
+import { STRAVA_LEGEND, STRAVA_LEGEND_ENTRIES, STRAVA_LINKS, STRAVA_PERMISSION, STRAVA_RETURN_GAP_MS, openStravaHeatmap } from '../strava-heatmap.ts';
 import { slopeOwnsFill } from '../avalanche-style.ts';
 import type { SummitPoint } from '../map-summit.ts';
 import { createForecastLayer } from '../../avalanche/forecast-layer.ts';
@@ -129,7 +131,7 @@ export function createPeakMapOverlays({ renderer, customHost, client, subject, o
             if (!drawn(id)) {
                 // With no raster source there can be no completion or retry.
                 // Keep provider cooldowns intact for the next visible load.
-                visible[id] = { ...visible[id], permission: false, pending: false, retry: false, error: false, message: '' };
+                visible[id] = { ...visible[id], permission: false, stravaPage: false, pending: false, retry: false, error: false, message: '' };
             } else if (access[id] === 'pending') {
                 visible[id] = { ...visible[id], permission: true, pending: true, retry: true, error: false, message: `Waiting for ${name} access…` };
             } else if (access[id] === 'denied' && visible[id].permission) {
@@ -294,6 +296,13 @@ export function createPeakMapOverlays({ renderer, customHost, client, subject, o
     };
     window.addEventListener('message', handle);
     if (subject()) postSnow({ type: 'availability' });
+    // Strava lets tiles through once its own page has been opened, in any tab.
+    // Coming back is the moment to look again; nothing polls while it is away.
+    const pageReturn = watchPageReturn(window, () => {
+        const status = statuses.strava;
+        if (active && drawn('strava') && status.stravaPage && !status.pending && (status.retryAt ?? 0) <= Date.now()
+            && !mapLayerNeedsZoom('strava', zoom)) engine.action({ id: 'strava', action: 'retry' });
+    }, STRAVA_RETURN_GAP_MS);
     const suspend = () => {
         active = false; cancelStations(); clearNearby(); markers.clear(); metadata.update(false); custom.suspend(); forecasts.suspend(); engine.suspend();
     };
@@ -318,7 +327,7 @@ export function createPeakMapOverlays({ renderer, customHost, client, subject, o
             if (access[id] === 'denied') access[id] = undefined;
             if (!enabled) {
                 if (id === 'snotel') { cancelStations(); clearNearby(); stations = []; sendStations(); }
-                updateStatus(id, { pending: false, error: false, retry: false, message: '' });
+                updateStatus(id, { pending: false, error: false, retry: false, stravaPage: false, message: '' });
             }
             updateSnowMetadata(); apply();
             if (enabled && id === 'snotel') void loadStations(true);
@@ -340,7 +349,8 @@ export function createPeakMapOverlays({ renderer, customHost, client, subject, o
             if (!event.isTrusted || !active || !state[id]?.enabled || status.pending || (status.retryAt ?? 0) > Date.now()) return;
             const gate = ACCESS[id];
             if (gate && (!drawn(id) || access[id] === 'pending')) return;
-            if (gate && status.permission) {
+            if (status.stravaPage) openStravaHeatmap(window);
+            else if (gate && status.permission) {
                 const permission = (globalThis.browser || chrome).permissions.request(gate.permission);
                 access[id] = 'pending';
                 announce();
@@ -361,7 +371,7 @@ export function createPeakMapOverlays({ renderer, customHost, client, subject, o
         basemapChanged: engine.basemapChanged,
         customSelection: () => custom.snapshot().custom,
         dispose() {
-            active = false; slopeReader.dispose(); removeSettingsLink(); cancelStations(); clearNearby(); markers.clear(); unregister(); metadata.dispose();
+            active = false; pageReturn.dispose(); slopeReader.dispose(); removeSettingsLink(); cancelStations(); clearNearby(); markers.clear(); unregister(); metadata.dispose();
             window.removeEventListener('message', handle); map.off('movestart', moved); map.off('error', error);
             custom.dispose(); forecasts.dispose(); engine.dispose();
         },

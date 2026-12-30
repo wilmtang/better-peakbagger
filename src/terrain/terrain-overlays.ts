@@ -9,7 +9,7 @@ import { createOverlayTiles, type OverlayScene } from '../maps/map-overlay-tiles
 import { createSentinelSession } from '../maps/sentinel-session.ts';
 import { SNOW_DEPTH_MAX_ZOOM } from '../maps/snow-depth.ts';
 import { SENTINEL_ATTRIBUTION } from '../maps/sentinel-core.ts';
-import { overlayAttribution, OVERLAY_MAX_TILE_ZOOM, OVERLAY_MIN_ZOOM, SLOPE_MIN_ZOOM, offersRetry, rasterLoadingText, rasterTileStatus, SLOPE_SOURCE_FAILED, STRAVA_BUSY, slopeStatusText } from '../maps/map-overlay-providers.ts';
+import { overlayAttribution, OVERLAY_MAX_TILE_ZOOM, OVERLAY_MIN_ZOOM, SLOPE_MIN_ZOOM, needsStravaPage, offersRetry, rasterLoadingText, rasterTileStatus, SLOPE_SOURCE_FAILED, STRAVA_BUSY, slopeStatusText } from '../maps/map-overlay-providers.ts';
 import { readLayerSnapshot, mergeLandCooldowns, mergeSlopeCooldowns } from '../maps/map-layer-protocol.ts';
 import { settingsSchema as Schema, type SlopeProvider } from '../settings/settings-schema.ts';
 import { createBCTileFetch } from '../maps/bc-land-client.ts';
@@ -97,7 +97,7 @@ export function createTerrainOverlays({ map, maplibre, document: doc, post, slop
         if (id === 'sentinel') sentinel.tileError(failure);
         else if (id === 'land' || id === 'strava' && failure?.code !== 'rate-limit') return; // Aggregate outcomes say what is missing and why.
         else reportRaster(id, { pending: false, error: true, retry: true, retryAt: snapshot?.cooldowns[id] || failure?.retryAt,
-            permission: failure?.code === 'bc-permission-required',
+            permission: failure?.code === 'bc-permission-required', stravaPage: false,
             message: failure?.code === 'bc-permission-required' ? 'Allow BC parcel maps.'
                 : failure?.code === 'rate-limit' ? busyMessage(id) : id === 'slope' && slopeSource ? slopeStatusText(slopeSource, 'failed') : 'Some map tiles are unavailable. Retry.' });
     };
@@ -113,7 +113,7 @@ export function createTerrainOverlays({ map, maplibre, document: doc, post, slop
             if (id === 'land') { snapshot.landCooldowns = activity.providerCooldowns || {}; snapshot.cooldowns.land = activity.retryAt || 0; }
             if (id === 'strava') snapshot.cooldowns.strava = Math.max(snapshot.cooldowns.strava, activity.retryAt || 0);
             reportRaster(id, { ...rasterTileStatus(id, activity, slopeSource),
-                retry: offersRetry(activity, rasterStatus[id]?.retry) });
+                retry: offersRetry(activity, rasterStatus[id]?.retry), stravaPage: needsStravaPage(activity, rasterStatus[id]?.stravaPage) });
         }
     } } as never);
     const tileProtocol = async (request: { url: string }, controller: AbortController) => {
@@ -231,7 +231,7 @@ export function createTerrainOverlays({ map, maplibre, document: doc, post, slop
             post('layerStatus', { id: 'sentinel', revision: next.revision, ...sentinelStatus });
             if (next.state.slope.enabled) reportSlopeSource();
             for (const id of ['land', 'snow', 'slope', 'strava']) if (next.state[id].enabled) {
-                if (next.cooldowns[id] > Date.now()) reportRaster(id, { pending: false, error: true, permission: false, retry: true,
+                if (next.cooldowns[id] > Date.now()) reportRaster(id, { pending: false, error: true, permission: false, stravaPage: false, retry: true,
                     retryAt: next.cooldowns[id], message: busyMessage(id) });
                 else if (Object.keys(rasterStatus[id] || {}).length) reportRaster(id, {});
             }

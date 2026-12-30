@@ -196,6 +196,7 @@ test('layer rows explain loading, failure and access without hiding controls or 
     assert.equal(doc.activeElement, retry, 'retry retains focus while its request is pending');
     render({ permission: true, error: true, retry: true, message: 'Allow BC parcel maps.' });
     assert.equal(row.querySelector('.bpb-layers-row-status').textContent, 'Needs access');
+    assert.equal(doc.querySelector('.bpb-layers-indicator').dataset.kind, 'active', 'waiting for the user is not a failure');
     state.land.enabled = false; render({ error: true, retry: true, message: 'Previous failure' });
     assert.equal(row.dataset.status, ''); assert.equal(row.querySelector('.bpb-layers-row-status').hidden, true);
     assert.equal(doc.querySelector('.bpb-layers-detail:not([hidden]) .bpb-layers-feedback').textContent.includes('Previous failure'), false);

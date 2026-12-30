@@ -3,7 +3,7 @@
 import test, { type TestContext } from 'node:test';
 import assert from 'node:assert/strict';
 import { createOverlayTiles, type OverlayActivityState } from '../../src/maps/map-overlay-tiles.ts';
-import { rasterTileStatus } from '../../src/maps/map-overlay-providers.ts';
+import { needsStravaPage, rasterTileStatus } from '../../src/maps/map-overlay-providers.ts';
 import { readLayerStatus } from '../../src/maps/map-layer-protocol.ts';
 import { colorStravaTile, STRAVA_LEGEND_ENTRIES } from '../../src/maps/strava-heatmap.ts';
 import { settingsSchema as Schema } from '../../src/settings/settings-schema.ts';
@@ -64,7 +64,7 @@ test('an empty Strava answer completes the tile without drawing or complaining',
 
 test('each reason Strava gives no tile reaches the menu as something the user can do', async t => {
     for (const [code, permission, said] of [
-        ['strava-permission-required', true, /Allow access/], ['strava-sign-in-required', false, /Sign in on Strava’s heatmap page/],
+        ['strava-permission-required', true, /Allow access/], ['strava-sign-in-required', false, /Open Strava’s heatmap page/],
         ['strava-private-window', false, /private windows/], ['tile-unavailable', false, /couldn’t load/],
     ] as const) {
         const env = harness(t, async () => { throw fail(code); });
@@ -72,8 +72,18 @@ test('each reason Strava gives no tile reaches the menu as something the user ca
         const status = env.status();
         assert.deepEqual([status.error, status.permission], [true, permission]); assert.match(status.message, said);
         // The 3D frame reports through this reader; it must not drop the prompt.
-        assert.equal(readLayerStatus({ id: 'strava', ...status })?.permission, permission);
+        const stravaPage = needsStravaPage(required(env.states.at(-1)), false), reported = readLayerStatus({ id: 'strava', ...status, stravaPage });
+        assert.deepEqual([reported?.permission, reported?.stravaPage], [permission, code === 'strava-sign-in-required']);
     }
+});
+
+test('the way to Strava stays through a reload and gives way to anything else', () => {
+    const reason = 'strava-sign-in-required' as const;
+    assert.equal(needsStravaPage({ pending: true }, true), true); assert.equal(needsStravaPage({ pending: true }, false), false);
+    assert.equal(needsStravaPage({}, true), false, 'loaded tiles need nothing');
+    assert.equal(needsStravaPage({ error: true }, true), false, 'an ordinary failure offers Retry');
+    assert.equal(needsStravaPage({ error: true, reason, retryAt: Date.now() + 60000 }, true), false, 'a limit comes first');
+    assert.equal(readLayerStatus({ id: 'land', stravaPage: true })?.stravaPage, false);
 });
 
 test('a Strava limit stays visible after its tile scrolls away and stops new requests', async t => {

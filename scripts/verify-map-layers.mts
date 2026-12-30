@@ -833,19 +833,31 @@ try {
     }
     assert.deepEqual(await worker.evaluate(() => (globalThis as unknown as StravaPermissionHost).__bpbStrava.requests),
         [{ origins: ['https://content-a.strava.com/*'] }, { origins: ['https://content-a.strava.com/*'] }]);
-    await wait(() => document.querySelector('.bpb-layers-detail:not([hidden])')?.textContent.includes('Sign in on Strava’s heatmap page'), 'Strava sign-in guidance');
+    await wait(() => document.querySelector('.bpb-layers-detail:not([hidden])')?.textContent.includes('Open Strava’s heatmap page'), 'Strava sign-in guidance');
     if (output) await page.screenshot({ path: path.join(output, 'strava-sign-in.png') });
-    stravaSignedIn = true;
+    // Its page is another tab. Opening it lets the tiles through, and coming
+    // back is all the user has to do.
+    await context.route('https://www.strava.com/**', route => { stravaSignedIn = true; return route.fulfill({ contentType: 'text/html', body: '<title>Strava</title>' }); });
     const stravaOpacity = page.getByRole('slider', { name: 'Strava heatmap opacity' });
     await stravaOpacity.fill('100'); await stravaOpacity.dispatchEvent('input');
     const heatPixels = () => page.locator('iframe#if').screenshot().then(png => countImageColors(png, [[253, 224, 71]]));
     assert.ok((await heatPixels())[0] < 1000);
-    // One refusal pauses requests briefly, so press Retry until it lapses.
-    await waitForCondition(async () => {
-        const retry = page.locator('.bpb-layers-detail:not([hidden]) .bpb-layers-retry');
-        if (await retry.isVisible() && await retry.getAttribute('aria-disabled') !== 'true') await retry.click();
-        return heatPixels();
-    }, { description: 'Strava heat painted on the native map', timeoutMs: 30000, intervalMs: 500, isReady: values => values[0] > 1000 });
+    const openStrava = page.getByRole('button', { name: 'Open Strava’s heatmap page. Opens in a new tab.', exact: true });
+    const [stravaPage] = await Promise.all([context.waitForEvent('page'), openStrava.click()]);
+    await stravaPage.waitForLoadState();
+    assert.equal(stravaPage.url(), 'https://www.strava.com/maps/global-heatmap'); assert.equal(await stravaPage.evaluate(() => window.opener === null && document.referrer === ''), true, 'Strava’s page learns nothing about this one');
+    // Outlast the pause that one refusal starts, as reading the page would.
+    await new Promise(resolve => setTimeout(resolve, 2100));
+    await stravaPage.close(); await page.bringToFront();
+    // Automation keeps every tab visible and focused, so report the return.
+    await page.evaluate(() => {
+        for (const hidden of [true, false]) {
+            Object.defineProperty(document, 'hidden', { configurable: true, get: () => hidden });
+            document.dispatchEvent(new Event('visibilitychange'));
+        }
+        Reflect.deleteProperty(document, 'hidden');
+    });
+    await waitForCondition(heatPixels, { description: 'Strava heat painted on the native map', timeoutMs: 30000, intervalMs: 500, isReady: values => values[0] > 1000 });
     assert.ok(stravaRequests.every(url => /^https:\/\/content-a\.strava\.com\/identified\/globalheat\/run\/grayscale\/\d+\/\d+\/\d+\.png\?v=20&missing=empty$/.test(url)), 'only heatmap tiles are requested');
     if (output) await page.screenshot({ path: path.join(output, 'strava-native.png') });
     await stravaOpacity.fill('0'); await stravaOpacity.dispatchEvent('input');
@@ -883,7 +895,8 @@ try {
         return page.evaluate(async ({data,color}) => {const image = new Image();image.src='data:image/png;base64,'+data;await image.decode();const canvas=document.createElement('canvas');canvas.width=image.width;canvas.height=image.height;const ctx=canvas.getContext('2d');ctx!.drawImage(image,0,0);const pixels=ctx!.getImageData(0,0,canvas.width,canvas.height).data;let count=0;for(let i=0;i<pixels.length;i+=4)if(color==='slope'?pixels[i+2]>pixels[i]*1.15&&pixels[i]>pixels[i+1]*1.12:color==='blue'?pixels[i+2]>pixels[i+1]*1.3&&pixels[i+2]>pixels[i]*1.5:color==='usfs'?pixels[i+2]>pixels[i]*1.3&&pixels[i+2]>pixels[i+1]*.9:color==='gold'?pixels[i]>pixels[i+1]*1.1&&pixels[i+1]>pixels[i+2]*1.7:pixels[i+1]>pixels[i+2]*1.15&&pixels[i+1]>pixels[i]*1.4)count++;return count;},{data:png.toString('base64'),color});
     };
     const bluePixels=()=>coloredPixels('blue');
-    // The open menu's blue controls alone reach a few thousand pixels. Imagery fills the canvas.
+    // The open menu's blue controls or gold swatch alone reach a few thousand
+    // pixels. Imagery and heat fill far more of the canvas.
     const imagery = 20000;
     await waitForCondition(bluePixels,{description:'painted pinned capture in hardware 3D',timeoutMs:30000,isReady:count=>count>imagery});
     assert.equal(await capturePicker.inputValue(),older,'pinned pass survives engine handoff');
@@ -948,7 +961,7 @@ try {
     await terrain.locator('canvas.maplibregl-canvas').screenshot();
     await page.getByRole('checkbox', { name: 'Strava heatmap', exact: true }).check();
     await stravaOpacity.fill('100'); await stravaOpacity.dispatchEvent('input');
-    const heat = await waitForCondition(() => coloredPixels('gold'), { description: 'Strava heat over hardware terrain', timeoutMs: 30000, isReady: count => count > 1000 });
+    const heat = await waitForCondition(() => coloredPixels('gold'), { description: 'Strava heat over hardware terrain', timeoutMs: 30000, isReady: count => count > imagery });
     if (output) await page.screenshot({ path: path.join(output, '3d-strava.png') });
     await page.getByRole('checkbox', { name: 'Strava heatmap', exact: true }).uncheck();
     await waitForCondition(() => coloredPixels('gold'), { description: 'terrain clears the Strava heatmap', timeoutMs: 30000, isReady: count => count < heat / 5 });

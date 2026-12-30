@@ -11,7 +11,7 @@ import { createTerrainOverlays } from '../../src/terrain/terrain-overlays.ts';
 const createOverlays = (options: object) => (createTerrainOverlays as unknown as (options: object) => ReturnType<typeof createTerrainOverlays>)({ slopeSource: 'aws', ...options });
 // A status post as the assertions read it.
 interface Post {
-    type?: string; id?: string; revision?: number; pending?: boolean; error?: boolean; retry?: boolean;
+    type?: string; id?: string; revision?: number; pending?: boolean; error?: boolean; retry?: boolean; stravaPage?: boolean;
     slopeSource?: string | null; message?: string; providerCooldowns?: Record<string, number>;
     capturePending?: boolean; retryAt?: number; status?: { error?: boolean; pending?: boolean };
 }
@@ -98,7 +98,7 @@ for (const id of ['slope', 'land', 'snow', 'strava']) test(`terrain ${id} retry 
         const sendMessage = async (message: { type: string }) => {
             if (message.type !== 'STRAVA_TILE_GET') return undefined;
             const response = await new Promise<Response>(resolve => held.push(resolve));
-            return response.ok ? { ok: true, image: btoa(String.fromCharCode(...new Uint8Array(await response.arrayBuffer()))) } : { ok: false };
+            return response.ok ? { ok: true, image: btoa(String.fromCharCode(...new Uint8Array(await response.arrayBuffer()))) } : { ok: false, code: 'strava-sign-in-required' };
         };
         scope.chrome = { runtime: { sendMessage } }; scope.browser = undefined;
         t.after(() => { scope.chrome = chrome; scope.browser = browser; });
@@ -115,6 +115,7 @@ for (const id of ['slope', 'land', 'snow', 'strava']) test(`terrain ${id} retry 
         const first = draw(); await tick(); assert.equal(latest()!.pending, true);
         held.shift()!(new Response('', { status: 404 })); await assert.rejects(first);
         assert.equal(latest()!.error, true); assert.equal(latest()!.pending, false); assert.equal(latest()!.retry, true);
+        assert.equal(latest()!.stravaPage, id === 'strava', 'the outer menu learns that Strava’s page is needed');
         const originalSource = [...sources.keys()][0];
         owner.action({ id, action: 'retry' }); assert.equal(latest()!.pending, true); assert.equal(latest()!.error, false);
         assert.equal([...sources.keys()][0], originalSource, 'retry retains the painted source rather than removing good shading');
@@ -126,7 +127,7 @@ for (const id of ['slope', 'land', 'snow', 'strava']) test(`terrain ${id} retry 
         owner.update({ revision: 2, state: { [id]: { enabled: true, opacity: 50 } } });
         assert.equal(latest()!.revision, 2); assert.equal(latest()!.pending, true, 'opacity updates reattach current loading to the accepted revision');
         held.shift()!(new Response(blank, { headers: { 'content-type': 'image/png' } })); await next;
-        assert.equal(latest()!.pending, false); assert.equal(latest()!.error, false); assert.equal(latest()!.retry, false);
+        assert.equal(latest()!.pending, false); assert.equal(latest()!.error, false); assert.equal(latest()!.retry, false); assert.equal(latest()!.stravaPage, false);
         const count = posts.length; owner.tileError([...sources.keys()][0], new DOMException('Cancelled.', 'AbortError') as Error);
         assert.equal(posts.length, count, 'cancelled renderer work is not a user-visible failure');
         if (id === 'strava') {

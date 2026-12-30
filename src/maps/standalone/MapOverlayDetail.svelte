@@ -4,6 +4,7 @@
     import { createSlopeSourceRow, mountSlopeAccuracy } from '../slope-accuracy.ts';
     import { SLOPE_SETTINGS_FAILED } from '../map-overlay-providers.ts';
     import { LAND_GUIDANCE, MAP_LAYER_LABELS } from '../map-layer-control.ts';
+    import { STRAVA_PAGE_ACTION } from '../strava-heatmap.ts';
     import { opensIn } from '../map-point-actions.ts';
     import { createWildfireList, type WildfireList } from '../wildfire-details.ts';
     import type { PeakOverlayView } from './peak-map-overlays.ts';
@@ -27,7 +28,7 @@
     const showOpacity = $derived(!['snotel', 'wildfire'].includes(id));
     const eligible = $derived(current.enabled && !unavailable && !zoomedOut);
     const retryBlocked = $derived(status.pending || (status.retryAt ?? 0) > now);
-    const actionLabel = $derived(status.permission ? 'Allow' : ['wildfire', 'snow'].includes(id) && !status.error ? 'Refresh' : 'Retry');
+    const actionLabel = $derived(status.permission ? 'Allow' : status.stravaPage ? 'Open Strava' : ['wildfire', 'snow'].includes(id) && !status.error ? 'Refresh' : 'Retry');
     // Clear keeps the last answer's space, so the slider stays under the pointer at 0%.
     let answered = { text: '', links: [] as { label: string; href: string }[] };
     const place = $derived(current.opacity > 0 ? answered = { text: status.placeText ?? '', links: status.placeLinks ?? [] } : answered);
@@ -65,11 +66,11 @@
 {#snippet feedback()}
     <!-- The avalanche rating has its own place above, so this shows only trouble.
          It stays rendered while empty, or a screen reader could miss the first message. -->
-    <div class="bpb-layers-feedback" data-empty={id === 'avalanche' && !said && !showRetry || undefined} data-kind={status.error ? 'error' : undefined}>
+    <div class="bpb-layers-feedback" data-empty={id === 'avalanche' && !said && !showRetry || undefined} data-kind={status.error && !status.stravaPage ? 'error' : undefined}>
         <span role="status">{said}</span>
         <span class="bpb-layers-recovery">
             <button type="button" class="bpb-layers-retry" hidden={!showRetry} aria-disabled={busy}
-                aria-label={status.permission ? id === 'strava' ? 'Allow Strava access' : 'Allow BC land maps' : actionLabel}
+                aria-label={status.permission ? id === 'strava' ? 'Allow Strava access' : 'Allow BC land maps' : status.stravaPage ? STRAVA_PAGE_ACTION : actionLabel}
                 onfocus={event => { recovery = event.currentTarget; }} onblur={() => { recovery = null; }}
                 onclick={event => { if (!busy) actions.retryLayer(id, event); }}>{actionLabel}</button>
         </span>

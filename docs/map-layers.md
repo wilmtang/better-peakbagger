@@ -316,7 +316,8 @@ Turning a layer off leaves its own disabled settings selected. Provider updates
 do not change the selected detail or move keyboard focus.
 Each row has a compact status: opacity or station count when ready,
 **Loading** with a small spinner during work, **Couldn’t load** on failure, or
-**Needs access** when BC parcels or Strava need permission. Detailed explanations and **Retry**/**Allow**
+**Needs access** when BC parcels or Strava need permission. **Needs Strava**
+means [its heatmap page has to be opened first](#strava-heatmap). Detailed explanations and **Retry**/**Allow**
 stay in that layer's settings. Turning a layer off hides stale loading/errors.
 Spinner motion stops when reduced motion is requested.
 The [regional coverage table](map-overlay-coverage.md) lists which overlays are
@@ -365,7 +366,7 @@ Map/page clicks, basemap changes and Escape leave it expanded. Switching between
 | Sentinel-2 | 100% | Natural-color imagery from a selected satellite pass in the past 30 days. Clouds and gaps can obscure terrain. |
 | Slope angle | 60% | [Estimated slope](#slope-accuracy) from the [chosen source](#slope-source), AWS Terrain Tiles or USGS 3DEP. Yellow 20–30°, orange 30–35°, red 35–40°, purple 40–45°, dark purple ≥45°. Below 20° and missing data are clear. Resolution varies; this is not an avalanche forecast. |
 | Public lands | 25% | USGS PAD-US 4.1 fee ownership, ParcelMap BC ownership records and southwestern Alberta regional parcels. BLM and Canadian provincial Crown land are gold; USFS is deep blue; other recorded ownership uses muted colors. Canadian coverage is partial. Uncolored areas remain unknown. Ownership does not grant public access or camping permission; this is not a private-parcel map. |
-| Strava heatmap | 60% | [Where people run, walk and hike](#strava-heatmap), from public Strava activities in the past year. Needs the user's permission and Strava sign-in. |
+| Strava heatmap | 60% | [Where people run, walk and hike](#strava-heatmap), from public Strava activities in the past year. Needs the user's permission, a Strava sign-in and a visit to Strava's own heatmap page. |
 | SNOTEL stations | Fully opaque markers | Active NRCS stations in the visible map. If activation finds none, frame the nearest station within 50 km once. Unobscured visible stations keep the camera unchanged; more than 50 visible stations asks the user to zoom in. |
 
 The slope legend lists each angle range beside a compact square swatch, using
@@ -684,8 +685,13 @@ It needs two things from the user, and says which is missing:
 
 - **Allow** grants the optional `content-a.strava.com` origin. Nothing reaches
   Strava before that. Refusing keeps Allow in place.
-- A Strava sign-in in the same browser. If Strava refuses the tiles, the
-  overlay links to Strava's heatmap page; sign in there, return and press Retry.
+- A visit to Strava's own heatmap page, signed in, in the same browser. Being
+  signed in to Strava is not enough: it lets the tiles through only after that
+  page has been opened, and that access runs out again. The row says **Needs
+  Strava** and the action is **Open Strava**. The overlay reloads by itself when
+  the user comes back to the map from another tab or window. Nothing polls while
+  they are away. If the page was opened without leaving the map, as in a
+  background tab, turn the overlay off and on.
 
 It is unavailable in private windows. Strava receives the viewed area together
 with the user's session; see [Privacy](../PRIVACY.md#browser-permissions).
@@ -698,7 +704,7 @@ BC parcels and Strava share one bounded worker broker (`src/background/tile-brok
 worker builds the address, checks the permission, refuses redirects, limits PNGs
 to 1 MiB and 512 square pixels and runs at most 16 jobs. Strava requests include
 the browser's own cookies; no code reads them. A 401 or 403 pauses requests for
-five seconds, so one refusal answers for the whole view. A 429 pauses them until
+two seconds, so one refusal answers for the whole view. A 429 pauses them until
 the time Strava gives, for up to a day, kept in session storage so a worker restart cannot retry
 early. An empty reply is quiet ground; a 404 is a failure.
 

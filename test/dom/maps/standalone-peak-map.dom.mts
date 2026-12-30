@@ -2847,14 +2847,37 @@ export const standaloneGpuSuite = defineDomSuite({
             assert.deepEqual(await allow.boundingBox(), before, 'a refusal keeps the action in place');
             answer = true;
             await allow.press('Enter');
-            await page.getByText('Sign in on Strava’s heatmap page, then retry.').waitFor();
-            const link = page.getByRole('link', { name: 'Open Strava’s heatmap' });
+            const guidance = page.getByText('Open Strava’s heatmap page, sign in if asked, then come back here.');
+            await guidance.waitFor();
+            const link = page.getByRole('link', { name: 'View on Strava', exact: true });
             assert.equal(await link.getAttribute('href'), 'https://www.strava.com/maps/global-heatmap');
             assert.equal(await allow.count(), 0, 'granted access is not asked for again');
             await shot('sign-in');
-            signedIn = true;
-            await page.locator('.bpb-layers-retry').press('Enter');
             const row = page.locator('.bpb-layers-row[data-layer=strava]');
+            await row.getByText('Needs Strava', { exact: true }).waitFor();
+            await page.evaluate(() => {
+                const opened: unknown[][] = []; Object.assign(window, { bpbOpened: opened });
+                window.open = (...args) => { opened.push(args); return null; };
+            });
+            const visit = page.getByRole('button', { name: 'Open Strava’s heatmap page. Opens in a new tab.' });
+            const place = (await visit.boundingBox())!;
+            assert.deepEqual([place.x, place.y, place.width], [before.x, before.y, before.width], 'the action stays where Allow was');
+            await visit.press('Enter');
+            assert.deepEqual(await page.evaluate(() => (window as unknown as { bpbOpened: unknown[] }).bpbOpened),
+                [['https://www.strava.com/maps/global-heatmap', '_blank', 'noopener,noreferrer']]);
+            const leaveAndReturn = () => page.evaluate(() => {
+                for (const hidden of [true, false]) {
+                    Object.defineProperty(document, 'hidden', { configurable: true, get: () => hidden });
+                    document.dispatchEvent(new Event('visibilitychange'));
+                }
+            });
+            // Coming back too soon asks again and keeps the way to Strava in place.
+            const asked = tiles.length;
+            await leaveAndReturn();
+            await waitForCondition(async () => tiles.length > asked && await visit.getAttribute('aria-disabled') === 'false', { description: 'an early return is answered' });
+            assert.deepEqual(await visit.boundingBox(), place); assert.ok(await visit.evaluate(node => node === document.activeElement));
+            signedIn = true;
+            await leaveAndReturn();
             await row.getByText('60%', { exact: true }).waitFor();
             await page.getByRole('link', { name: 'Strava Global Heatmap' }).first().waitFor();
             await shot('loaded');

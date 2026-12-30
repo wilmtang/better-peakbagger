@@ -78,8 +78,8 @@ test('a refused session answers the whole view once, then lets a retry through',
     assert.equal((await env.get()).code, 'strava-sign-in-required');
     assert.equal((await env.get()).code, 'strava-sign-in-required');
     assert.equal(env.calls.length, 1, 'the other tiles do not repeat a refused request');
-    status = 200; t.mock.timers.tick(5001);
-    assert.equal((await env.get()).ok, true, 'signing in on Strava recovers without a reload');
+    status = 200; t.mock.timers.tick(2001);
+    assert.equal((await env.get()).ok, true, 'coming back from Strava’s heatmap page recovers');
 });
 
 test('a Strava rate limit is honored across tabs and worker restarts', async t => {

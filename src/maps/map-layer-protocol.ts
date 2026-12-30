@@ -78,6 +78,7 @@ export function readLayerStatus(input: unknown) {
         providerCooldowns: value.id === 'land' ? readLandCooldowns(value.providerCooldowns) : value.id === 'slope' ? readSlopeCooldowns(value.providerCooldowns) : {},
         ...(value.id === 'slope' ? { slopeSource: Schema.slopeSource(value.slopeSource) } : {}),
         retry: value.retry === true, permission: ['land', 'strava'].includes(value.id) && value.permission === true,
+        stravaPage: value.id === 'strava' && value.stravaPage === true,
         retryAt: cooldownEntry(value.retryAt),
         message: text(value.message), capture: text(value.capture, 120), target: sentinelTarget(value.target),
         captures: Array.isArray(value.captures) ? value.captures.slice(0, 100).map((choice: Fields | null | undefined) => ({ id: text(choice?.id, 120), label: text(choice?.label, 180), title: text(choice?.title, 180) })) : undefined };

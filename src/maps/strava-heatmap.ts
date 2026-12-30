@@ -30,7 +30,7 @@ const swatch = (heat: number) => `rgb(${[...LOOKUP.subarray(heat * 4, heat * 4 +
 export const STRAVA_LEGEND_ENTRIES = [{ label: 'Low', color: swatch(24) }, { label: 'Medium', color: swatch(128) }, { label: 'High', color: swatch(240) }];
 export const STRAVA_LEGEND = 'Relative activity from public runs, walks and hikes recorded on Strava in the past year. A clear area doesn’t mean nobody goes there, and heat doesn’t mean a path is open or safe. '
     + 'Uses your Strava sign-in, so Strava can see the areas you view.';
-export const STRAVA_LINKS = [{ label: 'Open Strava’s heatmap', href: STRAVA_HEATMAP_PAGE }];
+export const STRAVA_LINKS = [{ label: 'View on Strava', href: STRAVA_HEATMAP_PAGE }];
 
 /** Colors grayscale intensity in place, at the tile's native resolution. */
 export function colorStravaTile(pixels: Uint8ClampedArray): void {
@@ -43,11 +43,20 @@ export function colorStravaTile(pixels: Uint8ClampedArray): void {
 // Why Strava gave no tile, beyond an ordinary failure. Every one needs the user.
 export const STRAVA_REASONS = {
     'strava-permission-required': 'Allow access to Strava’s map tiles.',
-    'strava-sign-in-required': 'Sign in on Strava’s heatmap page, then retry.',
+    // Being signed in to Strava is not enough. Strava lets the tiles through only
+    // after its heatmap page has been opened, and that access runs out again.
+    'strava-sign-in-required': 'Open Strava’s heatmap page, sign in if asked, then come back here.',
     'strava-private-window': 'Not available in private windows.',
 } as const;
 export type StravaReason = keyof typeof STRAVA_REASONS;
 export const isStravaReason = (code: unknown): code is StravaReason => typeof code === 'string' && Object.hasOwn(STRAVA_REASONS, code);
+
+export const STRAVA_PAGE_ACTION = 'Open Strava’s heatmap page. Opens in a new tab.';
+// Longer than the worker's pause after a refusal, so a second quick return asks
+// Strava again instead of hearing the first answer.
+export const STRAVA_RETURN_GAP_MS = 4000;
+/** Opens the page that renews tile access. It learns nothing about this one. */
+export const openStravaHeatmap = (win: Window): void => { win.open(STRAVA_HEATMAP_PAGE, '_blank', 'noopener,noreferrer'); };
 
 export type StravaTileMessage =
     | { type: 'STRAVA_TILE_GET'; coordinates: BrokerCoordinates | null; requestId: string }

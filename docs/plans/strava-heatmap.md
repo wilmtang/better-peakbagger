@@ -57,6 +57,9 @@ were not adopted.
 
 ## Known limits
 
+- Tiles need Strava's heatmap page opened now and then. The worker could open it
+  unseen only with a second optional origin, `www.strava.com`, which would reach
+  the user's whole Strava account. That was not adopted.
 - After a grant, a script on a Peakbagger page can ask the bridge for heatmap
   tiles and so learn whether the user is signed in to Strava. It gets tile
   images only, never a cookie, address or account detail. BC parcels have the
@@ -68,7 +71,10 @@ were not adopted.
 - Private windows are refused. The worker would otherwise use the ordinary
   profile's Strava session there.
 - Firefox containers are not followed: the worker uses the default container's
-  Strava sign-in.
+  Strava sign-in. **Open Strava** opens the page in the tab's own container, so
+  it cannot help there.
+- A return is missed when focus was inside a map frame and the other window never
+  covered this one. Leaving through **Open Strava** is always noticed.
 
 ## Before release
 
@@ -79,8 +85,10 @@ with a signed-in Strava account, in Chrome and Firefox:
    at the same place.
 2. What Strava returns for an area with no activity. The request asks for an
    empty answer (`missing=empty`). A 404 is treated as a failure.
-3. How long the tile sign-in lasts (about a day is inferred, not measured), and
-   that opening Strava's heatmap page renews it.
+3. How long tile access lasts (about a day is inferred, not measured). On
+   2026-12-29 the owner found that a Strava sign-in alone is refused and that
+   opening Strava's heatmap page starts the tiles loading. The overlay now sends
+   the user there and reloads when they return.
 4. Zoom 15 is really the closest native zoom.
 5. The browser sends Strava's cookies from the worker. A synthetic probe did in
    Chrome for Testing 161 and Firefox 162; Strava's own cookie settings were

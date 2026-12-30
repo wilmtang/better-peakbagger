@@ -112,6 +112,10 @@ export const rasterLoadingText = (id: string, slope: SlopeProvider | null) => id
 /** Whether a raster row offers Retry. No retry gets Strava into a private window. */
 export const offersRetry = (activity: { error?: boolean; pending?: boolean; reason?: StravaReason }, offered: unknown): boolean =>
     activity.error ? activity.reason !== 'strava-private-window' : activity.pending === true && offered === true;
+/** Whether the action opens Strava's heatmap page, because Retry alone cannot help.
+ *  A reload keeps the answer, so the action does not change under the pointer. */
+export const needsStravaPage = (activity: { error?: boolean; pending?: boolean; reason?: StravaReason; retryAt?: number }, needed: unknown): boolean =>
+    activity.error ? activity.reason === 'strava-sign-in-required' && !activity.retryAt : activity.pending === true && needed === true;
 export const STRAVA_BUSY = 'Strava is busy. Try again later.';
 export function rasterTileStatus(id: string, activity: RasterActivity, slope: SlopeProvider | null = null) {
     const land = id === 'land';

@@ -14,7 +14,7 @@ import { box as zoneBox, canadianFixture, currentUSFixture, usCollection } from 
 type OwnerWindow = NonNullable<Parameters<typeof installMapLayers>[0]>;
 // A message the layer owner posted, as the assertions read it.
 interface Posted {
-    type?: string; requestId: number; reveal?: boolean; occlusions?: number[][]; conditions: string[];
+    type?: string; id?: string; action?: string; requestId: number; reveal?: boolean; occlusions?: number[][]; conditions: string[];
     __bpbMapLayers?: boolean; __bpbPeakSnow?: boolean; preferences: { landTypes: string[] };
     snapshot: { revision: number; state: Record<string, { enabled: boolean; opacity: number }>; cooldowns: Record<string, number>; slopeCooldowns: Record<string, number>; landTypes: string[] };
 }
@@ -486,14 +486,57 @@ test('a Strava limit outlives a basemap that hides the overlay', async () => {
     } finally { env.close(); }
 });
 
-for (const { code, message, retry } of [{ code: 'strava-private-window', message: 'Not available in private windows.', retry: false },
-    { code: 'strava-sign-in-required', message: 'Sign in on Strava’s heatmap page, then retry.', retry: true }]) test(`Strava says “${message}” and ${retry ? 'offers' : 'does not offer'} Retry`, async () => {
+const stravaRow = (env: ReturnType<typeof setup>) => {
+    const doc = env.win.document, action = doc.querySelector<HTMLButtonElement>('[data-overlay="strava"] .bpb-layers-retry')!;
+    return { action, text: () => doc.querySelector('[data-overlay="strava"] .bpb-layers-feedback')!.textContent!, status: () => doc.querySelector('[data-layer="strava"] .bpb-layers-row-status')!.textContent };
+};
+test('a private window gets no action for Strava, because none can help', async () => {
     const env = setup();
     try {
-        await answerStrava(env, { ok: false, code });
-        const detail = () => [...env.win.document.querySelectorAll('.bpb-layers-panel [class~="bpb-layers-feedback"]')].find(node => node.textContent!.includes(message));
-        await waitFor({ window: env.win }, detail);
-        assert.equal(detail()!.querySelector<HTMLElement>('.bpb-layers-retry')!.hidden, !retry);
+        await answerStrava(env, { ok: false, code: 'strava-private-window' });
+        const { action, text } = stravaRow(env);
+        await waitFor({ window: env.win }, () => text().includes('Not available in private windows.'));
+        assert.equal(action.hidden, true);
+    } finally { env.close(); }
+});
+test('Strava opens its own heatmap page instead of retrying, and loads once the user comes back', async () => {
+    const env = setup(), doc = env.win.document, opened: unknown[][] = [];
+    let hidden = false;
+    Object.defineProperty(doc, 'hidden', { configurable: true, get: () => hidden });
+    doc.hasFocus = () => true;
+    env.win.open = ((...args: unknown[]) => { opened.push(args); return null; }) as typeof env.win.open;
+    const visit = (value: boolean) => { hidden = value; doc.dispatchEvent(new env.win.Event('visibilitychange')); };
+    try {
+        await answerStrava(env, { ok: false, code: 'strava-sign-in-required' });
+        const { action, text, status } = stravaRow(env), loading = () => /Loading Strava activity/.test(text());
+        await waitFor({ window: env.win }, () => action.textContent === 'Open Strava');
+        assert.equal(action.hidden, false); assert.equal(status(), 'Needs Strava'); assert.match(text(), /Open Strava’s heatmap page/);
+        assert.equal(action.getAttribute('aria-label'), 'Open Strava’s heatmap page. Opens in a new tab.');
+        action.click();
+        assert.deepEqual(opened, [['https://www.strava.com/maps/global-heatmap', '_blank', 'noopener,noreferrer']]);
+        assert.equal(loading(), false, 'opening the page is not a retry');
+        // Focus moving into the 3D frame, or a stray focus event, is not a return.
+        env.win.dispatchEvent(new env.win.Event('blur')); await new Promise(resolve => setTimeout(resolve, 10)); env.win.dispatchEvent(new env.win.Event('focus'));
+        assert.equal(loading(), false);
+        visit(true); assert.equal(loading(), false, 'nothing loads while the page is away'); visit(false);
+        assert.equal(loading(), true, 'coming back reloads without a click');
+        assert.equal(action.textContent, 'Open Strava'); assert.equal(action.getAttribute('aria-disabled'), 'true');
+    } finally { env.close(); }
+});
+for (const on of [true, false]) test(`Strava ${on ? 'reloads' : 'stays off'} when another window gives focus back`, async () => {
+    const env = setup(), doc = env.win.document; let focused = true;
+    doc.hasFocus = () => focused;
+    const leaveAndReturn = async () => {
+        focused = false; env.win.dispatchEvent(new env.win.Event('blur')); await new Promise(resolve => setTimeout(resolve, 10));
+        focused = true; env.win.dispatchEvent(new env.win.Event('focus'));
+    };
+    try {
+        await answerStrava(env, { ok: false, code: 'strava-sign-in-required' });
+        const { action, text } = stravaRow(env), toggle = doc.querySelector<HTMLInputElement>('[data-layer="strava"] input')!;
+        await waitFor({ window: env.win }, () => action.textContent === 'Open Strava');
+        if (!on) toggle.click();
+        const paints = env.rasterPaints.length; await leaveAndReturn();
+        assert.match(text(), on ? /Loading Strava activity/ : /Turn on to show/); if (!on) assert.equal(env.rasterPaints.length, paints);
     } finally { env.close(); }
 });
 
@@ -559,6 +602,22 @@ test('the confirmed slope source drives an edited native map and never a guess',
         env.send({ type: 'mapSettings', ok: true }); assert.doesNotMatch(slopeText(doc), /Couldn’t open/);
     } finally { env.close(); }
 });
+test('3D opens Strava’s page and reloads in the frame when the user comes back', () => {
+    const env = setup(true), doc = env.win.document, opened: unknown[] = [];
+    let hidden = false; Object.defineProperty(doc, 'hidden', { configurable: true, get: () => hidden });
+    env.win.open = ((url: string) => { opened.push(url); return null; }) as typeof env.win.open;
+    const retries = () => env.messages.filter(message => message.type === 'layerAction' && message.id === 'strava' && message.action === 'retry').length;
+    try {
+        doc.querySelector<HTMLInputElement>('[data-layer="strava"] input')!.click();
+        const { revision } = env.messages.filter(message => message.type === 'handoffState').at(-1)!.snapshot;
+        env.send({ type: 'layerStatus', id: 'strava', revision, error: true, retry: true, stravaPage: true, message: 'Open Strava’s heatmap page.' }, '__bpbTerrain');
+        const { action } = stravaRow(env); assert.equal(action.textContent, 'Open Strava'); action.click();
+        assert.deepEqual(opened, ['https://www.strava.com/maps/global-heatmap']); assert.equal(retries(), 0);
+        for (hidden of [true, false]) doc.dispatchEvent(new env.win.Event('visibilitychange'));
+        assert.equal(retries(), 1); assert.equal(action.getAttribute('aria-disabled'), 'true');
+    } finally { env.close(); }
+});
+
 test('3D slope feedback from the previous source is ignored and each limit stays with its provider', () => {
     const env = setup(true), doc = env.win.document as unknown as Document, deadline = Date.now() + 120000;
     const snapshot = () => env.messages.filter(message => message.type === 'handoffState').at(-1)!.snapshot;

@@ -16,7 +16,7 @@
     let expanded = $state<string | null>(null);
     let now = $state(Date.now());
     const count = $derived(layers ? Object.values(layers.state).filter(layer => layer.enabled).length + layers.customCount : 0);
-    const failed = $derived(layers && Object.keys(layers.state).some(id => layers?.state[id].enabled && layers.statuses[id].error && !layers.statuses[id].permission && !zoomedOut(id)));
+    const failed = $derived(layers && Object.keys(layers.state).some(id => layers?.state[id].enabled && layers.statuses[id].error && !layers.statuses[id].permission && !layers.statuses[id].stravaPage && !zoomedOut(id)));
     const unavailable = (id: string) => layers?.coverage[id] === false || id === 'snotel' && !layers?.snotelAllowed;
     const zoomedOut = (id: string) => !!layers && mapLayerNeedsZoom(id, layers.zoom);
     // Trouble with one provider does not withdraw the other's rating.
@@ -35,6 +35,7 @@
         if (status.pending) return status.permission ? 'Waiting' : 'Loading';
         if (status.saved) return 'Refresh failed';
         if (status.permission) return status.partial ? 'Partly loaded' : 'Needs access';
+        if (status.stravaPage) return status.partial ? 'Partly loaded' : 'Needs Strava';
         if (status.error) return (status.retryAt ?? 0) > now ? 'Service busy' : status.partial ? 'Partly loaded' : 'Couldn’t load';
         if (id === 'avalanche' && layer.opacity) return status.note ?? '';
         if (id === 'snotel' || id === 'wildfire') return status.count == null ? 'On' : status.count + ' in view';
@@ -85,7 +86,7 @@
                 {@const status = layers.statuses[id]}
                 {@const current = layers.state[id]}
                 <div class="bpb-layers-row" data-layer={id} data-unavailable={unavailable(id)}
-                    data-selected={id === expanded} data-status={status.error ? 'error' : id === 'avalanche' ? status.pending ? 'loading' : status.note ? 'remark' : '' : undefined}>
+                    data-selected={id === expanded} data-status={status.error && !status.stravaPage ? 'error' : id === 'avalanche' ? status.pending ? 'loading' : status.note ? 'remark' : '' : undefined}>
                     <label class="bpb-layers-choice">
                         <input type="checkbox" checked={current.enabled} disabled={unavailable(id)} aria-label={MAP_LAYER_LABELS[id]}
                             onchange={event => { actions.layer(id, event.currentTarget.checked); expanded = id; }}>
