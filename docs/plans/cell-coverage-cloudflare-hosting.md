@@ -19,6 +19,10 @@ there is one maintained executable pipeline in the server repository.
 
 ## Extension integration requirements
 
+The extension ships a **Cell coverage** overlay on the US Forest Service's public
+2021 LTE tiles, not on this server. See [Cell coverage](../map-layers.md#cell-coverage).
+The requirements below still apply to a future move to newer or 5G data.
+
 The extension owns overlay UI, preferences, attribution, loading/failure states
 and integration with native 2D and terrain maps. A future layer should consume a
 versioned server catalog with archive URLs, source dates, bounds, zooms, fields,

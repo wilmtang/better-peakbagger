@@ -90,7 +90,7 @@ export function installMapLayers(win = window as MapOwnerWindow, { fixedMap = nu
     } });
     const state = Schema.mapOverlayState() as Record<string, OverlayState>;
     let custom: ReturnType<typeof createCustomOverlayControl> | null = null, handoffActive = !secondary;
-    let touched = false, preferencesReady = false, revision = 1, capture: unknown = null, landTypes = Schema.mapLandTypes(), stravaSports = readStravaSports();
+    let touched = false, preferencesReady = false, revision = 1, capture: unknown = null, landTypes = Schema.mapLandTypes(), carriers = Schema.mapCarriers(), stravaSports = readStravaSports();
     // Null until the bridge has read the experimental switch. Only true draws.
     let stravaAllowed: boolean | null = null;
     let binding: MapBinding | null = null, polling: number | null = null, frameMode = false, active = true, disposed = false;
@@ -210,6 +210,7 @@ export function installMapLayers(win = window as MapOwnerWindow, { fixedMap = nu
         snow: { legend: SNOW_DEPTH_LEGEND },
         wildfire: { legend: WILDFIRE_LEGEND },
         avalanche: {}, // The forecast layer owns its own row.
+        cell: {}, // The menu states its source, date and caveat.
         sentinel: { legend: 'Copernicus Sentinel-2 · Microsoft Planetary Computer. Scene clouds can obscure coverage.' },
         slope: { legend: SLOPE_LEGEND,
             legendEntries: SLOPE_BANDS.map(band => ({ label: band.to === 91 ? '≥45°' : `${band.from}–${band.to}°`, color: `rgb(${band.color.join(',')})` })) },
@@ -266,12 +267,12 @@ export function installMapLayers(win = window as MapOwnerWindow, { fixedMap = nu
         // access is still missing, keep the answer to the last prompt.
         for (const [id, answer] of Object.entries(accessAnswer)) if (statuses[id].permission && answer) statuses[id].message = answer;
         forecasts.draw(drawZones);
-        control.render({ state, landTypes, stravaSports, stravaAllowed: stravaAllowed === true, avalanche: forecasts.lookup(),
+        control.render({ state, landTypes, carriers, stravaSports, stravaAllowed: stravaAllowed === true, avalanche: forecasts.lookup(),
             statuses: { ...statuses, avalanche: forecasts.status(), snow: { ...statuses.snow, ...snowInfo, pending: statuses.snow.pending === true || snowInfo.metadataPending === true, retry: true } } as unknown as Parameters<typeof control.render>[0]['statuses'], coverage: coverage!, theme: theme(), zoom: frameMode ? terrainView?.zoom : binding?.map.getZoom(),
             blocked: drawable() ? undefined : basemapBlock!, slopeSource, slopeSettingsUrl: mapSettingsUrl, slopeSettingsFailed });
         custom?.refresh(); position(); stats.update(); locationMenu.refreshStats();
     };
-    const snapshot = () => ({ revision, state, landTypes, stravaSports, capture, menuOpen: control.isOpen(), landCooldowns: statuses.land.providerCooldowns, slopeCooldowns: statuses.slope.providerCooldowns, forecastCooldowns: forecasts.cooldowns(),
+    const snapshot = () => ({ revision, state, landTypes, carriers, stravaSports, capture, menuOpen: control.isOpen(), landCooldowns: statuses.land.providerCooldowns, slopeCooldowns: statuses.slope.providerCooldowns, forecastCooldowns: forecasts.cooldowns(),
         cooldowns: Object.fromEntries(Schema.MAP_OVERLAY_IDS.map(id => [id, statuses[id]?.retryAt || 0])), ...custom?.snapshot() });
     // The switch decides what is drawn. The user's own choice waits for the read.
     const drawnState = () => stravaAllowed ? state : { ...state, strava: { ...state.strava, enabled: false } };
@@ -299,7 +300,7 @@ export function installMapLayers(win = window as MapOwnerWindow, { fixedMap = nu
         statuses.slope = { ...statuses.slope, pending: false, partial: false, error: failed, retry: failed, message: failed ? SLOPE_SOURCE_FAILED : '' };
         if (slopeLimit({})) Object.assign(statuses.slope, slopeBusy());
     };
-    const save = () => post({ type: 'save', preferences: { ...Object.fromEntries(Schema.MAP_OVERLAY_IDS.map(id => [id, state[id].opacity])), landTypes, stravaSports } });
+    const save = () => post({ type: 'save', preferences: { ...Object.fromEntries(Schema.MAP_OVERLAY_IDS.map(id => [id, state[id].opacity])), landTypes, carriers, stravaSports } });
     const stationView = () => {
         if (frameMode) return terrainView?.bounds;
         const bounds = binding?.map.getBounds();
@@ -356,7 +357,7 @@ export function installMapLayers(win = window as MapOwnerWindow, { fixedMap = nu
             && ((frameMode ? terrainView?.zoom : binding?.map.getZoom()) ?? -Infinity) >= OVERLAY_MIN_ZOOM);
         if (!frameMode && active && binding) {
             // A blocked basemap keeps the user's choices but draws and fetches nothing.
-            for (const id of opacityId === 'avalanche' ? [] : opacityId ? [opacityId] : ['sentinel', 'land', 'snow', 'slope', 'strava', 'wildfire']) binding.engine.set(id, { ...state[id], enabled: drawnState()[id].enabled && !basemapBlock, landTypes, stravaSports, retryAt: statuses[id].retryAt, providerCooldowns: statuses[id].providerCooldowns, slopeSource });
+            for (const id of opacityId === 'avalanche' ? [] : opacityId ? [opacityId] : ['sentinel', 'land', 'cell', 'snow', 'slope', 'strava', 'wildfire']) binding.engine.set(id, { ...state[id], enabled: drawnState()[id].enabled && !basemapBlock, landTypes, carriers, stravaSports, retryAt: statuses[id].retryAt, providerCooldowns: statuses[id].providerCooldowns, slopeSource });
             if (!opacityId || opacityId === 'sentinel') {
                 binding.sentinel.cooldown(statuses.sentinel.retryAt);
                 if (state.sentinel.enabled && state.sentinel.opacity > 0 && !basemapBlock) binding.sentinel.activate(capture);
@@ -407,6 +408,14 @@ export function installMapLayers(win = window as MapOwnerWindow, { fixedMap = nu
                 statuses.strava = { ...statuses.strava, pending: false, error: false, retry: false, partial: false, message: '', failedSports: [] };
             }
             changed('strava'); save();
+        },
+        onCarriers(value: string[]) {
+            const selected = Schema.mapCarriers(value);
+            if (JSON.stringify(selected) === JSON.stringify(carriers)) return;
+            carriers = selected;
+            // The carriers share one host, so a deadline outlives the choice.
+            if (!(statuses.cell.retryAt! > Date.now())) statuses.cell = {};
+            changed('cell'); save();
         },
         onCapture(value: string) {
             if (coverage?.sentinel === false) return;
@@ -534,7 +543,7 @@ export function installMapLayers(win = window as MapOwnerWindow, { fixedMap = nu
                     if (status.retryAt! > Date.now() && status.retryAt !== previous) { relay(); post({ type: 'handoffState', snapshot: snapshot() }); }
                 }, onError(id: string, error: { code?: string; retryAt?: number; slopeSource?: SlopeProvider } | null | undefined) {
                     if (id === 'sentinel') binding?.sentinel.tileError(error);
-                    else if (id === 'land' || id === 'strava' && error?.code !== 'rate-limit') return; // Complete provider outcomes supply land feedback below.
+                    else if (id === 'land' || ['cell', 'strava'].includes(id) && error?.code !== 'rate-limit') return; // Complete outcomes supply this feedback below.
                     else if (id === 'slope') {
                         const previous = JSON.stringify(statuses.slope.providerCooldowns);
                         const limited = slopeLimit(error?.slopeSource ? { [error.slopeSource]: error.retryAt } : {});
@@ -553,7 +562,7 @@ export function installMapLayers(win = window as MapOwnerWindow, { fixedMap = nu
                     if (id === 'sentinel') binding?.sentinel.tileActivity(activity);
                     else {
                         // Removing a held layer reports it idle. That must not lift a limit.
-                        if (['slope', 'snow', 'strava'].includes(id) && statuses[id].retryAt! > Date.now()) {
+                        if (['slope', 'snow', 'cell', 'strava'].includes(id) && statuses[id].retryAt! > Date.now()) {
                             const { failedSports, pending, complete } = activity as { failedSports?: string[]; pending?: boolean; complete?: boolean };
                             // What is missing can change meanwhile, and decides what is said once the limit ends.
                             if (failedSports) {
@@ -688,7 +697,7 @@ export function installMapLayers(win = window as MapOwnerWindow, { fixedMap = nu
                     apply('slope');
                 } else if (next) {
                     statuses.land.providerCooldowns = mergeLandCooldowns(statuses.land.providerCooldowns, next.landCooldowns);
-                    custom?.adopt(next.custom); Object.assign(state, next.state); capture = next.capture; landTypes = next.landTypes; stravaSports = next.stravaSports;
+                    custom?.adopt(next.custom); Object.assign(state, next.state); capture = next.capture; landTypes = next.landTypes; carriers = next.carriers; stravaSports = next.stravaSports;
                     if (stravaAllowed === false) state.strava.enabled = false;
                     if (slopeLimit(next.slopeCooldowns)) Object.assign(statuses.slope, slopeBusy());
                     for (const id of Schema.MAP_OVERLAY_IDS) if (id !== 'slope' && next.cooldowns[id] > Date.now()) statuses[id] = { ...statuses[id], retryAt: Math.max(statuses[id].retryAt || 0, next.cooldowns[id]), error: true, retry: true, message: 'Map service is busy. Try again later.' };
@@ -706,7 +715,7 @@ export function installMapLayers(win = window as MapOwnerWindow, { fixedMap = nu
                 } catch { /* The isolated bridge owns the destination either way. */ }
                 // Never a session choice: every map follows the saved source.
                 setSlopeSource(Schema.slopeSource(data.slopeSource), data.slopeSourceFailed === true);
-                if (!touched) { const preferences = Schema.mapOverlayPreferences(data.preferences) as unknown as Record<string, number> & { landTypes: string[]; stravaSports: string[] }; for (const id of Schema.MAP_OVERLAY_IDS) state[id].opacity = preferences[id]; landTypes = preferences.landTypes; stravaSports = preferences.stravaSports; }
+                if (!touched) { const preferences = Schema.mapOverlayPreferences(data.preferences) as unknown as Record<string, number> & { landTypes: string[]; carriers: string[]; stravaSports: string[] }; for (const id of Schema.MAP_OVERLAY_IDS) state[id].opacity = preferences[id]; landTypes = preferences.landTypes; carriers = preferences.carriers; stravaSports = preferences.stravaSports; }
                 stravaAllowed = data.strava === true;
                 if (!stravaAllowed) { state.strava.enabled = false; accessAnswer.strava = ''; statuses.strava = { ...statuses.strava, pending: false, error: false, retry: false, permission: false, stravaPage: false, message: '' }; }
                 const wasAllowed = snotelAllowed; snotelAllowed = data.snotel === true;

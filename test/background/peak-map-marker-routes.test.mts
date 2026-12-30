@@ -14,7 +14,7 @@ const siteUrl = PEAKBAGGER_ORIGIN + '/Default.aspx';
 const sender = {
     id: 'bpb', frameId: 0, url: mapUrl, documentId: 'map-document', tab: { id: 3, incognito: false, windowId: 2 },
 } as chrome.runtime.MessageSender;
-const view = { zoom: 11, bounds: { west: -122, south: 46.7, east: -121, north: 47 } };
+const view = { zoom: 11, bounds: { west: -122, south: 46.7, east: -121.1, north: 47 } };
 const request = { type: LIVE_PEAKS_REQUEST, id: '98769876-9876-9876-9876-987698769876', view };
 const tab = (id: number, additional = {}) => ({
     id, windowId: 2, incognito: false, status: 'complete', url: siteUrl, ...additional,
@@ -87,9 +87,12 @@ test('only the top-level standalone map can request a bounded zoomed-in viewport
     assert.equal((await map.handle(request, { ...sender, frameId: 2 })).kind, 'unavailable');
     assert.equal((await map.handle({ ...request, view: { ...view, zoom: 10.9 } }, sender)).kind, 'unavailable');
     assert.equal((await map.handle({ ...request, view: { ...view, bounds: { ...view.bounds, east: 180 } } }, sender)).kind, 'unavailable');
+    // Peakbagger answers these two with an empty list, so they are never sent.
+    assert.equal((await map.handle({ ...request, view: { ...view, bounds: { ...view.bounds, east: -121 } } }, sender)).kind, 'unavailable');
+    assert.equal((await map.handle({ ...request, view: { ...view, bounds: { ...view.bounds, north: 47.15 } } }, sender)).kind, 'unavailable');
     assert.deepEqual(map.direct, []);
     assert.equal((await map.handle(request, sender)).kind, 'ready');
-    assert.deepEqual(map.direct, [PEAKBAGGER_ORIGIN + '/Async/PLLBB.aspx?miny=46.7&maxy=47&minx=-122&maxx=-121&t=A']);
+    assert.deepEqual(map.direct, [PEAKBAGGER_ORIGIN + '/Async/PLLBB.aspx?miny=46.7&maxy=47&minx=-122&maxx=-121.1&t=A']);
     assert.equal((await map.handle(request, sender)).kind, 'busy');
 });
 

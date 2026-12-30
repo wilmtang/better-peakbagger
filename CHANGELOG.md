@@ -8,10 +8,18 @@
 - **More room in Photo Topos.** The editor fills the window. Title, caption and
   file options sit beside the photo, and undo and the finish buttons stay in the
   header. Choose **Fit** from the zoom menu or press `0`.
+- **Copy a climber's name.** Hover over a climber and select the copy button beside
+  their name. "Longlastname, Morgan" copies as "Morgan Longlastname". Pressing on
+  the name keeps the card open so you can select it by hand. A card no longer stays
+  open after a quick move from the name onto it and away.
 - **See avalanche forecast zones on the map.** Turn on **Overlays → Avalanche
   forecasts** in Canada or the US. Zones use the standard danger colors in 2D, 3D
   and on the standalone map, and right-clicking inside one links straight to its
   forecast.
+- **See cell coverage on the map.** Turn on **Overlays → Cell coverage** in the US to
+  see where AT&T, T-Mobile and Verizon reported 4G LTE in 2021. Show one carrier or
+  several; stripes mark places more than one covers. Right-click for each carrier's
+  answer at a point. These are carrier estimates for outdoors, so real signal may differ.
 - **See where people hike, run, ride and ski (experimental).** Turn on **Strava
   Heatmap** in **Settings → General → Experimental**, then **Overlays → Strava
   heatmap** on a map. Choose **Allow**, then **Open Strava** if it asks for
@@ -22,11 +30,17 @@
   windows.
 - **Open a summit's page from its name on the map.** On the standalone map, the
   name above the selected summit now links to its Peakbagger page.
+- **Peak dots sit on their summits.** The standalone map now places each peak
+  where Peakbagger does once it has checked the area. Areas you have already
+  viewed appear right away for a week. Choose **Refresh** to check them sooner.
 - **Choose where slope shading comes from.** **Settings → Map & GPX chart → Map
   controls** now offers USGS 3DEP beside the default AWS Terrain Tiles. Where the
   U.S. has 1 m lidar, USGS is more accurate up close. AWS loads new areas faster.
   Open maps switch as soon as you choose, and **Accuracy** in the overlay shows
   how both compare with lidar at your zoom.
+- **Peak dots stay when you zoom out in 3D.** In a large window, a zoomed-out 3D
+  map lost every peak dot except the page's own peak. Dots now stay around the
+  middle of the view, and the far edges fill in as you move or zoom in.
 - **3D keeps showing the Sentinel-2 date you picked.** The menu no longer says
   **Latest capture** while 3D loads.
 - **See the map's zoom.** Right-click a map with overlays and the last row shows

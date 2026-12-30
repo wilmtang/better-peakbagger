@@ -16,8 +16,8 @@ import { installCustomOverlayBridge } from '../custom-overlay-bridge.ts';
 import { createElevationClient } from '../map-elevation.ts';
 import { prepareMapPointReadings } from '../map-point-readings.ts';
 import { peakQueryBounds, readPeakCatalog, PEAK_MAP_ZOOM, type MapPeak } from './peak-catalog.ts';
-import type { LivePeakViewport } from './peak-map-markers.ts';
-import { createLivePeaks, viewKey } from './peak-map-live.ts';
+import { createLivePeaks, viewKey, type SettledView } from './peak-map-live.ts';
+import { createLiveAreaStore } from './peak-map-live-store.ts';
 import { createPeakMapRenderer, isMapGPUError, type NamedMapSelection, type PeakMapCamera, type MapPoint } from './peak-map-renderer.ts';
 import { startingPeakBasemap, type PeakBasemap } from './peak-map-basemaps.ts';
 import { NARROW_LAYOUT, type MapControlActions, type PeakMapState } from './peak-map-state.ts';
@@ -62,7 +62,7 @@ let host: HTMLElement | null = null, invoker: HTMLElement | null = null, forecas
 let customHost: HTMLElement | null = null, recoveryCamera: PeakMapCamera | null = null;
 let recoveryBase: PeakBasemap | null = null;
 let previousCustom: unknown, rebuildTerrain = false, focusCanvas = false, noticeOnReady = false;
-let view: LivePeakViewport | null = null;
+let view: SettledView | null = null;
 let dataRead: AbortController | null = null, pointRead: AbortController | null = null;
 let pointReads: { id: number; readings: ReturnType<typeof prepareMapPointReadings>; elevation: boolean; layers: Set<string>; peek(id: string): LayerReading | null } | null = null;
 let dataPromise: Promise<ReturnType<typeof readPeakCatalog> | null> | null = null;
@@ -79,6 +79,9 @@ const live = createLivePeaks({
     canRequest: () => !!renderer && !renderer.map.isMoving() && state.webgl === 'ready'
         && lifecycle.state === 'active' && !document.hidden && !cameraMoving,
     onPeaks(value) { showPeaks(value); updateNearbySummit(); },
+    // A private window neither reads nor saves viewed areas.
+    store: extension.extension?.inIncognitoContext ? undefined : createLiveAreaStore(indexedDB),
+    onRestore() { if (state.status === 'ready') paintPeaks(); },
 });
 
 const readStats = (): MapStatsReading => {
@@ -112,6 +115,13 @@ function clearPeaks(status: PeakMapState['status']) {
 
 function showPeaks(result: { peaks: MapPeak[]; total: number } | null) {
     state.peaks = result?.peaks ?? EMPTY_PEAKS; state.total = result?.total ?? 0;
+    // The open summit follows its dot, so the map never marks it twice. Without
+    // a cached position, both return to the bundled one.
+    const open = state.selected, bundled = open && catalog?.get(open.id);
+    const located = open && live.locate(bundled?.item === open.item ? bundled : open);
+    if (open && located && (located.latitude !== open.latitude || located.longitude !== open.longitude)) {
+        state.selected = located; renderer?.namedPlace(mapSelection());
+    }
     renderer?.setPeaks(state.peaks, state.selected?.id ?? null, state.status === 'ready');
 }
 
@@ -141,7 +151,7 @@ function setCamera(next: NonNullable<typeof view>) {
     if (lifecycle.state !== 'active') return;
     const key = viewKey(next);
     if (!view || viewKey(view) !== key) {
-        live.viewChanged();
+        live.viewChanged(next);
         state.nearbyPeak = null;
     }
     cameraMoving = false;
@@ -170,7 +180,7 @@ function fallbackCamera(center = state.start) {
     const y = (1 - Math.asinh(Math.tan(center.lat * Math.PI / 180)) / Math.PI) * scale / 2;
     const latitudeAt = (pixel: number) => Math.atan(Math.sinh(Math.PI * (1 - 2 * pixel / scale))) * 180 / Math.PI;
     const halfW = (host?.clientWidth || 800) * 180 / scale, halfH = (host?.clientHeight || 600) / 2;
-    setCamera({ zoom: fallbackZoom, bounds: {
+    setCamera({ zoom: fallbackZoom, center, bounds: {
         west: center.lon - halfW, east: center.lon + halfW,
         south: Math.max(-MAP_MAX_LATITUDE, latitudeAt(y + halfH)), north: Math.min(MAP_MAX_LATITUDE, latitudeAt(y - halfH)),
     } });
@@ -270,7 +280,7 @@ function inspect(point: InspectionPoint, source: HTMLElement) {
     const actions = readings.applicable.filter(layer => layer.actions).map(layer => ({ id: layer.id, label: layer.label, reading: peek(layer.id) }));
     const id = ++inspectionId;
     state.inspection = { id, point, elevation: { kind: 'loading' },
-        rows: readings.applicable.filter(layer => !layer.actions).map(layer => ({ id: layer.id, label: layer.label, reading: { value: 'Loading…', detail: '' } })), actions };
+        rows: readings.applicable.filter(layer => !layer.actions).map(layer => ({ id: layer.id, label: layer.label, heading: layer.heading, reading: { value: 'Loading…', detail: '' } })), actions };
     state.pointAnchor = point; renderer.markPoint(point); render();
     pointReads = { id, readings, elevation: true, peek, layers: new Set(readings.applicable.map(layer => layer.id).filter(layer => !actions.some(item => item.id === layer && item.reading))) };
     readPoint();
@@ -425,7 +435,7 @@ function startMap(takeFocus = true) {
             onZoomBelowPeaks() {
                 if (state.status !== 'regional') { clearPeaks('regional'); render(); }
             },
-            onCamera: camera => setCamera({ zoom: camera.zoom, bounds: peakQueryBounds(camera.bounds, camera.center) }),
+            onCamera: camera => setCamera({ zoom: camera.zoom, center: camera.center, bounds: peakQueryBounds(camera.bounds, camera.center) }),
             onStatus(status) {
                 if (state.webgl !== 'ready') return;
                 const restore = status.kind === 'ready' && focus.is('basemapRetry', document.activeElement);
@@ -585,12 +595,12 @@ function goToCoordinate(value: MapPoint) {
 
 function selectedSearchPeak(place: NamedPlace): MapPeak | null {
     const source = place.source;
-    if (source.kind === 'wikidata') return source.peak;
+    if (source.kind === 'wikidata') return live.locate(source.peak);
     if (source.peakbaggerId === null) return null;
-    return catalog?.get(source.peakbaggerId) ?? {
+    return live.locate(catalog?.get(source.peakbaggerId) ?? {
         id: source.peakbaggerId, name: place.name, latitude: place.point.lat, longitude: place.point.lon,
         item: null, elevation: place.elevation, prominence: null, unitedStates: false,
-    };
+    });
 }
 
 function namedSelection(): NamedMapSelection | null {
@@ -703,6 +713,7 @@ const controls: MapControlActions = {
     opacity(id, value) { overlays?.opacity(id, value); },
     saveLayers() { overlays?.save(); },
     landTypes(types) { overlays?.landTypes(types); },
+    carriers(ids) { overlays?.carriers(ids); },
     stravaSports(sports) { overlays?.stravaSports(sports); },
     capture(id) { overlays?.capture(id); },
     retryLayer(id, event) { overlays?.retry(id, event); },

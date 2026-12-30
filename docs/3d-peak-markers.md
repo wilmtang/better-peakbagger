@@ -32,6 +32,9 @@ GET /Async/PLLBB.aspx?miny=&maxy=&minx=&maxx=&t=<mapType>[&pid=<peakId>][&cid=<c
   map covers too big an area").
 - Rows with prominence below the page's `hj` URL parameter are dropped
   client-side; a missing prominence never passes (`parseInt` semantics).
+- A box 1° wide or 0.45° tall, or larger, returns a valid but empty `<ts>`, at
+  every latitude tried. Smaller boxes were complete: 385 to 418 rows matched
+  the same ground read in quarters (signed in, `t=A`, 2026-12-29).
 - Only map types `P/A/K/W/I/E/U/J/S` load peaks; group maps (`G`) never do.
   These are the peak-feed subset of the full native map-type table in
   [peakbagger-map-types.md](peakbagger-map-types.md), not every value accepted
@@ -58,7 +61,8 @@ the extension-origin frame never contacts peakbagger.com itself:
    below MapLibre zoom 11 — the same ground area as Leaflet 12 (512px vs
    256px tiles) — and the dots are cleared instead. A pitched camera's raw
    bounds stretch to the horizon, so the request is clamped to a multiple of
-   the straight-down viewport around the camera center.
+   the straight-down viewport around the camera center, and never exceeds
+   0.99° by 0.44° (`PEAK_FEED_SPAN`), just under the feed's size limit.
 2. **Bridge** (`src/terrain/terrain-map.ts`): forwards `peaksRequest` to the page and
    the `peaks` reply back — nothing else.
 3. **Coordinators** (`src/gpx/gpx-analyzer.ts`, `src/maps/big-map.ts`,
@@ -115,6 +119,21 @@ parameters the page itself supplies (including the climber id that the map
 URL already carries). Requests happen only while the 3D view is open and only
 for the area being looked at — which is the request the 2D map would have
 made for the same view. Nothing is persisted.
+
+### Why it does not share the standalone map's cache
+
+The standalone map keeps Peakbagger's replies for a week
+([cached areas](standalone-peak-markers.md#cached-areas)). The 3D view asks
+again after each camera move instead, because the two kinds of reply differ:
+
+- These dots show climbed status. The cache does not store it, and a week-old
+  copy would show a peak as unclimbed after its ascent was logged.
+- With `pid`, the server leaves out the page's subject peak. Stored as a
+  complete area, that reply would say the peak does not exist.
+
+Reading the cache is not the obstacle. A content script's own IndexedDB belongs
+to peakbagger.com, but it can ask the background worker, and the 3D frame is
+itself an extension page.
 
 ### Changing how the markers look
 
@@ -199,8 +218,10 @@ behavior and the rise leash below.
    view; it is a known, accepted artifact of streamed terrain.
 2. **The clamped far field.** At high pitch, dots load for roughly 3× the
    straight-down viewport around the camera center, not all the way to the
-   horizon (where they would be sub-pixel anyway). Panning re-requests, so
-   the near field is always populated.
+   horizon (where they would be sub-pixel anyway). A large window near zoom 11
+   reaches the feed's size limit first, so dots stop at a box 0.99° by 0.44°
+   around the camera center and the far edges have none. Panning re-requests,
+   so the near field is always populated.
 3. **No terrain occlusion.** Summit dots are navigational overlays like the
    native feed, so the Marker uses the same opacity when MapLibre classifies
    its anchor as covered. This also avoids losing a summit ring when a coarse

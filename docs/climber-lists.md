@@ -12,6 +12,12 @@ The adjacent **⋯** button opens it explicitly with keyboard or touch input.
 The name itself keeps its normal profile-link behavior. Escape, Close, or an
 outside click dismisses the card; Escape returns focus to the actions button.
 
+The copy button beside the name copies it given name first: a card headed
+"Longlastname, Morgan" copies "Morgan Longlastname". A checkmark confirms it.
+If the browser refuses, the card selects the name and asks for Ctrl/Cmd+C, which
+copies the same order. Text you select yourself copies exactly as shown, and
+pressing on the name keeps the card open until you dismiss it.
+
 The card links to the climber's profile, **All ascents** (all years), **Buddy list**,
 and **Reverse buddy list**. An already-loaded matching profile can reveal that
 a list is absent, in which case its link is omitted. Profile responses fetched

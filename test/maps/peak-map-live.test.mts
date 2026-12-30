@@ -4,45 +4,62 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { waitForCondition } from '../../scripts/browser-verification-fixtures.mts';
-import { readPeakCatalog, type MapPeak } from '../../src/maps/standalone/peak-catalog.ts';
-import { LIVE_CARRY_MS, createLivePeaks } from '../../src/maps/standalone/peak-map-live.ts';
-import type { LivePeakReply, LivePeakViewport } from '../../src/maps/standalone/peak-map-markers.ts';
+import { readPeakCatalog } from '../../src/maps/standalone/peak-catalog.ts';
+import { createLivePeaks, type SettledView } from '../../src/maps/standalone/peak-map-live.ts';
+import { LIVE_CACHE_MS } from '../../src/maps/standalone/peak-map-live-cache.ts';
+import { livePeakBoxes, type LivePeakReply, type LivePeakViewport } from '../../src/maps/standalone/peak-map-markers.ts';
 import type { PeakMapState } from '../../src/maps/standalone/peak-map-state.ts';
 
 (globalThis as { window?: unknown }).window ??= globalThis;
 
 const catalog = readPeakCatalog({ version: 1, date: '2026-11-29', peaks: [[2296, 'Q194057', 'Mount Rainier', 46.85, -121.76, 4392, 4027, true]] });
-const livePeak: MapPeak = { id: -9, item: null, name: 'Fixture Summit', latitude: 46.87, longitude: -121.74, elevation: null, prominence: null, unitedStates: false };
-const at = (west: number): LivePeakViewport => ({ zoom: 12, bounds: { west, east: west + .2, south: 46.75, north: 46.95 } });
+const livePeak = { id: -9, name: 'Fixture Summit', latitude: 46.87, longitude: -121.74, prominence: 10 };
+const movedRainier = { id: 2296, name: 'Rainier', latitude: 46.8523, longitude: -121.7604, prominence: 4027 };
+const at = (west: number): SettledView => ({ zoom: 12, center: { lat: 46.85, lon: west + .1 }, bounds: { west, east: west + .2, south: 46.75, north: 46.95 } });
 
-test('carried live dots expire with age and after a verification reply', async () => {
+test('a covered view is answered without a request until its area expires', async () => {
     const state: Pick<PeakMapState, 'liveVisible' | 'livePending' | 'liveLimited' | 'liveState' | 'status'> = {
         liveVisible: true, livePending: false, liveLimited: false, liveState: 'idle', status: 'ready',
     };
-    let clock = 1_000_000, view = at(-121.85), reply: LivePeakReply = { kind: 'ready', documents: ['fixture'], viaTab: false };
-    const painted: number[][] = [];
+    let clock = 1_000_000, view = at(-121.85), sent = 0;
+    let reply: LivePeakReply = { kind: 'ready', documents: ['fixture'], viaTab: false };
     const live = createLivePeaks({
-        state, view: () => view, catalog: () => catalog, canRequest: () => true, render() {}, now: () => clock,
-        send: async message => (message as { type: string }).type.endsWith('CANCEL') ? { kind: 'cancelled' } : reply,
-        onPeaks(value) { painted.push(value.peaks.map(peak => peak.id)); },
-        merge: bundled => ({ peaks: [...bundled.peaks, livePeak], total: bundled.total + 1 }),
+        state, view: () => view, catalog: () => catalog, canRequest: () => true, render() {}, onPeaks() {}, now: () => clock,
+        send: async message => {
+            if ((message as { type: string }).type.endsWith('CANCEL')) return { kind: 'cancelled' };
+            sent++; return reply;
+        },
+        read: current => [{ bounds: current.bounds, peaks: [livePeak, movedRainier] }],
     });
+    const settle = (next: SettledView) => { view = next; live.viewChanged(next); live.queue(next, false, 0); };
+    const seen = () => live.peaksFor(view, catalog.inView(view.bounds)!).peaks.map(peak => [peak.id, peak.longitude]);
     try {
-        live.queue(view, false, 0);
+        settle(at(-121.85));
+        assert.equal(state.liveState, 'idle');
         await waitForCondition(() => state.liveState === 'ready', { description: 'first live reply', timeoutMs: 3000, intervalMs: 5 });
-        const panned = at(-121.83), bundled = catalog.inView(panned.bounds)!;
-        assert.deepEqual(live.peaksFor(panned, bundled).peaks.map(peak => peak.id), [2296, -9], 'a recent reply carries across a pan');
-        clock += LIVE_CARRY_MS + 1;
-        assert.deepEqual(live.peaksFor(panned, bundled).peaks.map(peak => peak.id), [2296], 'an old reply no longer carries');
+        assert.deepEqual(seen(), [[2296, -121.7604], [-9, -121.74]], 'Peakbagger positions the bundled peak');
 
-        clock += 1; view = at(-121.85); live.viewChanged();
-        live.queue(view, false, 0);
-        await waitForCondition(() => painted.length === 2, { description: 'second live reply', timeoutMs: 3000, intervalMs: 5 });
-        view = panned; live.viewChanged(); reply = { kind: 'verify' };
-        live.queue(view, false, 0);
+        settle({ zoom: 13, center: { lat: 46.85, lon: -121.75 }, bounds: { west: -121.8, east: -121.7, south: 46.8, north: 46.9 } });
+        assert.equal(state.liveState, 'ready', 'zooming in needs no lookup');
+        assert.equal(state.livePending, false);
+
+        reply = { kind: 'verify' };
+        settle(at(-121.83));
         await waitForCondition(() => state.liveState === 'verify', { description: 'verify reply', timeoutMs: 3000, intervalMs: 5 });
-        assert.deepEqual(painted.at(-1), [2296], 'verification removes carried dots from view');
-        assert.deepEqual(live.peaksFor(at(-121.84), catalog.inView(at(-121.84).bounds)!).peaks.map(peak => peak.id), [2296]);
+        assert.equal(sent, 2, 'new ground is looked up');
+        assert.deepEqual(seen(), [[2296, -121.7604], [-9, -121.74]], 'earlier answers outlast a verification');
+        settle(at(-121.85));
+        assert.equal(state.liveState, 'verify', 'the pause stays until Refresh');
+
+        reply = { kind: 'ready', documents: ['fixture'], viaTab: false };
+        live.retry(view);
+        await waitForCondition(() => state.liveState === 'ready', { description: 'Refresh reply', timeoutMs: 3000, intervalMs: 5 });
+        assert.equal(sent, 3, 'Refresh asks again for a covered view');
+
+        clock += LIVE_CACHE_MS + 1;
+        assert.deepEqual(seen(), [[2296, -121.76]]);
+        settle(at(-121.85));
+        await waitForCondition(() => sent === 4, { description: 'lookup after expiry', timeoutMs: 3000, intervalMs: 5 });
     } finally { live.dispose(); }
 });
 
@@ -61,7 +78,6 @@ test('a cooldown recheck waits out a briefly busy map instead of being lost', as
             sent.push(type);
             return sent.length === 1 ? { kind: 'limited', retryAt: Date.now() + 200 } : { kind: 'unavailable' };
         },
-        merge: bundled => bundled,
     });
     try {
         live.queue(view, false, 0);
@@ -75,42 +91,86 @@ test('a cooldown recheck waits out a briefly busy map instead of being lost', as
     } finally { live.dispose(); }
 });
 
-test('an expired reply is refetched for its own view and carried dots leave without a repaint', async () => {
+test('a rate-limited or hidden Refresh still asks again over a covered view', async () => {
     const state: Pick<PeakMapState, 'liveVisible' | 'livePending' | 'liveLimited' | 'liveState' | 'status'> = {
         liveVisible: true, livePending: false, liveLimited: false, liveState: 'idle', status: 'ready',
     };
-    let clock = 5_000_000, view = at(-121.85), sent = 0;
-    const painted: number[][] = [];
+    const view = at(-121.85), sent: string[] = [];
+    let kind: 'ready' | 'limited' | 'hold' = 'ready';
     const live = createLivePeaks({
-        state, view: () => view, catalog: () => catalog, canRequest: () => true, render() {}, now: () => clock, carryMs: 200,
+        state, view: () => view, catalog: () => catalog, canRequest: () => true, render() {}, onPeaks() {},
         send: async message => {
             if ((message as { type: string }).type.endsWith('CANCEL')) return { kind: 'cancelled' };
-            sent++;
-            return sent === 1 ? { kind: 'ready', documents: ['fixture'], viaTab: false } : { kind: 'unavailable' };
+            sent.push(kind);
+            if (kind === 'hold') return new Promise(() => {});
+            return kind === 'limited' ? { kind, retryAt: Date.now() + 200 } : { kind, documents: ['fixture'], viaTab: false };
         },
-        onPeaks(value) { painted.push(value.peaks.map(peak => peak.id)); },
-        merge: bundled => ({ peaks: [...bundled.peaks, livePeak], total: bundled.total + 1 }),
+        read: current => [{ bounds: current.bounds, peaks: [livePeak] }],
     });
+    const settled = (count: number, liveState: string) => waitForCondition(() => sent.length === count && !state.livePending && state.liveState === liveState,
+        { description: `${liveState} after request ${count}`, timeoutMs: 4000, intervalMs: 5 });
     try {
         live.queue(view, false, 0);
-        await waitForCondition(() => state.liveState === 'ready', { description: 'first reply', timeoutMs: 3000, intervalMs: 5 });
-        const own = catalog.inView(view.bounds)!;
-        live.queue(view, false, 0);
-        assert.equal(sent, 1, 'a fresh reply is not fetched again for its view');
-        clock += 201;
-        assert.deepEqual(live.peaksFor(view, own).peaks.map(peak => peak.id), [2296], 'an expired reply is dropped for its own view');
-        live.queue(view, false, 0);
-        await waitForCondition(() => sent === 2, { description: 'refetch after expiry', timeoutMs: 3000, intervalMs: 5 });
+        await settled(1, 'ready');
+        kind = 'limited'; live.retry(view);
+        await settled(2, 'limited');
+        kind = 'ready';
+        await settled(3, 'ready');
 
-        // A carried view that never repaints still drops the old dots on time.
-        clock = 9_000_000; sent = 0; view = at(-121.85); live.viewChanged();
+        kind = 'hold'; live.retry(view);
+        await waitForCondition(() => sent.length === 4, { description: 'held Refresh', timeoutMs: 3000, intervalMs: 5 });
+        live.cancel(); kind = 'ready'; live.queue(view);
+        await settled(5, 'ready');
+        live.queue(view);
+        assert.equal(state.livePending, false, 'a settled Refresh is not repeated');
+
+        // A second limit for the same view waits for the user.
+        kind = 'limited'; live.retry(view);
+        await settled(6, 'limited');
+        await waitForCondition(() => sent.length === 7, { description: 'the one automatic recheck', timeoutMs: 3000, intervalMs: 5 });
+        await waitForCondition(() => state.liveState === 'ready' && !state.liveLimited, { description: 'second cooldown end', timeoutMs: 3000, intervalMs: 5 });
+        assert.equal(sent.length, 7);
+    } finally { live.dispose(); }
+});
+
+test('a wide or tilted view asks only for ground Peakbagger will answer', async () => {
+    const state: Pick<PeakMapState, 'liveVisible' | 'livePending' | 'liveLimited' | 'liveState' | 'status'> = {
+        liveVisible: true, livePending: false, liveLimited: false, liveState: 'idle', status: 'ready',
+    };
+    // West of the capped lookup below, but inside the tilted view.
+    const farPeak = { ...livePeak, id: -8, longitude: -122.8 };
+    let view: SettledView = { zoom: 11, center: { lat: 46.85, lon: -122.8 }, bounds: { west: -122.9, east: -122.7, south: 46.75, north: 46.95 } };
+    const sent: LivePeakViewport[] = [];
+    const live = createLivePeaks({
+        state, view: () => view, catalog: () => catalog, canRequest: () => true, render() {}, onPeaks() {},
+        send: async message => {
+            const request = message as { type: string; view: LivePeakViewport };
+            if (request.type.endsWith('CANCEL')) return { kind: 'cancelled' };
+            sent.push(request.view);
+            return { kind: 'ready', documents: ['fixture'], viaTab: false };
+        },
+        // Like Peakbagger: an empty list for a box that is too large.
+        read: ({ bounds }) => [{ bounds, peaks: bounds.east - bounds.west >= 1 || bounds.north - bounds.south >= .45 ? []
+            : [livePeak, movedRainier, farPeak].filter(peak => peak.longitude >= bounds.west && peak.longitude <= bounds.east) }],
+    });
+    const ready = (count: number) => waitForCondition(() => sent.length === count && state.liveState === 'ready' && !state.livePending,
+        { description: 'reply ' + count, timeoutMs: 3000, intervalMs: 5 });
+    const seen = () => live.peaksFor(view, catalog.inView(view.bounds)!).peaks.map(peak => [peak.id, peak.longitude]);
+    try {
         live.queue(view, false, 0);
-        await waitForCondition(() => state.liveState === 'ready', { description: 'second ready reply', timeoutMs: 3000, intervalMs: 5 });
-        view = at(-121.83); live.viewChanged();
-        assert.deepEqual(live.peaksFor(view, catalog.inView(view.bounds)!).peaks.map(peak => peak.id), [2296, -9]);
-        const before = painted.length;
-        clock += 201;
-        await waitForCondition(() => painted.length > before, { description: 'carried dots expire', timeoutMs: 3000, intervalMs: 5 });
-        assert.deepEqual(painted.at(-1), [2296]);
+        await ready(1);
+        view = { zoom: 11, center: { lat: 46.85, lon: -121.76 }, bounds: { west: -123.5, east: -120, south: 46.7, north: 48.5 } };
+        live.viewChanged(view); live.queue(view, false, 0);
+        await ready(2);
+        const { west, east, south, north } = sent[1].bounds;
+        assert.ok(east - west < 1 && north - south < .45 && west < -121.76 && east > -121.76, JSON.stringify(sent[1]));
+        assert.equal(livePeakBoxes(sent[1]).length, 1, 'the worker accepts the capped lookup');
+        assert.equal(livePeakBoxes(view).length, 0, 'and refuses the whole view');
+        assert.deepEqual(seen(), [[2296, -121.7604], [-9, -121.74], [-8, -122.8]], 'saved peaks outside the lookup stay');
+        live.queue(view, true, 0);
+        await ready(3);
+        view = at(-121.85); live.viewChanged(view);
+        assert.equal(state.liveState, 'ready');
+        assert.deepEqual(seen(), [[2296, -121.7604], [-9, -121.74]], 'zooming in still shows them');
     } finally { live.dispose(); }
 });

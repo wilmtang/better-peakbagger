@@ -314,3 +314,19 @@ test('an overlay someone else took off the map is drawn again on the next update
             [['bpb-overlay-sentinel', .6], ['bpb-overlay-slope', .4]], 'detached overlays are mounted again, not merely restyled');
     } finally { owner.dispose(); }
 });
+
+for (const [id, choice, value] of [['land', 'landTypes', 'BLM'], ['cell', 'carriers', 'vzw'], ['strava', 'stravaSports', 'run']]) test(`${id} leaves the map while nothing in it is picked`, () => {
+    const { Layer, map, layers } = leafletLikeMap();
+    const document = { createElement: () => ({ getContext: () => ({ clearRect() {}, drawImage() {} }) }) };
+    // Tiles never answer: only what is mounted matters here.
+    const win = { document, location: { origin: 'https://www.peakbagger.com' }, addEventListener() {}, removeEventListener() {}, postMessage() {},
+        fetch: () => new Promise(() => {}), L: { GridLayer: gridLayer(Layer) } };
+    const owner = createLeafletOverlays({ slopeSource: 'aws', win: overlayWindow(win), map: overlayMap(map) });
+    const panes = () => [...layers].map(layer => layer.options.pane);
+    try {
+        owner.set(id, { enabled: true, opacity: 60, [choice]: [value] }); assert.deepEqual(panes(), [`bpb-overlay-${id}`]);
+        owner.set(id, { enabled: true, opacity: 60, [choice]: [] }); assert.deepEqual(panes(), []);
+        owner.retry(id); assert.deepEqual(panes(), [], 'Retry has nothing to load either');
+        owner.set(id, { enabled: true, opacity: 60, [choice]: [value] }); assert.deepEqual(panes(), [`bpb-overlay-${id}`]);
+    } finally { owner.dispose(); }
+});

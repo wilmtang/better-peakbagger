@@ -11,10 +11,13 @@ import type { Locator } from 'playwright';
 import { defineDomSuite, type DomCase, type DomContext } from '../../../scripts/dom-tier.mts';
 import { terrainCache } from '../../../src/terrain/terrain-cache.ts';
 import { avalancheReply } from '../../../scripts/verify-avalanche-layer.mts';
+import { cellCarrierOf } from '../../helpers/cell-tiles.mts';
+import { CELL_CARRIERS } from '../../../src/maps/cell-coverage.ts';
 import { slopePng, steepTerrain } from '../../helpers/slope-png.mts';
 import { syntheticDemWebp } from '../../../scripts/terrain-dem-fixture.mts';
 import { fixtureContentType, waitForCondition } from '../../../scripts/browser-verification-fixtures.mts';
-import { LIVE_PEAKS_CANCEL, LIVE_PEAKS_REQUEST, type LivePeakReply } from '../../../src/maps/standalone/peak-map-markers.ts';
+import { LIVE_AREAS_DB, LIVE_AREAS_VERSION } from '../../../src/maps/standalone/peak-map-live-store.ts';
+import { LIVE_PEAKS_CANCEL, LIVE_PEAKS_REQUEST, livePeakBoxes, type LivePeakReply, type LivePeakViewport } from '../../../src/maps/standalone/peak-map-markers.ts';
 import type { PlaceRequest } from '../../../src/maps/standalone/place-search-online.ts';
 import { validSearchEndpoint } from '../../../src/maps/standalone/place-search-model.ts';
 
@@ -961,7 +964,10 @@ const liveSupplement = (narrow: boolean, enlarged = false): DomCase => ({
             await page.getByText('Live peaks checked.', { exact: true }).waitFor();
             assert.equal(await added.count(), 1);
             assert.equal(await page.locator('.map-peak-dot[data-peak-id="-900000002"]').count(), 0);
-            assert.deepEqual(await bundled.boundingBox(), dotBounds, 'an existing catalog ID keeps its bundled coordinates');
+            const placed = (await bundled.boundingBox())!;
+            assert.ok(dotBounds && placed.x > dotBounds.x + 10 && placed.y < dotBounds.y - 10,
+                'a bundled peak moves to the position Peakbagger lists');
+            assert.equal(await page.getByRole('button', { name: /Duplicate Rainier/, includeHidden: true }).count(), 0, 'the bundled name stays');
             assert.deepEqual(await geometry(), anchor);
             assert.ok(await refresh.evaluate(node => node === document.activeElement));
             await snapshot('ready');
@@ -993,10 +999,17 @@ const liveSupplement = (narrow: boolean, enlarged = false): DomCase => ({
             // Distinguish a cooldown stuck on busy from a missing request after it clears.
             await busy.waitFor({ state: 'hidden', timeout: 30_000 });
             const afterCooldown = await waitForRead(4);
-            assert.equal(afterCooldown.message.retry, false);
+            assert.equal(afterCooldown.message.retry, true, 'the recheck still carries the Refresh');
             afterCooldown.respond({ kind: 'unavailable' });
             await page.getByText('Live peaks unavailable.', { exact: true }).filter({ visible: true }).waitFor();
             assert.equal(await added.count(), 1);
+            // Panning back shows the earlier answer without asking again.
+            await page.locator('canvas.maplibregl-canvas').focus();
+            await page.keyboard.press('ArrowLeft');
+            await page.getByText('Live peaks checked.', { exact: true }).filter({ visible: true }).waitFor();
+            // The status is known as soon as the camera stops. Refresh works once the view settles.
+            await page.getByText('Updating peaks in view…', { exact: true }).first().waitFor({ state: 'detached' });
+            assert.equal(requests.length, 5, 'ground already answered needs no request');
             await refresh.press('Enter');
             const stale = await waitForRead(5);
             await page.getByRole('button', { name: 'Zoom out' }).click();
@@ -1011,6 +1024,57 @@ const liveSupplement = (narrow: boolean, enlarged = false): DomCase => ({
         }
     },
 });
+
+// Areas saved by an earlier map tab arrive after the bundled dots
+// paint and a summit is open, the slowest order a real page can see.
+const savedLiveAreas: DomCase = {
+    name: 'saved Peakbagger areas move an open summit with its dot and need no new lookup',
+    viewport: { width: 1280, height: 800 },
+    async run(context) {
+        const { page } = context;
+        await prepare(context);
+        // An open write transaction holds the page's own read until released.
+        await page.addInitScript(({ name, version }) => {
+            const request = indexedDB.open(name, version);
+            request.onupgradeneeded = () => { request.result.createObjectStore('areas'); };
+            request.onsuccess = () => {
+                const database = request.result, transaction = database.transaction('areas', 'readwrite'), store = transaction.objectStore('areas');
+                let held = true;
+                const hold = () => { if (held) store.get('current').onsuccess = hold; else database.close(); };
+                (window as Window & { bpbReleaseAreas?: () => void }).bpbReleaseAreas = () => { held = false; };
+                store.put([{ at: Date.now(), bounds: { west: -123, south: 46, east: -120.5, north: 47.5 },
+                    peaks: [{ id: 2296, name: 'Saved Rainier', latitude: 46.8612, longitude: -121.7434, prominence: 4027 }] }], 'current');
+                hold();
+            };
+        }, { name: LIVE_AREAS_DB, version: LIVE_AREAS_VERSION });
+        await context.open('/dist/map/peak-map.html');
+        await page.getByRole('button', { name: 'Load map' }).click();
+        const dot = page.locator('.map-peak-dot[data-peak-id="2296"]');
+        await dot.waitFor();
+        await page.getByText('Live peaks unavailable.', { exact: true }).waitFor();
+        await page.locator('#peak-browser').getByRole('button', { name: /Mount Rainier/ }).click();
+        await page.getByRole('heading', { name: 'Mount Rainier', exact: true }).waitFor();
+        const card = page.locator('.planning-trigger').first();
+        await card.focus();
+        const before = (await dot.boundingBox())!;
+        await page.evaluate(() => (window as Window & { bpbReleaseAreas?: () => void }).bpbReleaseAreas!());
+        await page.getByText('46.8612°, -121.7434°', { exact: true }).waitFor();
+        assert.ok(await card.evaluate(node => node === document.activeElement), 'an open card keeps focus');
+        const after = (await dot.boundingBox())!;
+        assert.ok(after.x > before.x + 2 && after.y < before.y - 2, `the dot moves with its summit: ${JSON.stringify([before, after])}`);
+        assert.equal(await dot.getAttribute('data-selected'), 'true');
+        assert.equal(await page.locator('.map-mark--place').count(), 0, 'the open summit is marked once');
+        await page.getByRole('button', { name: /Peaks in view/ }).first().click();
+        await page.getByText('Live peaks checked.', { exact: true }).waitFor();
+        const lookups = () => page.evaluate(type => (globalThis as unknown as { __bpbDomTier: { messages: { type?: string }[] } })
+            .__bpbDomTier.messages.filter(message => message.type === type).length, LIVE_PEAKS_REQUEST);
+        assert.equal(await lookups(), 1);
+        await page.getByRole('button', { name: 'Zoom in' }).click();
+        await page.getByText('Updating peaks in view…', { exact: true }).first().waitFor({ state: 'detached' });
+        await page.getByText('Live peaks checked.', { exact: true }).waitFor();
+        assert.equal(await lookups(), 1, 'zooming into a saved area asks for nothing');
+    },
+};
 
 const coldPlaceSearch: DomCase = {
     name: 'cold outdoor search finds aliases and retains a selected summit below the ordinary dot threshold',
@@ -1903,9 +1967,59 @@ const avalancheZones = (narrow: boolean): DomCase => ({
     },
 });
 
+const cellCoverage = (narrow: boolean): DomCase => ({
+    name: `cell coverage choices, one failed carrier and point readings${narrow ? ' at narrow enlarged text' : ''}`,
+    viewport: narrow ? { width: 390, height: 844 } : { width: 1280, height: 800 },
+    async run(context) {
+        const { page } = context;
+        await prepare(context);
+        const masks = new Map<string, Buffer>();
+        let failing = 'tmo'; const requests: string[] = [];
+        await page.route('https://tiles.arcgis.com/**', async route => {
+            const id = cellCarrierOf(route.request().url())!; requests.push(id);
+            await route.fulfill({ status: id === failing ? 404 : 200, headers: { 'access-control-allow-origin': '*' }, contentType: 'image/png', body: id === failing ? '' : masks.get(id) }).catch(() => {});
+        });
+        await context.open('/dist/map/peak-map.html');
+        for (const { id, source } of CELL_CARRIERS) masks.set(id, Buffer.from(await page.evaluate(({ color, clear }) => {
+            const canvas = document.createElement('canvas'); canvas.width = canvas.height = 256;
+            const ink = canvas.getContext('2d')!; ink.fillStyle = `rgb(${color.join(',')})`; if (!clear) ink.fillRect(0, 0, 256, 256);
+            return canvas.toDataURL().split(',')[1];
+        }, { color: [...source], clear: id === 'vzw' }), 'base64'));
+        if (narrow) await page.evaluate(() => { document.documentElement.style.fontSize = '20px'; });
+        await page.getByRole('button', { name: 'Load map' }).click();
+        await page.locator('[data-basemap=L_AG]').waitFor();
+        await page.getByRole('button', { name: 'Refresh live peaks' }).waitFor();
+        await page.getByRole('button', { name: 'Overlays' }).click();
+        await page.getByRole('checkbox', { name: 'Cell coverage', exact: true }).check();
+        const detail = page.getByRole('region', { name: 'Cell coverage settings' }), row = page.locator('.bpb-layers-row[data-layer=cell]');
+        const boxes = () => detail.evaluate(element => { const top = element.getBoundingClientRect().top; return ['[data-carrier=att]', '[data-carrier=vzw]', 'input[type=range]', '.bpb-layers-feedback', '.map-layer-source'].map(part => {
+            const box = element.querySelector(part)!.getBoundingClientRect(); return [box.top - top, box.height].map(Math.round); }); });
+        await detail.getByText('T-Mobile coverage didn’t load.').waitFor();
+        await row.getByText('Partly loaded').waitFor();
+        const before = await boxes();
+        failing = ''; await detail.getByRole('button', { name: 'Retry' }).click();
+        await row.getByText('3 carriers').waitFor(); assert.deepEqual(await boxes(), before, 'recovery moves nothing in the panel');
+        await detail.getByRole('button', { name: 'Only T-Mobile' }).click(); await row.getByText('T-Mobile').waitFor();
+        assert.deepEqual(await detail.getByRole('checkbox').evaluateAll(items => items.map(item => (item as HTMLInputElement).checked)), [false, true, false]);
+        await detail.getByRole('checkbox', { name: 'T-Mobile' }).uncheck(); await detail.getByText('Choose a carrier to show coverage.').waitFor();
+        assert.deepEqual(await boxes(), before, 'an empty choice moves nothing in the panel');
+        for (const { label } of CELL_CARRIERS) await detail.getByRole('checkbox', { name: label }).check();
+        await row.getByText('3 carriers').waitFor();
+        assert.equal(await page.locator('.bpb-layers-panel').evaluate(panel => panel.scrollWidth > panel.clientWidth), false);
+        if (process.env.BPB_VERIFY_ARTIFACTS) await page.screenshot({ path: join(process.env.BPB_VERIFY_ARTIFACTS, `${context.engine}-cell-${narrow ? 'narrow' : 'wide'}.png`) });
+        await page.getByRole('button', { name: 'Overlays' }).click();
+        const map = (await page.locator('canvas.maplibregl-canvas').boundingBox())!;
+        await page.mouse.click(map.x + map.width * 0.6, map.y + map.height * 0.35, { button: 'right' });
+        const point = page.getByRole('dialog', { name: 'Map location' }); await point.waitFor();
+        await point.getByText('4G LTE, 2021').waitFor(); await point.getByText('Not reported').waitFor();
+        assert.equal(await point.getByText('Reported', { exact: true }).count(), 2, 'AT&T and T-Mobile report here, Verizon does not');
+        if (process.env.BPB_VERIFY_ARTIFACTS) await page.screenshot({ path: join(process.env.BPB_VERIFY_ARTIFACTS, `${context.engine}-cell-point-${narrow ? 'narrow' : 'wide'}.png`) });
+    },
+});
+
 export const standaloneGpuSuite = defineDomSuite({
     name: 'standalone peak map GPU',
-    cases: mapOn(atDefaultStart([delayedMapSettings(false), delayedMapSettings(true), pointForecast(false), graphicsActions(false), graphicsActions(true), locateOnHardware, webGlDenial, statsForNerds(false), statsForNerds(true), avalancheZones(false), avalancheZones(true), liveSupplement(false), liveSupplement(true), liveSupplement(true, true), ...outdoorSearchCases, {
+    cases: mapOn(atDefaultStart([cellCoverage(false), cellCoverage(true), delayedMapSettings(false), delayedMapSettings(true), pointForecast(false), graphicsActions(false), graphicsActions(true), locateOnHardware, webGlDenial, statsForNerds(false), statsForNerds(true), avalancheZones(false), avalancheZones(true), liveSupplement(false), liveSupplement(true), liveSupplement(true, true), savedLiveAreas, ...outdoorSearchCases, {
         name: 'native overlay choices, exact search inspections and coverage reset',
         viewport: { width: 1280, height: 800 },
         stub: { settings: { rememberMapLayer: true, mapLastLayer: 'L_XX' } },
@@ -1927,7 +2041,7 @@ export const standaloneGpuSuite = defineDomSuite({
             const overlays = page.locator('.bpb-layers-trigger');
             await overlays.click();
             assert.deepEqual(await page.locator('.bpb-layers-row:not([hidden])').evaluateAll(rows =>
-                rows.map(row => (row as HTMLElement).dataset.layer)), ['sentinel', 'snow', 'slope', 'land', 'snotel', 'wildfire', 'avalanche'],
+                rows.map(row => (row as HTMLElement).dataset.layer)), ['sentinel', 'snow', 'slope', 'land', 'snotel', 'wildfire', 'avalanche', 'cell'],
             'the experimental Strava heatmap is not offered until its switch is on');
             await page.getByRole('link', { name: 'Add custom layer…' }).waitFor();
             const slope = page.getByRole('checkbox', { name: 'Slope angle', exact: true });
@@ -1998,12 +2112,13 @@ export const standaloneGpuSuite = defineDomSuite({
             });
             let holdMarkers = false;
             const held: Array<{ id: string; respond: (value: LivePeakReply) => void }> = [];
-            const cancellations = new Map<string, number>();
-            await page.exposeBinding('bpbMarkerFixture', (_source, message: { type: string; id: string }, _visible: boolean, elapsed: number) => {
+            const cancellations = new Map<string, number>(), lookups: LivePeakViewport[] = [];
+            await page.exposeBinding('bpbMarkerFixture', (_source, message: { type: string; id: string; view: LivePeakViewport }, _visible: boolean, elapsed: number) => {
                 if (message.type === LIVE_PEAKS_CANCEL) {
                     cancellations.set(message.id, elapsed);
                     return { kind: 'cancelled' };
                 }
+                lookups.push(message.view);
                 if (!holdMarkers) return { kind: 'ready', documents: ['<ts />'], viaTab: false };
                 return new Promise<LivePeakReply>(respond => held.push({ id: message.id, respond }));
             });
@@ -2082,6 +2197,9 @@ export const standaloneGpuSuite = defineDomSuite({
             const turned = await waitForCondition(() => held.find(entry => !cancellations.has(entry.id)), {
                 description: 'held live request after the map turns',
             });
+            assert.ok(lookups.length > 1 && lookups.every(item => livePeakBoxes(item).length > 0),
+                'every flat and tilted lookup stays within the size Peakbagger answers: ' + JSON.stringify(lookups));
+            if (process.env.BPB_LIVE_PEAK_EVIDENCE) console.log(JSON.stringify({ lookups }));
             try {
                 await page.getByRole('button', { name: 'Reset north' }).click();
                 await waitForCondition(() => {

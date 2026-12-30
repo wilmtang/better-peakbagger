@@ -37,7 +37,7 @@ test('snow controls identify analysis time, preserve refresh focus and hide unav
 
 test('overlay schema bounds device-local alpha and fails closed on enablement', () => {
     const state = Schema.mapOverlayState({ sentinel: { enabled: 'true' as unknown as boolean, opacity: NaN }, slope: { enabled: true, opacity: 112 }, land: { opacity: -3 }, snotel: { enabled: true, opacity: 0 } });
-    assert.deepEqual(state, { sentinel: { enabled: false, opacity: 100 }, snow: { enabled: false, opacity: 60 }, slope: { enabled: true, opacity: 100 }, land: { enabled: false, opacity: 0 }, snotel: { enabled: true, opacity: 100 }, wildfire: { enabled: false, opacity: 100 }, avalanche: { enabled: false, opacity: 40 }, strava: { enabled: false, opacity: 60 } });
+    assert.deepEqual(state, { sentinel: { enabled: false, opacity: 100 }, snow: { enabled: false, opacity: 60 }, slope: { enabled: true, opacity: 100 }, land: { enabled: false, opacity: 0 }, snotel: { enabled: true, opacity: 100 }, wildfire: { enabled: false, opacity: 100 }, avalanche: { enabled: false, opacity: 40 }, cell: { enabled: false, opacity: 50 }, strava: { enabled: false, opacity: 60 } });
     assert.deepEqual(Schema.mapOverlayState(state), state);
     assert.equal(Object.hasOwn(Schema.DEFAULTS, 'mapOverlays'), false, 'overlay enablement is not a synced preference');
 });
@@ -431,7 +431,34 @@ test('land checkboxes support mixed selection, Only, empty selection and regiona
     all.click(); assert.equal((landTypes as string[]).includes('BLM'), false, 'select all applies to the visible region');
     region = null; paint(); assert.equal(all.indeterminate, true, 'shared federal/local choices persist across borders');
     state.land.enabled = false; paint();
-    assert.ok([...doc.querySelectorAll('.bpb-layers-land-types input, .bpb-layers-land-only')].every(input => input.disabled));
+    assert.ok([...doc.querySelectorAll('[data-overlay="land"] :is(.bpb-layers-land-types input, .bpb-layers-land-only)')].every(input => input.disabled));
+    control.dispose(); dom.window.close();
+});
+
+test('cell carriers toggle independently, keep focus through every state and stay distinct from no coverage', () => {
+    const dom = new FixtureDom('<body></body>'), doc = dom.window.document;
+    let carriers: string[] = Schema.mapCarriers(), status: Record<string, unknown> = {}, coverage: Record<string, boolean> | undefined;
+    const state = Schema.mapOverlayState({ cell: { enabled: true } });
+    const paint = () => control.render({ state, carriers, statuses: { cell: status }, coverage, zoom: 10 });
+    const control = createMapLayerControl({ document: doc as unknown as Document, onCarriers(value) { carriers = value; paint(); } });
+    doc.body.append(control.element); paint(); control.trigger.click(); doc.querySelector('[data-layer="cell"] button').click();
+    const detail = doc.querySelector('[data-overlay="cell"]'), row = () => doc.querySelector('[data-layer="cell"] .bpb-layers-summary').textContent;
+    const box = (id: string) => detail.querySelector(`[data-carrier="${id}"] input`), feedback = () => detail.querySelector('.bpb-layers-feedback span').textContent;
+    assert.match(row(), /3 carriers/); assert.equal(feedback(), 'Clear areas have no reported LTE.');
+    assert.equal(detail.querySelector('.bpb-layers-detail-title').textContent, 'Cell coverage4G LTE, 2021');
+    box('tmo').focus(); box('tmo').click(); assert.deepEqual(carriers, ['att', 'vzw']); assert.match(row(), /2 carriers/); assert.equal(doc.activeElement, box('tmo'));
+    const only = detail.querySelector('[aria-label="Only Verizon"]'); only.focus(); only.click();
+    assert.deepEqual(carriers, ['vzw']); assert.match(row(), /Verizon/);
+    for (const next of [{ pending: true, message: 'Loading coverage…' }, { error: true, retry: true, message: 'Coverage didn’t load.' }, {}]) {
+        status = next; paint(); assert.equal(doc.activeElement, only); assert.equal(feedback(), next.message ?? 'Clear areas have no reported LTE.');
+        assert.equal(detail.querySelector('.bpb-cell-note').textContent, 'Carrier estimates for outdoors. Real signal may differ.', 'the caveat never gives way to a status');
+    }
+    status = { error: true, partial: true, retry: true }; paint(); assert.match(row(), /Partly loaded/);
+    box('vzw').click(); assert.deepEqual(carriers, []); assert.match(row(), /No carriers/); assert.equal(feedback(), 'Choose a carrier to show coverage.');
+    assert.equal(detail.querySelector('.bpb-layers-retry').hidden, true); assert.equal(state.cell.enabled, true);
+    box('att').click(); assert.deepEqual(carriers, ['att']);
+    box('att').focus(); coverage = { cell: false }; paint(); assert.match(row(), /US only/); assert.match(feedback(), /doesn’t cover this area/);
+    assert.equal(detail.querySelector('fieldset').disabled, true); assert.equal(doc.activeElement, doc.querySelector('[data-layer="cell"] button'));
     control.dispose(); dom.window.close();
 });
 

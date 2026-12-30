@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { climberCardTarget, climberCardState, type ClimberCardStateOptions, type ClimberListEntry } from '../../src/favorites/climber-card-state.ts';
+import { climberCardTarget, climberCardState, climberFullName, type ClimberCardStateOptions, type ClimberListEntry } from '../../src/favorites/climber-card-state.ts';
 import type { BuddyIntent } from '../../src/favorites/buddy-state.ts';
 
 const cid = 900002, ownerCid = 900001;
@@ -15,6 +15,18 @@ const state = (flags: { favorite?: boolean; ignored?: boolean; buddy?: boolean; 
         buddies: { ownerCid, entries: flags.buddy ? [entry] : [] },
         pendingIds: new Set(flags.pending ? [cid] : []), error: '',
     }, ...overrides });
+
+test('copied names put the given name first, whatever the listed form', () => {
+    for (const [listed, copied] of [
+        ['Longlastname, Morgan', 'Morgan Longlastname'],
+        ['Casey Alpine', 'Casey Alpine'],
+        ['Alpine,II, Casey', 'Casey Alpine II'],
+        ['van der Alpine, Casey Ann', 'Casey Ann van der Alpine'],
+        ['(Summit), KD', 'KD (Summit)'],
+        ['Alpine,', 'Alpine'],
+        [', Casey', 'Casey'],
+    ] as const) assert.equal(climberFullName(listed), copied, listed);
+});
 
 test('active, expired and confirmed intents all protect Ignore but only active work disables checking', () => {
     const intent: BuddyIntent = { cid, ownerCid, action: 'add', name: entry.name, token: 'intent', tabId: 1,

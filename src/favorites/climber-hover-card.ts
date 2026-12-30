@@ -12,17 +12,27 @@ import { ownerClimberId } from '../profile/profile-backup-core.ts';
 import { favoriteClimbers as F } from './favorite-climbers.ts';
 import { observeClimberMembership, type ClimberMembershipState } from './climber-membership.ts';
 import { mutateIgnored } from './ignored-client.ts';
-import { climberCardTarget, climberCardState, climberProfileLists, SAVED_BUDDY_ACCOUNT_MESSAGE, type ClimberCardStateOptions } from './climber-card-state.ts';
+import { climberCardTarget, climberCardState, climberFullName, climberProfileLists, SAVED_BUDDY_ACCOUNT_MESSAGE, type ClimberCardStateOptions } from './climber-card-state.ts';
 import { changeBuddy, applyBuddyProfileState } from './buddy-client.ts';
 import { beginBuddyCacheRead, publishBuddyCache } from './buddy-cache.ts';
 
-const OPEN_DELAY = 1000, FOCUS_DELAY = 350, CLOSE_DELAY = 200;
+const OPEN_DELAY = 1000, FOCUS_DELAY = 350, CLOSE_DELAY = 200, COPIED_DELAY = 1500;
 const EXCLUDED = 'nav, header, .mainmenu, .mainbanner, [contenteditable], textarea, [data-bpb-climber-ui], #bpb-report-editor';
 
 type ClimberTarget = NonNullable<ReturnType<typeof climberCardTarget>>;
 interface ClimberRecord { anchor: HTMLAnchorElement; target: ClimberTarget; trigger: HTMLElement; host: HTMLElement;
     lists?: ReturnType<typeof climberProfileLists>; focusContext?: { row: Element; parent: Element; index: number }; }
 interface CardOperation { kind: string; cid: ClimberTarget['cid']; removing?: boolean; checkOnly?: boolean; recovery?: boolean }
+const COPY_ICON = 'M6.5 5.5h6a1 1 0 0 1 1 1v6a1 1 0 0 1-1 1h-6a1 1 0 0 1-1-1v-6a1 1 0 0 1 1-1zM3.5 10.5a1 1 0 0 1-1-1v-6a1 1 0 0 1 1-1h6a1 1 0 0 1 1 1';
+const COPIED_ICON = 'M3 8.5l3.25 3.25L13 5';
+const icon = (path: string) => {
+    const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+    for (const [name, value] of Object.entries({ viewBox: '0 0 16 16', width: '16', height: '16', fill: 'none', stroke: 'currentColor',
+        'stroke-width': '1.5', 'stroke-linecap': 'round', 'stroke-linejoin': 'round', 'aria-hidden': 'true' })) svg.setAttribute(name, value);
+    const shape = document.createElementNS('http://www.w3.org/2000/svg', 'path');
+    shape.setAttribute('d', path); svg.append(shape);
+    return svg;
+};
 // The JS-inferred signature of this helper reflects its default values, not its contract.
 const fetchDocument = fetchPeakbaggerDocument as unknown as (url: string, options: { kind: string; signal: AbortSignal }) =>
     Promise<{ kind: string; error?: Parameters<typeof peakbaggerError.exception>[0]; document: Document }>;
@@ -37,6 +47,8 @@ const mount = () => {
     let hovered: ClimberRecord | null = null, suppressed: ClimberRecord | null = null, operation: CardOperation | null = null, readController: AbortController | null = null;
     let error = '', notice = '', fullFailure = '', noticeNeedsCheck = false, active = true, explicitOpen = false;
     let focusedRecord: ClimberRecord | null = null;
+    let copyState: 'idle' | 'copied' | 'manual' = 'idle', copyAttempt = 0, copyTimer: ReturnType<typeof setTimeout> | undefined;
+    let copyMessage = '', announcedFailure = '';
     const listen = <E extends Event = Event>(node: EventTarget, type: string, handler: (event: E) => void, options?: AddEventListenerOptions) => {
         node.addEventListener(type, handler as EventListener, options);
         listeners.push(() => node.removeEventListener(type, handler as EventListener, options));
@@ -44,6 +56,13 @@ const mount = () => {
     const listeners: (() => void)[] = [];
     const button = (text: string, props: Record<string, string> = {}) => D.element('button', { type: 'button', text, 'data-bpb-climber-ui': '', ...props });
     const title = D.element('div', { id: 'bpb-climber-card-name', class: 'bpb-climber-card-name' });
+    // Pressing the name focuses this wrapper, which keeps a hovered card open
+    // while a selection drag strays outside it. The name itself is a scroller.
+    const nameArea = D.element('div', { class: 'bpb-climber-card-name-area', tabindex: '-1' }, [title]);
+    const copyIcon = icon(COPY_ICON), copiedIcon = icon(COPIED_ICON);
+    const copyButton = button('', { class: 'bpb-climber-card-copy' });
+    copyButton.append(copyIcon, copiedIcon);
+    const nameRow = D.element('div', { class: 'bpb-climber-card-name-row' }, [nameArea, copyButton]);
     const profile = D.element('a', { text: 'View profile ↗', class: 'bpb-climber-card-profile' });
     const ascents = D.element('a', { text: 'All ascents ↗', class: 'bpb-climber-card-profile' });
     const buddyList = D.element('a', { text: 'Buddy list ↗', class: 'bpb-climber-card-profile' });
@@ -75,7 +94,7 @@ const mount = () => {
         'Remove from your Buddy List to ignore', 'Refresh your Buddy List before ignoring', 'Ignored climbers can hold up to 1,500 entries.', 'Hide their reports',
         'Checking lists…', 'Check buddy status.', "Couldn't finish.", 'Settings unavailable.', 'Lists unavailable.', 'Loading lists…',
         'Buddy change in progress.', 'Check original account.', 'Unignore to add to lists.', 'Finish list sync first.',
-        'Favorites are full.', 'Saved; check lists.', 'Saved.', SAVED_BUDDY_ACCOUNT_MESSAGE]);
+        'Favorites are full.', 'Saved; check lists.', 'Saved.', 'Press Ctrl/Cmd+C to copy.', SAVED_BUDDY_ACCOUNT_MESSAGE]);
     const summaryText = D.element('div', { class: 'bpb-climber-card-feedback-summary' });
     const retry = button('Retry', { class: 'bpb-climber-card-retry', hidden: '' });
     const cacheRecovery = D.element('a', { class: 'bpb-climber-card-cache-recovery',
@@ -98,7 +117,7 @@ const mount = () => {
             D.element('span', { class: 'bpb-climber-card-sizing', 'aria-hidden': 'true', text: 'Details' }),
         ]),
     ]);
-    const heading = D.element('div', { class: 'bpb-climber-card-heading' }, [D.element('div', {}, [title, links]), closeButton]);
+    const heading = D.element('div', { class: 'bpb-climber-card-heading' }, [D.element('div', {}, [nameRow, links]), closeButton]);
     const main = D.element('div', { class: 'bpb-climber-card-main' }, [buddy, signIn, favoriteSlot,
         D.element('div', { class: 'bpb-climber-card-ignore-section' }, [ignore]),
     ]);
@@ -139,10 +158,35 @@ const mount = () => {
         control.disabled = disabled && !ownsOperation;
         control.setAttribute('aria-disabled', String(disabled));
     };
+    const setCopyState = (state: typeof copyState) => {
+        clearTimeout(copyTimer);
+        copyState = state;
+        copyIcon.toggleAttribute('hidden', state === 'copied');
+        copiedIcon.toggleAttribute('hidden', state !== 'copied');
+    };
+    // Also retires a clipboard write still in flight, so its late result
+    // cannot mark or select another climber's name. Its message leaves the live
+    // region so that an identical one is announced again.
+    const resetCopy = () => {
+        copyAttempt++; setCopyState('idle');
+        if (copyMessage && announcement.textContent === copyMessage) announcement.textContent = '';
+        copyMessage = '';
+    };
+    const announceCopy = (message: string) => { announcement.textContent = copyMessage = message; };
+    // The fallback instruction yields to whatever the reader does next.
+    const endManualCopy = () => { if (copyState === 'manual') resetCopy(); };
+    resetCopy();
     const paint = () => {
         if (!current || !active) return;
         const view = viewState();
-        title.textContent = current.target.name;
+        // Rewriting identical text would drop the reader's selection.
+        if (title.textContent !== current.target.name) {
+            title.textContent = current.target.name;
+            const label = `Copy “${climberFullName(current.target.name)}”`;
+            copyButton.title = label;
+            copyButton.setAttribute('aria-label', label);
+            resetCopy();
+        }
         profile.href = current.target.url ?? '';
         ascents.href = `${location.origin}/climber/ClimbListC.aspx?cid=${current.target.cid}&sort=ascentdated&j=-1&y=9999`;
         buddyList.href = F.buddyListUrl(current.target.cid, location.origin) ?? '';
@@ -174,8 +218,11 @@ const mount = () => {
         ignore.setAttribute('aria-busy', String(operation?.kind === 'ignore'));
         detail.textContent = view.ignoreDetail;
         const failure = error || settingsError || membership?.error || (noticeNeedsCheck ? notice : '');
-        if (failure && announcement.textContent !== failure) announcement.textContent = failure;
-        summaryText.textContent = operation?.kind === 'check' ? 'Checking lists…'
+        // A standing failure is announced once; later paints must not talk
+        // over newer announcements such as a copied name.
+        if (failure && failure !== announcedFailure && announcement.textContent !== failure) announcement.textContent = failure;
+        announcedFailure = failure;
+        summaryText.textContent = copyState === 'manual' ? 'Press Ctrl/Cmd+C to copy.' : operation?.kind === 'check' ? 'Checking lists…'
             : error ? /buddy/i.test(error) ? 'Check buddy status.' : "Couldn't finish."
                 : settingsError ? 'Settings unavailable.' : membership?.error ? 'Lists unavailable.'
                     : !membership?.ignored ? 'Loading lists…' : view.buddyInFlight ? 'Buddy change in progress.'
@@ -254,7 +301,7 @@ const mount = () => {
         if (suppress) suppressed = old;
         old.trigger.setAttribute('aria-expanded', 'false');
         try { if (card.matches(':popover-open')) card.hidePopover(); } catch { /* portal fallback */ }
-        card.hidden = true; current = null; explicitOpen = false;
+        card.hidden = true; current = null; explicitOpen = false; announcedFailure = ''; resetCopy();
         document.body.append(card);
         if (focusedRecord === old) focusedRecord = null;
         if (restore && focused && isVisible(old.trigger)) old.trigger.focus({ preventScroll: true });
@@ -432,6 +479,7 @@ const mount = () => {
             || (kind === 'ignore' && view.ignoreDisabled)) return;
         const target = { ...current.target }, owner = ownerClimberId(document);
         const removing = kind === 'favorite' ? view.favorite : view.ignored;
+        endManualCopy();
         operation = { kind, cid: target.cid }; error = ''; notice = ''; noticeNeedsCheck = false; paint();
         try {
             // A saved absence is not proof of current server absence. Only an
@@ -477,6 +525,7 @@ const mount = () => {
         const view = viewState(), target = { ...current.target }, owner = ownerClimberId(document);
         if (owner == null || view.self) return;
         checkOnly ||= !!view.buddyIntent && view.buddyIntent.status !== 'confirmed';
+        endManualCopy();
         operation = { kind: 'buddy', cid: target.cid, removing: view.buddy, checkOnly, recovery: event.currentTarget === retry };
         error = notice = ''; noticeNeedsCheck = false; paint();
         try {
@@ -514,9 +563,49 @@ const mount = () => {
         if (event.isTrusted !== true || operation || retry.disabled || !current || !active) return;
         if (viewState().buddyIntent) { void mutateBuddy(event, true); return; }
         const target = current?.target.cid;
+        endManualCopy();
         operation = { kind: 'check', cid: target }; error = ''; notice = ''; noticeNeedsCheck = false; paint();
         try { await Promise.all([observer?.refresh(), refreshSettings()]); }
-        finally { operation = null; if (current?.target.cid === target) paint(); }
+        finally { operation = null; announcedFailure = ''; if (current?.target.cid === target) paint(); }
+    });
+    const showCopied = (name: string) => {
+        setCopyState('copied'); paint();
+        announceCopy(`Copied ${name}.`);
+        copyTimer = setTimeout(resetCopy, COPIED_DELAY);
+    };
+    // A pointer click must not pin the card open by focusing it; the next
+    // climber's card can then open on hover. Keyboard focus is unaffected.
+    listen(copyButton, 'mousedown', event => event.preventDefault());
+    listen(copyButton, 'click', async event => {
+        if (event.isTrusted !== true || !current || !active) return;
+        const name = climberFullName(current.target.name);
+        resetCopy(); paint();
+        const attempt = copyAttempt;
+        try {
+            await navigator.clipboard.writeText(name);
+            if (attempt === copyAttempt) showCopied(name);
+        } catch {
+            if (attempt !== copyAttempt) return;
+            setCopyState('manual'); paint();
+            copyButton.focus({ preventScroll: true });
+            getSelection()?.selectAllChildren(title);
+            announceCopy('Copy unavailable. The name is selected; press Ctrl/Cmd+C.');
+        }
+    });
+    // The fallback selects the displayed "Last, First" text, but must still
+    // copy what the button promised. Other selections copy as they appear.
+    const nameSelected = () => getSelection()?.toString().trim() === title.textContent;
+    listen<ClipboardEvent>(document, 'copy', event => {
+        if (event.isTrusted !== true || copyState !== 'manual' || !current || !event.clipboardData || !nameSelected()) return;
+        const name = climberFullName(current.target.name);
+        event.preventDefault();
+        event.clipboardData.setData('text/plain', name);
+        showCopied(name);
+        // Left selected, a second native copy would yield the displayed order.
+        getSelection()?.removeAllRanges();
+    });
+    listen(document, 'selectionchange', () => {
+        if (copyState === 'manual' && !nameSelected()) { resetCopy(); paint(); }
     });
     listen(closeButton, 'click', () => close({ restore: true, suppress: true }));
     listen(failureDetails, 'toggle', schedulePosition);
@@ -533,7 +622,13 @@ const mount = () => {
             if (suppressed === record && !record.host.contains(document.activeElement)) suppressed = null;
             requestClose();
         }
-        if (card.contains(event.target as Node | null) && !card.contains(event.relatedTarget as Node | null)) requestClose();
+        if (card.contains(event.target as Node | null) && !card.contains(event.relatedTarget as Node | null)) {
+            // A fast pointer can jump from the name straight onto the card, so
+            // the name's own departure was never seen. Whatever the pointer
+            // reached now decides, including a return to the name.
+            hovered = recordAt(event.relatedTarget) ?? null;
+            requestClose();
+        }
     });
     listen(document, 'focusin', event => {
         if (!active) return;

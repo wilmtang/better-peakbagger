@@ -11,7 +11,11 @@ uses zoom 12 for approximately the same scale.
 ## Live peaks
 
 The request uses Peakbagger’s native `/Async/PLLBB.aspx` map endpoint with the
-four edges of the current viewport and `t=A`. A view crossing the
+four edges of the current viewport and `t=A`. Peakbagger answers a box 1° wide
+or 0.45° tall, or larger, with a valid empty list, so a lookup covers at most
+0.99° by 0.44° around the camera center. The worker refuses anything larger.
+In a very large window or a tilted view, ground outside that box keeps its
+bundled and saved peaks until the camera moves closer. A view crossing the
 antimeridian uses two narrow boxes. Lookups run only while the WebGL map is
 ready, and each waits briefly after the bundled dots paint so they always
 appear first. One viewport lookup runs at a time across all map tabs, with at
@@ -44,25 +48,48 @@ own retry action. A rate limit shows **Peakbagger is busy** and disables
 again once. If the map is briefly moving or resizing, that check waits for
 it to settle; a repeat limit for the same view waits for a pan or Refresh.
 
-The merge adds only IDs absent from the full bundled snapshot, so bundled
-names and positions win. Bundled dots fill the view first, up to 400 by
-prominence. The feed’s prominence determines which live-only results take
-any remaining space. Their names are alphabetized after the bundled rows. The count includes
-every distinct live-only result, even one that is not drawn. Live-only dots
-keep only Peakbagger’s name, position and link. The summit rail omits the
-elevation and Wikidata lines for them, and cards that need an elevation or
-country stay hidden: Summit Cloud Cover needs an elevation and the snow card
-needs a known US location. The feed’s per-account climbed flag is ignored.
+Peakbagger's position wins for every peak it lists. The bundled Wikidata
+coordinates can be tens of meters off, or more. A bundled peak keeps its name,
+elevation and Wikidata link, and stays at its bundled position until a reply
+lists it. A reply more than 5 km away means Wikidata links the wrong peak, so
+the bundled peak stays put and Peakbagger's is listed separately under its own
+name. An open summit moves with its dot, while its open cards keep the position
+they started with. Bundled dots fill the view first,
+up to 400 by prominence. The feed’s prominence determines which live-only
+results take any remaining space. Their names are alphabetized after the
+bundled rows. The count includes every distinct live-only result, even one
+that is not drawn. Live-only dots keep only Peakbagger’s name, position and
+link. The summit rail omits the elevation and Wikidata lines for them, and
+cards that need an elevation or country stay hidden: Summit Cloud Cover needs
+an elevation and the snow card needs a known US location. The feed’s
+per-account climbed flag is ignored.
 
-The viewport and live results stay in memory. Changing the view keeps the
-previous reply’s live-only dots that remain in view until the new view’s
-reply replaces them, so a pan, resize or rail toggle does not blink them
-off. Carried dots expire ten minutes after their reply, when the view
-zooms below the dot threshold, and when Peakbagger asks for verification;
-a reply older than ten minutes is also fetched again for its own view, for
-example after returning to a cached page. An open summit detail remains
-available. A rate-limited, empty, or invalid reply leaves the bundled dots
-and any carried live dots in place.
+### Cached areas
+
+A request asks for a box, so the [cache](../src/maps/standalone/peak-map-live-cache.ts)
+stores boxes: each reply is kept as the area it covered and every peak listed
+inside it. A lookup is the view, capped at 0.99° by 0.44° around the camera
+center. When stored areas together cover it, no request is made, so zooming in
+or panning back is answered at once.
+
+A lookup that is only partly covered is requested again in full, not just its
+missing parts. One request is kinder to Peakbagger's rate limit than several
+small ones, and it also refreshes the ground already stored.
+
+A new reply replaces the ground it covers, so stored areas never overlap and a
+peak missing from a newer reply disappears. Areas stay rectangles: what is left
+of an older one is split into up to four, a full-height strip on the west and
+east and the parts south and north of the cut. Each part keeps its original age
+and the peaks inside it. The coverage check splits a lookup the same way.
+
+Areas last seven days in extension-origin
+[IndexedDB](../src/maps/standalone/peak-map-live-store.ts), across map tabs and
+browser restarts. Expired areas are deleted the next time the map opens or
+saves a reply. A private window keeps areas only in the page. The cache holds
+up to 3,000 areas and 30,000 peaks and drops the oldest first. **Refresh** always asks again. Verification requests, rate limits and
+failed or invalid replies leave stored areas in place, so a pan, resize or rail
+toggle does not blink dots off. While a verification or cooldown is pending, the
+status says so even over stored ground, because the next new area needs it. An open summit detail remains available.
 The renderer draws both sources through the same marker, list and selection
 paths. Live dots are not a point-inspection layer: the feed lists summits in
 a box and has no reading for a clicked point, so right-click keeps the

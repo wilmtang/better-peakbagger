@@ -127,6 +127,7 @@ export function createMapLocationMenu({ window: win = window, client = createEle
         layerActions.replaceChildren(); layerActions.hidden = !readings.applicable.some(layer => layer.actions);
         const actionHosts = new Map<InspectableMapLayer, HTMLElement>();
         const rows = new Map<InspectableMapLayer, { row: HTMLElement; result: HTMLElement; text: ReturnType<typeof createStableText> }>();
+        let heading: string | undefined;
         for (const layer of readings.applicable) {
             if (layer.actions) {
                 const host = element('div', 'bpb-map-location-action'); host.dataset.pointLayer = layer.id;
@@ -134,12 +135,18 @@ export function createMapLocationMenu({ window: win = window, client = createEle
                 paintPointActions(host, layer.label, layer.peek?.(point, inspected!) ?? null);
                 layerActions.append(host); actionHosts.set(layer, host); continue;
             }
+            if (layer.heading && layer.heading !== heading) {
+                const title = element('div', 'bpb-map-location-layer bpb-map-location-heading');
+                title.append(element('dt', '', layer.heading)); layerReadings.append(title);
+            }
+            heading = layer.heading;
             const row = element('div', 'bpb-map-location-layer'); row.dataset.layer = layer.id;
             const name = element('dt', '', layer.label), result = element('dd', '', 'Loading…');
             const text = createStableText(result);
             // Reserve the bounded values before positioning.
             text.reserve(layer.id === 'land' ? ['Other federal', 'Local / district', 'No mapped parcel', 'No selected type', '8 land types', 'Unavailable', 'Loading…', 'Service busy']
-                : ['394–787 in', 'Unavailable', 'Loading…', 'Service busy', '≈ 90.0°']);
+                : layer.heading ? ['Reported', 'Not reported', 'Didn’t load', 'No data', 'Loading…', 'Service busy']
+                    : ['394–787 in', 'Unavailable', 'Loading…', 'Service busy', '≈ 90.0°']);
             row.setAttribute('role', 'status'); row.setAttribute('aria-live', 'polite'); row.setAttribute('aria-atomic', 'true');
             row.append(name, result); layerReadings.append(row); rows.set(layer, { row, result, text });
         }

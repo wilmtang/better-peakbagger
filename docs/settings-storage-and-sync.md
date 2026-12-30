@@ -107,7 +107,7 @@ allowlist in the [single settings schema](../src/settings/settings-schema.ts).
 | Favorites behavior (2) | `favoritesSource`, `removeFavoriteWhenBuddyRemoved` |
 | Definition of “Has beta” (4) | `betaTr`, `betaTrMinWords`, `betaGps`, `betaLink` |
 | Weather model, metric and layout (8) | `ascentWeatherCollapsed`, `bpbPeakWeatherModelPast`, `bpbPeakWeatherModelForecast`, `bpbSummitCloudModel`, `bpbPeakWeatherHourlyMetric`, `bpbAscentWeatherModel`, `bpbAscentWeatherColumn`, `bpbAscentWeatherSlot` |
-| Overlay opacity, public-land categories and Strava sports (1) | `bpbMapOverlayOpacityV1` |
+| Overlay opacity, public-land categories, cell carriers and Strava sports (1) | `bpbMapOverlayOpacityV1` |
 | Photo-tool appearance defaults (10) | `bpbPhotoSharedStyle`, `bpbPhotoTool:route`, `bpbPhotoTool:drawing`, `bpbPhotoTool:bolt`, `bpbPhotoTool:anchor`, `bpbPhotoTool:piton`, `bpbPhotoTool:rappel`, `bpbPhotoTool:belay`, `bpbPhotoTool:pitch`, `bpbPhotoTool:text` |
 
 These preferences contain bounded identifiers, style values and choices, not

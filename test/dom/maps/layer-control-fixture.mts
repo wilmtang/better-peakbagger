@@ -32,7 +32,7 @@ const SCRIPT = `
     import { publicLandInfo } from './src/maps/map-overlay-providers.ts';
     import { settingsSchema as schema } from './src/settings/settings-schema.ts';
     import { snotelPopup, updateSnotelPopupAction } from './src/snow/snotel-map-marker.ts';
-    let landTypes = schema.mapLandTypes();
+    let landTypes = schema.mapLandTypes(), carriers = schema.mapCarriers();
     const state = schema.mapOverlayState({ slope: { enabled: true, opacity: 60 } });
     const statuses = {
         sentinel: { capture: 'latest', message: 'Coverage 100% · Clouds 3%', captures: [
@@ -45,6 +45,7 @@ const SCRIPT = `
     const control = createMapLayerControl({ document,
         onToggle(id, enabled) { fixture.toggles++; state[id].enabled = enabled; fixture.paint(); },
         onOpacity(id, opacity) { state[id].opacity = opacity; fixture.paint(); },
+        onCarriers(value) { carriers = value; fixture.paint(); },
         onLandTypes(value) { landTypes = schema.mapLandTypes(value); fixture.paint(); },
         onCapture(value) {
             const status = statuses.sentinel;
@@ -61,7 +62,7 @@ const SCRIPT = `
     const fixture = window.layers = { state, statuses, coverage: undefined, zoom: 17, toggles: 0, retries: 0, selections: 0, control,
         paint() {
             const theme = matchMedia('(prefers-color-scheme:dark)').matches ? 'dark' : 'light';
-            control.render({ state, landTypes, statuses, theme, coverage: fixture.coverage, zoom: fixture.zoom, slopeSource: 'aws',
+            control.render({ state, landTypes, carriers, statuses, theme, coverage: fixture.coverage, zoom: fixture.zoom, slopeSource: 'aws',
                 slopeSettingsUrl: 'https://options.better-peakbagger.test/options/options.html#map-chart-map' });
             control.element.dataset.theme = theme;
             control.position(document.querySelector('#map').getBoundingClientRect());

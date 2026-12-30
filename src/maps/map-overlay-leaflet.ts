@@ -6,6 +6,7 @@ import { createOverlayTiles, type OverlayActivityState, type OverlayScene, type 
 import { createPageBCTileFetch } from './bc-land-client.ts';
 import { createPageStravaTileFetch } from './strava-heatmap.ts';
 import { overlayAttribution, OVERLAY_MAX_TILE_ZOOM, OVERLAY_MIN_ZOOM, SLOPE_MIN_ZOOM, type OverlayTile } from './map-overlay-providers.ts';
+import { CELL_MAX_TILE_ZOOM } from './cell-coverage.ts';
 import { SNOW_DEPTH_MAX_ZOOM } from './snow-depth.ts';
 import { SENTINEL_ATTRIBUTION } from './sentinel-core.ts';
 import { creditLeafletLayer, type CreditedMap } from './leaflet-credit.ts';
@@ -17,6 +18,7 @@ export interface LeafletOverlayState {
     enabled: boolean;
     opacity: number;
     landTypes?: string[];
+    carriers?: string[];
     stravaSports?: string[];
     retryAt?: number;
     providerCooldowns?: Record<string, number>;
@@ -101,7 +103,7 @@ export function createLeafletOverlays({ win, map, onError, onActivity, slopeSour
     const fetchBCTile = createPageBCTileFetch(bridgeWindow as unknown as Parameters<typeof createPageBCTileFetch>[0]);
     const fetchStravaTile = createPageStravaTileFetch(bridgeWindow as unknown as Parameters<typeof createPageStravaTileFetch>[0]);
     const tiles = createOverlayTiles({ document: win.document, fetchImpl: win.fetch.bind(win), fetchBCTile, fetchStravaTile, onError, onActivity, slopeSource: initialSlopeSource });
-    const z: Record<string, number> = { sentinel: 250, land: 260, snow: 265, slope: 270, strava: 275 };
+    const z: Record<string, number> = { sentinel: 250, land: 260, cell: 262, snow: 265, slope: 270, strava: 275 };
     let wildfire: ReturnType<typeof createLeafletWildfires> | null = null;
     let stations: LeafletLayerGroup | null = null, stationPopups: { station: SnotelMapStation; content: HTMLDivElement }[] = [];
     let stationKey = '', hasScenes = false, slopeSource = initialSlopeSource;
@@ -128,7 +130,7 @@ export function createLeafletOverlays({ win, map, onError, onActivity, slopeSour
             record.failed = true; if (!record.loaded) done(error, canvas);
         }).finally(() => { if (controllers.get(canvas) === controller) controllers.delete(canvas); });
     };
-    const nothingPicked = (id: string, state: LeafletOverlayState) => (id === 'land' ? state.landTypes : id === 'strava' ? state.stravaSports : undefined)?.length === 0;
+    const nothingPicked = (id: string, state: LeafletOverlayState) => (id === 'land' ? state.landTypes : id === 'cell' ? state.carriers : id === 'strava' ? state.stravaSports : undefined)?.length === 0;
     const remove = (id: string) => {
         const layer = layers.get(id); if (layer) { map.removeLayer(layer); layers.delete(id); }
         tiles.cancel(id);
@@ -150,7 +152,7 @@ export function createLeafletOverlays({ win, map, onError, onActivity, slopeSour
                 return canvas;
             },
         });
-        const layer = new Grid({ pane, tileSize: 256, minZoom: id === 'slope' ? SLOPE_MIN_ZOOM : OVERLAY_MIN_ZOOM, maxNativeZoom: id === 'sentinel' ? 14 : id === 'snow' ? SNOW_DEPTH_MAX_ZOOM : OVERLAY_MAX_TILE_ZOOM,
+        const layer = new Grid({ pane, tileSize: 256, minZoom: id === 'slope' ? SLOPE_MIN_ZOOM : OVERLAY_MIN_ZOOM, maxNativeZoom: id === 'sentinel' ? 14 : id === 'snow' ? SNOW_DEPTH_MAX_ZOOM : id === 'cell' ? CELL_MAX_TILE_ZOOM : OVERLAY_MAX_TILE_ZOOM,
             maxZoom: 24, keepBuffer: 1, updateWhenIdle: true, bpbOverlay: true });
         // No Leaflet attribution: the native basemap switch removes attributed layers.
         creditLeafletLayer(layer, map, id === 'sentinel' ? SENTINEL_ATTRIBUTION : overlayAttribution(id, slopeSource));
@@ -185,13 +187,14 @@ export function createLeafletOverlays({ win, map, onError, onActivity, slopeSour
                 for (const source of Schema.SLOPE_SOURCES) tiles.cooldown(id, state.providerCooldowns?.[source], source);
                 if (!slopeSource) { remove(id); return; }
             }
-            if (id === 'snow' || id === 'slope' || id === 'strava') tiles.cooldown(id, state.retryAt);
+            if (['snow', 'slope', 'cell', 'strava'].includes(id)) tiles.cooldown(id, state.retryAt);
             if (id === 'land') {
                 tiles.landCooldowns(state.providerCooldowns);
                 // An explicit filter change must remove deselected pixels,
                 // even if a replacement fails. Ordinary pans retain tiles.
                 if (tiles.setLandTypes(state.landTypes)) remove(id);
             }
+            if (id === 'cell' && tiles.setCarriers(state.carriers)) remove(id);
             // Tiles stay up while a new sport loads into them. A sport turned off
             // leaves at once, because the others are drawn from kept tiles.
             if (id === 'strava' && tiles.setStravaSports(state.stravaSports)) {

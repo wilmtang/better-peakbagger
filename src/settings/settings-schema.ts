@@ -56,15 +56,18 @@ const trackUnitsPatch = (value: unknown) => ['default', 'auto', 'metric', 'imper
 // draws or validates a route resolves through ROUTE_STYLE and BOUNDS.
 const ROUTE_STYLE = { color: '#d9483b', width: 5, casingColor: '#ffffff', casingWidth: 9 };
 const VIEWPORT = { width: 450, height: 450 };
-const MAP_OVERLAY_OPACITY = Object.freeze({ sentinel: 100, snow: 60, slope: 60, land: 25, snotel: 100, wildfire: 100, avalanche: 40, strava: 60 });
+const MAP_OVERLAY_OPACITY = Object.freeze({ sentinel: 100, snow: 60, slope: 60, land: 25, snotel: 100, wildfire: 100, avalanche: 40, cell: 50, strava: 60 });
 const MAP_OVERLAY_IDS = Object.freeze(Object.keys(MAP_OVERLAY_OPACITY));
 const MAP_LAND_TYPE_IDS = Object.freeze(['BLM', 'USFS', 'FED', 'STAT', 'LOC', 'TRIB', 'CROWN', 'AGENCY', 'FIRST_NATIONS']);
 const mapLandTypes = (value?: unknown) => value === undefined ? [...MAP_LAND_TYPE_IDS]
     : Array.isArray(value) && value.length <= 64 ? MAP_LAND_TYPE_IDS.filter(id => (value as unknown[]).includes(id)) : [];
+const MAP_CARRIER_IDS = Object.freeze(['att', 'tmo', 'vzw']);
+const mapCarriers = (value?: unknown) => value === undefined ? [...MAP_CARRIER_IDS]
+    : Array.isArray(value) && value.length <= 64 ? MAP_CARRIER_IDS.filter(id => (value as unknown[]).includes(id)) : [];
 const mapOverlayPreferences = (value?: unknown) => ({ ...Object.fromEntries(MAP_OVERLAY_IDS.map(id => [id,
     !['snotel', 'wildfire'].includes(id) && Number.isFinite(fields(value)[id])
         ? Math.round(Math.max(0, Math.min(100, fields(value)[id] as number))) : MAP_OVERLAY_OPACITY[id as keyof typeof MAP_OVERLAY_OPACITY],
-])), landTypes: mapLandTypes(fields(value).landTypes), stravaSports: readStravaSports(fields(value).stravaSports) });
+])), landTypes: mapLandTypes(fields(value).landTypes), carriers: mapCarriers(fields(value).carriers), stravaSports: readStravaSports(fields(value).stravaSports) });
 const mapOverlayState = (value?: unknown) => {
     const preferences = mapOverlayPreferences(Object.fromEntries(MAP_OVERLAY_IDS.map(id => [id, fields(fields(value)[id]).opacity])));
     return Object.fromEntries(MAP_OVERLAY_IDS.map(id => [id, {
@@ -398,6 +401,8 @@ const API = {
     MAP_OVERLAY_OPACITY,
     MAP_LAND_TYPE_IDS,
     mapLandTypes,
+    MAP_CARRIER_IDS,
+    mapCarriers,
     mapOverlayPreferences,
     mapOverlayState,
     UNIT_KEYS,
