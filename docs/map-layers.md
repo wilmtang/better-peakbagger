@@ -716,8 +716,10 @@ standalone map, **Inspect point** offers the row by touch.
 **Map zoom** uses the 256 px scale of the [accuracy comparison](#which-source-is-more-accurate).
 MapLibre counts from 512 px, so its **Camera zoom** is one lower. **Slope status**
 describes the shading layer, not the USGS reading at the selected point.
-**Finest tiles** is the closest zoom BPB requests, not the detail of the
-elevation data. Unknown values show an em dash. On a Google or Bing basemap,
+**Slope tiles** gives the closest zoom BPB requests for that layer, not the detail
+of the elevation data. **Renderer** reads **Leaflet + MapLibre** on Maptoolkit
+Hiking in 2D: MapLibre draws the vector basemap, and Leaflet shows it and
+everything above it. Unknown values show an em dash. On a Google or Bing basemap,
 which hides the Leaflet map, there is no zoom to report.
 
 [map-stats.ts](../src/maps/map-stats.ts) formats the readings and owns the panel.

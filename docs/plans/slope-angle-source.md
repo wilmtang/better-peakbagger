@@ -97,13 +97,13 @@ while Stats is open. Selecting it again turns Stats off.
 | Label | Example | Meaning |
 | --- | --- | --- |
 | **Map zoom** | **16.25** | Current zoom on BPB’s 256 px scale. Use this number when reading the accuracy comparison. |
-| Renderer | MapLibre · 3D | Engine and mode. A flat standalone map can also use MapLibre. |
+| Renderer | MapLibre · 3D | Engine and mode. A flat standalone map can also use MapLibre. **Leaflet + MapLibre** is a vector basemap shown in Peakbagger’s 2D map. |
 | Camera zoom | 15.25 | Raw MapLibre zoom. Hide this row on Leaflet, where it would duplicate map zoom. |
 | Pitch / bearing | 45° / 315° | Tilt from overhead and heading clockwise from north. Omit on maps without these controls. |
 | Map size | 1,024 × 768 px | Map viewport in CSS pixels, independent of the display’s pixel density. |
 | Slope source | AWS Terrain Tiles | Confirmed shading provider. The independent USGS point reading belongs to Map location. |
 | Slope status | Active · 60% | Current layer state and opacity. Active means enabled and eligible, without a reported loading or error state. It does not certify tile coverage. |
-| Finest tiles | Zoom 15 | Highest slope tile zoom BPB requests. This is not the detail of the elevation data. AWS tiles at zooms 14 and 15 usually enlarge 10 m data in the U.S. |
+| Slope tiles | Up to zoom 15 | Highest slope tile zoom BPB requests. This is not the detail of the elevation data. AWS tiles at zooms 14 and 15 usually enlarge 10 m data in the U.S. |
 
 At zoom 16.25, explain **“Zooming past 15 enlarges the shading without
 adding terrain detail.”** Show this only for eligible, visible slope shading

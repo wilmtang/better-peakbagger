@@ -608,8 +608,10 @@ matrix runs use synthetic responses.
 `--layout-only` checks the faithful fixed-width native picker surround in both
 themes at 1280/375 × 800 and 100/200% CSS zoom. `--performance-only` holds a
 secondary tile while checking progressive display, then reselects the provider
-and verifies renderer identity and a single style request. These modes accept
-`--firefox` but cannot be combined with `--terrain` or another mode selection.
+and verifies renderer identity and a single style request. `--stats-only` checks
+the engine Stats for nerds names through loading, failure, recovery and a raster
+switch in the real extension, so it runs in Chrome only. The other modes accept
+`--firefox`. None can be combined with `--terrain` or another mode selection.
 `--zoom-only` checks 36 repeated button/wheel zooms across desktop/narrow,
 light/dark and 100/200% CSS zoom, holding renderer view messages through native
 animation and checking the delayed handoff. Composited PNG pixel checks run

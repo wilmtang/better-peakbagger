@@ -38,6 +38,7 @@ interface LayerMap {
     getContainer(): HTMLElement & { __bpbOverlayContainer?: unknown }; getBounds(): { getWest(): number; getSouth(): number; getEast(): number; getNorth(): number };
     getCenter(): { lat: number; lng: number }; getZoom(): number; _popup?: { options?: { closeOnEscapeKey?: boolean } } | null;
     on(type: string, listener: (event?: unknown) => void): unknown; off(type: string, listener: (event?: unknown) => void): unknown;
+    eachLayer(callback: (layer: { options?: { bpbVector?: boolean }; painted?: unknown }) => void): void;
     __bpbOverlayOwner?: unknown; __bpbOverlayRemoved?: boolean;
 }
 type MapOwnerWindow = Window & typeof globalThis & {
@@ -66,6 +67,13 @@ export function readBasemapBlock(owner: Pick<MapOwnerWindow, 'maptype' | 'L'>, m
     const crs = map.options?.crs, mercator = owner.L?.CRS?.EPSG3857;
     return crs && mercator && crs !== mercator ? BASEMAP_BLOCKS.projection : null;
 }
+// A vector basemap is a Leaflet layer showing frames MapLibre drew. Until its
+// first frame, and after a failure, Leaflet's own tiles are what is on screen.
+const showsVectorBasemap = (map: LayerMap) => {
+    let shown = false;
+    map.eachLayer(layer => { if (layer.options?.bpbVector && layer.painted) shown = true; });
+    return shown;
+};
 const FRAME_SELECTOR = 'iframe#if, iframe[src*="MasterMap.aspx" i]';
 export function installMapLayers(win = window as MapOwnerWindow, { fixedMap = null, secondary = false }: { fixedMap?: LayerMap | null; secondary?: boolean } = {}) {
     const doc = win.document;
@@ -130,7 +138,7 @@ export function installMapLayers(win = window as MapOwnerWindow, { fixedMap = nu
         // Google and Bing cover the Leaflet map, so its zoom says nothing about them.
         if (basemapBlock && ['GG', 'BB'].includes(binding.win.maptype as string)) return { renderer: binding.win.maptype === 'GG' ? 'Google Maps' : 'Bing Maps', zoom: null, ...size, slope: null };
         const zoom = binding.map.getZoom();
-        return { renderer: 'Leaflet', zoom: Number.isFinite(zoom) ? zoom : null, native: !!basemapBlock, ...size, slope: basemapBlock ? null : slope };
+        return { renderer: showsVectorBasemap(binding.map) ? 'Leaflet + MapLibre' : 'Leaflet', zoom: Number.isFinite(zoom) ? zoom : null, native: !!basemapBlock, ...size, slope: basemapBlock ? null : slope };
     };
     // The renderer's own controls, which only the document that draws them can measure.
     const rendererBoxes = (): StatsBox[] => {
@@ -159,7 +167,8 @@ export function installMapLayers(win = window as MapOwnerWindow, { fixedMap = nu
                 terrain('stats', { enabled: true });
                 return () => { terrainStats = null; terrain('stats', { enabled: false }); };
             }
-            const map = binding?.map, events = ['zoom', 'zoomend', 'moveend', 'resize'];
+            // A basemap swaps its layers without moving the map.
+            const map = binding?.map, events = ['zoom', 'zoomend', 'moveend', 'resize', 'layeradd', 'layerremove'];
             for (const type of map ? events : []) map!.on(type, update);
             return () => { for (const type of map ? events : []) map!.off(type, update); };
         },
@@ -460,7 +469,8 @@ export function installMapLayers(win = window as MapOwnerWindow, { fixedMap = nu
     const reconcileBasemap = () => {
         if (!binding || frameMode) return;
         const next = readBasemapBlock(binding.win, binding.map);
-        if (next === basemapBlock) return;
+        // Google and Bing block overlays alike, but Stats names which one is showing.
+        if (next === basemapBlock) { stats.update(); return; }
         basemapBlock = next;
         custom?.hold(!!next);
         if (next) search?.detach();

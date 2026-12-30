@@ -10,7 +10,7 @@ import { OVERLAY_MAX_TILE_ZOOM, SLOPE_PROVIDERS } from './map-overlay-providers.
 // reads. Nothing here may start a request, move a map or save anything.
 
 const UNKNOWN = '—';
-export type StatsRenderer = 'Leaflet' | 'MapLibre' | 'MapLibre · 3D' | 'Google Maps' | 'Bing Maps';
+export type StatsRenderer = 'Leaflet' | 'Leaflet + MapLibre' | 'MapLibre' | 'MapLibre · 3D' | 'Google Maps' | 'Bing Maps';
 export interface SlopeStats {
     source: SlopeProvider | null;
     enabled: boolean;
@@ -54,7 +54,7 @@ export function slopeStatsStatus(slope: SlopeStats, zoom: number | null, now = D
 const ROWS = ['renderer', 'camera', 'angle', 'size', 'source', 'status', 'tiles'] as const;
 type RowId = typeof ROWS[number];
 const LABELS: Record<RowId, string> = { renderer: 'Renderer', camera: 'Camera zoom', angle: 'Pitch / bearing', size: 'Map size',
-    source: 'Slope source', status: 'Slope status', tiles: 'Finest tiles' };
+    source: 'Slope source', status: 'Slope status', tiles: 'Slope tiles' };
 const ENLARGED = `Zooming past ${OVERLAY_MAX_TILE_ZOOM} enlarges the shading without adding terrain detail.`;
 const BLOCKED = 'Slope unavailable on this map';
 
@@ -73,7 +73,7 @@ export function describeMapStats(reading: MapStatsReading, now = Date.now()) {
     if (slope) {
         const status = slopeStatsStatus(slope, zoom, now);
         rows.source = slope.source ? SLOPE_PROVIDERS[slope.source].name : UNKNOWN;
-        rows.status = status; rows.tiles = `Zoom ${OVERLAY_MAX_TILE_ZOOM}`;
+        rows.status = status; rows.tiles = `Up to zoom ${OVERLAY_MAX_TILE_ZOOM}`;
         const shown = status === 'Loading' || status === 'Partial' || status.startsWith('Active');
         note = shown && finite(zoom) && zoom > OVERLAY_MAX_TILE_ZOOM ? ENLARGED : '';
     }

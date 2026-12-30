@@ -48,12 +48,13 @@ declare global {
 const waitForCondition = waitForValue as unknown as <T>(read: () => T | Promise<T>, options?: { description?: string; intervalMs?: number; timeoutMs?: number; isReady?: (value: T) => unknown }) => Promise<NonNullable<T>>;
 
 const args = process.argv.slice(2);
-const modes = ['--preflight', '--live', '--camera-only', '--recovery-only', '--cooldown-only', '--layout-only', '--performance-only', '--zoom-only', '--memory-only'];
+const modes = ['--preflight', '--live', '--camera-only', '--recovery-only', '--cooldown-only', '--layout-only', '--performance-only', '--zoom-only', '--memory-only', '--stats-only'];
 assert.ok(new Set(args).size === args.length && args.every(arg => ['--firefox', '--terrain', ...modes].includes(arg))
     && args.filter(arg => modes.includes(arg)).length <= 1,
 `Usage: node scripts/verify-vector-map.mts [--firefox] [--terrain] [${modes.join(' | ')}]`);
 const terrainMode = args.includes('--terrain');
 const zoomMode = args.includes('--zoom-only');
+assert.ok(!args.includes('--stats-only') || !args.includes('--firefox'), 'Stats runs from the real extension, which only Chrome loads here');
 assert.ok(!terrainMode || !args.some(arg => arg.endsWith('-only')), 'Terrain selection requires the full, live or preflight mode');
 const instrumentMap = (source: string) => {
     assert.ok(source.includes('startTerrainFrame(maplibre);'), 'Packaged frame exposes its expected startup call');
@@ -347,6 +348,43 @@ try {
         assert.equal(requests.filter(url => url === basemap.styleUrl).length, styles, 'Warm selection reuses its validated style');
         await verifyPicker(); await verifyCredits();
         return { cases: 2, firstPaintMs, warmPaintMs, driverElapsedMs, firstDriverElapsedMs };
+    };
+    // Stats names the engines from the layer the vector adapter really installs,
+    // through its first frame, a failure and a switch back to Leaflet's own tiles.
+    const verifyStats = async () => {
+        const panel = page.locator('.bpb-map-stats'), engine = panel.locator('[data-stat="renderer"] dd');
+        const reads = (value: string, description: string) => waitForCondition(async () => await engine.textContent() === value, { description });
+        const painted = () => page.waitForFunction(() => document.querySelector<FixtureElement>('.bpb-vector-slot')?.style.opacity === '1', null, { timeout: 8000 });
+        const choose = async () => { await page.locator('#selmap').focus(); await page.keyboard.type(chooseKeys); };
+        let cases = 0;
+        for (const [width, theme] of [[1280, 'light'], [375, 'dark']] as const) {
+            release(); await page.setViewportSize({ width, height: 800 }); mode = 'hold'; await open();
+            await page.evaluate(value => { document.documentElement.dataset.bpbTheme = value; }, theme);
+            const map = (await page.locator('#map').boundingBox())!;
+            await page.mouse.click(map.x + map.width * .4, map.y + map.height * .6, { button: 'right' });
+            await page.locator('.bpb-map-location-stats').click(); await panel.waitFor({ state: 'visible' });
+            const disclosure = panel.locator('[aria-expanded]');
+            if (await disclosure.getAttribute('aria-expanded') === 'false') await disclosure.click();
+            assert.equal(await engine.textContent(), 'Leaflet'); const before = await panel.boundingBox();
+            await choose(); await waitForCondition(() => held.size, { description: 'the vector style is held' });
+            assert.equal(await engine.textContent(), 'Leaflet', 'Leaflet tiles are still on screen while the vector map loads');
+            mode = 'ready'; release(); await painted(); await reads('Leaflet + MapLibre', 'Stats names both engines once MapLibre has drawn');
+            assert.deepEqual(await panel.boundingBox(), before, `the longer engine name neither wraps nor moves Stats at ${width}`);
+            assert.equal(await panel.locator('[data-stat="tiles"]').innerText().then(text => text.replace(/\s+/g, ' ')), 'Slope tiles Up to zoom 15');
+            assert.deepEqual(await panel.evaluate(node => [...node.querySelectorAll<HTMLElement>('dt, dd')]
+                .filter(item => item.getClientRects().length && item.scrollWidth > item.clientWidth + 1).map(item => item.textContent)), [], `no clipped Stats text at ${width}`);
+            if (process.env.BPB_VECTOR_SCREENSHOTS) {
+                await mkdir(process.env.BPB_VECTOR_SCREENSHOTS, { recursive: true });
+                await page.screenshot({ path: path.join(process.env.BPB_VECTOR_SCREENSHOTS, `stats-${width}-${theme}.png`) });
+            }
+            mode = 'tile-error'; await page.evaluate(() => mapsPlaceholder.setView([-30, 100], 10, { animate: false }));
+            await page.locator('.bpb-vector-status button[data-bpb-vector-map]').waitFor({ state: 'visible', timeout: 6000 });
+            await reads('Leaflet', 'a failed vector map returns Stats to Leaflet');
+            mode = 'ready'; await page.locator('.bpb-vector-status button[data-bpb-vector-map]').press('Enter'); await painted(); await reads('Leaflet + MapLibre', 'Stats follows the recovered vector map');
+            await page.locator('#selmap').selectOption('L_FIX'); await reads('Leaflet', 'a raster basemap is Leaflet alone'); cases++;
+        }
+        await page.setViewportSize(browserViewport);
+        return cases;
     };
     const verifyCredits = async () => {
         if (basemap !== MAPTOOLKIT_BASEMAP) return;
@@ -1168,6 +1206,7 @@ try {
     else if (terrainMode) summary = await verifyTerrain();
     else if (args.includes('--layout-only')) summary = { verification: 'vector-picker-layout', cases: await verifyPickerLayouts(), renderer, browser: context.browser()!.version(), hidden: true };
     else if (args.includes('--performance-only')) summary = { verification: 'vector-progressive', ...await verifyProgressive(), renderer, browser: context.browser()!.version(), hidden: true };
+    else if (args.includes('--stats-only')) summary = { verification: 'vector-stats', cases: await verifyStats(), renderer, browser: context.browser()!.version(), hidden: true, realExtension: true };
     else if (args.includes('--zoom-only')) summary = { verification: 'vector-zoom', ...await verifyZoomContinuity(), renderer, browser: context.browser()!.version(), hidden: true };
     else if (preflight) summary = { preflight: true, cases: 1, renderer, browser: context.browser()!.version() };
     else if (cameraOnly) summary = { verification: 'vector-camera', cases: await verifyCameraAlignment(), renderer, browser: context.browser()!.version(), hidden: true, realExtension: !firefoxMode };
@@ -1336,9 +1375,10 @@ try {
         const recoveryCases = await verifyProviderRecovery();
         const cooldownCases = await verifyProviderCooldown();
         const memoryCases = await verifyBasemapMemory();
+        const statsCases = firefoxMode ? 0 : await verifyStats();
         assert.deepEqual(errors, []);
         summary = { verification: '2d-vector-map', hidden: true, browser: context.browser()!.version(), renderer, provider: basemap.provider,
-            cases: cases + (firefoxMode ? 4 : 5) + cameraCases + recoveryCases + cooldownCases + memoryCases, viewports: '1280/375 × 800, light/dark, 200% CSS zoom', realExtension: !firefoxMode,
+            cases: cases + (firefoxMode ? 4 : 5) + cameraCases + recoveryCases + cooldownCases + memoryCases + statsCases, viewports: '1280/375 × 800, light/dark, 200% CSS zoom', realExtension: !firefoxMode,
             syntheticProvider: true, loadingSuccessErrorRetryCancellation: true, stableGeometry: true, nativeMarkerInteraction: true };
     }
 } catch (error) {
