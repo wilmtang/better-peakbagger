@@ -593,6 +593,7 @@ const masterMapHtml = `<!doctype html><html><body>
     getBounds() { return { getWest: () => -121.78, getEast: () => -121.72, getSouth: () => 46.83, getNorth: () => 46.89 }; }
     getCenter() { return { lat: 46.86, lng: -121.75 }; }
     getZoom() { return 14; }
+    getPane() { return undefined; }
     removeLayer(layer) { this.layers = this.layers.filter(candidate => candidate !== layer); layer._map = null; }
   }
   window.L = {

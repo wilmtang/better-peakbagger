@@ -120,6 +120,7 @@ export function createOverlayList({ document: doc, onRefresh = () => {} }: { doc
         addLink.hidden = editing || !!shown.text && !shown.beside;
         count.hidden = !filtering; text(count, `${[...rows.values()].filter(isOn).length} on`);
         const standard = isDefaultOverlayOrder(order);
+        if (failed && doc.activeElement === reset) retry.focus({ preventScroll: true });
         reset.hidden = !editing || failed; reset.setAttribute('aria-disabled', String(standard));
     };
     const refresh = () => {
@@ -222,8 +223,9 @@ export function createOverlayList({ document: doc, onRefresh = () => {} }: { doc
         for (const each of ids) { const row = rows.get(each); if (row) row.item.style.transform = ''; }
         if (grip.hasPointerCapture?.(pointer)) grip.releasePointerCapture(pointer);
         if (!moved) return;
-        // The click that ends a drag is not a request for the menu.
-        dragged = true; win.setTimeout(() => { dragged = false; });
+        // The click that ends a drag, even one Escape canceled, is not a
+        // request for the menu. The next press starts over.
+        dragged = true;
         if (commit && from !== to) move(id, to);
         grip.focus({ preventScroll: true });
     };
@@ -233,7 +235,8 @@ export function createOverlayList({ document: doc, onRefresh = () => {} }: { doc
     };
     const bindGrip = (id: string, grip: HTMLButtonElement) => {
         grip.addEventListener('pointerdown', event => {
-            if (event.button !== 0 || !event.isPrimary || drag) return;
+            // On a Mac, Ctrl-click is a right-click.
+            if (event.button !== 0 || event.ctrlKey || !event.isPrimary || drag) return;
             dragged = false;
             const ids = movable();
             grip.setPointerCapture?.(event.pointerId);
@@ -245,6 +248,8 @@ export function createOverlayList({ document: doc, onRefresh = () => {} }: { doc
         });
         grip.addEventListener('pointermove', event => {
             if (drag?.grip !== grip || event.pointerId !== drag.pointer) return;
+            // The release happened where the page could not see it.
+            if (!event.buttons) { finish(false); return; }
             drag.y = event.clientY;
             if (!drag.moved) {
                 if (Math.abs(drag.y - drag.startY) < DRAG_START) return;
@@ -255,7 +260,8 @@ export function createOverlayList({ document: doc, onRefresh = () => {} }: { doc
         });
         grip.addEventListener('pointerup', event => { if (drag?.grip === grip && event.pointerId === drag.pointer) finish(true); });
         for (const type of ['pointercancel', 'lostpointercapture'] as const) grip.addEventListener(type, event => { if (drag?.grip === grip && event.pointerId === drag.pointer) finish(false); });
-        grip.addEventListener('click', () => { if (dragged) return; if (menuFor === id) closeMenu(true); else openMenu(id); });
+        // A click from the keyboard or a screen reader has no press behind it.
+        grip.addEventListener('click', event => { if (dragged && event.detail) return; if (menuFor === id) closeMenu(true); else openMenu(id); });
         grip.addEventListener('keydown', event => {
             if (event.ctrlKey || event.metaKey || event.altKey || event.shiftKey) return;
             const ids = movable(), at = ids.indexOf(id), to = ({ ArrowUp: at - 1, ArrowDown: at + 1, Home: 0, End: ids.length - 1 } as Record<string, number>)[event.key];
@@ -319,7 +325,8 @@ export function createOverlayList({ document: doc, onRefresh = () => {} }: { doc
             if (menuFor === id) closeMenu();
             entry.item.remove(); rows.delete(id);
         },
-        connect(next: OverlayOrderOwner) { owner = next; return () => { if (owner === next) owner = null; }; },
+        /** A new owner starts from the stored order, so an old failure is not its own. */
+        connect(next: OverlayOrderOwner) { owner = next; failed = false; paintFoot(); return () => { if (owner === next) owner = null; }; },
         order: (): readonly string[] => order,
         /** An order from storage. Never reported back. */
         setOrder(next: readonly string[]) {
@@ -341,7 +348,7 @@ export function createOverlayList({ document: doc, onRefresh = () => {} }: { doc
         escape(): boolean {
             if (drag?.moved) { finish(false); announce('Move canceled'); return true; }
             if (!menu.hidden) { closeMenu(true); return true; }
-            if (!editing && input.value) { setQuery(''); return true; }
+            if (!editing && input.value) { if (doc.activeElement === clear) input.focus({ preventScroll: true }); setQuery(''); return true; }
             if (editing) { setEditing(false); return true; }
             return false;
         },

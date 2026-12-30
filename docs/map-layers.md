@@ -389,7 +389,9 @@ layer library, only when it differs from the default, and applies to every map.
 The map changes at once; the page sends the whole list to the isolated bridge,
 which validates it before the background saves it. One save runs at a time and
 the latest order wins. A failed save keeps the order on the open map and shows
-**Order not saved** with **Retry**. The page cannot change definitions this way.
+**Order not saved** with **Retry**. The bridge accepts an order only within 15
+seconds of real pointer or keyboard input in the menu, so page scripts cannot
+rearrange overlays by themselves, and they cannot change definitions this way.
 
 | Overlay | Default opacity | Coverage and meaning |
 | --- | --- | --- |

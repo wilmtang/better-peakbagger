@@ -431,8 +431,15 @@ export function createCustomOverlayControl({
             sources = registry.sources;
             savedOrder = registry.order;
             if (arranged) {
-                const order = arranged;
+                const order = arranged, stored = resolveOverlayOrder(savedOrder, customIds());
                 sources = [...sources].sort((a, b) => (order.indexOf(a.id) + 1 || 99) - (order.indexOf(b.id) + 1 || 99));
+                // The answer can be late or lost, but the library itself shows
+                // that this arrangement was saved.
+                if ((!arranging || arranging.order === order) && resolveOverlayOrder(order, customIds()).join() === stored.join()) {
+                    clearTimeout(arranging?.timer);
+                    arranging = arranged = null;
+                    list.setSaved(true);
+                }
             }
             preferences = (data.preferences as Record<string, number>) || {};
             registryVersion++;

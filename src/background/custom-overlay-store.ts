@@ -280,10 +280,13 @@ export function createCustomOverlayStore({
                         const index = order.indexOf(source.id);
                         return index < 0 ? order.length : index;
                     };
-                    const registry = current.registry;
+                    const registry = current.registry, arrangement = () => JSON.stringify([registry.sources.map(source => source.id), registry.order]);
+                    const before = arrangement();
                     registry.sources = [...registry.sources].sort((a, b) => place(a) - place(b));
                     delete registry.order;
                     Object.assign(registry, storedOverlayOrder(order, registry.sources));
+                    // Writing the same order again would wake every map and backup.
+                    if (arrangement() === before) return { ok: true, ...current };
                     registry.revision++;
                     if (!readCustomRegistry(registry)) throw new Error('Overlay order could not be saved.');
                     await storage.set({ [CUSTOM_REGISTRY_KEY]: registry });

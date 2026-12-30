@@ -60,6 +60,12 @@
         return () => list.remove(id);
     });
     const toggle = (id: string) => { expanded[id] = !expanded[id]; };
+    // Hand focus back before a trouble word that was focused goes away.
+    $effect.pre(() => {
+        const quiet = Schema.MAP_OVERLAY_IDS.filter(id => !trouble(id));
+        const id = document.activeElement?.closest('.bpb-layers-row-status')?.closest<HTMLElement>('.bpb-layers-row')?.dataset.layer;
+        if (id && quiet.some(item => item === id)) list.focusRow(id);
+    });
     // Runs after the rows show the new state, which the list reads from them.
     $effect(() => { if (layers) { const value = covering; untrack(() => list.setCover(value)); } });
     $effect(() => {
@@ -90,7 +96,7 @@
 <!-- Escape closes the open panel before it can reach the map behind it. -->
 <!-- svelte-ignore a11y_no_static_element_interactions -->
 <div class="bpb-map-layers" hidden={!ready} onkeydown={event => {
-    if (event.key !== 'Escape' || !open || event.defaultPrevented || event.target instanceof HTMLSelectElement) return;
+    if (event.key !== 'Escape' || !open || event.defaultPrevented || event.isComposing || event.target instanceof HTMLSelectElement) return;
     event.preventDefault();
     if (list.escape()) return;
     setOpen(false);

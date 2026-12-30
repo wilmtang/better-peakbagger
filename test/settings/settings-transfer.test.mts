@@ -90,6 +90,8 @@ test('custom layer definitions and opacity round-trip without live state or loca
     assert.notEqual(Transfer.signature({}, customLayers), Transfer.signature({}, changed));
     changed.sources[0].revision++; assert.equal(Transfer.signature({}, changed), Transfer.signature({}, { ...changed, sources: [{ ...changed.sources[0], revision: 1 }] }));
     assert.equal(Transfer.signature({}, { schemaVersion: 1, sources: [], preferences: {} }), Transfer.signature({}), 'empty-library upgrade preserves backup identity');
+    const arranged = { schemaVersion: 1, sources: [], preferences: {}, order: ['sentinel', 'slope', 'snow', 'land', 'avalanche'] };
+    assert.notEqual(Transfer.signature({}, arranged), Transfer.signature({}), 'moving only built-in overlays still needs a backup');
     const legacy = { ...payload, schemaVersion: 5 }; delete legacy.customLayers;
     assert.equal(Object.hasOwn(parsePayload(legacy), 'customLayers'), false, 'legacy imports preserve destination library');
     const exportedSource = required(payload.customLayers).sources[0];

@@ -95,6 +95,7 @@ test('a map arranges custom and built-in layers together, and a backup carries t
     const saved = await store.snapshot();
     assert.deepEqual(saved.registry.order, order); assert.deepEqual(saved.registry.sources.map(item => item.id), [second.id, first.id], 'Settings lists custom layers in the same order');
     assert.deepEqual(saved.registry.sources.map(item => item.revision), [1, 1]); assert.equal(saved.registry.revision, before.registry.revision + 1);
+    await arrange(order); assert.deepEqual(await store.snapshot(), saved, 'saving the same order again wakes no map or backup');
     // A map that has not heard of every layer cannot drop one.
     assert.equal((await arrange(['snow', first.id, 'slope', 'land', 'avalanche', 'sentinel'])).ok, true);
     assert.deepEqual((await store.snapshot()).registry.sources.map(item => item.id), [first.id, second.id]);

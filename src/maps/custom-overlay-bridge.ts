@@ -42,6 +42,10 @@ interface BridgeMessageData {
     order?: unknown;
 }
 
+// Long enough for a second order to wait out the first one's 10-second deadline.
+const MENU_USE_MS = 15000;
+const MENU_USE = ['pointerdown', 'pointerup', 'click', 'keydown'] as const;
+
 const closestElement = (target: EventTarget | null, selector: string): HTMLElement | null =>
     (target as { closest?: (query: string) => HTMLElement | null } | null)?.closest?.(selector) ?? null;
 
@@ -52,6 +56,7 @@ export function installCustomOverlayBridge(win: Window = window, { packagedPage 
     let frame: HTMLIFrameElement | null = null;
     let active = true;
     let ready = false;
+    let menuUsed = -Infinity;
     const waiting: Record<string, unknown>[] = [];
     const jobs = new Map<string, AbortController | true>();
     const localParser = packagedPage ? createCustomParser(ext.runtime.getURL('custom-overlay/worker.js')) : null;
@@ -150,6 +155,7 @@ export function installCustomOverlayBridge(win: Window = window, { packagedPage 
             && typeof data.requestId === 'string' && data.requestId.length < 100) {
             const { mapId, requestId } = data, order = readOverlayOrder(data.order);
             if (!order) return;
+            if (Date.now() - menuUsed > MENU_USE_MS) { post({ type: 'arranged', mapId, requestId, ok: false }); return; }
             void ext.runtime.sendMessage<Record<string, unknown>, BridgeReply | undefined>({ type: 'CUSTOM_OVERLAYS_ARRANGE', order })
                 .then(reply => reply?.ok === true, () => false)
                 .then(ok => post({ type: 'arranged', mapId, requestId, ok }));
@@ -248,6 +254,11 @@ export function installCustomOverlayBridge(win: Window = window, { packagedPage 
         });
     };
     win.document.addEventListener('change', opacity, true);
+    // The page asks to save an order, so only someone using the menu can cause it.
+    const menuUse = (event: Event): void => {
+        if (event.isTrusted && closestElement(event.target, '.bpb-map-layers')) menuUsed = Date.now();
+    };
+    for (const type of MENU_USE) win.document.addEventListener(type, menuUse, true);
     const lifecycle = createPageLifecycle({
         ownerWindow: win,
         onSuspend() {
@@ -272,6 +283,7 @@ export function installCustomOverlayBridge(win: Window = window, { packagedPage 
             win.document.removeEventListener('click', refresh, true);
             removeSettingsLink();
             win.document.removeEventListener('change', opacity, true);
+            for (const type of MENU_USE) win.document.removeEventListener(type, menuUse, true);
             ext.storage.onChanged.removeListener(change);
         },
     });

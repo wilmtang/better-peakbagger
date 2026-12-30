@@ -45,6 +45,31 @@ test('custom menu links to Settings and reuses ordered source rows without chang
     } finally { owner.dispose(); win.close(); }
 });
 
+test('a slow save clears its own error, and a new owner does not inherit one', t => {
+    const dom = new FixtureDom('<main></main>', { url: 'https://www.peakbagger.com/map/MasterMap.aspx' });
+    const win = dom.window, page = browserWindow(win), panel = win.document.querySelector('main');
+    t.mock.timers.enable({ apis: ['setTimeout'] });
+    const list = createOverlayList({ document: page.document }); list.mount(panel as unknown as HTMLElement);
+    const connect = () => createCustomOverlayControl({ win: page, list, readView: () => ({ zoom: 12 }) });
+    const notice = () => panel.querySelector('.bpb-layers-notice').textContent, native = page.postMessage; page.postMessage = (() => {}) as typeof page.postMessage;
+    const announce = (order?: readonly string[]) => win.dispatchEvent(new win.MessageEvent('message', { source: page, origin: win.location.origin,
+        data: { __bpbCustomOverlays: true, dir: 'toPage', type: 'registry', registry: { schemaVersion: 1, revision: 1, sources: [], order }, preferences: {} } }));
+    for (const id of ['slope', 'snow', 'land', 'avalanche', 'sentinel']) { const row = createOverlayRow(page.document); row.row.dataset.layer = id; list.add(id, { ...row, name: () => id, collapse() {} }); }
+    const moved = ['land', 'slope', 'snow', 'avalanche', 'sentinel'], elsewhere = ['snow', 'land', 'slope', 'avalanche', 'sentinel'];
+    let owner = connect();
+    const toTop = (id: string) => panel.querySelector(`[data-layer="${id}"] .bpb-layers-grip`).dispatchEvent(new win.KeyboardEvent('keydown', { key: 'Home', bubbles: true, cancelable: true }));
+    try {
+        announce(); panel.querySelector('.bpb-layers-edit').click(); toTop('land'); announce(); assert.deepEqual(owner.order(), moved);
+        t.mock.timers.tick(10000); assert.equal(notice(), 'Order not saved');
+        announce(moved); assert.equal(notice(), '', 'the library shows the save landed');
+        announce(elsewhere); assert.deepEqual(owner.order(), elsewhere, 'and this map follows other tabs again');
+        toTop('land'); announce(owner.order()); t.mock.timers.tick(10000); assert.equal(notice(), '', 'an answer lost while the page slept is not a failure');
+        toTop('sentinel'); t.mock.timers.tick(10000); assert.equal(notice(), 'Order not saved');
+        owner.dispose(); owner = connect(); announce(moved);
+        assert.equal(notice(), '', 'rebuilding the map drops an error whose order is gone');
+    } finally { page.postMessage = native; owner.dispose(); list.dispose(); win.close(); }
+});
+
 test('an arrangement stands at once, saves one request at a time and can be retried', async () => {
     const dom = new FixtureDom('<main></main>', { url: 'https://www.peakbagger.com/map/MasterMap.aspx' });
     const win = dom.window, page = browserWindow(win), panel = win.document.querySelector('main'), sent: { requestId: string; order: string[] }[] = [];

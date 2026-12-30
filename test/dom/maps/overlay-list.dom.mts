@@ -91,6 +91,8 @@ const searchCase: DomCase = {
         assert.deepEqual(await sizes(), before, 'searching moves neither the field nor the page');
         await field.press('Escape'); assert.equal(await field.inputValue(), ''); assert.deepEqual(await names(page), all);
         await field.fill('snow'); await page.getByRole('button', { name: 'Clear search' }).click(); assert.equal(await focused(page), 'Search overlays');
+        await field.fill('snow'); await page.getByRole('button', { name: 'Clear search' }).focus(); await page.keyboard.press('Escape');
+        assert.equal(await field.inputValue(), ''); assert.equal(await focused(page), 'Search overlays', 'Escape from the vanishing button keeps focus');
         await field.fill('snow'); await page.locator('.bpb-layers-trigger').click(); await page.locator('.bpb-layers-trigger').click();
         assert.equal(await field.inputValue(), '', 'each opening starts from the whole list');
         await field.press('Escape'); assert.equal(await page.locator(PANEL).isVisible(), false); assert.equal(await read(page, 'escapes'), 0, 'the page never sees these Escapes');
@@ -131,6 +133,10 @@ const dragCase = (theme: 'light' | 'dark', touch: boolean): DomCase => ({
         const again = await grip('Public lands'); await pointer.down(again.x, again.y); await pointer.move(again.x, again.y + 12); await pointer.move(again.x, again.y + 90);
         await page.keyboard.press('Escape'); await pointer.up();
         assert.deepEqual(await order(page), moved); assert.equal(await edit.innerText(), 'Done', 'that Escape undid only the drag');
+        // Nor does letting go over the same grip count as a tap.
+        const held = await grip('Public lands'); await pointer.down(held.x, held.y); await pointer.move(held.x, held.y + 8);
+        await page.keyboard.press('Escape'); await page.waitForTimeout(50); await pointer.up();
+        assert.equal(await page.locator('.bpb-layers-moves').isVisible(), false, 'a canceled drag opens no menu'); assert.deepEqual(await order(page), moved);
         // A tap opens the menu instead.
         const tap = await grip('Sentinel-2'); if (touch) await page.touchscreen.tap(tap.x, tap.y); else await page.mouse.click(tap.x, tap.y);
         const menu = page.locator('.bpb-layers-moves'), panel = (await page.locator(PANEL).boundingBox())!, box = (await menu.boundingBox())!;
@@ -167,6 +173,9 @@ const keyboardCase: DomCase = {
         const retry = page.locator('.bpb-layers-foot').getByRole('button', { name: 'Retry' });
         await page.evaluate(() => { (window as unknown as ListWindow).fixture.ok = true; }); await retry.press('Enter');
         await retry.waitFor({ state: 'hidden' }); assert.equal(await page.locator(NOTICE).textContent(), ''); assert.equal(await focused(page), 'Done', 'focus survives the vanished button');
+        await page.evaluate(() => { (window as unknown as ListWindow).fixture.ok = false; }); await page.getByRole('button', { name: 'Reset order' }).press('Enter');
+        await page.locator(NOTICE).filter({ hasText: 'Order not saved' }).waitFor(); assert.equal(await focused(page), 'Retry', 'a failed reset leaves focus on Retry');
+        await page.evaluate(() => { (window as unknown as ListWindow).fixture.ok = true; }); await grip.press('Home'); await grip.press('ArrowDown'); await retry.waitFor({ state: 'hidden' });
         // Escape: Move menu, Edit, then the panel.
         await grip.press('Enter'); await page.keyboard.press('Escape'); assert.equal(await page.locator('.bpb-layers-moves').isVisible(), false); assert.equal(await focused(page), 'Move Snow depth, 2 of 9');
         await page.keyboard.press('Escape'); assert.equal(await page.locator(EDIT).innerText(), 'Edit'); assert.equal(await focused(page), 'Edit');

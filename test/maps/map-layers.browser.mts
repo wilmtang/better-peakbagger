@@ -758,3 +758,18 @@ test('opening 3D during the first forecast load keeps that load', async () => {
         await waitFor({ window: env.win }, () => shapes()?.length === 2); assert.equal(env.requests.length, 4);
     } finally { env.close(); }
 });
+test('moving a row restacks the panes already on the 2D map', () => {
+    const env = setup(), doc = env.win.document, panes = new Map<string, { style: { cssText: string; zIndex: string } }>();
+    const map = (env.win as unknown as { mapsPlaceholder: Record<string, unknown> }).mapsPlaceholder;
+    map.createPane = (name: string) => { panes.set(name, { style: doc.createElement('i').style as unknown as { cssText: string; zIndex: string } }); };
+    map.getPane = (name: string) => panes.get(name);
+    const z = (id: string) => Number(panes.get('bpb-overlay-' + id)!.style.zIndex);
+    try {
+        doc.querySelector('.bpb-layers-trigger')!.click();
+        for (const id of ['slope', 'land']) doc.querySelector(`[data-layer="${id}"] input`)!.click();
+        assert.ok(z('slope') > z('land'), 'slope starts above land');
+        doc.querySelector('.bpb-layers-edit')!.click();
+        doc.querySelector('[data-layer="slope"] .bpb-layers-grip')!.dispatchEvent(new env.win.KeyboardEvent('keydown', { key: 'End', bubbles: true }));
+        assert.ok(z('slope') < z('land'), 'and drops below it with its row'); assert.ok(z('slope') >= 250);
+    } finally { env.close(); }
+});

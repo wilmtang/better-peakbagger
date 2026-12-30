@@ -12,6 +12,7 @@ import { defineDomSuite, type DomCase, type DomContext } from '../../../scripts/
 import { terrainCache } from '../../../src/terrain/terrain-cache.ts';
 import { avalancheReply } from '../../../scripts/verify-avalanche-layer.mts';
 import { slopePng, steepTerrain } from '../../helpers/slope-png.mts';
+import { snowDepthCatalogue, snowDepthLegend } from '../../helpers/snow-depth-fixture.mts';
 import { syntheticDemWebp } from '../../../scripts/terrain-dem-fixture.mts';
 import { fixtureContentType, waitForCondition } from '../../../scripts/browser-verification-fixtures.mts';
 import { LIVE_AREAS_DB, LIVE_AREAS_VERSION } from '../../../src/maps/standalone/peak-map-live-store.ts';
@@ -1863,6 +1864,56 @@ const reselectUnavailableMap = (limited: boolean): DomCase => ({
     },
 });
 
+// Solid blue snow over yellow avalanche zones: the pixels say which is on top.
+const arrangeOverlays: DomCase = {
+    name: 'moving an overlay changes what covers what, asks to save it, and keeps focus as a load settles',
+    viewport: { width: 1280, height: 800 },
+    async run(context) {
+        const { page } = context, cors = { 'access-control-allow-origin': '*' };
+        await prepare(context);
+        const blue = Buffer.from(await page.evaluate(() => { const tile = document.createElement('canvas'); tile.width = tile.height = 256; const draw = tile.getContext('2d')!; draw.fillStyle = '#0000ff'; draw.fillRect(0, 0, 256, 256); return tile.toDataURL().split(',')[1]; }), 'base64');
+        await page.route('https://mapservices.weather.noaa.gov/**', route => {
+            const { pathname } = new URL(route.request().url());
+            return route.fulfill(pathname.endsWith('/export') ? { headers: cors, contentType: 'image/png', body: blue }
+                : { headers: cors, contentType: 'application/json', body: JSON.stringify(pathname.endsWith('/legend') ? snowDepthLegend() : snowDepthCatalogue()) });
+        });
+        let release = () => {}; const held = new Promise<void>(resolve => { release = resolve; });
+        await page.route(/^https:\/\/api\.avalanche\.(?:ca|org)\//, async route => {
+            await held; const reply = avalancheReply(new URL(route.request().url()).pathname.split('/').at(-1)!, 'complete');
+            await route.fulfill({ status: reply.status, headers: cors, contentType: 'application/json', body: reply.body }).catch(() => {});
+        });
+        await context.open('/dist/map/peak-map.html');
+        await page.getByRole('button', { name: 'Load map' }).click(); await page.locator('[data-basemap=L_AG]').waitFor();
+        await page.locator('.bpb-layers-trigger').click();
+        const row = (id: string) => page.locator(`.bpb-layers-row[data-layer=${id}]`), focused = () => page.evaluate(() => document.activeElement?.getAttribute('aria-label') ?? '');
+        await row('avalanche').getByRole('checkbox').check(); await row('avalanche').getByRole('button', { name: 'Loading' }).focus();
+        release(); await row('avalanche').getByText('2 Moderate').waitFor(); assert.match(await focused(), /^Adjust Avalanche forecasts/, 'focus moves on when the word goes away');
+        for (const id of ['avalanche', 'snow']) {
+            if (id === 'snow') await row(id).getByRole('checkbox').check();
+            await row(id).locator('.bpb-layers-disclosure').click(); await page.locator(`[data-overlay=${id}]`).getByRole('slider').press('End');
+        }
+        const canvas = page.locator('canvas.maplibregl-canvas');
+        const shares = async () => page.evaluate(async data => {
+            const image = new Image(); image.src = 'data:image/png;base64,' + data; await image.decode();
+            const surface = new OffscreenCanvas(image.width, image.height), draw = surface.getContext('2d')!; draw.drawImage(image, 0, 0);
+            const pixels = draw.getImageData(0, 0, image.width, image.height).data; let blueCount = 0;
+            for (let i = 0; i < pixels.length; i += 4) if (pixels[i + 2] > 200 && pixels[i] < 60 && pixels[i + 1] < 60) blueCount++;
+            return blueCount / (pixels.length / 4);
+        }, (await canvas.screenshot()).toString('base64'));
+        const above = await waitForCondition(shares, { description: 'snow covering the zones', timeoutMs: 15000, isReady: share => share > .5 });
+        await page.locator('.bpb-layers-edit').click(); await row('avalanche').locator('.bpb-layers-grip').press('Home');
+        await waitForCondition(shares, { description: 'zones covering the snow', timeoutMs: 10000, isReady: share => share < above - .3 });
+        const asked = await page.evaluate(() => (globalThis as unknown as { __bpbDomTier: { messages: { type?: string; order?: string[] }[] } }).__bpbDomTier.messages.filter(message => message.type === 'CUSTOM_OVERLAYS_ARRANGE'));
+        assert.deepEqual(asked, [{ type: 'CUSTOM_OVERLAYS_ARRANGE', order: ['avalanche', 'slope', 'snow', 'land', 'sentinel'] }], 'real input in the menu lets the order be saved');
+        // This tier's idle worker does not confirm the save.
+        await page.getByText('Order not saved').waitFor(); assert.equal(await focused(), 'Move Avalanche forecasts, 1 of 5');
+        await page.getByRole('button', { name: 'Done' }).click();
+        const field = page.getByRole('searchbox', { name: 'Search overlays' }); await field.fill('snow');
+        await field.evaluate(node => node.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', isComposing: true, bubbles: true, cancelable: true })));
+        assert.equal(await field.inputValue(), 'snow', 'Escape while composing text belongs to the keyboard');
+    },
+};
+
 const avalancheZones = (narrow: boolean): DomCase => ({
     name: 'avalanche zones, ratings and forecast links work in 2D and 3D from one load' + (narrow ? ' at 200% text' : ''),
     viewport: narrow ? { width: 390, height: 844 } : { width: 1280, height: 800 },
@@ -1967,7 +2018,7 @@ const avalancheZones = (narrow: boolean): DomCase => ({
 
 export const standaloneGpuSuite = defineDomSuite({
     name: 'standalone peak map GPU',
-    cases: mapOn(atDefaultStart([delayedMapSettings(false), delayedMapSettings(true), pointForecast(false), graphicsActions(false), graphicsActions(true), locateOnHardware, webGlDenial, statsForNerds(false), statsForNerds(true), avalancheZones(false), avalancheZones(true), liveSupplement(false), liveSupplement(true), liveSupplement(true, true), savedLiveAreas, ...outdoorSearchCases, {
+    cases: mapOn(atDefaultStart([delayedMapSettings(false), delayedMapSettings(true), pointForecast(false), graphicsActions(false), graphicsActions(true), locateOnHardware, webGlDenial, statsForNerds(false), statsForNerds(true), arrangeOverlays, avalancheZones(false), avalancheZones(true), liveSupplement(false), liveSupplement(true), liveSupplement(true, true), savedLiveAreas, ...outdoorSearchCases, {
         name: 'native overlay choices, exact search inspections and coverage reset',
         viewport: { width: 1280, height: 800 },
         stub: { settings: { rememberMapLayer: true, mapLastLayer: 'L_XX' } },

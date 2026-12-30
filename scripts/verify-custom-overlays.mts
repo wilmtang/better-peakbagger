@@ -247,6 +247,32 @@ try {
         assert.ok(matches(await composedPixel(), [207, 100, 83]), 'composited pixels follow raster over MVT over GeoJSON');
         await up.click(); await admin.waitForFunction(() => document.querySelector('#custom-layer-list li strong')?.textContent === 'Custom MVT');
         await page.getByRole('checkbox', { name: 'Custom raster', exact: true }).uncheck();
+        // Mixing custom and built-in rows survives a reload, and only the user can do it.
+        const mixing = await page.context().newPage();
+        const savedOrder = () => admin.evaluate(async () => ((await chrome.storage.local.get('bpbCustomMapOverlaysV1')).bpbCustomMapOverlaysV1 as { order?: string[] }).order ?? null);
+        const openMenu = async () => { await mixing.goto(`${origin}/map/MasterMap.aspx?t=G&gt=rc`); await mixing.locator('.bpb-layers-trigger').click(); await mixing.getByRole('checkbox', { name: 'Custom MVT', exact: true }).waitFor(); };
+        const rowNames = () => mixing.locator('.bpb-layers-row-name').allInnerTexts();
+        await mixing.goto(`${origin}/map/MasterMap.aspx?t=G&gt=rc`); await mixing.locator('.bpb-layers-trigger').waitFor();
+        const forged = await mixing.evaluate(() => new Promise<unknown>(resolve => {
+            const say = (detail: object) => window.postMessage({ __bpbCustomOverlays: true, dir: 'toCS', mapId: 'forged', ...detail }, location.origin);
+            window.addEventListener('message', event => { if (event.data?.mapId !== 'forged' || event.data.dir !== 'toPage') return; if (event.data.type === 'registry') say({ type: 'arrange', requestId: 'forged', order: ['sentinel', 'slope'] }); if (event.data.type === 'arranged') resolve(event.data.ok); });
+            say({ type: 'get' });
+        }));
+        assert.equal(forged, false, 'page scripts cannot rearrange overlays'); assert.equal(await savedOrder(), null);
+        await openMenu(); const standard = await rowNames(); assert.equal(standard.at(-1), 'Sentinel-2');
+        await mixing.locator('.bpb-layers-edit').click();
+        const grip = (await mixing.getByRole('button', { name: /^Move Custom MVT,/ }).boundingBox())!, place = (await mixing.locator('[data-layer="land"]').boundingBox())!;
+        await mixing.mouse.move(grip.x + grip.width / 2, grip.y + grip.height / 2); await mixing.mouse.down(); await mixing.mouse.move(grip.x + grip.width / 2, place.y + place.height / 2 + 4, { steps: 8 }); await mixing.mouse.up();
+        const mixed = await waitForCondition(savedOrder, { description: 'the dragged order in storage', isReady: value => value !== null });
+        assert.equal(await mixing.getByText('Order not saved').count(), 0);
+        assert.ok(mixed![mixed!.indexOf('land') + 1].startsWith('custom:'), `Custom MVT drops below Public lands: ${mixed}`);
+        await openMenu(); const reloaded = await rowNames(); assert.equal(reloaded[reloaded.indexOf('Public lands') + 1], 'Custom MVT', 'the order survives a reload'); assert.deepEqual([...reloaded].sort(), [...standard].sort());
+        await mixing.locator('.bpb-layers-edit').click(); await mixing.getByRole('button', { name: 'Reset order' }).click();
+        await waitForCondition(savedOrder, { description: 'the default order in storage', isReady: value => value === null });
+        await mixing.close();
+        await library.locator('li').filter({ hasText: 'Custom MVT' }).waitFor();
+        // Reset keeps the library's own order, which the drag changed.
+        while (await library.locator('li strong').first().innerText() !== 'Custom MVT') { await up.click(); await admin.waitForFunction(() => !document.getElementById('custom-layer-list')!.hasAttribute('aria-busy')); }
         const orderedFile = await admin.evaluate(async () => chrome.runtime.sendMessage({ type: 'SETTINGS_FILE_EXPORT' }));
         assert.equal(JSON.parse(orderedFile.content).customLayers.sources[0].name, 'Custom MVT', 'backup includes the saved order');
         if (process.env.BPB_PREVIOUS_PANEL_CSS) {
