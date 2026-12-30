@@ -68,7 +68,7 @@ try {
             await page.setViewportSize({ width, height: 1000 });
             const bounds = await readBounds();
             assert.ok(bounds.map.x >= 0 && bounds.map.x + bounds.map.width <= width, `map overflow: ${JSON.stringify(bounds.map)}`);
-            assert.ok(bounds.sun.height < (bounds.sun.width > 680 ? 380 : bounds.sun.width <= 340 ? 600 : 570), JSON.stringify(bounds));
+            assert.ok(bounds.sun.height < (bounds.sun.width >= 750 ? 180 : bounds.sun.width >= 480 ? 250 : bounds.sun.width > 343 ? 300 : 330), JSON.stringify(bounds));
             for (const date of ['2026-06-21', '2026-12-21']) {
                 await page.locator('.bpb-sun-calculator__date').fill(date);
                 await page.locator('.bpb-sun-calculator__date').dispatchEvent('change');
@@ -86,7 +86,7 @@ try {
                 }
             }
             // Dates reach only some phases; every name must fit the narrowest column.
-            const clippedPhases = await page.locator('.bpb-sun-calculator__moon-value').evaluate((value: PageValue, names: string[]) => {
+            const clippedPhases = await page.locator('.bpb-sun-calculator__moon-phase').evaluate((value: PageValue, names: string[]) => {
                 const label = value.querySelector('.bpb-sun-calculator__moon-name')!, original = label.textContent;
                 const clipped = names.filter((name: string) => { label.textContent = name; return value.scrollWidth > value.clientWidth + 1; });
                 label.textContent = original;

@@ -20,7 +20,7 @@ import { themeResolve } from '../theme/theme-resolve.ts';
 import { mountainTime, type MountainZone } from '../time/mountain-time.ts';
 import { createLatestRead } from '../ui/latest-read.ts';
 import { pageLifecycle, type PageLifecycle } from '../ui/page-lifecycle.ts';
-import { compactDate, sunCalculator as SunCalculator } from './sun-calculator.ts';
+import { sunCalculator as SunCalculator } from './sun-calculator.ts';
 import { sunState as SunState, type SunStateSnapshot } from './sun-state.ts';
 
 export const ASCENT_SUN_ID = 'bpb-ascent-sun';
@@ -102,15 +102,14 @@ export async function mountAscentSummitSun({
     let awaitingRefresh = false;
     const enabled = () => pageSettings.get().showSunMoon;
     const applyTheme = () => calculator.setTheme(themeResolve.resolve(pageSettings.get().theme));
-    const summaryText = `${compactDate(subject.date)} · ${CONTEXT_LABEL}`;
 
     const load = async ({ retry = false } = {}): Promise<void> => {
         if (awaitingRefresh || summit || reads.pending || !enabled() || lifecycle?.state !== 'active') return;
         const read = reads.start();
         // A retry keeps the open panel and its focused action in place.
         calculator.setUnavailable(LOADING_MESSAGE, retry
-            ? { expandable: true, summaryText, headerText: LOADING_HEADER, action: { label: RETRY_LABEL, busy: true, run: () => {} } }
-            : { summaryText, headerText: LOADING_HEADER });
+            ? { expandable: true, headerText: LOADING_HEADER, action: { label: RETRY_LABEL, busy: true, run: () => {} } }
+            : { headerText: LOADING_HEADER });
         try {
             const response = await fetchDocument(subject.peak.url, {
                 kind: 'html', signal: read.signal, init: { referrerPolicy: 'no-referrer' },
@@ -130,7 +129,7 @@ export async function mountAscentSummitSun({
             // Keep the cause openable: nothing else on this page explains it.
             calculator.setUnavailable(message, {
                 expandable: true,
-                summaryText: 'Summit location unavailable',
+                headerText: 'Summit location unavailable',
                 action: { label: RETRY_LABEL, run: () => { void load({ retry: true }); } },
             });
         } finally {

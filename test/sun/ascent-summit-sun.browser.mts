@@ -92,7 +92,7 @@ const setup = ({ html = noTrack, settings = {}, fetchPeak, withLayout = true, wi
 test('a saved ascent without a GPS track shows summit Sun & Moon for the ascent date', async () => {
     const env = setup();
     try {
-        await waitFor(env.dom, () => /Sunrise/.test(env.calculator()?.textContent || ''));
+        await waitFor(env.dom, () => /Sunrise \d/.test(env.calculator()?.textContent || ''));
         const root = env.calculator()!;
         assert.equal(env.doc.querySelectorAll('.bpb-sun-calculator').length, 1);
         assert.equal(env.doc.getElementById('bpb-gpx-analysis'), null, 'no route analysis without a track');
@@ -107,17 +107,16 @@ test('a saved ascent without a GPS track shows summit Sun & Moon for the ascent 
         assert.equal(times.length, 2);
         for (const time of times) assert.match(time!, /\d/);
         // Rainier on 12 July 2026: sunrise before 6 a.m. and sunset after 8 p.m. PDT.
-        const labels = [...root.querySelectorAll('.bpb-sun-calculator__header-label')].map(node => node.textContent);
-        for (const label of labels) assert.match(label!, /PDT/);
+        assert.equal(root.querySelector('.bpb-sun-calculator__header-zone')!.textContent, 'PDT');
 
         const toggle = root.querySelector<HTMLButtonElement>('.bpb-sun-calculator__toggle')!;
         assert.equal(toggle.disabled, false);
         assert.equal(toggle.getAttribute('aria-expanded'), 'false', 'collapsed by default, like the GPX card');
         toggle.click();
         assert.equal(toggle.getAttribute('aria-expanded'), 'true');
-        assert.equal(root.querySelector('.bpb-sun-calculator__date-value')!.textContent, '2026-07-12');
-        assert.match(root.querySelector('.bpb-sun-calculator__meta--date')!.textContent!, /Peakbagger ascent date/);
-        assert.match(root.querySelector('.bpb-sun-calculator__meta--time')!.textContent!, /Preview time/);
+        assert.equal(root.querySelector('.bpb-sun-calculator__date-value')!.textContent, 'Sun, Jul 12, 2026');
+        assert.equal(root.querySelector('.bpb-sun-calculator__context')!.textContent, 'Summit · preview time');
+        assert.match(root.querySelector<HTMLElement>('.bpb-sun-calculator__when')!.title, /Peakbagger ascent date/);
         const slider = root.querySelector<HTMLInputElement>('.bpb-sun-calculator__time')!;
         assert.equal(slider.value, String(12 * 60), 'the preview starts at noon');
         const clock = root.querySelector('.bpb-sun-calculator__clock')!;
@@ -148,7 +147,7 @@ test('the Sun & Moon preference gates both the summit card and its summit read',
         assert.equal(env.calculator()!.hidden, true);
         assert.deepEqual(env.requests, []);
         env.update({ showSunMoon: true });
-        await waitFor(env.dom, () => /Sunrise/.test(env.calculator()!.textContent || ''));
+        await waitFor(env.dom, () => /Sunrise \d/.test(env.calculator()!.textContent || ''));
         assert.equal(env.calculator()!.hidden, false);
         env.update({ showSunMoon: false });
         await waitFor(env.dom, () => env.calculator()!.hidden);
@@ -179,17 +178,24 @@ test('a failed summit read stays openable with its cause and can be retried in p
             return { left: box.left + env.win.scrollX, top: box.top + env.win.scrollY, width: box.width, height: box.height };
         };
         const before = position();
+        // Firefox places centred boxes on 1/60px steps, so equal means visually equal.
+        const assertInPlace = () => {
+            const now = position();
+            for (const key of ['left', 'top', 'width', 'height'] as const) {
+                assert.ok(Math.abs(now[key] - before[key]) < 0.1, `${key}: ${now[key]} was ${before[key]}`);
+            }
+        };
         retry.focus();
         retry.click();
         assert.equal(retry.getAttribute('aria-disabled'), 'true', 'busy while retrying');
-        assert.deepEqual(position(), before);
+        assertInPlace();
         await waitFor(env.dom, () => env.requests.length === 2 && retry.getAttribute('aria-disabled') !== 'true');
         assert.equal(env.doc.activeElement, retry);
-        assert.deepEqual(position(), before);
+        assertInPlace();
         fail = false;
         retry.click();
-        await waitFor(env.dom, () => /Sunrise/.test(root.textContent || '') && !/unavailable/i.test(
-            root.querySelector('.bpb-sun-calculator__summary')!.textContent!));
+        await waitFor(env.dom, () => /Sunrise \d/.test(root.textContent || '') && !/unavailable/i.test(
+            root.querySelector('.bpb-sun-calculator__header-events')!.textContent!));
         assert.equal(retry.hidden, true);
         assert.equal(env.doc.activeElement, toggle, 'success hands focus to the open disclosure');
         assert.equal(toggle.getAttribute('aria-expanded'), 'true');
@@ -219,7 +225,7 @@ test('an ascent without a complete date or a single summit gets no summit calcul
 test('the summit card follows a table split that appears after it mounts', async () => {
     const env = setup({ withLayout: false });
     try {
-        await waitFor(env.dom, () => /Sunrise/.test(env.calculator()?.textContent || ''));
+        await waitFor(env.dom, () => /Sunrise \d/.test(env.calculator()?.textContent || ''));
         assert.equal(env.calculator()!.previousElementSibling?.id, 'summarydata');
         env.win.eval(layoutBundle);
         await waitFor(env.dom, () => env.calculator()!.parentElement?.id === 'bpb-ascent-summary-column');
@@ -258,7 +264,7 @@ test('hiding the card abandons a pending summit read and a later show reads agai
         await waitFor(env.dom, () => pending.length === 2);
         pending[0].resolve();
         pending[1].resolve();
-        await waitFor(env.dom, () => /Sunrise/.test(env.calculator()!.textContent || ''));
+        await waitFor(env.dom, () => /Sunrise \d/.test(env.calculator()!.textContent || ''));
         assert.equal(env.requests.length, 2);
     } finally { env.close(); }
 });
@@ -305,7 +311,7 @@ test('a back/forward cache round trip abandons and restarts a pending summit rea
         env.win.dispatchEvent(new env.win.PageTransitionEvent('pageshow', { persisted: true }));
         await waitFor(env.dom, () => pending.length === 2);
         pending[1].resolve();
-        await waitFor(env.dom, () => /Sunrise/.test(env.calculator()!.textContent || ''));
+        await waitFor(env.dom, () => /Sunrise \d/.test(env.calculator()!.textContent || ''));
         assert.equal(env.doc.querySelectorAll('.bpb-sun-calculator').length, 1);
     } finally { env.close(); }
 });
@@ -315,7 +321,7 @@ test('the summit and weather cards settle together with and without a table spli
         await t.test(withLayout ? 'split columns' : 'native tables', async () => {
             const env = setup({ withWeather: true, withLayout });
             try {
-                await waitFor(env.dom, () => /Sunrise/.test(env.calculator()?.textContent || '')
+                await waitFor(env.dom, () => /Sunrise \d/.test(env.calculator()?.textContent || '')
                     && env.doc.getElementById('bpb-ascent-weather')?.isConnected);
                 const sun = env.calculator()!, weather = env.doc.getElementById('bpb-ascent-weather')!;
                 assert.equal(sun.parentElement, weather.parentElement, 'both cards share the summary area');

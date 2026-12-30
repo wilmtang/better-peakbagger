@@ -230,3 +230,20 @@ test('minute changes reselect a cached Moon interval without recalculating daily
     ], [1, 'active']);
     assert.equal(events, 1);
 });
+
+test('a sunset after midnight also lights the start of its own date', () => {
+    const lat = 64.6, lon = -147.8, zone = MountainTime.resolve(lat, lon);
+    const state = SunState.create();
+    state.setPeakSubject({ lat, lon, zone });
+    const shown = state.setPeakDate('2026-06-21').result;
+    assert.equal(shown?.sunsetDayRelation, 'next-day');
+    const prior = required(shown?.priorSunsetMs);
+    assert.equal(MountainTime.localDate(zone, prior), '2026-06-21');
+    assert.ok(required(MountainTime.localMinute(zone, prior)) < 60, 'the previous evening ends just after midnight');
+    assert.ok(prior < required(shown?.sunriseMs));
+
+    const winter = state.setPeakDate('2026-12-21').result;
+    assert.equal(winter?.sunsetDayRelation, 'same-day');
+    assert.equal(winter?.priorSunsetMs, undefined, 'ordinary days read no neighbouring cycle');
+    assert.equal(winter?.followingSunriseMs, undefined);
+});

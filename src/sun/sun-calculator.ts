@@ -21,6 +21,9 @@ export interface SunCalculatorResult {
     readonly sunsetMs?: number | null;
     readonly sunsetAzimuthDeg?: number | null;
     readonly sunsetDayRelation?: DayRelation | string | null;
+    // The neighbouring cycle's event, when it falls inside this civil date.
+    readonly priorSunsetMs?: number | null;
+    readonly followingSunriseMs?: number | null;
     readonly moonAzimuthDeg?: number | null;
     readonly moonDirectionLabel?: string | null;
     readonly moonElevationDeg?: number | null;
@@ -46,6 +49,11 @@ export interface SunCalculatorState {
     readonly dateSource?: string | null;
     readonly timeSource?: string | null;
     readonly contextLabel?: string | null;
+    // A pointer preview: the collapsed ascent card shows this reading until the
+    // pointer leaves.
+    readonly preview?: boolean;
+    // No point of this subject has a usable date.
+    readonly noReadings?: boolean;
     readonly mapBearing?: number | null;
     readonly instant?: { readonly ms: number } | null;
     readonly result?: SunCalculatorResult | null;
@@ -93,7 +101,6 @@ export interface SunUnavailableAction {
 
 export interface SunUnavailableOptions {
     expandable?: boolean;
-    summaryText?: string;
     headerText?: string;
     // Shown below the message only in an expandable unavailable state.
     action?: SunUnavailableAction | null;
@@ -111,7 +118,7 @@ interface PendingCompass {
     moonsetAzimuthDeg: number | null | undefined;
 }
 
-type HidableSvg = SVGSVGElement & { hidden: boolean };
+type LayoutState = 'placeholder' | 'recoverable' | 'message';
 
 let nextId = 1;
 
@@ -169,20 +176,25 @@ const chevronIcon = (): SVGSVGElement => {
     return icon;
 };
 
+const LAST_MINUTE = 1439;
+const DEFAULT_HEADER = 'Sunrise and sunset unavailable';
 const roundedDegrees = (value: number): string => `${Math.round(value)}°`;
 const elevationText = (value: number): string =>
     `${roundedDegrees(Math.abs(value))} ${value >= 0 ? 'above' : 'below'} horizon`;
-const MOON_PHASE_ICONS = Object.freeze(['🌑', '🌒', '🌓', '🌔', '🌕', '🌖', '🌗', '🌘']);
-const DAYLIGHT_ARC_RADIUS = 37;
-const MOON_VISIBILITY_ARC_RADIUS = 28;
-const eventDaySuffix = (relation: string | null | undefined): string =>
-    relation === 'previous-day' ? ' (previous day)'
-        : relation === 'next-day' ? ' (next day)' : '';
-export const compactDate = (date: string): string => {
+const MOON_PHASE_COUNT = 8;
+const DAYLIGHT_ARC_RADIUS = 30;
+const MOON_VISIBILITY_ARC_RADIUS = 19;
+const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+const WEEKDAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
+const compactDate = (date: string): string => {
     const [, month, day] = date.split('-').map(Number);
-    const name = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'][month - 1];
-    return `${name} ${day}`;
+    return `${MONTHS[month - 1]} ${day}`;
 };
+const longDate = (date: string): string =>
+    `${WEEKDAYS[new Date(`${date}T00:00:00Z`).getUTCDay()]}, ${compactDate(date)}, ${date.slice(0, 4)}`;
+// The longitude fallback carries its own long description.
+const shortZone = (zone: MountainZone, label: string): string =>
+    zone.estimated ? label.split(',')[0] : label;
 
 const compassPoint = (azimuth: number, radius: number) => {
     const radians = (SunPosition.normalizeDegrees(azimuth) - 90) * Math.PI / 180;
@@ -207,11 +219,7 @@ function compassArc(
     const span = clockwise ? clockwiseSpan : 360 - clockwiseSpan;
     const start = compassPoint(startAzimuth, radius);
     const end = compassPoint(endAzimuth, radius);
-    return Object.freeze({
-        d: `M ${start.x.toFixed(3)} ${start.y.toFixed(3)} A ${radius} ${radius} 0 ${span > 180 ? 1 : 0} ${clockwise ? 1 : 0} ${end.x.toFixed(3)} ${end.y.toFixed(3)}`,
-        start,
-        end,
-    });
+    return `M ${start.x.toFixed(3)} ${start.y.toFixed(3)} A ${radius} ${radius} 0 ${span > 180 ? 1 : 0} ${clockwise ? 1 : 0} ${end.x.toFixed(3)} ${end.y.toFixed(3)}`;
 }
 
 const daylightArc = (result: PendingCompass | null | undefined) => compassArc(
@@ -234,13 +242,13 @@ function moonPositionDisplay(result: SunCalculatorResult) {
     const direction = result?.moonDirectionLabel;
     if (!isFiniteNumber(azimuth) || !isFiniteNumber(elevation)
         || typeof direction !== 'string') return null;
-    const directionText = `${roundedDegrees(azimuth)} ${direction}`;
+    const directionText = `Moon ${roundedDegrees(azimuth)} ${direction}`;
     const elevationDescription = elevationText(elevation);
     return Object.freeze({
         direction: directionText,
         elevation: elevationDescription,
         isAboveHorizon: elevation >= 0,
-        announcement: `Moon ${directionText}, ${elevationDescription}`,
+        announcement: `${directionText}, ${elevationDescription}`,
     });
 }
 
@@ -249,16 +257,22 @@ function moonPhaseDisplay(result: SunCalculatorResult) {
     const fraction = result?.moonIlluminationFraction;
     const phaseLabel = result?.moonPhaseLabel;
     if (typeof phaseIndex !== 'number' || !Number.isInteger(phaseIndex)
-        || phaseIndex < 0 || phaseIndex >= MOON_PHASE_ICONS.length
+        || phaseIndex < 0 || phaseIndex >= MOON_PHASE_COUNT
         || typeof phaseLabel !== 'string'
         || !isFiniteNumber(fraction) || fraction < 0 || fraction > 1) return null;
-    const illumination = `${Math.round(fraction * 100)}% illuminated`;
+    const percent = `${Math.round(fraction * 100)}%`;
     return Object.freeze({
-        icon: MOON_PHASE_ICONS[phaseIndex],
+        path: moonLitPath(fraction, phaseIndex < MOON_PHASE_COUNT / 2),
         label: phaseLabel,
-        illumination,
-        announcement: `${phaseLabel}, ${illumination}`,
+        percent,
+        announcement: `${phaseLabel}, ${percent} illuminated`,
     });
+}
+
+// The lit part of a disc of radius 8: one limb plus the terminator's ellipse.
+function moonLitPath(fraction: number, waxing: boolean): string {
+    const terminator = (8 * Math.abs(1 - 2 * fraction)).toFixed(2);
+    return `M0 -8A8 8 0 0 ${waxing ? 1 : 0} 0 8A${terminator} 8 0 0 ${(fraction > 0.5) === waxing ? 1 : 0} 0 -8Z`;
 }
 
 function eventDisplay(
@@ -268,61 +282,48 @@ function eventDisplay(
 ) {
     const clock = MountainTime.formatClock(zone, ms);
     const label = MountainTime.zoneLabel(zone, ms);
-    if (!clock || !label) return null;
+    const date = MountainTime.localDate(zone, ms);
+    const minute = MountainTime.localMinute(zone, ms);
+    if (!clock || !label || !date || minute === null || !isFiniteNumber(ms)) return null;
+    const before = dayRelation === 'previous-day' || dayRelation === 'earlier-day';
+    const after = dayRelation === 'next-day' || dayRelation === 'later-day';
     return Object.freeze({
+        ms,
         clock,
         label,
-        daySuffix: dayRelation && ['earlier-day', 'later-day'].includes(dayRelation)
-            ? ` (${MountainTime.localDate(zone, ms)})` : eventDaySuffix(dayRelation),
+        dayNote: dayRelation === 'previous-day' ? 'previous day'
+            : dayRelation === 'next-day' ? 'next day'
+                : before || after ? compactDate(date) : '',
+        // Place on the shown day's line; an event outside it sits at that end.
+        position: before ? 0 : after ? 100 : minute / LAST_MINUTE * 100,
     });
 }
 
-function eventSummary(zone: MountainZone, result: SunCalculatorResult) {
-    const sunriseMs = result.sunriseMs;
-    const sunsetMs = result.sunsetMs;
-    if (!isFiniteNumber(sunriseMs) || !isFiniteNumber(sunsetMs)) return null;
-    const sunrise = eventDisplay(zone, sunriseMs, result.sunriseDayRelation);
-    const sunset = eventDisplay(zone, sunsetMs, result.sunsetDayRelation);
+function sunEvents(zone: MountainZone, result: SunCalculatorResult) {
+    if (result.daylightState !== 'ordinary') return null;
+    const sunrise = eventDisplay(zone, result.sunriseMs, result.sunriseDayRelation);
+    const sunset = eventDisplay(zone, result.sunsetMs, result.sunsetDayRelation);
     if (!sunrise || !sunset) return null;
-    if (sunrise.label === sunset.label) {
-        return Object.freeze({
-            sunriseMs,
-            sunsetMs,
-            text: `Level-horizon sunrise ${sunrise.clock}${sunrise.daySuffix} · sunset ${sunset.clock}${sunset.daySuffix} (${sunrise.label})`,
-            sunriseText: `${sunrise.clock}${sunrise.daySuffix}`,
-            sunsetText: `${sunset.clock}${sunset.daySuffix}`,
-        });
-    }
-    return Object.freeze({
-        sunriseMs,
-        sunsetMs,
-        text: `Level-horizon sunrise ${sunrise.clock} ${sunrise.label}${sunrise.daySuffix} · sunset ${sunset.clock} ${sunset.label}${sunset.daySuffix}`,
-        sunriseText: `${sunrise.clock} ${sunrise.label}${sunrise.daySuffix}`,
-        sunsetText: `${sunset.clock} ${sunset.label}${sunset.daySuffix}`,
-    });
+    const note = (event: { dayNote: string }) => event.dayNote ? ` (${event.dayNote})` : '';
+    const text = sunrise.label === sunset.label
+        ? `Level-horizon sunrise ${sunrise.clock}${note(sunrise)} · sunset ${sunset.clock}${note(sunset)} (${sunset.label})`
+        : `Level-horizon sunrise ${sunrise.clock} ${sunrise.label}${note(sunrise)} · sunset ${sunset.clock} ${sunset.label}${note(sunset)}`;
+    return Object.freeze({ sunrise, sunset, text });
 }
+type SunEventsDisplay = NonNullable<ReturnType<typeof sunEvents>>;
 
-function moonEventSummary(zone: MountainZone, result: SunCalculatorResult, selectedLabel: string): string {
-    if (result?.moonVisibilityState === 'always-up') {
-        return `Moon stays above the level horizon all day (${selectedLabel}); no rise/set band.`;
+// The line's ends follow the browser's clock style, like every other time here.
+const midnightLabel = (): string => {
+    try {
+        return new Intl.DateTimeFormat([], { hour: 'numeric', timeZone: 'UTC' }).format(0);
+    } catch {
+        return '12 AM';
     }
-    if (result?.moonVisibilityState === 'always-down') {
-        return `Moon stays below the level horizon all day (${selectedLabel}); no rise/set band.`;
-    }
-    if (result?.moonVisibilityState !== 'ordinary') {
-        return 'Moon rise and set times unavailable for this date.';
-    }
-    const rise = eventDisplay(zone, result.moonriseMs, result.moonriseDayRelation);
-    const set = eventDisplay(zone, result.moonsetMs, result.moonsetDayRelation);
-    if (!rise || !set) return 'Moon rise and set times unavailable for this date.';
-    const context = result.moonVisibilitySelection === 'active' ? 'Moon up now (gray band)'
-        : result.moonVisibilitySelection === 'upcoming' ? 'Next Moon-up gray band'
-            : 'Earlier Moon-up gray band';
-    if (rise.label === set.label) {
-        return `${context}: rise ${rise.clock}${rise.daySuffix} · set ${set.clock}${set.daySuffix} (${rise.label}).`;
-    }
-    return `${context}: rise ${rise.clock} ${rise.label}${rise.daySuffix} · set ${set.clock} ${set.label}${set.daySuffix}.`;
-}
+};
+const noteText = (zone: string): string => `Times in ${zone}, flat horizon. Terrain may hide the Sun.`;
+const daylightMessage = (state: string | undefined): string =>
+    state === 'polar-day' ? 'Sun stays up all day'
+        : state === 'polar-night' ? 'Sun stays down all day' : DEFAULT_HEADER;
 
 export function createSunCalculator<
     FrameHandle = number,
@@ -352,122 +353,97 @@ export function createSunCalculator<
     toggle.setAttribute('aria-controls', id);
     const icon = sunIcon();
     const title = element('span', 'bpb-sun-calculator__title', 'Sun & Moon');
-    const summary = element('span', 'bpb-sun-calculator__summary', 'Unavailable');
     const chevron = chevronIcon();
-    toggle.append(icon, title, summary, chevron);
-    const headerEvents = mode === 'gpx' ? element('span', 'bpb-sun-calculator__header-events') : null;
+
+    // Collapsed: sunrise and sunset, or why they are missing.
+    const headerEvents = element('span', 'bpb-sun-calculator__header-events');
+    const headerDate = element('span', 'bpb-sun-calculator__header-date');
     const headerMessage = element('span', 'bpb-sun-calculator__header-message');
-    const headerTimes = ['Sunrise', 'Sunset'].map(name => {
+    const headerTimes = ['Rise', 'Set'].map(short => {
+        const name = `Sun${short.toLowerCase()}`;
         const item = element('span', 'bpb-sun-calculator__header-event');
-        const label = element('span', 'bpb-sun-calculator__header-label', name);
         const time = element('span', 'bpb-sun-calculator__header-time');
-        item.append(label, time);
-        return { item, label, time, name };
+        const note = element('span', 'bpb-sun-calculator__header-note');
+        // The width decides which of the two labels is shown.
+        item.append(element('span', 'bpb-sun-calculator__header-long', name),
+            element('span', 'bpb-sun-calculator__header-short', short), ' ', time, note);
+        return { item, time, note, name };
     });
-    if (headerEvents) {
-        headerEvents.append(...headerTimes.map(({ item }) => item), headerMessage);
-        toggle.append(headerEvents);
+    const headerZone = element('span', 'bpb-sun-calculator__header-zone');
+    headerEvents.append(headerDate, ...headerTimes.map(({ item }) => item), headerZone, headerMessage);
+    toggle.append(icon, title, headerEvents);
+    // The hovered chart point's reading takes the same row while collapsed.
+    const summary = mode === 'gpx' ? element('span', 'bpb-sun-calculator__summary') : null;
+    const summaryContext = element('span', 'bpb-sun-calculator__summary-context');
+    const summaryPosition = element('span');
+    const summaryUnit = element('span', 'bpb-sun-calculator__summary-unit');
+    if (summary) {
+        summary.append(summaryContext, summaryPosition, summaryUnit);
+        toggle.append(summary);
     }
-    const setHeaderEvents = (state: SunCalculatorState | null, message = '') => {
-        if (!headerEvents) return;
-        const displays = state?.zone && state?.result?.daylightState === 'ordinary'
-            ? [eventDisplay(state.zone, state.result.sunriseMs, state.result.sunriseDayRelation),
-                eventDisplay(state.zone, state.result.sunsetMs, state.result.sunsetDayRelation)]
-            : [];
-        const first = displays[0] ?? null;
-        const second = displays[1] ?? null;
-        const available = Boolean(first && second);
-        headerMessage.hidden = available;
-        headerMessage.textContent = available ? '' : message;
-        headerTimes.forEach(({ item, label, time, name }, index) => {
-            const display = index === 0 ? first : second;
-            item.hidden = !available;
-            label.textContent = display && available ? `${name}${display.daySuffix} · ${display.label}` : '';
-            time.textContent = display && available ? display.clock : '';
-            if (display && available) item.title = `${name} ${display.clock}${display.daySuffix} (${display.label}), level horizon`;
+    toggle.append(chevron);
+    let previewing = false;
+
+    const setHeader = (
+        events: SunEventsDisplay | null,
+        { text = DEFAULT_HEADER, date = '', zone = '' } = {},
+    ) => {
+        headerDate.textContent = events ? date : '';
+        headerZone.textContent = events ? zone : '';
+        headerMessage.hidden = Boolean(events);
+        headerMessage.textContent = events ? '' : text;
+        headerTimes.forEach(({ item, time, note, name }, index) => {
+            const event = index === 0 ? events?.sunrise : events?.sunset;
+            item.hidden = !event;
+            time.textContent = event?.clock ?? '';
+            note.textContent = event?.dayNote ? ` ${event.dayNote}` : '';
+            if (event) item.title = `${name} ${event.clock}${event.dayNote ? ` (${event.dayNote})` : ''} (${event.label}), level horizon`;
             else item.removeAttribute('title');
         });
+        // Extra words, a long clock ("05:30 a.m.") or a long zone need the second
+        // row sooner. A hovered point keeps the row its subject already has.
+        if (!previewing) root.toggleAttribute('data-long-header', Boolean(events
+            && (date || events.sunrise.dayNote || events.sunset.dayNote || zone.length > 4
+                || Math.max(events.sunrise.clock.length, events.sunset.clock.length) > 8)));
     };
 
     const panel = element('div', 'bpb-sun-calculator__panel');
     panel.id = id;
     panel.hidden = true;
-
     const layout = element('div', 'bpb-sun-calculator__layout');
-    const controls = element('div', 'bpb-sun-calculator__controls');
-    const dateRow = element('div', 'bpb-sun-calculator__field');
-    const dateLabel = element('label', 'bpb-sun-calculator__label', 'Date');
+
+    const when = element('div', 'bpb-sun-calculator__when');
     const dateInput = mode === 'peak' ? element('input', 'bpb-sun-calculator__date') : null;
     const dateValue = dateInput ?? element('output', 'bpb-sun-calculator__date-value');
+    const context = element('span', 'bpb-sun-calculator__context');
     if (dateInput) {
         dateInput.type = 'date';
-        dateInput.id = `${id}-date`;
-        dateLabel.htmlFor = dateInput.id;
-    }
-    const dateMeta = element('span', 'bpb-sun-calculator__meta');
-    dateMeta.classList.add('bpb-sun-calculator__meta--date');
-    dateRow.append(dateLabel, dateValue, dateMeta);
+        dateInput.setAttribute('aria-label', 'Date');
+        when.append(dateInput);
+    } else when.append(dateValue, context);
 
-    const timeRow = element('div', 'bpb-sun-calculator__field');
-    const timeLabel = element('label', 'bpb-sun-calculator__label', 'Mountain time');
-    const timeValue = element('output', 'bpb-sun-calculator__clock');
-    const slider = element('input', 'bpb-sun-calculator__time');
-    slider.type = 'range';
-    slider.min = '0';
-    slider.max = '1439';
-    slider.step = '1';
-    slider.id = `${id}-time`;
-    timeLabel.htmlFor = slider.id;
-    timeValue.htmlFor = slider.id;
-    const timeMeta = element('span', 'bpb-sun-calculator__meta');
-    timeMeta.classList.add('bpb-sun-calculator__meta--time');
-    timeRow.append(timeLabel, timeValue, slider, timeMeta);
-    controls.append(dateRow, timeRow);
-
-    const reading = element('div', 'bpb-sun-calculator__reading');
     const compass = element('div', 'bpb-sun-calculator__compass');
     compass.setAttribute('aria-hidden', 'true');
     const compassRing = element('div', 'bpb-sun-calculator__compass-ring');
-    const daylightRange = svgElement('svg') as HidableSvg;
-    daylightRange.classList.add('bpb-sun-calculator__daylight-range');
-    daylightRange.setAttribute('viewBox', '0 0 100 100');
-    daylightRange.setAttribute('preserveAspectRatio', 'none');
-    const daylightPath = svgElement('path');
-    daylightPath.classList.add('bpb-sun-calculator__daylight-path');
-    const sunriseMarker = svgElement('circle');
-    sunriseMarker.classList.add('bpb-sun-calculator__daylight-endpoint',
-        'bpb-sun-calculator__daylight-endpoint--sunrise');
-    sunriseMarker.setAttribute('r', '2.5');
-    const sunsetMarker = svgElement('circle');
-    sunsetMarker.classList.add('bpb-sun-calculator__daylight-endpoint',
-        'bpb-sun-calculator__daylight-endpoint--sunset');
-    sunsetMarker.setAttribute('r', '2.5');
-    daylightRange.append(daylightPath, sunriseMarker, sunsetMarker);
-    const moonVisibilityRange = svgElement('svg') as HidableSvg;
-    moonVisibilityRange.classList.add('bpb-sun-calculator__moon-visibility-range');
-    moonVisibilityRange.setAttribute('viewBox', '0 0 100 100');
-    moonVisibilityRange.setAttribute('preserveAspectRatio', 'none');
-    moonVisibilityRange.hidden = true;
-    const moonVisibilityPath = svgElement('path');
-    moonVisibilityPath.classList.add('bpb-sun-calculator__moon-visibility-path');
-    const moonriseMarker = svgElement('circle');
-    moonriseMarker.classList.add('bpb-sun-calculator__moon-visibility-endpoint',
-        'bpb-sun-calculator__moon-visibility-endpoint--rise');
-    moonriseMarker.setAttribute('r', '2');
-    const moonsetMarker = svgElement('circle');
-    moonsetMarker.classList.add('bpb-sun-calculator__moon-visibility-endpoint',
-        'bpb-sun-calculator__moon-visibility-endpoint--set');
-    moonsetMarker.setAttribute('r', '2');
-    moonVisibilityRange.append(moonVisibilityPath, moonriseMarker, moonsetMarker);
+    const arcLayer = (name: string) => {
+        const range = svgElement('svg');
+        range.classList.add(`bpb-sun-calculator__${name}-range`);
+        range.setAttribute('viewBox', '0 0 100 100');
+        range.toggleAttribute('hidden', true);
+        const path = svgElement('path');
+        path.classList.add(`bpb-sun-calculator__${name}-path`);
+        range.append(path);
+        return { range, path };
+    };
+    const { range: daylightRange, path: daylightPath } = arcLayer('daylight');
+    const { range: moonVisibilityRange, path: moonVisibilityPath } = arcLayer('moon-visibility');
     compassRing.append(daylightRange, moonVisibilityRange);
     const center = element('span', 'bpb-sun-calculator__compass-center');
     const moonMarker = element('span', 'bpb-sun-calculator__moon-marker');
-    const moonMarkerDisc = element('span', 'bpb-sun-calculator__moon-marker-disc');
     moonMarker.hidden = true;
-    moonMarker.append(moonMarkerDisc);
+    moonMarker.append(element('span', 'bpb-sun-calculator__moon-marker-disc'));
     const sun = element('span', 'bpb-sun-calculator__sun');
-    const sunDisc = element('span', 'bpb-sun-calculator__sun-disc');
-    sun.append(sunDisc);
+    sun.append(element('span', 'bpb-sun-calculator__sun-disc'));
     const cardinals = new Map<number, { cardinal: HTMLSpanElement; label: HTMLSpanElement }>();
     for (const [labelText, azimuth] of [['N', 0], ['E', 90], ['S', 180], ['W', 270]] as const) {
         const cardinal = element('span', 'bpb-sun-calculator__cardinal');
@@ -480,54 +456,82 @@ export function createSunCalculator<
     compassRing.append(moonMarker, sun, center);
     compass.append(compassRing);
 
-    const facts = element('div', 'bpb-sun-calculator__facts');
-    const direction = element('div', 'bpb-sun-calculator__direction');
-    const directionLabel = element('span', 'bpb-sun-calculator__fact-label', 'Sun direction');
-    const directionValue = element('strong', 'bpb-sun-calculator__fact-value');
-    direction.append(directionLabel, directionValue);
-    const elevationFact = element('div', 'bpb-sun-calculator__elevation');
-    const elevationLabel = element('span', 'bpb-sun-calculator__fact-label', 'Sun elevation');
-    const elevationValue = element('strong', 'bpb-sun-calculator__fact-value');
-    elevationFact.append(elevationLabel, elevationValue);
-    const moonFact = element('div', 'bpb-sun-calculator__moon');
-    const moonLabel = element('span', 'bpb-sun-calculator__fact-label', 'Moon phase');
-    const moonValue = element('strong', 'bpb-sun-calculator__fact-value bpb-sun-calculator__moon-value');
-    const moonIcon = element('span', 'bpb-sun-calculator__moon-icon');
-    moonIcon.setAttribute('aria-hidden', 'true');
-    const moonName = element('span', 'bpb-sun-calculator__moon-name');
-    moonValue.append(moonIcon, moonName);
-    const moonIllumination = element('span',
-        'bpb-sun-calculator__fact-detail bpb-sun-calculator__moon-illumination');
-    const moonPositionDetail = element('span',
-        'bpb-sun-calculator__fact-detail bpb-sun-calculator__moon-position');
-    const moonDirection = element('span', 'bpb-sun-calculator__moon-direction');
-    const moonPositionSeparator = element('span', 'bpb-sun-calculator__moon-position-separator', ' · ');
-    moonPositionSeparator.setAttribute('aria-hidden', 'true');
-    moonPositionSeparator.hidden = true;
+    const reading = element('div', 'bpb-sun-calculator__reading');
+    const bodyKey = (name: string) => {
+        const key = element('span', `bpb-sun-calculator__key bpb-sun-calculator__key--${name}`);
+        key.setAttribute('aria-hidden', 'true');
+        return key;
+    };
+    const sunFact = element('div', 'bpb-sun-calculator__body');
+    const direction = element('strong', 'bpb-sun-calculator__direction');
+    const elevationFact = element('span', 'bpb-sun-calculator__elevation');
+    sunFact.append(bodyKey('sun'), direction, ' ', elevationFact);
+    const moonFact = element('div', 'bpb-sun-calculator__body bpb-sun-calculator__moon');
+    const moonDirection = element('strong', 'bpb-sun-calculator__moon-direction');
     const moonElevation = element('span', 'bpb-sun-calculator__moon-elevation');
-    moonPositionDetail.append(moonDirection, moonPositionSeparator, moonElevation);
-    moonFact.append(moonLabel, moonValue, moonIllumination, moonPositionDetail);
-    facts.append(direction, elevationFact, moonFact);
-    const events = element('div', 'bpb-sun-calculator__events');
-    const eventsText = element('span', 'bpb-sun-calculator__events-text');
-    const eventsVisual = element('span', 'bpb-sun-calculator__event-line');
-    eventsVisual.setAttribute('aria-hidden', 'true');
-    const sunrise = element('span', 'bpb-sun-calculator__event-time');
-    const eventTrack = element('span', 'bpb-sun-calculator__event-track');
-    const eventMarker = element('span', 'bpb-sun-calculator__event-marker');
-    eventTrack.append(eventMarker);
-    const sunset = element('span', 'bpb-sun-calculator__event-time');
-    eventsVisual.append(sunrise, eventTrack, sunset);
-    const moonEventsText = element('span', 'bpb-sun-calculator__moon-events-text');
-    events.append(eventsText, eventsVisual, moonEventsText);
+    const moonPhase = element('span', 'bpb-sun-calculator__moon-phase');
+    const moonIcon = svgElement('svg');
+    moonIcon.classList.add('bpb-sun-calculator__moon-icon');
+    moonIcon.setAttribute('viewBox', '-10 -10 20 20');
+    moonIcon.setAttribute('aria-hidden', 'true');
+    const moonIconDisc = svgElement('circle');
+    moonIconDisc.setAttribute('r', '8.5');
+    const moonIconLit = svgElement('path');
+    moonIcon.append(moonIconDisc, moonIconLit);
+    const moonName = element('span', 'bpb-sun-calculator__moon-name');
+    const moonIllumination = element('span', 'bpb-sun-calculator__moon-illumination');
+    const moonLitWord = element('span', 'bpb-sun-calculator__moon-lit', ' lit');
+    moonPhase.append(moonIcon, moonName, ' ', moonIllumination, moonLitWord);
+    moonFact.append(bodyKey('moon'), moonDirection, ' ', moonElevation, ' ', moonPhase);
+    reading.append(sunFact, moonFact);
 
-    const limitation = element('p', 'bpb-sun-calculator__limitation',
-        'Astronomical Sun and Moon positions. Nearby terrain may block either object from view.');
+    // One line for the whole mountain-local day: daylight, sunrise, sunset and
+    // the time slider share it.
+    const day = element('div', 'bpb-sun-calculator__day');
+    const eventsText = element('span', 'bpb-sun-calculator__events-text');
+    const decorative = (className: string) => {
+        const node = element('span', className);
+        node.setAttribute('aria-hidden', 'true');
+        return node;
+    };
+    const eventFlag = (name: string) => {
+        const flag = decorative(`bpb-sun-calculator__event bpb-sun-calculator__event--${name}`);
+        const label = element('span', 'bpb-sun-calculator__event-label');
+        const time = element('strong', 'bpb-sun-calculator__event-time');
+        flag.append(label, ' ', time);
+        const tick = decorative('bpb-sun-calculator__event-tick');
+        return { flag, label, time, tick };
+    };
+    const sunrise = eventFlag('sunrise');
+    const sunset = eventFlag('sunset');
+    const dayLine = decorative('bpb-sun-calculator__day-line');
+    const daylight = ['early', 'main', 'late'].map(name =>
+        decorative(`bpb-sun-calculator__daylight bpb-sun-calculator__daylight--${name}`));
+    const slider = element('input', 'bpb-sun-calculator__time');
+    slider.type = 'range';
+    slider.min = '0';
+    slider.max = String(LAST_MINUTE);
+    slider.step = '1';
+    slider.id = `${id}-time`;
+    slider.setAttribute('aria-label', 'Mountain time');
+    const timeValue = element('output', 'bpb-sun-calculator__clock');
+    timeValue.htmlFor = slider.id;
+    const dayStart = decorative('bpb-sun-calculator__hour bpb-sun-calculator__hour--start');
+    const dayEnd = decorative('bpb-sun-calculator__hour bpb-sun-calculator__hour--end');
+    const midnight = midnightLabel();
+    dayStart.textContent = midnight;
+    dayEnd.textContent = midnight;
+    day.append(eventsText, sunrise.flag, sunset.flag, dayLine, ...daylight, sunrise.tick, sunset.tick,
+        slider, timeValue, dayStart, dayEnd);
+
+    const limitation = element('p', 'bpb-sun-calculator__limitation');
+    const message = element('div', 'bpb-sun-calculator__message');
+    message.hidden = true;
     const empty = element('p', 'bpb-sun-calculator__empty');
-    empty.hidden = true;
     const emptyAction = element('button', 'bpb-sun-calculator__action');
     emptyAction.type = 'button';
     emptyAction.hidden = true;
+    message.append(empty, emptyAction);
     let runEmptyAction: (() => void) | null = null;
     // A busy action keeps focus; a hidden one hands it to the disclosure.
     const setEmptyAction = (action: SunUnavailableAction | null) => {
@@ -545,9 +549,8 @@ export function createSunCalculator<
     status.setAttribute('role', 'status');
     status.setAttribute('aria-live', 'polite');
     status.setAttribute('aria-atomic', 'true');
-    reading.append(compass, facts, events, limitation);
-    layout.append(controls, reading);
-    panel.append(layout, empty, emptyAction, status);
+    layout.append(when, compass, reading, day, limitation, message);
+    panel.append(layout, status);
     root.append(toggle, panel);
     mount.append(root);
 
@@ -567,7 +570,48 @@ export function createSunCalculator<
 
     const setSliderMinute = (minute: number) => {
         slider.value = String(minute);
-        slider.style.setProperty('--bpb-sun-progress', `${minute / 1439 * 100}%`);
+        const position = minute / LAST_MINUTE * 100;
+        day.style.setProperty('--bpb-sun-now', position.toFixed(3));
+        // The midnight labels share the clock's row, so they yield to it.
+        dayStart.hidden = position < 25;
+        dayEnd.hidden = position > 75;
+    };
+    const setClock = (text: string, zoneText = '') => {
+        timeValue.textContent = zoneText ? `${text} ${zoneText}` : text;
+        timeValue.toggleAttribute('data-zone', Boolean(zoneText));
+    };
+    const setDaylight = (node: HTMLElement, from: number, to: number) => {
+        node.hidden = !(to > from);
+        if (node.hidden) return;
+        // The line runs 10px past midnight at both ends, under the thumb.
+        const before = from <= 0 ? 10 : 0, after = to >= 100 ? 10 : 0;
+        node.style.left = `calc(${from.toFixed(3)}% - ${before}px)`;
+        node.style.width = `calc(${(to - from).toFixed(3)}% + ${before + after}px)`;
+    };
+    // `text` is the spoken sentence beside the flags, or the visible message
+    // when the day has no sunrise and sunset.
+    const setDay = (
+        events: SunEventsDisplay | null,
+        text = '',
+        { early = 0, late = 100, allDay = false } = {},
+    ) => {
+        eventsText.textContent = text;
+        day.toggleAttribute('data-message', !events);
+        for (const [flag, event, name] of [
+            [sunrise, events?.sunrise, 'Sunrise'], [sunset, events?.sunset, 'Sunset'],
+        ] as const) {
+            flag.flag.hidden = !event;
+            flag.tick.hidden = !event || event.position <= 0 || event.position >= 100;
+            // The note below names the sunset's zone; say so if sunrise differs.
+            const zoneText = event && events && event.label !== events.sunset.label ? event.label : '';
+            flag.label.textContent = event ? [name, event.dayNote, zoneText].filter(Boolean).join(' · ') : '';
+            flag.time.textContent = event?.clock ?? '';
+        }
+        day.style.setProperty('--bpb-sun-rise', String(events?.sunrise.position ?? 0));
+        day.style.setProperty('--bpb-sun-set', String(events?.sunset.position ?? 100));
+        setDaylight(daylight[0], 0, events ? early : 0);
+        setDaylight(daylight[1], events?.sunrise.position ?? 0, events?.sunset.position ?? (allDay ? 100 : 0));
+        setDaylight(daylight[2], events ? late : 100, 100);
     };
 
     const applyCompass = () => {
@@ -589,23 +633,15 @@ export function createSunCalculator<
             label.style.transform = `translateX(-50%) rotate(${-angle}deg)`;
         }
         const arc = daylightArc(next);
-        daylightRange.hidden = !arc;
+        daylightRange.toggleAttribute('hidden', !arc);
         if (arc) {
-            daylightPath.setAttribute('d', arc.d);
-            sunriseMarker.setAttribute('cx', arc.start.x.toFixed(3));
-            sunriseMarker.setAttribute('cy', arc.start.y.toFixed(3));
-            sunsetMarker.setAttribute('cx', arc.end.x.toFixed(3));
-            sunsetMarker.setAttribute('cy', arc.end.y.toFixed(3));
+            daylightPath.setAttribute('d', arc);
             daylightRange.style.transform = `rotate(${-unboundedBearing}deg)`;
         }
         const moonArc = moonVisibilityArc(next);
-        moonVisibilityRange.hidden = !moonArc;
+        moonVisibilityRange.toggleAttribute('hidden', !moonArc);
         if (moonArc) {
-            moonVisibilityPath.setAttribute('d', moonArc.d);
-            moonriseMarker.setAttribute('cx', moonArc.start.x.toFixed(3));
-            moonriseMarker.setAttribute('cy', moonArc.start.y.toFixed(3));
-            moonsetMarker.setAttribute('cx', moonArc.end.x.toFixed(3));
-            moonsetMarker.setAttribute('cy', moonArc.end.y.toFixed(3));
+            moonVisibilityPath.setAttribute('d', moonArc);
             moonVisibilityRange.style.transform = `rotate(${-unboundedBearing}deg)`;
         }
         const sunAzimuth = next.sunAzimuth;
@@ -634,7 +670,6 @@ export function createSunCalculator<
             }
             const angle = unboundedMoonAzimuth - unboundedBearing;
             moonMarker.style.transform = `rotate(${angle}deg)`;
-            moonMarkerDisc.style.transform = `rotate(${-angle}deg)`;
         }
     };
 
@@ -673,17 +708,23 @@ export function createSunCalculator<
         }, statusDelayMs);
     };
 
-    const clearMoon = () => {
+    const clearReading = () => {
+        direction.textContent = '';
+        elevationFact.textContent = '';
         moonDirection.textContent = '';
         moonElevation.textContent = '';
-        moonPositionDetail.removeAttribute('aria-label');
-        moonPositionSeparator.hidden = true;
-        moonIcon.textContent = '';
+        moonIcon.toggleAttribute('hidden', true);
         moonName.textContent = '';
         moonIllumination.textContent = '';
-        delete root.dataset.moonPhase;
-        delete root.dataset.moonVisibility;
-        delete root.dataset.moonVisibilitySelection;
+        moonLitWord.hidden = true;
+        summaryContext.textContent = '';
+        summaryPosition.textContent = '';
+        summaryUnit.textContent = '';
+        // Hidden with the readings, but its lines keep their space.
+        limitation.textContent ||= noteText('PST');
+        for (const name of ['preview', 'horizon', 'moonHorizon', 'daylight', 'moonPhase',
+            'moonVisibility', 'moonVisibilitySelection']) delete root.dataset[name];
+        setDay(null);
     };
     const setExpanded = (expanded: boolean) => {
         if (toggle.disabled) return;
@@ -696,48 +737,31 @@ export function createSunCalculator<
         if (mode === 'peak') setExpanded(true);
     };
 
-    const setLayoutPresentation = ({ hidden = false, placeholder = false } = {}) => {
-        layout.hidden = hidden;
-        layout.inert = placeholder;
-        if (placeholder) layout.setAttribute('aria-hidden', 'true');
-        else layout.removeAttribute('aria-hidden');
-        if (placeholder) root.dataset.layoutState = 'placeholder';
+    // Every state but `message` keeps the populated layout in flow, so a chart
+    // hover, a retry or a failed date cannot resize the card.
+    const setLayoutState = (state: LayoutState | null, text = '') => {
+        if (state) root.dataset.layoutState = state;
         else delete root.dataset.layoutState;
+        message.hidden = !state;
+        empty.textContent = text;
     };
 
     const showUnavailable = (
-        message?: string | null,
-        {
-            expandable = false,
-            summaryText = 'Unavailable',
-            headerText = 'Rise and set times unavailable',
-            action = null,
-        }: SunUnavailableOptions = {},
+        messageText?: string | null,
+        { expandable = false, headerText = DEFAULT_HEADER, action = null }: SunUnavailableOptions = {},
     ) => {
-        const text = message || 'Sun position is unavailable.';
-        const reserveLayout = mode === 'gpx' && expandable;
-        summary.textContent = summaryText;
-        summary.removeAttribute('title');
-        setHeaderEvents(null, headerText);
-        setLayoutPresentation({ hidden: !reserveLayout, placeholder: reserveLayout });
-        controls.hidden = false;
-        reading.hidden = false;
-        empty.hidden = false;
-        empty.textContent = text;
+        const text = messageText || 'Sun position is unavailable.';
+        setHeader(null, { text: headerText });
+        setLayoutState('placeholder', text);
         setEmptyAction(expandable ? action : null);
-        directionValue.textContent = '';
-        elevationValue.textContent = '';
-        elevationFact.hidden = true;
-        clearMoon();
-        eventsText.textContent = '';
-        moonEventsText.textContent = '';
-        events.classList.remove('bpb-sun-calculator__events--text');
-        eventsVisual.hidden = true;
-        if (dateInput) dateInput.value = '';
-        else dateValue.textContent = '';
-        dateMeta.textContent = '';
-        timeValue.textContent = '';
-        timeMeta.textContent = '';
+        clearReading();
+        if (dateInput) {
+            dateInput.value = '';
+            dateInput.disabled = true;
+        } else dateValue.textContent = '';
+        context.textContent = '';
+        when.removeAttribute('title');
+        setClock('');
         toggle.disabled = !expandable;
         if (!expandable) {
             toggle.setAttribute('aria-expanded', 'false');
@@ -745,84 +769,68 @@ export function createSunCalculator<
         }
         slider.disabled = true;
         slider.removeAttribute('aria-valuetext');
-        delete root.dataset.horizon;
-        delete root.dataset.daylight;
-        sun.classList.remove('bpb-sun-calculator__sun--below-horizon');
-        moonMarker.classList.remove('bpb-sun-calculator__moon-marker--below-horizon');
-        eventMarker.hidden = true;
-        slider.style.setProperty('--bpb-sun-progress', '0%');
-        if (dateInput) dateInput.disabled = true;
         scheduleCompass(null);
         announce(text);
     };
-    const showSubjectUnavailable = (message?: string | null) => showUnavailable(message, {
-        expandable: mode === 'gpx',
-    });
 
     const showRecoverable = (
         state: SunCalculatorState,
-        message = 'Sun position is unavailable for this date and time.',
+        text = 'Sun position is unavailable for this date and time.',
     ) => {
-        summary.textContent = 'Unavailable for this date and time';
-        summary.removeAttribute('title');
-        setHeaderEvents(null, 'Rise and set times unavailable');
+        setHeader(null);
         toggle.disabled = false;
         applyInitialExpansion();
-        setLayoutPresentation();
-        controls.hidden = false;
-        reading.hidden = true;
-        empty.hidden = false;
-        empty.textContent = message;
+        setLayoutState('recoverable', text);
         setEmptyAction(null);
-        directionValue.textContent = '';
-        elevationValue.textContent = '';
-        elevationFact.hidden = true;
-        clearMoon();
-        eventsText.textContent = '';
-        moonEventsText.textContent = '';
-        eventsVisual.hidden = true;
-        events.classList.remove('bpb-sun-calculator__events--text');
+        clearReading();
         const dateText = typeof state?.date === 'string' ? state.date : null;
-        const hasDate = dateText !== null;
         const minute = state?.minute;
         const hasMinute = validMinute(minute);
         if (dateInput) {
-            dateInput.disabled = !hasDate;
+            dateInput.disabled = dateText === null;
             dateInput.value = dateText ?? '';
-        } else dateValue.textContent = dateText ?? '';
-        dateMeta.textContent = mode === 'peak' ? '' : state?.dateSource || '';
-        slider.disabled = !hasDate || !hasMinute;
+        } else dateValue.textContent = dateText ? longDate(dateText) : '';
+        setContext(state);
+        slider.disabled = dateText === null || !hasMinute;
+        slider.removeAttribute('aria-valuetext');
         if (hasMinute) {
             setSliderMinute(minute);
             const instantMs = state?.instant?.ms;
-            const hasInstantMs = isFiniteNumber(instantMs);
-            const clock = hasInstantMs && state?.zone
-                ? MountainTime.formatClock(state.zone, instantMs)
-                : null;
-            const label = hasInstantMs && state?.zone
-                ? MountainTime.zoneLabel(state.zone, instantMs)
-                : null;
-            timeValue.textContent = clock || MountainTime.formatCivilClock(minute) || '';
-            const valueText = clock && label ? `${clock} ${label}` : timeValue.textContent;
-            if (valueText) slider.setAttribute('aria-valuetext', valueText);
-            else slider.removeAttribute('aria-valuetext');
-        } else {
-            slider.style.setProperty('--bpb-sun-progress', '0%');
-            timeValue.textContent = '';
-            slider.removeAttribute('aria-valuetext');
-        }
-        timeMeta.textContent = state?.timeSource || '';
+            const instantZone = isFiniteNumber(instantMs) ? state?.zone : null;
+            const clock = instantZone ? MountainTime.formatClock(instantZone, instantMs) : null;
+            const label = instantZone ? MountainTime.zoneLabel(instantZone, instantMs) : null;
+            const clockText = clock || MountainTime.formatCivilClock(minute) || '';
+            setClock(clockText);
+            if (clockText) slider.setAttribute('aria-valuetext', clock && label ? `${clock} ${label}` : clockText);
+        } else setClock('');
         scheduleCompass(null);
-        announce(message);
+        announce(text);
+    };
+    const setContext = (state: SunCalculatorState) => {
+        if (mode === 'peak') return;
+        const recorded = state.timeSource?.startsWith('Recorded') ?? false;
+        context.textContent = state.timeSource
+            ? `${state.contextLabel || 'Selected point'} · ${recorded ? 'recorded' : 'preview'} time` : '';
+        const sources = [state.dateSource, state.timeSource].filter(Boolean).join(' · ');
+        if (sources) when.title = sources;
+        else when.removeAttribute('title');
     };
 
     const render = (state: SunCalculatorState | null | undefined) => {
         if (disposed) return;
+        previewing = mode === 'gpx' && state?.preview === true;
         if (!state?.result || !state.zone || !state.date
             || typeof state.minute !== 'number' || !Number.isInteger(state.minute)) {
             if (state?.availability === 'recoverable' && state?.subject && state?.zone) {
                 showRecoverable(state, state.unavailable ?? undefined);
-            } else showSubjectUnavailable(state?.unavailable);
+            } else {
+                showUnavailable(state?.unavailable, { expandable: mode === 'gpx' });
+                // A track that never has a usable date needs no room for a
+                // reading. Any other keeps it: hovering can alternate.
+                if (state?.availability === 'prompt' && state.noReadings) {
+                    setLayoutState('message', empty.textContent ?? '');
+                }
+            }
             return;
         }
         const instantMs = state.instant?.ms;
@@ -837,13 +845,10 @@ export function createSunCalculator<
             return;
         }
 
+        const { result, zone } = state;
         toggle.disabled = false;
         applyInitialExpansion();
-        setLayoutPresentation();
-        controls.hidden = false;
-        reading.hidden = false;
-        empty.hidden = true;
-        empty.textContent = '';
+        setLayoutState(null);
         setEmptyAction(null);
         slider.disabled = false;
         setSliderMinute(state.minute);
@@ -851,91 +856,65 @@ export function createSunCalculator<
         if (dateInput) {
             dateInput.disabled = false;
             dateInput.value = state.date;
-        } else dateValue.textContent = state.date;
-        dateMeta.textContent = mode === 'peak' ? '' : state.dateSource ?? '';
-        timeValue.textContent = clock;
-        const zoneText = MountainTime.zoneDescription(state.zone, instantMs) || label;
-        timeMeta.textContent = mode === 'peak' ? zoneText : `${state.timeSource} · ${zoneText}`;
+        } else dateValue.textContent = longDate(state.date);
+        setContext(state);
 
-        const azimuth = roundedDegrees(state.result.azimuthDeg);
-        const elevation = elevationText(state.result.elevationDeg);
-        root.dataset.horizon = state.result.isAboveHorizon ? 'above' : 'below';
-        root.dataset.daylight = state.result.daylightState;
-        sun.classList.toggle('bpb-sun-calculator__sun--below-horizon',
-            !state.result.isAboveHorizon);
-        const positionSummary = `${azimuth} ${state.result.directionLabel} · ${elevation}`;
-        const dateSummary = mode === 'gpx' ? compactDate(state.date) : '';
-        summary.textContent = mode === 'gpx'
-            ? `${dateSummary} · ${state.contextLabel || 'Selected point'} · ${positionSummary}`
-            : positionSummary;
-        summary.title = mode === 'gpx' ? `${state.date} · ${summary.textContent}` : positionSummary;
-        directionValue.textContent = `${azimuth} ${state.result.directionLabel}`;
-        elevationFact.hidden = false;
-        elevationValue.textContent = elevation;
-        const moonPosition = moonPositionDisplay(state.result);
-        const moonPhaseDisplayValue = moonPhaseDisplay(state.result);
-        moonDirection.textContent = moonPosition?.direction || 'Position unavailable';
-        moonElevation.textContent = moonPosition?.elevation || '';
-        moonPositionDetail.setAttribute('aria-label', moonPosition
-            ? `${moonPosition.direction}, ${moonPosition.elevation}`
-            : 'Moon position unavailable');
-        moonPositionSeparator.hidden = !moonPosition;
-        moonMarker.classList.toggle('bpb-sun-calculator__moon-marker--below-horizon',
-            moonPosition !== null && !moonPosition.isAboveHorizon);
-        if (moonPhaseDisplayValue) {
-            moonIcon.textContent = moonPhaseDisplayValue.icon;
-            moonName.textContent = moonPhaseDisplayValue.label;
-            moonIllumination.textContent = moonPhaseDisplayValue.illumination;
-            root.dataset.moonPhase = String(state.result.moonPhaseIndex);
-        } else {
-            moonIcon.textContent = '';
-            moonName.textContent = 'Phase unavailable';
-            moonIllumination.textContent = '';
-            delete root.dataset.moonPhase;
-        }
-        const moonPositionAnnouncement = moonPosition?.announcement || 'Moon position unavailable';
-        const moonPhaseAnnouncement = moonPhaseDisplayValue?.announcement || 'Moon phase unavailable';
-        const moonEventsAnnouncement = moonEventSummary(state.zone, state.result, label);
-        moonEventsText.textContent = moonEventsAnnouncement;
-        root.dataset.moonVisibility = state.result.moonVisibilityState || 'unavailable';
-        root.dataset.moonVisibilitySelection = state.result.moonVisibilitySelection || 'unavailable';
-        events.classList.toggle('bpb-sun-calculator__events--text',
-            state.result.daylightState !== 'ordinary');
-        eventsVisual.hidden = true;
-        eventMarker.hidden = true;
-        if (state.result.daylightState === 'polar-day') {
-            eventsText.textContent = `The sun does not set on this date (polar day, ${label}).`;
-        } else if (state.result.daylightState === 'polar-night') {
-            eventsText.textContent = `The sun does not rise on this date (polar night, ${label}).`;
-        } else if (state.result.daylightState === 'unavailable') {
-            events.classList.add('bpb-sun-calculator__events--text');
-            eventsText.textContent = 'Rise and set times unavailable for this date.';
-        } else {
-            const eventDetails = eventSummary(state.zone, state.result);
-            if (!eventDetails) {
-                events.classList.add('bpb-sun-calculator__events--text');
-                eventsText.textContent = 'Rise and set times unavailable for this date.';
-                setHeaderEvents(null, eventsText.textContent);
-                scheduleCompass(state);
-                announce(`${summary.textContent}. ${moonPositionAnnouncement}. ${moonPhaseAnnouncement}. ${moonEventsAnnouncement} ${eventsText.textContent}`);
-                return;
-            }
-            eventsText.textContent = eventDetails.text;
-            sunrise.textContent = eventDetails.sunriseText;
-            sunset.textContent = eventDetails.sunsetText;
-            const daylightMs = eventDetails.sunsetMs - eventDetails.sunriseMs;
-            const inDaylight = daylightMs > 0 && instantMs >= eventDetails.sunriseMs
-                && instantMs <= eventDetails.sunsetMs;
-            const progress = inDaylight
-                ? (instantMs - eventDetails.sunriseMs) / daylightMs
-                : 0;
-            eventMarker.style.insetInlineStart = `${progress * 100}%`;
-            eventMarker.hidden = !inDaylight;
-            eventsVisual.hidden = false;
-        }
-        setHeaderEvents(state, eventsText.textContent);
+        const directionText = `Sun ${roundedDegrees(result.azimuthDeg)} ${result.directionLabel}`;
+        const elevation = elevationText(result.elevationDeg);
+        root.dataset.horizon = result.isAboveHorizon ? 'above' : 'below';
+        root.dataset.daylight = result.daylightState;
+        if (previewing) root.dataset.preview = 'true';
+        else delete root.dataset.preview;
+        direction.textContent = directionText;
+        elevationFact.textContent = elevation;
+        summaryContext.textContent = `${compactDate(state.date)} · ${state.contextLabel || 'Selected point'} · `;
+        const unit = ' horizon';
+        summaryPosition.textContent = `${directionText} · ${elevation.slice(0, -unit.length)}`;
+        summaryUnit.textContent = unit;
+
+        const moonPosition = moonPositionDisplay(result);
+        const phase = moonPhaseDisplay(result);
+        moonDirection.textContent = moonPosition?.direction ?? 'Moon position unavailable';
+        moonElevation.textContent = moonPosition?.elevation ?? '';
+        root.dataset.moonHorizon = moonPosition && !moonPosition.isAboveHorizon ? 'below' : 'above';
+        moonIcon.toggleAttribute('hidden', !phase);
+        moonIconLit.setAttribute('d', phase?.path ?? '');
+        moonName.textContent = phase?.label ?? 'Phase unavailable';
+        moonIllumination.textContent = phase?.percent ?? '';
+        moonLitWord.hidden = !phase;
+        if (phase) root.dataset.moonPhase = String(result.moonPhaseIndex);
+        else delete root.dataset.moonPhase;
+        root.dataset.moonVisibility = result.moonVisibilityState || 'unavailable';
+        root.dataset.moonVisibilitySelection = result.moonVisibilitySelection || 'unavailable';
+
+        // The note names the zone of the sunrise and sunset beside it. A selected
+        // time on the other side of a clock change carries its own.
+        const events = sunEvents(zone, result);
+        const noon = MountainTime.civilToInstant(zone, state.date, 12 * 60);
+        const dayLabel = events?.sunset.label ?? MountainTime.zoneLabel(zone, noon?.ms) ?? label;
+        const dayZone = shortZone(zone, dayLabel);
+        setClock(clock, label === dayLabel ? '' : shortZone(zone, label));
+        limitation.textContent = noteText(`${dayZone}${zone.estimated ? ' (estimated)' : ''}`);
+        const dayText = events?.text ?? daylightMessage(result.daylightState);
+        const minuteOf = (ms: number | null | undefined) =>
+            isFiniteNumber(ms) ? MountainTime.localMinute(zone, ms) : null;
+        const early = minuteOf(result.priorSunsetMs);
+        const late = minuteOf(result.followingSunriseMs);
+        setDay(events, dayText, {
+            early: early === null ? 0 : early / LAST_MINUTE * 100,
+            late: late === null ? 100 : late / LAST_MINUTE * 100,
+            allDay: result.daylightState === 'polar-day',
+        });
+        setHeader(events, {
+            text: dayText,
+            date: mode === 'peak' && state.date !== MountainTime.localDate(zone, Date.now())
+                ? compactDate(state.date) : '',
+            zone: dayZone,
+        });
         scheduleCompass(state);
-        announce(`${summary.textContent}. ${moonPositionAnnouncement}. ${moonPhaseAnnouncement}. ${moonEventsAnnouncement} ${eventsText.textContent}`);
+        announce(`${mode === 'gpx' ? summaryContext.textContent : ''}${directionText} · ${elevation}. ${
+            moonPosition?.announcement || 'Moon position unavailable'}. ${
+            phase?.announcement || 'Moon phase unavailable'}. ${dayText}`);
     };
     const onToggle = () => setExpanded(toggle.getAttribute('aria-expanded') !== 'true');
     const onDateInput = () => {
@@ -953,7 +932,7 @@ export function createSunCalculator<
         const minute = Number(slider.value);
         setSliderMinute(minute);
         const previewClock = MountainTime.formatCivilClock(minute);
-        timeValue.textContent = previewClock || timeValue.textContent;
+        if (previewClock) setClock(previewClock);
         if (previewClock) slider.setAttribute('aria-valuetext', previewClock);
         pendingMinute = minute;
         if (previewFrameHandle !== null || previewFramePending) return;
@@ -979,10 +958,13 @@ export function createSunCalculator<
         },
         setMapBearing: (state: SunCalculatorState | null | undefined) => scheduleCompass(state),
         setTheme: (theme?: string | null) => { root.dataset.theme = theme === 'dark' ? 'dark' : 'light'; },
-        setUnavailable: showUnavailable,
-        setPrompt: (message?: string | null) => showUnavailable(message, {
+        setUnavailable: (text?: string | null, unavailableOptions?: SunUnavailableOptions) => {
+            previewing = false;
+            showUnavailable(text, unavailableOptions);
+        },
+        setPrompt: (text?: string | null) => showUnavailable(text, {
             expandable: mode === 'gpx',
-            summaryText: mode === 'gpx' ? 'Select a chart point' : 'Unavailable',
+            ...(mode === 'gpx' ? { headerText: 'Select a chart point' } : {}),
         }),
         setExpanded,
         dispose: () => {

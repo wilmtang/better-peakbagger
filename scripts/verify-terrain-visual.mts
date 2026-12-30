@@ -358,9 +358,8 @@ const exerciseSolarBearing = async (cdp: Cdp, label: string) => {
                 && rect.right <= parentRect.right + 1,
         };
     })()`, 8000);
-    if (!initial.insideParent || !/Sun direction\s*\d+°/i.test(initial.direction)
-        || !/Moon phase/i.test(initial.moon)
-        || !/\d+°\s+[NSEW]{1,3}/.test(initial.moon)) {
+    if (!initial.insideParent || !/^Sun \d+° [NSEW]{1,3}$/.test(initial.direction)
+        || !/Moon \d+° [NSEW]{1,3}/.test(initial.moon)) {
         throw new Error(`${label}: Sun and Moon calculator is clipped or missing absolute direction text: ${JSON.stringify(initial)}`);
     }
 
@@ -475,7 +474,7 @@ const selectVisibleMoon = async (cdp: Cdp, label: string) => {
             slider.dispatchEvent(new Event('input', { bubbles: true }));
             await painted();
             if (!marker.hidden
-                && !marker.classList.contains('bpb-sun-calculator__moon-marker--below-horizon')
+                && calculator.dataset.moonHorizon === 'above'
                 && /above horizon/.test(moon.textContent || '')) {
                 await Promise.all(marker.getAnimations({ subtree: true })
                     .map(animation => animation.finished.catch(() => {})));
@@ -1450,8 +1449,10 @@ try {
     // panel beside the chart rather than a full-bleed overlay. Clicking the
     // canvas moves focus into the extension frame, where the page cannot see
     // the key at all, so this exercises the frame's handler and its relay.
+    // Focusing the chart earlier may have scrolled the map out of the viewport.
     const analyzerCanvasPoint = await evaluate(cdp, `(() => {
         const frame = document.getElementById('bpb-terrain-frame');
+        frame?.scrollIntoView({ block: 'center' });
         const rect = frame?.getBoundingClientRect();
         const doc = frame?.contentDocument;
         const map = frame?.contentWindow?.__bpbTerrainTestMap;

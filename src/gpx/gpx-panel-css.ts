@@ -140,43 +140,6 @@ export const gpxPanelCss: string = `
     max-inline-size: none !important;
     margin-block-start: 0 !important;
 }
-@container bpb-route-analysis (max-width: 680px) {
-    #bpb-route-explorer .bpb-sun-calculator__panel {
-        block-size: calc(42.15rem + 1px);
-    }
-    #bpb-route-explorer .bpb-sun-calculator__layout {
-        grid-template-columns: 1fr;
-        grid-template-rows: 13.05rem 25.25rem;
-        row-gap: 1.25rem;
-        block-size: 39.55rem;
-    }
-    #bpb-route-explorer .bpb-sun-calculator__reading {
-        grid-template-columns: minmax(8rem, 0.85fr) minmax(8.5rem, 1.15fr);
-    }
-}
-@container bpb-route-analysis (max-width: 440px) {
-    #bpb-route-explorer .bpb-sun-calculator__panel {
-        block-size: calc(47.85rem + 1px);
-        padding: 1rem 0.8rem 1.1rem;
-    }
-    #bpb-route-explorer .bpb-sun-calculator__layout {
-        grid-template-rows: 13.05rem 31.45rem;
-        block-size: 45.75rem;
-    }
-    #bpb-route-explorer .bpb-sun-calculator__reading {
-        grid-template-columns: 1fr;
-        grid-template-rows: 10rem 10.95rem 4.9rem 3.35rem;
-        block-size: 31.45rem;
-    }
-    #bpb-route-explorer .bpb-sun-calculator__facts {
-        grid-template-columns: repeat(2, minmax(0, 1fr));
-        grid-template-rows: 3.4rem 6.4rem;
-        block-size: 10.95rem;
-        inline-size: 100%;
-    }
-    #bpb-route-explorer .bpb-sun-calculator__moon { grid-column: 1 / -1; }
-    #bpb-route-explorer .bpb-sun-calculator__compass { inline-size: min(10rem, 70%); }
-}
 #bpb-gpx-analysis .bpb-gpx-header {
     display: flex;
     flex-wrap: wrap;

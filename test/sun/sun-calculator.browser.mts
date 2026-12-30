@@ -16,6 +16,7 @@ import type {
 import { mountainTime as MountainTime } from '../../src/time/mountain-time.ts';
 import type { MountainZone } from '../../src/time/mountain-time.ts';
 import { sunPosition as SunPosition } from '../../src/sun/sun-position.ts';
+import { sunState as SunState } from '../../src/sun/sun-state.ts';
 import type { PageDocument, PageElement, TestWindow } from '../helpers/page-types.mts';
 
 const css = await readFile(new URL('../../src/sun/sun-calculator.css', import.meta.url), 'utf8');
@@ -190,7 +191,8 @@ test('Peak calculator opens once by default, stays user-collapsible, and emits o
     frames.shift()!();
     assert.equal(button.disabled, false);
     assert.match(button.textContent, /Sun & Moon/);
-    assert.match(button.textContent, /282° WNW · 17° above horizon/);
+    assert.match(button.textContent, /Jul 10SunriseRise 05:30 AMSunsetSet 08:30 PMMDT/,
+        'the collapsed header names the date when it is not today');
     assert.ok(button.querySelector('.bpb-sun-calculator__icon'));
     assert.equal(button.getAttribute('aria-expanded'), 'true');
     assert.equal(panel.hidden, false);
@@ -221,41 +223,25 @@ test('Peak calculator opens once by default, stays user-collapsible, and emits o
     assert.equal(slider.min, '0');
     assert.equal(slider.max, '1439');
     assert.match(slider.getAttribute('aria-valuetext')!, /1:45\s*PM/i);
-    assert.equal(calculator.element.querySelector('.bpb-sun-calculator__direction strong').textContent,
-        '282° WNW');
-    assert.equal(calculator.element.querySelector('.bpb-sun-calculator__elevation strong').textContent,
-        '17° above horizon');
-    assert.equal(calculator.element.querySelector('.bpb-sun-calculator__moon-direction').textContent,
-        '315° NW');
-    assert.equal(calculator.element.querySelector('.bpb-sun-calculator__moon-elevation').textContent,
-        '24° above horizon');
-    assert.equal(calculator.element.querySelector('.bpb-sun-calculator__moon .bpb-sun-calculator__fact-label').textContent,
-        'Moon phase');
-    assert.equal(calculator.element.querySelector('.bpb-sun-calculator__moon-name').textContent,
-        'Waning Crescent');
-    assert.equal(calculator.element.querySelector('.bpb-sun-calculator__moon-illumination').textContent,
-        '19% illuminated');
-    assert.match(calculator.element.querySelector('.bpb-sun-calculator__moon-events-text').textContent,
-        /Moon up now \(gray band\): rise .* · set .* \(MDT\)/);
-    assert.equal(calculator.element.querySelector('.bpb-sun-calculator__moon-icon').textContent, '🌘');
-    assert.ok(calculator.element.querySelector('.bpb-sun-calculator__moon-value')
-        .contains(calculator.element.querySelector('.bpb-sun-calculator__moon-name')),
-    'Moon phase remains the primary value');
-    assert.ok(calculator.element.querySelector('.bpb-sun-calculator__moon-position')
-        .classList.contains('bpb-sun-calculator__fact-detail'),
-    'Moon direction and elevation use the supporting-detail size');
-    assert.equal(calculator.element.querySelector('.bpb-sun-calculator__moon-position')
-        .getAttribute('aria-label'), '315° NW, 24° above horizon');
+    const text = (name: string) => calculator.element.querySelector(`.bpb-sun-calculator__${name}`).textContent;
+    assert.equal(text('direction'), 'Sun 282° WNW');
+    assert.equal(text('elevation'), '17° above horizon');
+    assert.equal(text('moon-direction'), 'Moon 315° NW');
+    assert.equal(text('moon-elevation'), '24° above horizon');
+    assert.equal(text('moon-name'), 'Waning Crescent');
+    assert.equal(text('moon-illumination'), '19%');
+    assert.match(calculator.element.querySelector('.bpb-sun-calculator__moon-icon path').getAttribute('d')!,
+        /^M0 -8A8 8 0 0 0 0 8A5\.02 8 0 0 1 0 -8Z$/, 'a waning crescent is lit on its left limb');
     const moonMarker = calculator.element.querySelector('.bpb-sun-calculator__moon-marker');
     const moonRange = calculator.element.querySelector('.bpb-sun-calculator__moon-visibility-range');
     assert.equal(moonMarker.hidden, false);
-    assert.equal(moonRange.hidden, false);
+    assert.equal(moonRange.hasAttribute('hidden'), false);
     assert.ok(Math.abs(rotationAngle(moonMarker) - 315.2) < 0.001);
     assert.equal(calculator.element.dataset.moonPhase, '7');
-    assert.equal(calculator.element.querySelectorAll('.bpb-sun-calculator__event-time').length, 2);
-    assert.match(calculator.element.querySelector('.bpb-sun-calculator__event-marker').style.insetInlineStart,
-        /%$/);
-    assert.match(calculator.element.textContent, /Astronomical Sun and Moon positions/);
+    assert.deepEqual([...calculator.element.querySelectorAll('.bpb-sun-calculator__event')]
+        .map(event => event.textContent), ['Sunrise 05:30 AM', 'Sunset 08:30 PM']);
+    assert.equal(text('limitation'), 'Times in MDT, flat horizon. Terrain may hide the Sun.');
+    assert.doesNotMatch(calculator.element.textContent, /moonrise|gray band/i);
 }));
 
 test('slider value text follows authoritative ordinary, gap, fold, and estimated clocks', () => withDom(dom => {
@@ -264,8 +250,8 @@ test('slider value text follows authoritative ordinary, gap, fold, and estimated
         requestFrame: callback => { callback(); return 1; }, cancelFrame: () => {},
     });
     const slider = calculator.element.querySelector('input[type="range"]');
-    const label = calculator.element.querySelector('label[for="' + slider.id + '"]');
-    assert.equal(label.textContent, 'Mountain time');
+    assert.equal(slider.getAttribute('aria-label'), 'Mountain time');
+    assert.equal(calculator.element.querySelector('input[type="date"]').getAttribute('aria-label'), 'Date');
     assert.deepEqual([slider.min, slider.max, slider.step], ['0', '1439', '1']);
 
     const denver = MountainTime.resolve(39.7392, -104.9903);
@@ -383,19 +369,20 @@ test('GPX calculator has no date picker and honestly renders sources, below-hori
     assert.equal(calculator.element.querySelector('input[type="date"]'), null);
     assert.equal(calculator.element.querySelector('.bpb-sun-calculator__title').textContent, 'Sun & Moon');
     assert.match(calculator.element.textContent, /5° below horizon/);
-    assert.match(calculator.element.textContent, /GPX point/);
-    assert.match(calculator.element.textContent,
-        /Recorded at selected GPX point · Mountain Daylight Time \(MDT\)/);
+    const context = calculator.element.querySelector('.bpb-sun-calculator__context');
+    assert.equal(context.textContent, 'Selected point · recorded time');
+    assert.equal(context.parentElement!.title, 'GPX point · Recorded at selected GPX point');
+    assert.equal(calculator.element.querySelector('.bpb-sun-calculator__date-value').textContent, 'Fri, Jul 10, 2026');
     assert.match(calculator.element.textContent, /Level-horizon sunrise/);
     assert.equal(calculator.element.dataset.horizon, 'below');
     assert.equal(calculator.element.dataset.daylight, 'ordinary');
-    assert.ok(calculator.element.querySelector('.bpb-sun-calculator__sun--below-horizon'));
-    assert.ok(calculator.element.querySelector('.bpb-sun-calculator__moon-marker--below-horizon'));
+    assert.equal(calculator.element.dataset.moonHorizon, 'below');
 
     calculator.render(ordinaryState({ daylightState: 'polar-night' }));
-    assert.match(calculator.element.textContent, /does not rise.*polar night/i);
+    assert.match(calculator.element.textContent, /Sun stays down all day/);
     assert.equal(calculator.element.dataset.daylight, 'polar-night');
-    assert.equal(calculator.element.querySelector('.bpb-sun-calculator__event-marker').hidden, true);
+    assert.ok([...calculator.element.querySelectorAll('.bpb-sun-calculator__event, .bpb-sun-calculator__daylight')]
+        .every(node => node.hidden));
 }));
 
 test('collapsed GPX rise/set summary retains event timezones and clears polar or unavailable clocks', () => withDom(dom => {
@@ -407,12 +394,12 @@ test('collapsed GPX rise/set summary retains event timezones and clears polar or
     calculator.render({ ...state, contextLabel: 'Trailhead' });
     const header = calculator.element.querySelector('.bpb-sun-calculator__header-events');
     assert.equal(calculator.element.querySelector('.bpb-sun-calculator__panel').hidden, true);
-    assert.match(header.textContent, /Sunrise · MDT05:30 AMSunset · MDT08:30 PM/,
+    assert.match(header.textContent, /SunriseRise 05:30 AMSunsetSet 08:30 PMMDT/,
         'rise/set own their timezone even when the trailhead clock is still on standard time');
     assert.match(calculator.element.querySelector('.bpb-sun-calculator__summary').textContent, /Mar 8 · Trailhead/);
 
     calculator.render({ ...state, result: { ...state.result, sunsetDayRelation: 'next-day' } });
-    assert.match(header.textContent, /Sunset \(next day\) · MDT08:30 PM/);
+    assert.match(header.textContent, /SunsetSet 08:30 PM next dayMDT/);
     assert.match(header.querySelectorAll('.bpb-sun-calculator__header-event')[1].title, /next day.*level horizon/);
 
     for (const daylightState of ['polar-day', 'polar-night', 'unavailable']) {
@@ -424,30 +411,119 @@ test('collapsed GPX rise/set summary retains event timezones and clears polar or
     calculator.render(ordinaryState());
     calculator.render({ unavailable: 'No track or ascent date is available.' });
     assert.doesNotMatch(header.textContent, /\d{2}:\d{2}/, 'a missing date cannot retain stale event clocks');
-    assert.match(css, /bpb-sun-calculator--gpx \.bpb-sun-calculator__toggle\s*\{[^}]*block-size:\s*7\.65rem/);
-    assert.match(css, /bpb-sun-calculator__header-time\s*\{[^}]*font-variant-numeric:\s*tabular-nums/);
 }));
 
-test('daylight progress is visible only from exact sunrise through exact sunset', () => withDom(dom => {
+const percentLeft = (node: PageElement) => Number(/calc\(([\d.]+)%/.exec(node.style.left)?.[1]);
+const percentWidth = (node: PageElement) => Number(/calc\(([\d.]+)%/.exec(node.style.width)?.[1]);
+
+test('one day line carries daylight, sunrise, sunset and the selected minute', () => withDom(dom => {
     const calculator = createCalculator({
         mount: dom.window.document.getElementById('mount'), mode: 'peak',
         requestFrame: callback => { callback(); return 1; }, cancelFrame: () => {},
     });
-    const marker = calculator.element.querySelector('.bpb-sun-calculator__event-marker');
-    for (const [minute, hidden, progress] of [
-        [5 * 60 + 29, true, null],
-        [5 * 60 + 30, false, '0%'],
-        [13 * 60, false, '50%'],
-        [20 * 60 + 30, false, '100%'],
-        [20 * 60 + 31, true, null],
-    ] as const) {
-        calculator.render(ordinaryState({ minute }));
-        assert.equal(marker.hidden, hidden, `marker visibility at minute ${minute}`);
-        if (progress !== null) assert.equal(marker.style.insetInlineStart, progress);
-    }
+    const day = calculator.element.querySelector('.bpb-sun-calculator__day');
+    const [early, main, late] = [...calculator.element.querySelectorAll('.bpb-sun-calculator__daylight')];
+    const place = (name: string) => Number(day.style.getPropertyValue(name));
+    const minutePlace = (minute: number) => minute / 1439 * 100;
+    calculator.render(ordinaryState({ minute: 5 * 60 + 30 }));
+    assert.ok(Math.abs(place('--bpb-sun-now') - place('--bpb-sun-rise')) < 0.001,
+        'the thumb meets the sunrise mark at the sunrise minute');
+    assert.ok(Math.abs(percentLeft(main) - minutePlace(330)) < 0.001);
+    assert.ok(Math.abs(percentWidth(main) - minutePlace(900)) < 0.001);
+    assert.deepEqual([early.hidden, late.hidden], [true, true]);
+    const hours = [...calculator.element.querySelectorAll('.bpb-sun-calculator__hour')];
+    assert.deepEqual(hours.map(hour => hour.hidden), [true, false], 'a midnight label yields to a nearby clock');
+
+    const state = ordinaryState();
+    calculator.render({ ...state, result: {
+        ...state.result, sunsetDayRelation: 'next-day',
+        priorSunsetMs: MountainTime.civilToInstant(state.zone, state.date!, 40)!.ms,
+    } });
+    assert.ok(Math.abs(percentWidth(early) - minutePlace(40)) < 0.001,
+        'yesterday evening light after midnight is drawn at the start of the day');
+    assert.equal(place('--bpb-sun-set'), 100);
+    assert.equal(calculator.element.querySelectorAll('.bpb-sun-calculator__event-tick')[1].hidden, true);
+
     calculator.render(ordinaryState({ daylightState: 'polar-day' }));
     assert.equal(calculator.element.dataset.daylight, 'polar-day');
-    assert.equal(marker.hidden, true);
+    assert.equal(percentWidth(main), 100);
+    assert.equal(early.hidden, true);
+    calculator.render(ordinaryState({ daylightState: 'polar-night' }));
+    assert.equal(main.hidden, true);
+}));
+
+test('a hovered point takes the collapsed header row and gives it back without moving', () => withDom(dom => {
+    const mount = dom.window.document.getElementById('mount');
+    const style = dom.window.document.createElement('style');
+    style.textContent = css;
+    mount.append(style);
+    const host = dom.window.document.createElement('div');
+    mount.append(host);
+    const calculator = createCalculator({ mount: host, mode: 'gpx',
+        requestFrame: callback => { callback(); return 1; }, cancelFrame: () => {} });
+    const summary = calculator.element.querySelector('.bpb-sun-calculator__summary');
+    const events = calculator.element.querySelector('.bpb-sun-calculator__header-events');
+    const shown = () => [summary, events].map(node => dom.window.getComputedStyle(node).display !== 'none');
+    for (const width of [320, 356, 440, 620, 900]) {
+        host.style.width = `${width}px`;
+        calculator.setExpanded(false);
+        calculator.render({ ...ordinaryState(), contextLabel: 'Trailhead' });
+        const resting = calculator.element.getBoundingClientRect().height;
+        assert.deepEqual(shown(), [false, true]);
+        calculator.render({ ...ordinaryState({ azimuthDeg: 100, directionLabel: 'E' }), contextLabel: 'Hovered point', preview: true });
+        assert.deepEqual(shown(), [true, false], `hover reading is visible at ${width}px`);
+        assert.equal(summary.textContent, 'Jul 10 · Hovered point · Sun 100° E · 17° above horizon');
+        assert.ok(summary.scrollWidth <= summary.clientWidth + 1, `hover reading fits at ${width}px`);
+        assert.equal(calculator.element.getBoundingClientRect().height, resting, `no movement at ${width}px`);
+        calculator.setExpanded(true);
+        assert.deepEqual(shown(), [false, false], 'the open panel already says both');
+        const open = calculator.element.getBoundingClientRect().height;
+        calculator.render({ ...ordinaryState(), contextLabel: 'Trailhead' });
+        assert.equal(calculator.element.getBoundingClientRect().height, open);
+        assert.equal(calculator.element.dataset.preview, undefined);
+    }
+
+    // The row must not follow the text: other zones and event notes are wider.
+    calculator.setExpanded(false);
+    const nextDay = { ...ordinaryState(), contextLabel: 'Trailhead' };
+    nextDay.result = { ...nextDay.result, sunsetDayRelation: 'next-day' };
+    const undated = { availability: 'prompt', unavailable: 'No track or ascent date is available.' };
+    const longZone = { ...ordinaryState(), contextLabel: 'Trailhead', zone: { timeZone: null, offsetMs: -8 * 36e5, estimated: true } };
+    const plain = { ...ordinaryState(), contextLabel: 'Trailhead' };
+    for (let width = 300; width <= 620; width += 5) {
+        host.style.width = `${width}px`;
+        for (const [name, resting, hovered] of [
+            ['plain', plain, nextDay], ['next day', nextDay, plain], ['long zone', longZone, longZone],
+            ['undated', plain, undated], ['polar', plain, ordinaryState({ daylightState: 'polar-day' })],
+        ] as const) {
+            calculator.render(resting as never);
+            const before = calculator.element.getBoundingClientRect().height;
+            assert.ok(events.scrollWidth <= events.clientWidth + 1, `${name} times fit at ${width}px`);
+            calculator.render({ ...hovered, contextLabel: 'Hovered point', preview: true } as never);
+            assert.equal(calculator.element.getBoundingClientRect().height, before, `${name} hover keeps its height at ${width}px`);
+        }
+    }
+}));
+
+test('arcs leave the compass when their day has none', () => withDom(dom => {
+    const mount = dom.window.document.getElementById('mount');
+    const style = dom.window.document.createElement('style');
+    style.textContent = css;
+    const host = dom.window.document.createElement('div');
+    mount.append(style, host);
+    const calculator = createCalculator({ mount: host, mode: 'peak',
+        requestFrame: callback => { callback(); return 1; }, cancelFrame: () => {} });
+    const display = () => ['daylight', 'moon-visibility'].map(name => dom.window.getComputedStyle(
+        calculator.element.querySelector(`.bpb-sun-calculator__${name}-range`)).display);
+    const zone = MountainTime.resolve(47.51, -121.74);
+    const state = SunState.create();
+    state.setPeakSubject({ lat: 47.51, lon: -121.74, zone });
+    calculator.render(state.setPeakDate('2026-07-10') as never);
+    assert.ok(display().every(value => value !== 'none'));
+    const polar = ordinaryState({ daylightState: 'polar-day' });
+    calculator.render({ ...polar, result: { ...polar.result, sunriseAzimuthDeg: null, sunsetAzimuthDeg: null,
+        moonriseAzimuthDeg: null, moonsetAzimuthDeg: null } } as never);
+    assert.deepEqual(display(), ['none', 'none']);
 }));
 
 test('compass draws separate Sun and Moon visibility bands and rotates both with the map', () => withDom(dom => {
@@ -465,14 +541,12 @@ test('compass draws separate Sun and Moon visibility bands and rotates both with
 
     calculator.render(ordinaryState());
     frames.shift()!();
-    assert.equal(range.hidden, false);
-    assert.match(path.getAttribute('d')!, / A 37 37 0 1 1 /,
+    assert.equal(range.hasAttribute('hidden'), false);
+    assert.match(path.getAttribute('d')!, / A 30 30 0 1 1 /,
         'Denver daylight follows the long clockwise arc through the southern sky');
-    assert.equal(range.querySelectorAll('.bpb-sun-calculator__daylight-endpoint').length, 2);
-    assert.equal(moonRange.hidden, false);
-    assert.match(moonPath.getAttribute('d')!, / A 28 28 0 1 1 /,
+    assert.equal(moonRange.hasAttribute('hidden'), false);
+    assert.match(moonPath.getAttribute('d')!, / A 19 19 0 1 1 /,
         'the Moon visibility band follows its rise-to-set direction through the visible midpoint');
-    assert.equal(moonRange.querySelectorAll('.bpb-sun-calculator__moon-visibility-endpoint').length, 2);
     assert.ok(Math.abs(rotationAngle(moonMarker) - 315.2) < 0.001);
 
     calculator.render(ordinaryState({
@@ -496,7 +570,7 @@ test('compass draws separate Sun and Moon visibility bands and rotates both with
         },
     });
     frames.shift()!();
-    assert.match(path.getAttribute('d')!, / A 37 37 0 0 0 /,
+    assert.match(path.getAttribute('d')!, / A 30 30 0 0 0 /,
         'a northern midday Sun chooses the counterclockwise arc across north');
 
     const unavailable = ordinaryState();
@@ -515,11 +589,11 @@ test('compass draws separate Sun and Moon visibility bands and rotates both with
         },
     });
     frames.shift()!();
-    assert.equal(range.hidden, true);
-    assert.equal(moonRange.hidden, true);
+    assert.equal(range.hasAttribute('hidden'), true);
+    assert.equal(moonRange.hasAttribute('hidden'), true);
 }));
 
-test('two-overlap Moon dates select a truthful active or upcoming band and announce its times', () => withDom(dom => {
+test('two-overlap Moon dates select a truthful active or upcoming band', () => withDom(dom => {
     const frames: (() => void)[] = [];
     const calculator = createCalculator({
         mount: dom.window.document.getElementById('mount'), mode: 'peak', statusDelayMs: 0,
@@ -538,34 +612,26 @@ test('two-overlap Moon dates select a truthful active or upcoming band and annou
         frames.shift()!();
         return result;
     };
-    const moonText = () => calculator.element
-        .querySelector('.bpb-sun-calculator__moon-events-text').textContent;
     const moonPath = () => calculator.element
         .querySelector('.bpb-sun-calculator__moon-visibility-path').getAttribute('d');
 
     renderAt(2 * 60);
     const earlyPath = moonPath();
     assert.equal(calculator.element.dataset.moonVisibilitySelection, 'active');
-    assert.match(moonText(), /Moon up now .*rise .*previous day.*set 04:40 AM.*MDT/i);
 
     const gap = renderAt(12 * 60);
     const upcomingPath = moonPath();
     assert.equal(gap.moonVisibilityIntervals.length, 2);
     assert.equal(calculator.element.dataset.moonVisibilitySelection, 'upcoming');
-    assert.match(moonText(), /Next Moon-up gray band: rise 07:05 PM.*set 05:45 AM.*next day.*MDT/i);
     assert.notEqual(upcomingPath, earlyPath, 'the compass switches to the upcoming evening interval');
-    assert.equal(calculator.element.querySelector('.bpb-sun-calculator__moon-marker')
-        .classList.contains('bpb-sun-calculator__moon-marker--below-horizon'), true,
-    'the below-horizon instant remains hollow while the band shows the next interval');
-    assert.match(calculator.element.querySelector('[role="status"]').textContent,
-        /Next Moon-up gray band/);
+    assert.equal(calculator.element.dataset.moonHorizon, 'below',
+        'the below-horizon instant remains hollow while the band shows the next interval');
 
     renderAt(21 * 60);
     assert.equal(calculator.element.dataset.moonVisibilitySelection, 'active');
-    assert.match(moonText(), /Moon up now .*rise 07:05 PM.*set 05:45 AM.*next day.*MDT/i);
 }));
 
-test('polar Moon states explain all-day visibility without inventing a band', () => withDom(dom => {
+test('polar Moon states do not invent a band', () => withDom(dom => {
     const calculator = createCalculator({
         mount: dom.window.document.getElementById('mount'), mode: 'peak',
         requestFrame: callback => { callback(); return 1; }, cancelFrame: () => {},
@@ -573,17 +639,15 @@ test('polar Moon states explain all-day visibility without inventing a band', ()
     const lat = 78.2232;
     const lon = 15.6469;
     const zone = MountainTime.resolve(lat, lon);
-    for (const [date, state, text] of [
-        ['2026-01-01', 'always-up', /Moon stays above the level horizon all day/],
-        ['2026-01-15', 'always-down', /Moon stays below the level horizon all day/],
+    for (const [date, state] of [
+        ['2026-01-01', 'always-up'],
+        ['2026-01-15', 'always-down'],
     ] as const) {
         const instant = MountainTime.civilToInstant(zone, date, 12 * 60)!;
         const result = SunPosition.calculate({ lat, lon, date, zone, ms: instant.ms })!;
         calculator.render({ ...ordinaryState({ zone, date }), instant, result });
         assert.equal(calculator.element.dataset.moonVisibility, state);
-        assert.match(calculator.element.querySelector('.bpb-sun-calculator__moon-events-text').textContent,
-            text);
-        assert.equal(calculator.element.querySelector('.bpb-sun-calculator__moon-visibility-range').hidden,
+        assert.equal(calculator.element.querySelector('.bpb-sun-calculator__moon-visibility-range').hasAttribute('hidden'),
             true);
     }
 }));
@@ -605,8 +669,11 @@ test('event clocks own their DST labels and adjacent-day relation', () => withDo
             lat: 39.7392, lon: -104.9903, ms: instant.ms, date, zone: denver,
         })!;
         calculator.render({ ...ordinaryState({ zone: denver, date, minute }), instant, result });
-        assert.match(calculator.element.querySelectorAll('.bpb-sun-calculator__meta')[1].textContent,
-            new RegExp(selectedLabel));
+        assert.match(calculator.element.querySelector('.bpb-sun-calculator__limitation').textContent,
+            new RegExp(`^Times in ${eventLabel},`));
+        const clock = timeValueText(calculator.element)!;
+        if (selectedLabel === eventLabel) assert.match(clock, /[AP]M$/);
+        else assert.ok(clock.endsWith(` ${selectedLabel}`), 'a clock in another offset names its own zone');
         const text = calculator.element.querySelector('.bpb-sun-calculator__events-text').textContent;
         assert.match(text, new RegExp(`sunrise .*${eventLabel}`));
         if (selectedLabel !== eventLabel) {
@@ -642,9 +709,9 @@ test('finite position remains visible when rise and set metadata is unavailable'
             daylightState: 'unavailable',
         },
     });
-    assert.match(calculator.element.querySelector('.bpb-sun-calculator__summary').textContent, /282° WNW/);
-    assert.match(calculator.element.textContent, /Rise and set times unavailable for this date/);
-    assert.equal(calculator.element.querySelector('.bpb-sun-calculator__layout').hidden, false);
+    assert.match(calculator.element.querySelector('.bpb-sun-calculator__direction').textContent, /282° WNW/);
+    assert.match(calculator.element.querySelector('.bpb-sun-calculator__events-text').textContent, /Sunrise and sunset unavailable/);
+    assert.equal(calculator.element.dataset.layoutState, undefined);
 }));
 
 test('finite Sun and Moon positions remain visible when Moon phase metadata is unavailable', () => withDom(dom => {
@@ -665,14 +732,14 @@ test('finite Sun and Moon positions remain visible when Moon phase metadata is u
         },
     });
     frames.shift()!();
-    assert.match(calculator.element.querySelector('.bpb-sun-calculator__summary').textContent, /282° WNW/);
+    assert.match(calculator.element.querySelector('.bpb-sun-calculator__direction').textContent, /282° WNW/);
     assert.equal(calculator.element.querySelector('.bpb-sun-calculator__moon-direction').textContent,
-        '315° NW');
+        'Moon 315° NW');
     assert.equal(calculator.element.querySelector('.bpb-sun-calculator__moon-name').textContent,
         'Phase unavailable');
     assert.equal(calculator.element.dataset.moonPhase, undefined);
     assert.equal(calculator.element.querySelector('.bpb-sun-calculator__moon-marker').hidden, false);
-    assert.equal(calculator.element.querySelector('.bpb-sun-calculator__reading').hidden, false);
+    assert.equal(calculator.element.dataset.layoutState, undefined);
 }));
 
 test('finite Moon phase remains visible when Moon position metadata is unavailable', () => withDom(dom => {
@@ -695,13 +762,13 @@ test('finite Moon phase remains visible when Moon position metadata is unavailab
     });
     frames.shift()!();
     assert.equal(calculator.element.querySelector('.bpb-sun-calculator__moon-direction').textContent,
-        'Position unavailable');
+        'Moon position unavailable');
     assert.equal(calculator.element.querySelector('.bpb-sun-calculator__moon-name').textContent,
         'Waning Crescent');
     assert.equal(calculator.element.querySelector('.bpb-sun-calculator__moon-marker').hidden, true);
-    assert.equal(calculator.element.querySelector('.bpb-sun-calculator__moon-visibility-range').hidden,
+    assert.equal(calculator.element.querySelector('.bpb-sun-calculator__moon-visibility-range').hasAttribute('hidden'),
         false, 'daily Moon visibility remains available without an instantaneous marker');
-    assert.equal(calculator.element.querySelector('.bpb-sun-calculator__reading').hidden, false);
+    assert.equal(calculator.element.dataset.layoutState, undefined);
 }));
 
 test('GPX prompts and unavailable selections stay inspectable without retaining a stale reading', () => withDom(dom => {
@@ -713,18 +780,16 @@ test('GPX prompts and unavailable selections stay inspectable without retaining 
     const button = calculator.element.querySelector('button');
     const panel = calculator.element.querySelector('.bpb-sun-calculator__panel');
     assert.equal(button.disabled, false);
-    assert.equal(calculator.element.querySelector('.bpb-sun-calculator__summary').textContent,
+    assert.equal(calculator.element.querySelector('.bpb-sun-calculator__header-message').textContent,
         'Select a chart point');
     button.click();
     assert.equal(panel.hidden, false);
     assert.match(calculator.element.querySelector('.bpb-sun-calculator__empty').textContent,
         /Select a chart point/);
-    const placeholder = calculator.element.querySelector('.bpb-sun-calculator__layout');
-    assert.equal(placeholder.hidden, false,
+    const message = calculator.element.querySelector('.bpb-sun-calculator__message');
+    assert.equal(message.hidden, false);
+    assert.equal(calculator.element.dataset.layoutState, 'placeholder',
         'the prompt keeps the populated layout in flow so chart hover cannot move itself');
-    assert.equal(placeholder.inert, true);
-    assert.equal(placeholder.getAttribute('aria-hidden'), 'true');
-    assert.equal(calculator.element.dataset.layoutState, 'placeholder');
 
     calculator.render({ unavailable: 'No track or ascent date is available.' });
     assert.equal(button.disabled, false);
@@ -735,22 +800,42 @@ test('GPX prompts and unavailable selections stay inspectable without retaining 
     assert.doesNotMatch(calculator.element.textContent, /Level-horizon sunrise/);
 
     calculator.render(ordinaryState());
-    assert.equal(placeholder.hidden, false);
-    assert.equal(placeholder.inert, false);
-    assert.equal(placeholder.hasAttribute('aria-hidden'), false);
     assert.equal(calculator.element.dataset.layoutState, undefined);
-    assert.equal(calculator.element.querySelector('.bpb-sun-calculator__empty').hidden, true);
-    assert.match(css, /bpb-sun-calculator__toggle\s*\{[\s\S]*block-size:\s*4\.4rem/);
-    assert.match(css, /bpb-sun-calculator__summary\s*\{[\s\S]*block-size:\s*2\.7rem/);
-    assert.match(css, /bpb-sun-calculator__panel\s*\{[\s\S]*block-size:\s*calc\(27\.85rem \+ 1px\)/);
-    assert.match(css, /bpb-sun-calculator__layout\s*\{[\s\S]*block-size:\s*25\.25rem/);
-    assert.match(css, /bpb-sun-calculator__controls\s*\{[\s\S]*block-size:\s*13\.05rem/);
-    assert.match(css, /bpb-sun-calculator__reading\s*\{[\s\S]*block-size:\s*25\.25rem/);
-    assert.match(css, /bpb-sun-calculator__facts\s*\{[\s\S]*block-size:\s*15\.5rem/);
-    assert.match(css, /data-layout-state="placeholder"[\s\S]*visibility:\s*hidden/);
-    assert.doesNotMatch(css,
-        /data-layout-state="placeholder"\] \.bpb-sun-calculator__panel\s*\{/,
-        'the prompt must reserve the same fixed panel as populated Sun and Moon states');
+    assert.equal(message.hidden, true);
+}));
+
+test('only a subject with no readings at all gets the short message', () => withDom(dom => {
+    const mount = dom.window.document.getElementById('mount');
+    const style = dom.window.document.createElement('style');
+    style.textContent = css;
+    const host = dom.window.document.createElement('div');
+    host.style.width = '440px';
+    mount.append(style, host);
+    const prompt = { availability: 'prompt', unavailable: 'No track or ascent date is available.' };
+    const never = { ...prompt, noReadings: true };
+    const create = () => {
+        const calculator = createCalculator({ mount: host, mode: 'gpx',
+            requestFrame: callback => { callback(); return 1; }, cancelFrame: () => {} });
+        calculator.setPrompt('Select a chart point.');
+        calculator.setExpanded(true);
+        return calculator;
+    };
+    const height = (calculator: SunView) => calculator.element.getBoundingClientRect().height;
+    const calculator = create();
+    const reserved = height(calculator);
+    const layout = calculator.element.querySelector('.bpb-sun-calculator__layout');
+    assert.ok([...layout.querySelectorAll('input, .bpb-sun-calculator__reading, .bpb-sun-calculator__compass')]
+        .every(node => dom.window.getComputedStyle(node).visibility === 'hidden'), 'empty readings are not exposed');
+    calculator.render(never);
+    assert.equal(calculator.element.dataset.layoutState, 'message', 'nothing to reserve');
+    assert.ok(height(calculator) < reserved);
+    calculator.render(prompt);
+    assert.equal(height(calculator), reserved, 'an undated trailhead leaves room for dated points');
+    calculator.render(ordinaryState());
+    assert.equal(height(calculator), reserved);
+    calculator.render(prompt);
+    assert.equal(height(calculator), reserved, 'hovering between dated and undated points cannot resize the card');
+    calculator.dispose();
 }));
 
 test('recoverable Peak failures retain controls and clear cleanly after a valid selection', () => withDom(dom => {
@@ -778,7 +863,7 @@ test('recoverable Peak failures retain controls and clear cleanly after a valid 
     assert.equal(button.getAttribute('aria-expanded'), 'true');
     assert.equal(date.disabled, false);
     assert.equal(slider.disabled, false);
-    assert.equal(calculator.element.querySelector('.bpb-sun-calculator__reading').hidden, true);
+    assert.equal(calculator.element.dataset.layoutState, 'recoverable');
     assert.match(calculator.element.textContent, /unavailable for this date and time/i);
 
     date.value = '2026-07-11';
@@ -790,8 +875,8 @@ test('recoverable Peak failures retain controls and clear cleanly after a valid 
     assert.deepEqual(minutes, [825]);
 
     calculator.render(ordinaryState({ date: '2026-07-11', minute: 825 }));
-    assert.equal(calculator.element.querySelector('.bpb-sun-calculator__reading').hidden, false);
-    assert.equal(calculator.element.querySelector('.bpb-sun-calculator__empty').hidden, true);
+    assert.equal(calculator.element.dataset.layoutState, undefined);
+    assert.equal(calculator.element.querySelector('.bpb-sun-calculator__message').hidden, true);
     assert.match(calculator.element.textContent, /282° WNW/);
 }));
 
@@ -871,40 +956,16 @@ test('theme, long timezone fallback, cleanup, and responsive CSS preserve the na
     calculator.setTheme('dark');
     calculator.render(ordinaryState({ zone }));
     assert.equal(calculator.element.dataset.theme, 'dark');
-    assert.match(calculator.element.textContent, /UTC−8, estimated from longitude/);
+    assert.match(calculator.element.querySelector('.bpb-sun-calculator__limitation').textContent, /^Times in UTC−8 \(estimated\), /);
+    assert.equal(calculator.element.querySelector('.bpb-sun-calculator__header-zone').textContent, 'UTC−8');
     assert.match(calculator.element.querySelector('.bpb-sun-calculator__events-text').textContent,
         /sunrise .* · sunset .* \(UTC−8, estimated from longitude\)$/);
-    assert.match(calculator.element.querySelector('.bpb-sun-calculator__moon-events-text').textContent,
-        /UTC−8, estimated from longitude/);
     assert.match(css, /max-inline-size:\s*min\(100%,\s*calc\(100vw - 1rem\)\)/);
     assert.match(css, /min-inline-size:\s*0/);
-    assert.match(css, /overflow-wrap:\s*anywhere/);
-    assert.match(css, /@media \(max-width: 680px\)/);
-    assert.match(css, /@media \(max-width: 440px\)/);
-    assert.match(css, /prefers-reduced-motion: reduce/);
-    assert.match(css, /sun--below-horizon/);
-    assert.match(css, /moon-marker--below-horizon/);
-    assert.doesNotMatch(css, /bpb-sun-calculator__moon-orbit/,
-        'the Moon visibility indicator must not regress to a decorative full circle');
-    assert.match(css, /bpb-sun-calculator__moon-visibility-path\s*\{[^}]*stroke:[^;}]*bpb-moon[^}]*stroke-width:\s*2\.35/s);
-    assert.match(css, /bpb-sun-calculator__moon-marker::before\s*\{[^}]*inset-block-start:\s*22%[^}]*block-size:\s*28%/s);
-    assert.match(css, /bpb-sun-calculator__compass\s*\{[^}]*inline-size:\s*min\(13rem,\s*100%\)/s,
-        'adding the Moon visibility band must not enlarge the compass');
-    assert.match(css, /event-marker\[hidden\]/);
     assert.match(css, /prefers-reduced-motion: reduce[^}]*[\s\S]*moon-marker[^}]*[\s\S]*chevron\s*\{\s*transition:\s*none/s);
-    assert.match(css, /bpb-sun-calculator__time\s*\{[^}]*block-size:\s*2\.75rem/s);
+    assert.match(css, /bpb-sun-calculator__time\s*\{[^}]*block-size:\s*44px/s);
     assert.match(css, /::-webkit-slider-runnable-track/);
     assert.match(css, /::-moz-range-track/);
     calculator.dispose();
     assert.equal(dom.window.document.querySelector('.bpb-sun-calculator'), null);
 }, { width: 390 }));
-
-test('distant Moon crossings show the actual local date', () => withDom(dom => {
-    const calculator = createCalculator({ mount: dom.window.document.getElementById('mount'), mode: 'peak',
-        requestFrame: callback => { callback(); return 1; }, cancelFrame() {} });
-    const lat = 63, lon = 15, date = '2026-12-24', zone = MountainTime.resolve(lat, lon);
-    const instant = MountainTime.civilToInstant(zone, date, 120)!;
-    calculator.render({ ...ordinaryState({ zone, date, minute: 120 }), instant,
-        result: SunPosition.calculate({ lat, lon, date, zone, ms: instant.ms })! });
-    assert.match(calculator.element.querySelector('.bpb-sun-calculator__moon-events-text').textContent, /2026-12-22/);
-}));

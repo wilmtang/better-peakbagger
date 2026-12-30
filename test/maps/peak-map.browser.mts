@@ -512,7 +512,7 @@ test('Peak-page 3D shows a compass that tracks the view and resets north', async
     const disc = compass.querySelector('.bpb-map-compass-disc');
     const solar = window.document.querySelector('.bpb-sun-calculator');
     const solarNorth = solar.querySelector('[data-azimuth="0"]');
-    const solarSummary = solar.querySelector('.bpb-sun-calculator__summary');
+    const solarSummary = solar.querySelector('.bpb-sun-calculator__reading');
     assert.ok(compass, 'the compass button exists next to the toggle');
     assert.equal(compass.parentElement!.id, 'bpb-map-viewport');
     assert.equal(compass.title, 'Reset to north');

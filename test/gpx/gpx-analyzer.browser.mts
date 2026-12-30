@@ -2267,11 +2267,12 @@ test('GPX Sun previews chart hover and restores timed selections across mountain
 
     chartConfig()!.options.onHover(null, [{ datasetIndex: 0, index: lastIndex }]);
     await waitFor(dom, () => slider.value === String(1 * 60 + 30)
-        && /2026-07-11/.test(calculator.textContent));
+        && /Jul 11, 2026/.test(calculator.textContent));
     assert.match(calculator.querySelector('.bpb-sun-calculator__summary')!.textContent!, /Jul 11 · Hovered point/);
     assert.notEqual(calculator.querySelector('.bpb-sun-calculator__header-events')!.textContent, initialEvents);
     assert.equal((calculator.querySelector('.bpb-sun-calculator__panel') as HTMLElement).hidden, true,
-        'hover exposes rise/set times without opening the disclosure');
+        'hover shows its reading without opening the disclosure');
+    assert.equal(calculator.dataset.preview, 'true', 'the collapsed header shows the hovered reading');
     assert.equal(win.document.getElementById('bpb-gpx-copy-coordinates').disabled, true);
     assert.equal(chartConfig()!.data.datasets[0]!.pointRadius({ raw: distance[firstIndex]! }), 0,
         'hover previews the Sun without replacing deliberate chart selection');
@@ -2279,35 +2280,91 @@ test('GPX Sun previews chart hover and restores timed selections across mountain
     await waitFor(dom, () => calculator.querySelector('.bpb-sun-calculator__summary')!.textContent
         === initialSummary);
     assert.equal(calculator.querySelector('.bpb-sun-calculator__header-events')!.textContent, initialEvents);
+    assert.equal(calculator.dataset.preview, undefined, 'leaving the chart restores the sunrise and sunset row');
 
     setActiveElements([{ datasetIndex: 0, index: firstIndex }]);
     canvas.dispatchEvent(new win.MouseEvent('click', { bubbles: true }));
     assert.equal(button.disabled, false);
-    assert.match(calculator.textContent, /GPX point/);
-    assert.match(calculator.textContent, /Recorded at selected GPX point/);
-    assert.match(calculator.textContent, /2026-07-09/);
+    assert.match(calculator.querySelector<HTMLElement>('.bpb-sun-calculator__when')!.title, /Recorded at selected GPX point/);
+    assert.match(calculator.textContent, /Jul 9, 2026/);
+    assert.match(calculator.textContent, /Selected point · recorded time/);
     assert.equal(slider.value, String(23 * 60 + 30));
 
     chartConfig()!.options.onHover(null, [{ datasetIndex: 0, index: lastIndex }]);
     await waitFor(dom, () => slider.value === String(1 * 60 + 30)
-        && /2026-07-11/.test(calculator.textContent));
+        && /Jul 11, 2026/.test(calculator.textContent));
     assert.equal(chartConfig()!.data.datasets[0]!.pointRadius({ raw: distance[firstIndex]! }), 5,
         'hover leaves the selected chart point intact');
     canvas.dispatchEvent(new win.Event('mouseleave'));
     await waitFor(dom, () => slider.value === String(23 * 60 + 30)
-        && /2026-07-09/.test(calculator.textContent));
+        && /Jul 9, 2026/.test(calculator.textContent));
 
     slider.value = String(10 * 60);
     slider.dispatchEvent(new win.Event('input', { bubbles: true }));
 
     setActiveElements([{ datasetIndex: 0, index: lastIndex }]);
     canvas.dispatchEvent(new win.MouseEvent('click', { bubbles: true }));
-    assert.match(calculator.textContent, /2026-07-11/,
+    assert.match(calculator.textContent, /Jul 11, 2026/,
         'the displayed date follows the point across mountain-local midnight');
     assert.equal(slider.value, String(1 * 60 + 30));
     win.dispatchEvent(new win.PageTransitionEvent('pagehide'));
     assert.equal(win.document.querySelector('.bpb-sun-calculator'), null);
     dom.window.close();
+});
+
+test('clicks, taps and page suspension leave the closed Sun card on its own subject', async () => {
+    const source = `<?xml version="1.0"?><gpx><trk><trkseg>
+      <trkpt lat="47.10000" lon="-121.10000"><ele>100</ele><time>2026-07-10T16:30:00Z</time></trkpt>
+      <trkpt lat="47.20000" lon="-121.20000"><ele>200</ele><time>2026-07-10T18:00:00Z</time></trkpt>
+      <trkpt lat="47.30000" lon="-121.30000"><ele>120</ele><time>2026-07-10T20:30:00Z</time></trkpt>
+    </trkseg></trk></gpx>`;
+    const { dom, chartConfig, setActiveElements } = await loadElevationAnalyzer(source, { ascentDate: 'Jul 10, 2026' });
+    const { window: win } = dom;
+    try {
+        await waitFor(dom, () => chartConfig() !== null);
+        const calculator = win.document.querySelector<HTMLElement>('.bpb-sun-calculator')!;
+        const canvas = win.document.querySelector('#bpb-gpx-analysis canvas')!;
+        const summary = () => calculator.querySelector('.bpb-sun-calculator__summary')!.textContent!;
+        const data = chartConfig()!.data.datasets[0]!.data;
+        const at = (lat: number) => [{ datasetIndex: 0, index: data.findIndex(point => point._raw?.lat === lat) }];
+        const hover = (lat: number, type = 'mousemove') => chartConfig()!.options.onHover({ type } as never, at(lat));
+        const frames = () => new Promise(resolve => win.requestAnimationFrame(() => win.requestAnimationFrame(resolve)));
+
+        hover(47.2);
+        await waitFor(dom, () => calculator.dataset.preview === 'true');
+        // Chart.js replays the pointer for the selected point, then reports the click.
+        setActiveElements(at(47.2));
+        canvas.dispatchEvent(new win.MouseEvent('click', { bubbles: true }));
+        hover(47.2);
+        hover(47.2, 'click');
+        await frames();
+        assert.equal(calculator.dataset.preview, undefined, 'the clicked point is the selection, not a preview');
+        assert.match(summary(), /Selected point/);
+        hover(47.3);
+        await waitFor(dom, () => calculator.dataset.preview === 'true');
+        assert.match(summary(), /Hovered point/, 'other points still preview after a click');
+        hover(47.2);
+        await waitFor(dom, () => calculator.dataset.preview === undefined);
+        assert.match(summary(), /Selected point/, 'returning to the selected point shows the selection');
+
+        // A drag has no mouseleave, and browsers send a mousemove after it.
+        canvas.dispatchEvent(new win.Event('touchstart'));
+        hover(47.3, 'touchmove');
+        await waitFor(dom, () => calculator.dataset.preview === 'true');
+        canvas.dispatchEvent(new win.Event('touchend'));
+        assert.equal(calculator.dataset.preview, undefined, 'lifting the finger gives the row back');
+        assert.match(summary(), /Hovered point/, 'the open card keeps the dragged point, like the chart');
+        hover(47.1);
+        await frames();
+        assert.equal(calculator.dataset.preview, undefined);
+        canvas.dispatchEvent(new win.PointerEvent('pointermove', { pointerType: 'mouse' }));
+        hover(47.3);
+        await waitFor(dom, () => calculator.dataset.preview === 'true');
+
+        win.dispatchEvent(new win.PageTransitionEvent('pagehide', { persisted: true }));
+        assert.equal(calculator.dataset.preview, undefined, 'a cached page does not come back mid-hover');
+        assert.match(summary(), /Selected point/);
+    } finally { win.dispatchEvent(new win.PageTransitionEvent('pagehide')); win.close(); }
 });
 
 test('manual Sun time is one-way and cannot move chart, Leaflet, route identity, or terrain highlight', async () => {
@@ -2326,8 +2383,8 @@ test('manual Sun time is one-way and cannot move chart, Leaflet, route identity,
     const calculator = win.document.querySelector('.bpb-sun-calculator');
     const slider = calculator.querySelector('input[type="range"]') as HTMLInputElement;
     assert.equal(slider.value, String(12 * 60), 'the first untimed point starts as an explicit noon preview');
-    assert.match(calculator.textContent, /Peakbagger ascent date/);
-    assert.match(calculator.textContent, /Preview time/);
+    assert.match(calculator.querySelector<HTMLElement>('.bpb-sun-calculator__when')!.title, /Peakbagger ascent date/);
+    assert.match(calculator.querySelector<HTMLElement>('.bpb-sun-calculator__when')!.title, /Preview time/);
 
     const status = win.document.getElementById('bpb-gpx-coordinate-status').textContent;
     const updates = updateModes.length;
@@ -2400,11 +2457,10 @@ test('GPX Sun admits valid timestamps point by point but rejects all-equal gener
             'an untimed trailhead uses the saved ascent date and noon before any selection');
         setActiveElements([{ datasetIndex: 0, index: data.findIndex(point => point._raw?.lat === 47.1) }]);
         canvas.dispatchEvent(new win.MouseEvent('click', { bubbles: true }));
-        assert.match(calculator.textContent, /Peakbagger ascent date/);
+        assert.match(calculator.querySelector<HTMLElement>('.bpb-sun-calculator__when')!.title, /Peakbagger ascent date/);
         setActiveElements([{ datasetIndex: 0, index: data.findIndex(point => point._raw?.lat === 47.3) }]);
         canvas.dispatchEvent(new win.MouseEvent('click', { bubbles: true }));
-        assert.match(calculator.textContent, /GPX point/);
-        assert.match(calculator.textContent, /Recorded at selected GPX point/);
+        assert.match(calculator.querySelector<HTMLElement>('.bpb-sun-calculator__when')!.title, /Recorded at selected GPX point/);
         dom.window.close();
     });
 
@@ -2424,8 +2480,8 @@ test('GPX Sun admits valid timestamps point by point but rejects all-equal gener
             new win.KeyboardEvent('keydown', { key: 'ArrowRight', bubbles: true }),
         );
         const calculator = win.document.querySelector('.bpb-sun-calculator');
-        assert.match(calculator.textContent, /Peakbagger ascent date/);
-        assert.doesNotMatch(calculator.textContent, /Recorded at selected GPX point/);
+        assert.match(calculator.querySelector<HTMLElement>('.bpb-sun-calculator__when')!.title, /Peakbagger ascent date/);
+        assert.doesNotMatch(calculator.querySelector<HTMLElement>('.bpb-sun-calculator__when')!.title, /Recorded at selected GPX point/);
         assert.equal((calculator.querySelector('input[type="range"]') as HTMLInputElement).value, String(12 * 60));
         dom.window.close();
     });
@@ -2448,7 +2504,11 @@ test('GPX Sun stays unavailable for missing or year-only ascent dates and clears
             assert.equal((calculator.querySelector('button') as HTMLButtonElement).disabled, false,
                 'the selected point failure remains openable so its cause is visible');
             assert.match(calculator.textContent, /No track or ascent date is available/);
-            assert.doesNotMatch(calculator.textContent, /sunrise|sunset/i);
+            const button = calculator.querySelector<HTMLButtonElement>('.bpb-sun-calculator__toggle')!;
+            if (button.getAttribute('aria-expanded') !== 'true') button.click();
+            const shownTimes = [...calculator.querySelectorAll<HTMLElement>('.bpb-sun-calculator__header-event, .bpb-sun-calculator__event')]
+                .filter(node => node.checkVisibility({ visibilityProperty: true }));
+            assert.deepEqual(shownTimes, [], 'no sunrise or sunset is shown without a date');
             dom.window.close();
         });
     }
@@ -2649,9 +2709,8 @@ test('GPX analyzer coordinate focus styles use readable light and dark theme tok
     assert.match(css, /#bpb-route-explorer\s*\{[\s\S]*display:\s*flex;[\s\S]*flex-wrap:\s*wrap/);
     assert.match(css, /#bpb-route-explorer > #bpb-gpx-analysis\s*\{[\s\S]*flex:\s*1 1 400px/);
     assert.match(css, /container:\s*bpb-route-analysis \/ inline-size/);
-    assert.match(css, /@container bpb-route-analysis \(max-width: 680px\)[\s\S]*bpb-sun-calculator__layout\s*\{\s*grid-template-columns:\s*1fr/);
-    assert.doesNotMatch(css, /bpb-sun-calculator__toggle\s*\{/,
-        'the split view must not override the fixed rise/set disclosure layout');
+    assert.doesNotMatch(css, /bpb-sun-calculator__/,
+        'the Sun & Moon card sizes itself; the split view must not override its layout');
     assert.match(css, /#bpb-route-explorer\[data-layout="side"\] > \.bpb-route-explorer__map-column\s*\{[\s\S]*position:\s*sticky/);
     assert.match(css, /#bpb-map-resize-handle\s*\{[\s\S]*background:\s*transparent !important;[\s\S]*outline:\s*none !important/);
     assert.match(css, /#bpb-map-resize-handle \.bpb-map-resize-grip\s*\{[\s\S]*opacity:\s*0\.58/);

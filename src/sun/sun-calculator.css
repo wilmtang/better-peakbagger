@@ -1,15 +1,21 @@
+/* One compact card for every placement. It sizes itself by its own width, so a
+   resized column or rail never needs host rules. Panel rows have fixed or
+   reserved heights: a date, time or hover change cannot move what follows. */
 .bpb-sun-calculator {
     --bpb-sun-bg: #ffffff;
-    --bpb-sun-panel: #ffffff;
     --bpb-sun-input: #ffffff;
+    --bpb-sun-input-border: #8c8c8c;
     --bpb-sun-border: #d3d3d3;
     --bpb-sun-text: #000000;
     --bpb-sun-muted: #595959;
     --bpb-sun-accent: #1f5597;
-    --bpb-sun-track: #d8dde3;
-    --bpb-sun-dawn: #8ca0b4;
+    --bpb-sun-night: #7d8894;
+    --bpb-sun-day: #b86e00;
     --bpb-sun-glow: #f4a62a;
     --bpb-moon: #52758d;
+    --bpb-moon-lit: #ffffff;
+    --bpb-moon-dark: #595959;
+    container: bpb-sun / inline-size;
     box-sizing: border-box;
     max-inline-size: min(100%, calc(100vw - 1rem));
     min-inline-size: 0;
@@ -22,37 +28,41 @@
     font: 13px/1.35 Tahoma, Geneva, sans-serif;
 }
 
-.bpb-sun-calculator--gpx { border-width: 1px 0; }
 .bpb-sun-calculator[hidden] { display: none !important; }
 
 .bpb-sun-calculator[data-theme="dark"] {
     --bpb-sun-bg: #202224;
-    --bpb-sun-panel: #202224;
     --bpb-sun-input: #2b2f34;
+    --bpb-sun-input-border: #74787c;
     --bpb-sun-border: #3a3f45;
     --bpb-sun-text: #e6e1d8;
     --bpb-sun-muted: #b6b0a6;
     --bpb-sun-accent: #7ab6ff;
-    --bpb-sun-track: #5a5f65;
-    --bpb-sun-dawn: #8da3b5;
+    --bpb-sun-night: #747b83;
+    --bpb-sun-day: #ffb23f;
     --bpb-sun-glow: #ffb23f;
     --bpb-moon: #b8d0e1;
+    --bpb-moon-lit: #b6b0a6;
+    --bpb-moon-dark: #202224;
 }
 
 .bpb-sun-calculator *,
 .bpb-sun-calculator *::before,
 .bpb-sun-calculator *::after { box-sizing: border-box; }
+.bpb-sun-calculator :is(div, span, p, svg, output)[hidden] { display: none; }
+.bpb-sun-calculator strong { font-weight: 600; }
 
+/* Header. The title's line never moves; a second row only adds below it. */
 .bpb-sun-calculator__toggle {
-    display: grid;
-    grid-template-columns: auto auto minmax(0, 1fr) auto;
-    align-items: center;
-    gap: 0.7rem;
+    position: relative;
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    align-content: start;
+    gap: 0 8px;
     inline-size: 100%;
-    block-size: 4.4rem;
-    min-inline-size: 0;
-    padding: 0.85rem 1rem;
-    overflow: hidden;
+    min-block-size: 44px;
+    padding: 11px 36px 9px 12px;
     color: inherit;
     background: transparent;
     border: 0;
@@ -61,303 +71,124 @@
     text-align: start;
     cursor: pointer;
 }
-
+/* Peak cards share a 48px header with a reorder grip at its end. */
+.bpb-sun-calculator[data-bpb-peak-card] .bpb-sun-calculator__toggle {
+    min-block-size: 48px;
+    padding: 13px 84px 7px 12px;
+}
 .bpb-sun-calculator__toggle:disabled { cursor: default; opacity: 0.7; }
 .bpb-sun-calculator__toggle:focus-visible,
-.bpb-sun-calculator input:focus-visible {
-    outline: 3px solid var(--bpb-sun-accent);
-    outline-offset: -3px;
+.bpb-sun-calculator__date:focus-visible,
+.bpb-sun-calculator__action:focus-visible {
+    outline: 2px solid var(--bpb-sun-accent);
+    outline-offset: -2px;
 }
 .bpb-sun-calculator__icon {
-    inline-size: 1.65rem;
-    block-size: 1.65rem;
+    flex: none;
+    align-self: center;
+    inline-size: 20px;
+    block-size: 20px;
     overflow: visible;
     fill: var(--bpb-sun-glow);
     stroke: var(--bpb-sun-glow);
     stroke-linecap: round;
     stroke-width: 1.25;
 }
-.bpb-sun-calculator__title { font-size: 1.15em; font-weight: 600; }
-.bpb-sun-calculator__summary {
-    display: -webkit-box;
-    min-inline-size: 0;
-    block-size: 2.7rem;
-    overflow-wrap: anywhere;
-    overflow: hidden;
-    color: var(--bpb-sun-muted);
-    font-size: 1.05em;
-    line-height: 1.35;
-    text-align: end;
-    -webkit-box-orient: vertical;
-    -webkit-line-clamp: 2;
-}
+.bpb-sun-calculator__title { font-weight: 600; line-height: 22px; }
 .bpb-sun-calculator__chevron {
-    inline-size: 1rem;
-    block-size: 1rem;
+    position: absolute;
+    inset-block-start: 14px;
+    inset-inline-end: 12px;
+    inline-size: 16px;
+    block-size: 16px;
     color: var(--bpb-sun-muted);
     fill: none;
     stroke: currentColor;
     stroke-linecap: round;
     stroke-linejoin: round;
     stroke-width: 2;
-    transform-box: fill-box;
-    transform-origin: center;
     transition: transform 120ms ease-out;
 }
-.bpb-sun-calculator--gpx .bpb-sun-calculator__toggle {
-    grid-template-columns: auto minmax(0, 1fr) auto;
-    grid-template-rows: 1.6rem 2.7rem 1.35rem;
-    gap: 0.25rem 0.7rem;
-    block-size: 7.65rem;
-    padding: 0.75rem 1rem;
+.bpb-sun-calculator[data-bpb-peak-card] .bpb-sun-calculator__chevron {
+    inset-block-start: 16px;
+    inset-inline-end: 60px;
 }
-.bpb-sun-calculator--gpx .bpb-sun-calculator__chevron { grid-column: 3; grid-row: 1; }
-.bpb-sun-calculator--gpx .bpb-sun-calculator__summary {
-    display: block;
-    grid-column: 1 / -1;
-    grid-row: 3;
-    block-size: 1.35rem;
-    font-size: 0.88em;
-    line-height: 1.35rem;
-    text-align: start;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-}
-.bpb-sun-calculator__header-events {
-    display: grid;
-    grid-column: 1 / -1;
-    grid-row: 2;
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-    gap: 0.7rem;
-    block-size: 2.7rem;
-    min-inline-size: 0;
-}
-.bpb-sun-calculator__header-event { min-inline-size: 0; }
-.bpb-sun-calculator__header-label {
-    display: block;
-    block-size: 1.15rem;
-    overflow: hidden;
-    color: var(--bpb-sun-muted);
-    font-size: 0.8em;
-    line-height: 1.15rem;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-}
-.bpb-sun-calculator__header-time {
-    display: block;
-    block-size: 1.55rem;
-    font-size: 1.1em;
-    font-weight: 600;
-    font-variant-numeric: tabular-nums;
-    line-height: 1.55rem;
-    white-space: nowrap;
-}
-.bpb-sun-calculator__header-message {
-    grid-column: 1 / -1;
-    overflow: hidden;
-    color: var(--bpb-sun-muted);
-    font-size: 0.95em;
-}
-.bpb-sun-calculator__header-event[hidden],
-.bpb-sun-calculator__header-message[hidden] { display: none; }
 .bpb-sun-calculator__toggle[aria-expanded="true"] .bpb-sun-calculator__chevron {
     transform: rotate(180deg);
 }
-
-.bpb-sun-calculator__panel {
-    display: grid;
-    block-size: calc(27.85rem + 1px);
-    padding: 1.25rem 1.15rem 1.35rem;
-    overflow: hidden;
-    background: var(--bpb-sun-panel);
-    border-block-start: 1px solid var(--bpb-sun-border);
-}
-.bpb-sun-calculator__panel[hidden] { display: none; }
-.bpb-sun-calculator__panel > .bpb-sun-calculator__layout,
-.bpb-sun-calculator__panel > .bpb-sun-calculator__empty {
-    grid-area: 1 / 1;
-}
-.bpb-sun-calculator__layout {
-    display: grid;
-    grid-template-columns: minmax(15rem, 0.82fr) minmax(20rem, 1.18fr);
-    align-items: start;
-    gap: clamp(1.25rem, 4vw, 2.35rem);
-    block-size: 25.25rem;
+.bpb-sun-calculator__header-events,
+.bpb-sun-calculator__summary {
+    flex: 1 1 0;
     min-inline-size: 0;
-    overflow: hidden;
-}
-.bpb-sun-calculator__layout[hidden] { display: none; }
-.bpb-sun-calculator[data-layout-state="placeholder"] .bpb-sun-calculator__layout {
-    visibility: hidden;
-    pointer-events: none;
-}
-.bpb-sun-calculator[data-layout-state="placeholder"] .bpb-sun-calculator__empty {
-    align-self: center;
-    justify-self: center;
-    text-align: center;
-}
-.bpb-sun-calculator__empty {
-    align-self: center;
-    block-size: 2.7rem;
-    margin: 0;
-    overflow: hidden;
     color: var(--bpb-sun-muted);
-    font-size: 0.95em;
-    line-height: 1.35;
-    text-align: center;
-}
-.bpb-sun-calculator__empty[hidden] { display: none; }
-/* Sits just below the centred message in the same reserved panel, so showing
-   or hiding it moves nothing else. */
-.bpb-sun-calculator__panel > .bpb-sun-calculator__action {
-    grid-area: 1 / 1;
-    align-self: center;
-    justify-self: center;
-    margin-block-start: 5.5rem;
-    min-block-size: 2.25rem;
-    padding: 0.35rem 0.9rem;
-    color: var(--bpb-sun-text);
-    background: var(--bpb-sun-input);
-    border: 1px solid var(--bpb-sun-border);
-    border-radius: 3px;
-    font: inherit;
-    cursor: pointer;
-}
-.bpb-sun-calculator__action[aria-disabled="true"] { color: var(--bpb-sun-muted); cursor: default; }
-.bpb-sun-calculator__action[hidden] { display: none; }
-.bpb-sun-calculator__action:focus-visible {
-    outline: 3px solid var(--bpb-sun-accent);
-    outline-offset: 2px;
-}
-.bpb-sun-calculator__controls {
-    display: grid;
-    grid-template-rows: 5.25rem 6.8rem;
-    gap: 1rem;
-    block-size: 13.05rem;
-    min-inline-size: 0;
-    overflow: hidden;
-}
-.bpb-sun-calculator__field {
-    display: grid;
-    grid-template-columns: minmax(0, 1fr) auto;
-    align-items: center;
-    gap: 0.5rem 0.75rem;
-    min-inline-size: 0;
-    min-block-size: 0;
-    overflow: hidden;
-}
-.bpb-sun-calculator__label { font-size: 1.05em; font-weight: 600; }
-.bpb-sun-calculator__date,
-.bpb-sun-calculator__date-value,
-.bpb-sun-calculator__clock {
-    min-inline-size: 0;
-    overflow: hidden;
-    color: inherit;
-    font: inherit;
+    text-align: end;
+    font-variant-numeric: tabular-nums;
+    line-height: 18px;
     white-space: nowrap;
 }
-.bpb-sun-calculator__date,
-.bpb-sun-calculator__date-value { grid-column: 1 / -1; }
-.bpb-sun-calculator--gpx .bpb-sun-calculator__date-value {
-    block-size: 1.35rem;
+.bpb-sun-calculator__header-events { display: flex; justify-content: end; gap: 0 12px; }
+.bpb-sun-calculator__header-message { min-inline-size: 0; overflow: hidden; text-overflow: ellipsis; }
+.bpb-sun-calculator__header-events > :empty,
+.bpb-sun-calculator__header-zone { display: none; }
+.bpb-sun-calculator__header-time { margin-inline-start: 1px; color: var(--bpb-sun-text); font-weight: 600; }
+.bpb-sun-calculator__header-note { white-space: pre; }
+.bpb-sun-calculator__header-zone { margin-inline-start: -8px; }
+.bpb-sun-calculator__header-long { display: none; }
+/* A hovered chart point's reading replaces the times on the same row. */
+.bpb-sun-calculator__summary { display: none; overflow: hidden; text-overflow: ellipsis; }
+.bpb-sun-calculator__summary-context,
+.bpb-sun-calculator__summary-unit { display: none; }
+.bpb-sun-calculator[data-preview] .bpb-sun-calculator__header-events { display: none; }
+.bpb-sun-calculator[data-preview] .bpb-sun-calculator__summary { display: block; color: var(--bpb-sun-text); }
+.bpb-sun-calculator .bpb-sun-calculator__toggle[aria-expanded="true"]
+    :is(.bpb-sun-calculator__header-events, .bpb-sun-calculator__summary) { display: none; }
+
+/* Panel: the position on top, the day's one line below it. */
+.bpb-sun-calculator__panel { border-block-start: 1px solid var(--bpb-sun-border); }
+.bpb-sun-calculator__panel[hidden] { display: none; }
+.bpb-sun-calculator__layout {
+    display: grid;
+    grid-template:
+        "compass when" auto
+        "compass reading" auto
+        "day day" auto
+        "note note" auto / 104px minmax(0, 1fr);
+    align-items: center;
+    gap: 4px 12px;
+    padding: 8px 12px;
+}
+.bpb-sun-calculator__when {
+    display: grid;
+    grid-area: when;
+    align-content: center;
+    min-block-size: 32px;
+    line-height: 16px;
+    white-space: nowrap;
 }
 .bpb-sun-calculator__date {
-    inline-size: 100%;
-    min-block-size: 2.85rem;
-    padding: 0.5rem 0.65rem;
+    inline-size: 128px;
+    block-size: 32px;
+    margin: 0;
+    padding: 0 8px;
+    color: inherit;
     color-scheme: light;
     background: var(--bpb-sun-input);
-    border: 1px solid var(--bpb-sun-border);
+    border: 1px solid var(--bpb-sun-input-border);
     border-radius: 3px;
-    font-size: 1.15em;
+    font: inherit;
 }
-.bpb-sun-calculator__date-value { font-size: 1.05em; font-weight: 600; }
 .bpb-sun-calculator[data-theme="dark"] .bpb-sun-calculator__date { color-scheme: dark; }
-.bpb-sun-calculator__clock {
-    color: var(--bpb-sun-accent);
-    font-size: 1.05em;
-    font-weight: 600;
-}
-.bpb-sun-calculator__time {
-    appearance: none;
-    grid-column: 1 / -1;
-    inline-size: 100%;
-    block-size: 2.75rem;
-    margin: -0.45rem 0 -0.65rem;
-    padding: 0;
-    cursor: pointer;
-    /* The site dark theme boxes every input. */
-    background: transparent !important;
-    border: 0 !important;
-}
-.bpb-sun-calculator__time::-webkit-slider-runnable-track {
-    block-size: 0.38rem;
-    background: linear-gradient(90deg,
-        var(--bpb-sun-glow) 0 var(--bpb-sun-progress, 50%),
-        var(--bpb-sun-track) var(--bpb-sun-progress, 50%) 100%);
-    border: 1px solid color-mix(in srgb, var(--bpb-sun-border) 82%, transparent);
-}
-.bpb-sun-calculator__time::-moz-range-track {
-    block-size: 0.38rem;
-    background: linear-gradient(90deg,
-        var(--bpb-sun-glow) 0 var(--bpb-sun-progress, 50%),
-        var(--bpb-sun-track) var(--bpb-sun-progress, 50%) 100%);
-    border: 1px solid color-mix(in srgb, var(--bpb-sun-border) 82%, transparent);
-}
-.bpb-sun-calculator__time::-webkit-slider-thumb {
-    appearance: none;
-    inline-size: 1.35rem;
-    block-size: 1.35rem;
-    background: var(--bpb-sun-glow);
-    border: 0;
-    border-radius: 50%;
-    margin-block-start: calc((0.38rem - 1.35rem) / 2);
-}
-.bpb-sun-calculator__time::-moz-range-thumb {
-    inline-size: 1.35rem;
-    block-size: 1.35rem;
-    background: var(--bpb-sun-glow);
-    border: 0;
-    border-radius: 50%;
-}
-.bpb-sun-calculator__time:disabled { cursor: default; }
-.bpb-sun-calculator__meta {
-    grid-column: 1 / -1;
-    min-inline-size: 0;
-    overflow: hidden;
-    color: var(--bpb-sun-muted);
-    font-size: 0.9em;
-    line-height: 1.35;
-}
-.bpb-sun-calculator__meta:empty { display: none; }
-.bpb-sun-calculator--gpx .bpb-sun-calculator__meta {
-    display: block;
-}
-.bpb-sun-calculator--gpx .bpb-sun-calculator__meta--date { block-size: 1.35rem; }
-.bpb-sun-calculator--gpx .bpb-sun-calculator__meta--time { block-size: 2.7rem; }
-.bpb-sun-calculator__reading {
-    display: grid;
-    grid-template-columns: minmax(8rem, 1.05fr) minmax(8.5rem, 0.95fr);
-    grid-template-rows: 15.5rem 4.9rem 3.35rem;
-    align-items: center;
-    gap: 0.75rem 1rem;
-    block-size: 25.25rem;
-    min-inline-size: 0;
-    overflow: hidden;
-}
-.bpb-sun-calculator__compass {
-    display: grid;
-    place-items: center;
-    inline-size: min(13rem, 100%);
-    aspect-ratio: 1;
-    margin-inline: auto;
-}
-.bpb-sun-calculator__compass-ring {
-    position: relative;
-    inline-size: 100%;
-    block-size: 100%;
+.bpb-sun-calculator__date-value { min-block-size: 16px; font-weight: 600; }
+.bpb-sun-calculator__context { min-block-size: 16px; color: var(--bpb-sun-muted); font-size: 12px; }
+
+.bpb-sun-calculator__compass { grid-area: compass; aspect-ratio: 1; }
+.bpb-sun-calculator__compass-ring { position: relative; inline-size: 100%; block-size: 100%; }
+.bpb-sun-calculator__compass-ring::before {
+    position: absolute;
+    inset: 11%;
     border: 1px solid var(--bpb-sun-border);
     border-radius: 50%;
+    content: "";
 }
 .bpb-sun-calculator__daylight-range,
 .bpb-sun-calculator__moon-visibility-range {
@@ -367,46 +198,17 @@
     block-size: 100%;
     overflow: visible;
     pointer-events: none;
-    transform-box: view-box;
     transform-origin: center;
     transition: transform 120ms ease-out;
 }
-.bpb-sun-calculator__daylight-range[hidden],
-.bpb-sun-calculator__moon-visibility-range[hidden] { display: none; }
-.bpb-sun-calculator__daylight-path {
-    fill: none;
-    stroke: color-mix(in srgb, var(--bpb-sun-glow) 78%, var(--bpb-sun-dawn));
-    stroke-linecap: round;
-    stroke-width: 2.35;
-    opacity: 0.82;
-}
-.bpb-sun-calculator__daylight-endpoint {
-    stroke-width: 1.4;
-}
-.bpb-sun-calculator__daylight-endpoint--sunrise {
-    fill: var(--bpb-sun-panel);
-    stroke: var(--bpb-sun-dawn);
-}
-.bpb-sun-calculator__daylight-endpoint--sunset {
-    fill: var(--bpb-sun-glow);
-    stroke: var(--bpb-sun-panel);
-}
+.bpb-sun-calculator__daylight-path,
 .bpb-sun-calculator__moon-visibility-path {
     fill: none;
-    stroke: color-mix(in srgb, var(--bpb-moon) 42%, var(--bpb-sun-muted));
+    stroke: var(--bpb-sun-day);
     stroke-linecap: round;
-    stroke-width: 2.35;
-    opacity: 0.78;
+    stroke-width: 1.5;
 }
-.bpb-sun-calculator__moon-visibility-endpoint { stroke-width: 1.2; }
-.bpb-sun-calculator__moon-visibility-endpoint--rise {
-    fill: var(--bpb-sun-panel);
-    stroke: color-mix(in srgb, var(--bpb-moon) 42%, var(--bpb-sun-muted));
-}
-.bpb-sun-calculator__moon-visibility-endpoint--set {
-    fill: color-mix(in srgb, var(--bpb-moon) 42%, var(--bpb-sun-muted));
-    stroke: var(--bpb-sun-panel);
-}
+.bpb-sun-calculator__moon-visibility-path { stroke: var(--bpb-moon); }
 .bpb-sun-calculator__cardinal,
 .bpb-sun-calculator__sun,
 .bpb-sun-calculator__moon-marker {
@@ -417,247 +219,278 @@
 }
 .bpb-sun-calculator__cardinal-label {
     position: absolute;
-    inset-block-start: 0.35rem;
-    inset-inline-start: 50%;
+    inset-block-start: calc(4.75% - 0.5em);
+    left: 50%;
     color: var(--bpb-sun-muted);
-    font-size: 0.82em;
+    font-size: 11px;
     font-weight: 600;
     line-height: 1;
     transform-origin: center;
     transition: transform 120ms ease-out;
 }
-.bpb-sun-calculator__moon-marker[hidden] { display: none; }
-.bpb-sun-calculator__sun::before {
+/* Sun and Moon share one marker: filled above the horizon, hollow below. */
+.bpb-sun-calculator__sun,
+.bpb-sun-calculator__key--sun {
+    --marker-line: var(--bpb-sun-day);
+    --marker-fill: var(--bpb-sun-glow);
+    --marker-offset: 20%;
+}
+.bpb-sun-calculator__moon-marker,
+.bpb-sun-calculator__key--moon {
+    --marker-line: var(--bpb-moon);
+    --marker-fill: var(--bpb-moon);
+    --marker-offset: 31%;
+}
+.bpb-sun-calculator[data-horizon="below"] :is(.bpb-sun-calculator__sun, .bpb-sun-calculator__key--sun),
+.bpb-sun-calculator[data-moon-horizon="below"] :is(.bpb-sun-calculator__moon-marker, .bpb-sun-calculator__key--moon) {
+    --marker-fill: var(--bpb-sun-bg);
+}
+.bpb-sun-calculator :is(.bpb-sun-calculator__sun, .bpb-sun-calculator__moon-marker)::before {
     position: absolute;
-    inset-block-start: 10%;
-    inset-inline-start: calc(50% - 1px);
-    inline-size: 2px;
-    block-size: 40%;
-    background: var(--bpb-sun-glow);
+    top: var(--marker-offset);
+    left: calc(50% - 0.5px);
+    inline-size: 1px;
+    block-size: calc(50% - var(--marker-offset));
+    background: var(--marker-line);
     content: "";
 }
-.bpb-sun-calculator__sun-disc {
-    position: absolute;
-    inset-block-start: calc(10% - 0.55rem);
-    inset-inline-start: calc(50% - 0.55rem);
-    inline-size: 1.1rem;
-    block-size: 1.1rem;
-    background: var(--bpb-sun-glow);
-    border: 1px solid color-mix(in srgb, var(--bpb-sun-glow) 70%, #6b4200);
-    border-radius: 50%;
-}
-.bpb-sun-calculator__sun--below-horizon::before {
-    background: var(--bpb-sun-muted);
-    opacity: 0.38;
-}
-.bpb-sun-calculator__sun--below-horizon .bpb-sun-calculator__sun-disc {
-    background: var(--bpb-sun-panel);
-    border: 2px solid var(--bpb-sun-muted);
-    box-shadow: none;
-    opacity: 0.78;
-}
-.bpb-sun-calculator__moon-marker::before {
-    position: absolute;
-    inset-block-start: 22%;
-    inset-inline-start: calc(50% - 1px);
-    inline-size: 2px;
-    block-size: 28%;
-    background: var(--bpb-moon);
-    content: "";
-}
+.bpb-sun-calculator__sun-disc,
 .bpb-sun-calculator__moon-marker-disc {
     position: absolute;
-    inset-block-start: calc(22% - 0.55rem);
-    inset-inline-start: calc(50% - 0.55rem);
-    inline-size: 1.1rem;
-    block-size: 1.1rem;
-    overflow: hidden;
-    background: var(--bpb-moon);
+    top: calc(var(--marker-offset) - 6px);
+    left: calc(50% - 6px);
+    inline-size: 12px;
+    block-size: 12px;
+    background: var(--marker-fill);
+    border: 2px solid var(--marker-line);
     border-radius: 50%;
-    transition: transform 120ms ease-out;
-}
-.bpb-sun-calculator__moon-marker-disc::after {
-    position: absolute;
-    inset-block-start: -0.08rem;
-    inset-inline-start: 0.36rem;
-    inline-size: 1.02rem;
-    block-size: 1.02rem;
-    background: var(--bpb-sun-panel);
-    border-radius: 50%;
-    content: "";
-}
-.bpb-sun-calculator__moon-marker--below-horizon::before {
-    background: var(--bpb-sun-muted);
-    opacity: 0.38;
-}
-.bpb-sun-calculator__moon-marker--below-horizon .bpb-sun-calculator__moon-marker-disc {
-    background: var(--bpb-sun-panel);
-    border: 2px solid var(--bpb-sun-muted);
-    box-shadow: none;
-    opacity: 0.78;
-}
-.bpb-sun-calculator__moon-marker--below-horizon .bpb-sun-calculator__moon-marker-disc::after {
-    display: none;
 }
 .bpb-sun-calculator__compass-center {
     position: absolute;
-    inset-block-start: calc(50% - 0.3rem);
-    inset-inline-start: calc(50% - 0.3rem);
-    z-index: 1;
-    inline-size: 0.6rem;
-    block-size: 0.6rem;
+    top: calc(50% - 2px);
+    left: calc(50% - 2px);
+    inline-size: 4px;
+    block-size: 4px;
     background: var(--bpb-sun-muted);
     border-radius: 50%;
 }
-.bpb-sun-calculator__facts {
+
+.bpb-sun-calculator__reading { display: grid; grid-area: reading; gap: 4px; min-inline-size: 0; }
+.bpb-sun-calculator__body {
     display: grid;
-    grid-template-rows: 3.4rem 3.4rem 6.4rem;
-    gap: 1.15rem;
-    block-size: 15.5rem;
-    min-inline-size: 0;
-    overflow: hidden;
-    container-type: inline-size;
-}
-.bpb-sun-calculator__direction,
-.bpb-sun-calculator__elevation,
-.bpb-sun-calculator__moon {
-    display: grid;
-    gap: 0.35rem;
-    min-inline-size: 0;
-    min-block-size: 0;
-    overflow: hidden;
-    container-type: inline-size;
-}
-.bpb-sun-calculator__moon { gap: 0.3rem; }
-.bpb-sun-calculator--gpx .bpb-sun-calculator__direction,
-.bpb-sun-calculator--gpx .bpb-sun-calculator__elevation {
-    block-size: 3.4rem;
-}
-.bpb-sun-calculator--gpx .bpb-sun-calculator__moon { block-size: 6.4rem; }
-.bpb-sun-calculator--gpx[data-layout-state="placeholder"]
-    .bpb-sun-calculator__elevation[hidden] {
-    display: grid;
-}
-.bpb-sun-calculator__fact-label {
-    block-size: 1.3rem;
-    overflow: hidden;
-    color: var(--bpb-sun-muted);
-    font-size: 0.95em;
-    line-height: 1.3rem;
-    white-space: nowrap;
-}
-.bpb-sun-calculator__fact-value {
-    display: block;
-    block-size: 1.7rem;
-    overflow: hidden;
-    color: var(--bpb-sun-text);
-    font-size: clamp(0.95em, 8cqi, 1.55em);
-    line-height: 1.15;
-    white-space: nowrap;
-}
-.bpb-sun-calculator__moon-value {
-    display: flex;
+    grid-template-columns: 16px minmax(0, 1fr);
+    grid-auto-rows: minmax(17px, auto);
     align-items: center;
-    gap: 0.45rem;
-    block-size: 1.7rem;
-    font-size: clamp(0.9em, 6.5cqi, 1.3em);
-}
-.bpb-sun-calculator__moon-icon {
-    flex: 0 0 auto;
-    font-family: "Apple Color Emoji", "Segoe UI Emoji", sans-serif;
-    font-size: 1.2em;
-    font-weight: 400;
-    line-height: 1;
-}
-.bpb-sun-calculator__fact-detail {
-    display: block;
-    block-size: 1.25rem;
-    min-inline-size: 0;
-    overflow: hidden;
-    color: var(--bpb-sun-muted);
-    font-size: 0.9em;
-    line-height: 1.25rem;
+    column-gap: 6px;
+    font-variant-numeric: tabular-nums;
+    line-height: 17px;
     white-space: nowrap;
 }
-.bpb-sun-calculator__events {
-    display: grid;
-    grid-template-rows: 2.2rem 2.7rem;
-    grid-column: 1 / -1;
-    block-size: 4.9rem;
-    min-inline-size: 0;
-    overflow: hidden;
-    color: var(--bpb-sun-muted);
+.bpb-sun-calculator__body > * { grid-column: 2; min-block-size: 17px; }
+.bpb-sun-calculator__body > .bpb-sun-calculator__key {
+    grid-column: 1;
+    inline-size: 14px;
+    block-size: 14px;
+    min-block-size: 0;
+    margin-inline-start: 1px;
+    background: var(--marker-fill);
+    border: 2px solid var(--marker-line);
+    border-radius: 50%;
 }
-.bpb-sun-calculator--gpx .bpb-sun-calculator__events {
-    block-size: 4.9rem;
+.bpb-sun-calculator__moon-phase { color: var(--bpb-sun-muted); white-space: pre; }
+.bpb-sun-calculator__moon-icon {
+    inline-size: 13px;
+    block-size: 13px;
+    margin-inline-end: 5px;
+    vertical-align: -2px;
+    fill: var(--bpb-moon-dark);
+}
+.bpb-sun-calculator .bpb-sun-calculator__moon-icon[hidden] { display: none; }
+.bpb-sun-calculator__moon-icon circle { stroke: var(--bpb-sun-muted); stroke-width: 1.5; }
+.bpb-sun-calculator__moon-icon path { fill: var(--bpb-moon-lit); }
+
+/* The day line. Times are placed in percent of the line's inner width, which is
+   also the travel of the slider's thumb. --row makes room for stacked labels. */
+.bpb-sun-calculator__day {
+    --row: 0px;
+    position: relative;
+    grid-area: day;
+    block-size: calc(60px + var(--row));
+    margin: 6px 10px 0;
 }
 .bpb-sun-calculator__events-text {
     position: absolute;
     inline-size: 1px;
     block-size: 1px;
-    margin: -1px;
     overflow: hidden;
     clip-path: inset(50%);
     white-space: nowrap;
 }
-.bpb-sun-calculator__events--text .bpb-sun-calculator__events-text {
-    position: static;
+.bpb-sun-calculator__day[data-message] .bpb-sun-calculator__events-text {
+    inset-inline: 0;
     inline-size: auto;
-    block-size: 2.2rem;
-    margin: 0;
-    overflow: hidden;
+    block-size: auto;
     clip-path: none;
-    white-space: normal;
+    font-size: 16px;
+    font-weight: 600;
+    line-height: 20px;
+    text-align: center;
 }
-.bpb-sun-calculator__event-line {
-    display: grid;
-    grid-template-columns: auto minmax(3rem, 1fr) auto;
-    align-items: center;
-    gap: 0.65rem;
-    block-size: 2.2rem;
-    overflow: hidden;
-}
-.bpb-sun-calculator__event-line[hidden] { display: none; }
-.bpb-sun-calculator__event-time { white-space: nowrap; }
-.bpb-sun-calculator__event-track {
-    position: relative;
-    display: block;
-    block-size: 0.28rem;
-    background: linear-gradient(90deg, var(--bpb-sun-dawn), var(--bpb-sun-glow), var(--bpb-sun-dawn));
-    border-radius: 3px;
-}
-.bpb-sun-calculator__event-marker {
+.bpb-sun-calculator__event {
     position: absolute;
-    inset-block-start: 50%;
-    inline-size: 0.16rem;
-    block-size: 1rem;
-    background: var(--bpb-sun-text);
-    border-radius: 3px;
-    transform: translate(-50%, -50%);
-}
-.bpb-sun-calculator__event-marker[hidden] { display: none; }
-.bpb-sun-calculator__moon-events-text {
-    display: -webkit-box;
-    block-size: 2.7rem;
-    min-inline-size: 0;
-    overflow: hidden;
-    color: var(--bpb-moon);
-    font-size: 0.88em;
-    line-height: 1.35rem;
-    overflow-wrap: anywhere;
-    -webkit-box-orient: vertical;
-    -webkit-line-clamp: 2;
-}
-.bpb-sun-calculator__limitation {
-    grid-column: 1 / -1;
-    block-size: 3.35rem;
-    margin: 0;
-    padding-block-start: 0.65rem;
-    overflow: hidden;
+    top: 0;
+    min-inline-size: max-content;
     color: var(--bpb-sun-muted);
-    font-size: 0.9em;
-    line-height: 1.35;
+    line-height: 20px;
+    white-space: nowrap;
 }
+.bpb-sun-calculator__event--sunrise { left: -10px; width: calc(var(--bpb-sun-rise) * 1% + 10px); text-align: right; }
+.bpb-sun-calculator__event--sunset { right: -10px; width: calc((100 - var(--bpb-sun-set)) * 1% + 10px); text-align: left; }
+.bpb-sun-calculator__event-time {
+    margin-inline-start: 1px;
+    color: var(--bpb-sun-text);
+    font-size: 16px;
+    font-variant-numeric: tabular-nums;
+}
+.bpb-sun-calculator__event-tick {
+    position: absolute;
+    top: calc(19px + var(--row));
+    left: calc(var(--bpb-sun-rise) * 1% - 1px);
+    inline-size: 2px;
+    block-size: 12px;
+    background: var(--bpb-sun-text);
+}
+.bpb-sun-calculator__event-tick ~ .bpb-sun-calculator__event-tick { left: calc(var(--bpb-sun-set) * 1% - 1px); }
+.bpb-sun-calculator__day-line {
+    position: absolute;
+    top: calc(33px + var(--row));
+    inset-inline: -10px;
+    block-size: 2px;
+    background: var(--bpb-sun-night);
+}
+.bpb-sun-calculator__daylight {
+    position: absolute;
+    top: calc(31px + var(--row));
+    block-size: 6px;
+    background: var(--bpb-sun-day);
+}
+.bpb-sun-calculator__time {
+    appearance: none;
+    position: absolute;
+    top: calc(12px + var(--row));
+    left: -8px;
+    inline-size: calc(100% + 16px);
+    block-size: 44px;
+    margin: 0;
+    padding: 0;
+    cursor: pointer;
+    /* The site dark theme boxes every input. */
+    background: transparent !important;
+    border: 0 !important;
+}
+/* The thumb carries the focus ring; hosts outline every focused input. */
+.bpb-sun-calculator .bpb-sun-calculator__time { outline: 0; }
+.bpb-sun-calculator__time::-webkit-slider-runnable-track { block-size: 16px; background: transparent; border: 0; }
+.bpb-sun-calculator__time::-moz-range-track { block-size: 16px; background: transparent; border: 0; }
+.bpb-sun-calculator__time::-webkit-slider-thumb {
+    appearance: none;
+    box-sizing: border-box;
+    inline-size: 16px;
+    block-size: 16px;
+    margin: 0;
+    background: var(--bpb-sun-glow);
+    border: 2px solid var(--bpb-sun-day);
+    border-radius: 50%;
+    box-shadow: 0 0 0 2px var(--bpb-sun-bg);
+}
+.bpb-sun-calculator__time::-moz-range-thumb {
+    box-sizing: border-box;
+    inline-size: 16px;
+    block-size: 16px;
+    background: var(--bpb-sun-glow);
+    border: 2px solid var(--bpb-sun-day);
+    border-radius: 50%;
+    box-shadow: 0 0 0 2px var(--bpb-sun-bg);
+}
+.bpb-sun-calculator[data-horizon="below"] .bpb-sun-calculator__time::-webkit-slider-thumb {
+    background: var(--bpb-sun-bg);
+    border-width: 3px;
+}
+.bpb-sun-calculator[data-horizon="below"] .bpb-sun-calculator__time::-moz-range-thumb {
+    background: var(--bpb-sun-bg);
+    border-width: 3px;
+}
+.bpb-sun-calculator__time:focus-visible::-webkit-slider-thumb { outline: 2px solid var(--bpb-sun-accent); outline-offset: 2px; }
+.bpb-sun-calculator__time:focus-visible::-moz-range-thumb { outline: 2px solid var(--bpb-sun-accent); outline-offset: 2px; }
+.bpb-sun-calculator__time:disabled { cursor: default; }
+.bpb-sun-calculator__clock {
+    --clock-width: 80px;
+    position: absolute;
+    top: calc(44px + var(--row));
+    left: clamp(-10px, calc(var(--bpb-sun-now, 50) * 1% - var(--clock-width) / 2), calc(100% + 10px - var(--clock-width)));
+    inline-size: var(--clock-width);
+    color: var(--bpb-sun-accent);
+    font-variant-numeric: tabular-nums;
+    font-weight: 600;
+    line-height: 16px;
+    text-align: center;
+    white-space: nowrap;
+    pointer-events: none;
+}
+.bpb-sun-calculator__clock[data-zone] { --clock-width: 108px; }
+.bpb-sun-calculator__hour {
+    position: absolute;
+    top: calc(44px + var(--row));
+    color: var(--bpb-sun-muted);
+    font-size: 11px;
+    line-height: 16px;
+    pointer-events: none;
+}
+.bpb-sun-calculator__hour--start { left: -10px; }
+.bpb-sun-calculator__hour--end { right: -10px; }
+.bpb-sun-calculator__limitation {
+    grid-area: note;
+    min-block-size: 16px;
+    margin: 0;
+    color: var(--bpb-sun-muted);
+    font-size: 12px;
+    line-height: 16px;
+    text-wrap: balance;
+}
+
+/* A message takes the place of readings without giving up their space. */
+.bpb-sun-calculator__message {
+    display: grid;
+    grid-area: 1 / 1 / -1 / -1;
+    place-content: center;
+    justify-items: center;
+    gap: 12px;
+    color: var(--bpb-sun-muted);
+    text-align: center;
+}
+.bpb-sun-calculator__empty { margin: 0; overflow-wrap: anywhere; }
+.bpb-sun-calculator__action {
+    min-block-size: 32px;
+    padding: 0 14px;
+    color: var(--bpb-sun-text);
+    background: var(--bpb-sun-input);
+    border: 1px solid var(--bpb-sun-input-border);
+    border-radius: 3px;
+    font: inherit;
+    cursor: pointer;
+}
+.bpb-sun-calculator__action[aria-disabled="true"] { color: var(--bpb-sun-muted); cursor: default; }
+.bpb-sun-calculator__action[hidden] { display: none; }
+.bpb-sun-calculator[data-layout-state="placeholder"] .bpb-sun-calculator__layout > :not(.bpb-sun-calculator__message),
+.bpb-sun-calculator[data-layout-state="recoverable"]
+    :is(.bpb-sun-calculator__compass, .bpb-sun-calculator__reading, .bpb-sun-calculator__limitation,
+    .bpb-sun-calculator__events-text) { visibility: hidden; }
+/* The date and time stay usable, so the message keeps to the reading's cell. */
+.bpb-sun-calculator[data-layout-state="recoverable"] .bpb-sun-calculator__message { grid-area: reading; }
+.bpb-sun-calculator[data-layout-state="message"] .bpb-sun-calculator__layout { display: block; }
+.bpb-sun-calculator[data-layout-state="message"] .bpb-sun-calculator__layout > :not(.bpb-sun-calculator__message) { display: none; }
+.bpb-sun-calculator[data-layout-state="message"] .bpb-sun-calculator__message { min-block-size: 48px; }
+
 .bpb-sun-calculator__status {
     position: absolute;
     inline-size: 1px;
@@ -668,248 +501,109 @@
     white-space: nowrap;
 }
 
-@media (max-width: 680px) {
-    .bpb-sun-calculator__panel { block-size: calc(42.15rem + 1px); }
-    .bpb-sun-calculator__layout {
-        grid-template-columns: 1fr;
-        grid-template-rows: 13.05rem 25.25rem;
-        row-gap: 1.25rem;
-        block-size: 39.55rem;
-    }
-    .bpb-sun-calculator__reading {
-        grid-template-columns: minmax(8rem, 0.85fr) minmax(8.5rem, 1.15fr);
-    }
+/* Header words. Peak cards start later: their grip takes 48px. */
+@container bpb-sun (min-width: 425px) {
+    .bpb-sun-calculator:not([data-bpb-peak-card]) .bpb-sun-calculator__header-long,
+    .bpb-sun-calculator:not([data-bpb-peak-card]) .bpb-sun-calculator__header-zone:not(:empty) { display: inline; }
+    .bpb-sun-calculator:not([data-bpb-peak-card]) .bpb-sun-calculator__header-short { display: none; }
+    .bpb-sun-calculator__summary-unit { display: inline; }
 }
-
-@media (max-width: 440px) {
-    .bpb-sun-calculator { font-size: 13px; }
-    .bpb-sun-calculator__toggle {
-        grid-template-columns: auto minmax(0, 1fr) auto;
-        grid-template-rows: 1.6rem 2.7rem;
-        gap: 0.55rem;
-        block-size: 6.35rem;
-        padding: 0.75rem 0.8rem;
-    }
-    .bpb-sun-calculator__summary {
-        grid-column: 1 / -1;
-        grid-row: 2;
+@container bpb-sun (min-width: 530px) {
+    .bpb-sun-calculator .bpb-sun-calculator__header-long,
+    .bpb-sun-calculator .bpb-sun-calculator__header-zone:not(:empty) { display: inline; }
+    .bpb-sun-calculator .bpb-sun-calculator__header-short { display: none; }
+    .bpb-sun-calculator__summary-context { display: inline; }
+}
+/* Too narrow for one row: the times start under the title. Only these widths
+   choose the row, never the text, so a hovered reading cannot move it. */
+@container bpb-sun (max-width: 353px) {
+    .bpb-sun-calculator__toggle :is(.bpb-sun-calculator__header-events, .bpb-sun-calculator__summary) {
+        flex: 0 0 100%;
+        padding-inline-start: 28px;
         text-align: start;
-    }
-    .bpb-sun-calculator__chevron { grid-column: 3; grid-row: 1; }
-    .bpb-sun-calculator__panel {
-        block-size: calc(47.85rem + 1px);
-        padding: 1rem 0.8rem 1.1rem;
-    }
-    .bpb-sun-calculator__layout {
-        grid-template-rows: 13.05rem 31.45rem;
-        block-size: 45.75rem;
-    }
-    .bpb-sun-calculator__reading {
-        grid-template-columns: 1fr;
-        grid-template-rows: 10rem 10.95rem 4.9rem 3.35rem;
-        block-size: 31.45rem;
-    }
-    .bpb-sun-calculator__facts {
-        grid-template-columns: repeat(2, minmax(0, 1fr));
-        grid-template-rows: 3.4rem 6.4rem;
-        block-size: 10.95rem;
-        inline-size: 100%;
-    }
-    .bpb-sun-calculator__moon { grid-column: 1 / -1; }
-    .bpb-sun-calculator__compass { inline-size: min(10rem, 70%); }
-}
-
-/* A saved ascent without a GPS track shows the ascent calculator in the
-   summary column. Size it by that column, as the route explorer does. */
-#bpb-ascent-sun { container: bpb-ascent-sun / inline-size; }
-@container bpb-ascent-sun (max-width: 680px) {
-    #bpb-ascent-sun .bpb-sun-calculator__panel { block-size: calc(42.15rem + 1px); }
-    #bpb-ascent-sun .bpb-sun-calculator__layout {
-        grid-template-columns: 1fr;
-        grid-template-rows: 13.05rem 25.25rem;
-        row-gap: 1.25rem;
-        block-size: 39.55rem;
-    }
-    #bpb-ascent-sun .bpb-sun-calculator__reading {
-        grid-template-columns: minmax(8rem, 0.85fr) minmax(8.5rem, 1.15fr);
+        justify-content: start;
     }
 }
-@container bpb-ascent-sun (max-width: 440px) {
-    #bpb-ascent-sun .bpb-sun-calculator__panel {
-        block-size: calc(47.85rem + 1px);
-        padding: 1rem 0.8rem 1.1rem;
+/* Long times wrap here; a hovered reading keeps their second line. */
+@container bpb-sun (max-width: 343px) {
+    .bpb-sun-calculator[data-long-header]
+        :is(.bpb-sun-calculator__header-events, .bpb-sun-calculator__summary) { min-block-size: 36px; }
+}
+@container bpb-sun (max-width: 409px) {
+    .bpb-sun-calculator[data-bpb-peak-card] .bpb-sun-calculator__header-events {
+        flex: 0 0 100%;
+        padding-inline-start: 28px;
+        justify-content: start;
     }
-    #bpb-ascent-sun .bpb-sun-calculator__layout {
-        grid-template-rows: 13.05rem 31.45rem;
-        block-size: 45.75rem;
-    }
-    #bpb-ascent-sun .bpb-sun-calculator__reading {
-        grid-template-columns: 1fr;
-        grid-template-rows: 10rem 10.95rem 4.9rem 3.35rem;
-        block-size: 31.45rem;
-    }
-    #bpb-ascent-sun .bpb-sun-calculator__facts {
-        grid-template-columns: repeat(2, minmax(0, 1fr));
-        grid-template-rows: 3.4rem 6.4rem;
-        block-size: 10.95rem;
-        inline-size: 100%;
-    }
-    #bpb-ascent-sun .bpb-sun-calculator__moon { grid-column: 1 / -1; }
-    #bpb-ascent-sun .bpb-sun-calculator__compass { inline-size: min(10rem, 70%); }
 }
-
-/* Peak pages open this panel by default. Share the lower rows across the
-   card and reserve compact, fixed tracks so date/time changes cannot move
-   the map or the content below it. GPX selection retains its own layout. */
-.bpb-sun-calculator--peak { container: bpb-sun-peak / inline-size; }
-.bpb-sun-calculator--peak .bpb-sun-calculator__toggle {
-    grid-template-columns: auto auto minmax(0, 1fr) auto;
-    grid-template-rows: none;
-    block-size: 3rem;
-    gap: 0.5rem;
-    padding: 0.5rem 0.75rem;
-}
-.bpb-sun-calculator--peak .bpb-sun-calculator__title { font-size: 1em; }
-.bpb-sun-calculator--peak .bpb-sun-calculator__icon { inline-size: 1.35rem; block-size: 1.35rem; }
-.bpb-sun-calculator--peak .bpb-sun-calculator__summary {
-    display: block;
-    grid-column: auto;
-    grid-row: auto;
-    block-size: 1.35rem;
-    font-size: 0.9em;
-    line-height: 1.35rem;
-    text-align: end;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-}
-.bpb-sun-calculator--peak .bpb-sun-calculator__panel {
-    block-size: calc(19.9rem + 1px);
-    padding: 0.75rem;
-}
-.bpb-sun-calculator--peak .bpb-sun-calculator__layout {
-    grid-template-columns: minmax(12rem, 0.9fr) minmax(9rem, 0.65fr) minmax(11rem, 1fr);
-    grid-template-rows: 11rem 4.1rem 2.5rem;
-    gap: 0.4rem 0.75rem;
-    block-size: 18.4rem;
-}
-.bpb-sun-calculator--peak .bpb-sun-calculator__controls {
-    grid-template-rows: 4.1rem 6.4rem;
-    gap: 0.5rem;
-    block-size: 11rem;
-}
-.bpb-sun-calculator--peak .bpb-sun-calculator__date {
-    min-block-size: 2.25rem;
-    padding: 0.3rem 0.5rem;
-    font-size: 1em;
-}
-.bpb-sun-calculator--peak .bpb-sun-calculator__field { gap: 0.3rem 0.5rem; }
-.bpb-sun-calculator--peak .bpb-sun-calculator__label,
-.bpb-sun-calculator--peak .bpb-sun-calculator__clock { font-size: 0.95em; }
-.bpb-sun-calculator--peak .bpb-sun-calculator__reading { display: contents; }
-.bpb-sun-calculator--peak .bpb-sun-calculator__reading[hidden] { display: none; }
-.bpb-sun-calculator--peak .bpb-sun-calculator__compass { inline-size: min(10rem, 100%); }
-.bpb-sun-calculator--peak .bpb-sun-calculator__facts {
-    grid-template-columns: 1fr;
-    grid-template-rows: 2.5rem 2.5rem 5.1rem;
-    gap: 0.4rem;
-    block-size: 11rem;
-}
-.bpb-sun-calculator--peak .bpb-sun-calculator__moon { grid-column: auto; }
-.bpb-sun-calculator--peak :is(.bpb-sun-calculator__direction, .bpb-sun-calculator__elevation, .bpb-sun-calculator__moon) {
-    gap: 0.15rem;
-}
-.bpb-sun-calculator--peak .bpb-sun-calculator__fact-label {
-    block-size: 1rem;
-    font-size: 0.85em;
-    line-height: 1rem;
-}
-.bpb-sun-calculator--peak .bpb-sun-calculator__fact-value {
-    block-size: 1.35rem;
-    font-size: 1em;
-    line-height: 1.35rem;
-}
-/* The longest phase name fits the narrowest sidebar column at this ratio; wider
-   columns keep the regular size. */
-.bpb-sun-calculator--peak .bpb-sun-calculator__moon-value { gap: min(0.45rem, 4.6cqi); font-size: min(1em, 9.6cqi); }
-.bpb-sun-calculator--peak .bpb-sun-calculator__moon-icon { font-size: 1em; }
-.bpb-sun-calculator--peak .bpb-sun-calculator__fact-detail {
-    block-size: 1.15rem;
-    font-size: 0.85em;
-    line-height: 1.15rem;
-}
-.bpb-sun-calculator--peak .bpb-sun-calculator__events {
-    grid-template-rows: 1.9rem 2.2rem;
-    block-size: 4.1rem;
-}
-.bpb-sun-calculator--peak .bpb-sun-calculator__event-line,
-.bpb-sun-calculator--peak .bpb-sun-calculator__events--text .bpb-sun-calculator__events-text { block-size: 1.9rem; }
-.bpb-sun-calculator--peak .bpb-sun-calculator__moon-events-text {
-    block-size: 2.2rem;
-    line-height: 1.1rem;
-}
-.bpb-sun-calculator--peak .bpb-sun-calculator__limitation {
-    block-size: 2.5rem;
-    padding-block-start: 0.25rem;
-    line-height: 1.1rem;
-}
-@container bpb-sun-peak (max-width: 680px) {
-    .bpb-sun-calculator--peak .bpb-sun-calculator__panel { block-size: calc(26.7rem + 1px); }
-    .bpb-sun-calculator--peak .bpb-sun-calculator__layout {
-        grid-template-columns: minmax(0, 0.9fr) minmax(0, 1.1fr);
-        grid-template-rows: 6.4rem 11rem 4.1rem 2.5rem;
-        block-size: 25.2rem;
-    }
-    .bpb-sun-calculator--peak .bpb-sun-calculator__controls {
-        grid-column: 1 / -1;
-        grid-template-columns: repeat(2, minmax(0, 1fr));
-        grid-template-rows: 6.4rem;
-        gap: 0.75rem;
-        block-size: 6.4rem;
-    }
-    .bpb-sun-calculator--peak .bpb-sun-calculator__field { align-content: start; }
-}
-@container bpb-sun-peak (max-width: 440px) {
-    .bpb-sun-calculator--peak .bpb-sun-calculator__toggle {
-        grid-template-columns: auto minmax(0, 1fr) auto;
-        grid-template-rows: 1.35rem 1.35rem;
-        block-size: 3.95rem;
-        gap: 0.25rem 0.5rem;
-    }
-    .bpb-sun-calculator--peak .bpb-sun-calculator__summary {
-        grid-column: 1 / -1;
-        grid-row: 2;
+@container bpb-sun (max-width: 529px) {
+    .bpb-sun-calculator[data-long-header]
+        :is(.bpb-sun-calculator__header-events, .bpb-sun-calculator__summary) {
+        flex: 0 0 100%;
+        flex-wrap: wrap;
+        padding-inline-start: 28px;
         text-align: start;
-    }
-    .bpb-sun-calculator--peak .bpb-sun-calculator__chevron { grid-column: 3; grid-row: 1; }
-    .bpb-sun-calculator--peak .bpb-sun-calculator__panel { block-size: calc(30.8rem + 1px); }
-    .bpb-sun-calculator--peak .bpb-sun-calculator__layout {
-        grid-template-rows: 10.5rem 11rem 4.1rem 2.5rem;
-        block-size: 29.3rem;
-    }
-    .bpb-sun-calculator--peak .bpb-sun-calculator__controls {
-        grid-template-columns: 1fr;
-        grid-template-rows: 4rem 6rem;
-        gap: 0.5rem;
-        block-size: 10.5rem;
+        justify-content: start;
     }
 }
-@container bpb-sun-peak (max-width: 340px) {
-    .bpb-sun-calculator--peak .bpb-sun-calculator__panel { block-size: calc(33.1rem + 1px); }
-    .bpb-sun-calculator--peak .bpb-sun-calculator__layout {
-        grid-template-rows: 10.5rem 12.2rem 4.1rem 3.6rem;
-        block-size: 31.6rem;
+@container bpb-sun (max-width: 579px) {
+    .bpb-sun-calculator[data-long-header][data-bpb-peak-card] .bpb-sun-calculator__header-events {
+        flex: 0 0 100%;
+        flex-wrap: wrap;
+        padding-inline-start: 28px;
+        justify-content: start;
     }
-    .bpb-sun-calculator--peak .bpb-sun-calculator__facts {
-        grid-template-rows: 2.5rem 2.5rem 6.25rem;
-        block-size: 12.2rem;
-    }
-    .bpb-sun-calculator--peak .bpb-sun-calculator__moon-position {
-        block-size: 2.3rem;
-        white-space: normal;
-    }
-    .bpb-sun-calculator--peak .bpb-sun-calculator__limitation { block-size: 3.6rem; }
 }
 
+@container bpb-sun (max-width: 479px) {
+    .bpb-sun-calculator__when { margin-block-end: 4px; }
+}
+@container bpb-sun (max-width: 343px) {
+    .bpb-sun-calculator__layout { grid-template-columns: 96px minmax(0, 1fr); column-gap: 10px; }
+    .bpb-sun-calculator .bpb-sun-calculator__moon-icon,
+    .bpb-sun-calculator__moon-lit { display: none; }
+    .bpb-sun-calculator__day { --row: 16px; }
+    .bpb-sun-calculator__event { line-height: 16px; }
+    .bpb-sun-calculator__event-time { display: block; margin: 0; line-height: 20px; }
+}
+/* The longest phase names need the marker's column too. */
+@container bpb-sun (max-width: 309px) {
+    .bpb-sun-calculator__body > .bpb-sun-calculator__moon-phase { grid-column: 1 / -1; }
+}
+@container bpb-sun (min-width: 480px) {
+    .bpb-sun-calculator__layout {
+        grid-template:
+            "compass when note" auto
+            "compass reading reading" auto
+            "day day day" auto / 104px auto minmax(0, 1fr);
+        column-gap: 16px;
+    }
+    .bpb-sun-calculator__body { grid-template-columns: 16px 116px minmax(0, 1fr); }
+    .bpb-sun-calculator__body > :is(.bpb-sun-calculator__direction, .bpb-sun-calculator__moon-direction,
+        .bpb-sun-calculator__elevation, .bpb-sun-calculator__moon-elevation) { grid-column: auto; }
+    .bpb-sun-calculator__body > .bpb-sun-calculator__moon-phase { grid-column: 2 / -1; }
+    /* A fixed first column: the context changes as the pointer crosses the chart. */
+    .bpb-sun-calculator--gpx .bpb-sun-calculator__layout { grid-template-columns: 104px 164px minmax(0, 1fr); }
+    .bpb-sun-calculator--gpx .bpb-sun-calculator__body { grid-template-columns: 16px 152px minmax(0, 1fr); }
+}
+@container bpb-sun (min-width: 750px) {
+    .bpb-sun-calculator__layout.bpb-sun-calculator__layout {
+        grid-template:
+            "compass when note reading" auto
+            "compass day day reading" auto / 104px auto minmax(0, 1fr) 250px;
+    }
+    .bpb-sun-calculator--gpx .bpb-sun-calculator__layout.bpb-sun-calculator__layout {
+        grid-template-columns: 104px 164px minmax(0, 1fr) 250px;
+    }
+    .bpb-sun-calculator--gpx .bpb-sun-calculator__body { grid-template-columns: 16px 116px minmax(0, 1fr); }
+    .bpb-sun-calculator__reading { gap: 8px; }
+    .bpb-sun-calculator__day { margin-block-start: 0; }
+}
+
+@media (pointer: coarse) {
+    .bpb-sun-calculator__date { block-size: 44px; }
+    .bpb-sun-calculator__action { min-block-size: 44px; }
+}
 @media (prefers-reduced-motion: reduce) {
     .bpb-sun-calculator__cardinal,
     .bpb-sun-calculator__cardinal-label,
@@ -917,6 +611,5 @@
     .bpb-sun-calculator__moon-visibility-range,
     .bpb-sun-calculator__sun,
     .bpb-sun-calculator__moon-marker,
-    .bpb-sun-calculator__moon-marker-disc,
     .bpb-sun-calculator__chevron { transition: none; }
 }

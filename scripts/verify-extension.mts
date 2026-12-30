@@ -3163,17 +3163,6 @@ try {
         requestAnimationFrame(resolve))));
     const readOpenSunGeometry = () => offPage.evaluate(readSunCalculatorGeometry);
     const promptSunGeometry = await readOpenSunGeometry();
-    const summaryHeightVariants = await analyzerSunToggle.evaluate(toggle => {
-        const summary: PageResult = toggle.querySelector<PageElement>('.bpb-sun-calculator__summary');
-        const original = summary.textContent;
-        summary.textContent = '80° E · 1° below horizon';
-        const belowHorizon = toggle.getBoundingClientRect().height;
-        summary.textContent = '114° ESE · 36° above horizon';
-        const aboveHorizon = toggle.getBoundingClientRect().height;
-        summary.textContent = original;
-        const prompt = toggle.getBoundingClientRect().height;
-        return { belowHorizon, aboveHorizon, prompt };
-    });
     const promptHoverTarget = await coordinateCanvas.evaluate((canvas: HTMLCanvasElement) => {
         const chart: PageResult = globalThis.Chart?.getChart?.(canvas);
         const meta = chart?.getSortedVisibleDatasetMetas?.()[0];
@@ -3204,27 +3193,55 @@ try {
     }, null, { timeout: 5000 }).then((handle: JSHandle) => handle.jsonValue()).catch(() => null) : null;
     const restoredPromptSunGeometry = restoredPromptSunState ? await readOpenSunGeometry() : null;
     const stableCalculatorGeometryKeys = [
-        'calculatorHeight', 'toggleHeight', 'panelHeight', 'layoutHeight', 'controlsHeight',
-        'dateFieldHeight', 'timeFieldHeight', 'readingHeight', 'compassHeight', 'factsHeight',
-        'directionHeight', 'elevationHeight', 'moonHeight', 'eventsHeight', 'limitationHeight',
+        'calculatorHeight', 'toggleHeight', 'panelHeight', 'layoutHeight', 'whenHeight',
+        'readingHeight', 'compassHeight', 'moonHeight', 'dayHeight', 'limitationHeight',
         'canvasTop', 'canvasHeight',
     ];
     const geometryMatches = (left: PageResult, right: PageResult, keys: string[]) => Boolean(left && right)
         && keys.every((key: string) => Math.abs(left![key] - right![key]) <= 0.5);
-    check(summaryHeightVariants.belowHorizon === summaryHeightVariants.aboveHorizon
-        && summaryHeightVariants.aboveHorizon === summaryHeightVariants.prompt
-        && hoveredPromptSunGeometry?.layoutState === ''
+    check(hoveredPromptSunGeometry?.layoutState === ''
         && restoredPromptSunGeometry?.layoutState === ''
         && geometryMatches(promptSunGeometry, hoveredPromptSunGeometry,
             stableCalculatorGeometryKeys)
         && geometryMatches(promptSunGeometry, restoredPromptSunGeometry, stableCalculatorGeometryKeys),
     `the fixed GPX Sun panel moved between trailhead and hover states: ${JSON.stringify({
-        summaryHeightVariants,
         promptSunGeometry,
         hoveredPromptSunGeometry,
         restoredPromptSunGeometry,
     })}`);
     await analyzerSunToggle.click();
+    // The closed card shows the same preview on its header row, in the same space.
+    const readClosedSun = () => offPage.evaluate(() => {
+        const calculator = document.querySelector<PageElement>('.bpb-sun-calculator')!;
+        const shown = (name: string) => {
+            const node = calculator.querySelector<PageElement>(`.bpb-sun-calculator__${name}`)!;
+            return node.getClientRects().length > 0 ? node.innerText.trim() : '';
+        };
+        return {
+            expanded: calculator.querySelector('.bpb-sun-calculator__toggle')!.getAttribute('aria-expanded'),
+            reading: shown('summary'), events: shown('header-events'),
+            point: calculator.querySelector('.bpb-sun-calculator__summary')!.textContent,
+            height: calculator.getBoundingClientRect().height,
+            canvasTop: document.querySelector('#bpb-gpx-analysis canvas')!.getBoundingClientRect().top,
+        };
+    });
+    const closedSunAtRest = await readClosedSun();
+    if (promptHoverTarget) await offPage.mouse.move(promptHoverTarget.x, promptHoverTarget.y, { steps: 3 });
+    await offPage.waitForFunction(() => document.querySelector<PageElement>('.bpb-sun-calculator')?.dataset.preview === 'true',
+        null, { timeout: 5000 }).catch(() => null);
+    const closedSunHovered = await readClosedSun();
+    await offPage.mouse.move(1, 1);
+    await offPage.waitForFunction(() => document.querySelector<PageElement>('.bpb-sun-calculator')?.dataset.preview === undefined,
+        null, { timeout: 5000 }).catch(() => null);
+    const closedSunRestored = await readClosedSun();
+    check(closedSunAtRest.expanded === 'false' && closedSunAtRest.reading === '' && /\d{2}:\d{2} AM/.test(closedSunAtRest.events)
+        && /Sun \d+° [NSEW]{1,3} · \d+° (?:above|below)/.test(closedSunHovered.reading) && closedSunHovered.events === ''
+        && /Hovered point/.test(closedSunHovered.point || '')
+        && closedSunHovered.height === closedSunAtRest.height && closedSunHovered.canvasTop === closedSunAtRest.canvasTop
+        && JSON.stringify(closedSunRestored) === JSON.stringify(closedSunAtRest),
+    `chart hover did not preview and restore the closed Sun & Moon card in place: ${JSON.stringify({
+        closedSunAtRest, closedSunHovered, closedSunRestored,
+    })}`);
     if (process.env.BPB_VERIFY_ANALYZER_SUN_PROMPT_SCREENSHOT) {
         const promptToggle = offPage.locator('.bpb-sun-calculator__toggle');
         await promptToggle.click();
@@ -3309,8 +3326,8 @@ try {
         const toggle = calculator?.querySelector<PageElement>('.bpb-sun-calculator__toggle');
         const elevation = calculator?.querySelector<PageElement>('.bpb-sun-calculator__elevation')?.textContent || '';
         const moon = calculator?.querySelector<PageElement>('.bpb-sun-calculator__moon')?.textContent || '';
-        const moonEvents = calculator?.querySelector<PageElement>('.bpb-sun-calculator__moon-events-text')?.textContent || '';
-        const eventLine = calculator?.querySelector<PageElement>('.bpb-sun-calculator__event-line');
+        const times = [...calculator?.querySelectorAll<PageElement>('.bpb-sun-calculator__event') || []];
+        const daylight = calculator?.querySelector<PageElement>('.bpb-sun-calculator__daylight--main');
         const daylightRange = calculator?.querySelector<PageElement>('.bpb-sun-calculator__daylight-range');
         const daylightPath = daylightRange?.querySelector<PageElement>('.bpb-sun-calculator__daylight-path');
         const moonRange = calculator?.querySelector<PageElement>('.bpb-sun-calculator__moon-visibility-range');
@@ -3327,28 +3344,25 @@ try {
         ) : null;
         const moonPathStyle = moonPath ? getComputedStyle(moonPath) : null;
         const separateMoonBand = Number.isFinite(moonRadius)
-            && Math.abs(compassRect!.width * 0.28 - moonRadius!) <= 3
-            && / A 28 28 /.test(moonPath?.getAttribute('d') || '')
-            && moonRange!.querySelectorAll<PageElement>('.bpb-sun-calculator__moon-visibility-endpoint').length === 2
-            && parseFloat(moonPathStyle?.strokeWidth || '0') >= 2
+            && Math.abs(compassRect!.width * 0.19 - moonRadius!) <= 1.5
+            && / A 19 19 /.test(moonPath?.getAttribute('d') || '')
+            && parseFloat(moonPathStyle?.strokeWidth || '0') >= 1.5
             && moonPathStyle?.stroke !== 'none'
-            && compassRect!.width <= 208.5;
-        return toggle?.disabled === false && /°/.test(summary) && /Sun direction\s*\d+°/i.test(direction)
-            && /Sun elevation\s*\d+°/i.test(elevation) && eventLine?.hidden === false
-            && daylightRange?.hidden === false && /^M /.test(daylightPath?.getAttribute('d') || '')
-            && daylightRange.querySelectorAll<PageElement>('.bpb-sun-calculator__daylight-endpoint').length === 2
-            && /Moon phase/i.test(moon) && /\d+°\s+[NSEW]{1,3}/.test(moon)
+            && compassRect!.width <= 104.5;
+        return toggle?.disabled === false && /°/.test(summary) && /^Sun \d+° [NSEW]{1,3}$/.test(direction)
+            && /^\d+° (?:above|below) horizon$/.test(elevation)
+            && times.length === 2 && times.every(time => !time.hidden) && daylight?.hidden === false
+            && daylightRange?.hasAttribute('hidden') === false && /^M /.test(daylightPath?.getAttribute('d') || '')
+            && /Moon \d+° [NSEW]{1,3}/.test(moon)
             && /(?:above|below) horizon/.test(moon)
             && /(?:New Moon|Waxing|First Quarter|Full Moon|Waning|Last Quarter)/.test(moon)
-            && /\d+% illuminated/.test(moon) && /^[0-7]$/.test(calculator!.dataset.moonPhase || '')
-            && /Moon.*(?:gray band|level horizon)/i.test(moonEvents)
-            && /(?:rise|all day)/i.test(moonEvents)
+            && /\d+% lit/.test(moon) && /^[0-7]$/.test(calculator!.dataset.moonPhase || '')
             && moonMarker?.hidden === false && /^rotate\(/.test(moonMarker.style.transform)
-            && moonRange?.hidden === false && separateMoonBand
-            && calculator!.querySelector<PageElement>('.bpb-sun-calculator__moon-icon')?.textContent
+            && moonRange?.hasAttribute('hidden') === false && separateMoonBand
+            && calculator!.querySelector<PageElement>('.bpb-sun-calculator__moon-icon path')?.getAttribute('d')
             && calculator!.querySelector<PageElement>('.bpb-sun-calculator__icon')
             ? {
-                summary, direction, elevation, moon, moonEvents,
+                summary, direction, elevation, moon,
                 valueText: slider?.getAttribute('aria-valuetext') || '',
                 moonBandGeometry: { compass: compassRect!.width, moonRadius, path: moonPath!.getAttribute('d') },
             } : false;
@@ -3438,21 +3452,20 @@ try {
         hoveredSelectedSunGeometry,
         restoredSelectedSunGeometry,
     })}`);
+    // The ring is drawn on the native thumb, whose style a page cannot read.
+    const sunDayLine = offPage.locator('.bpb-sun-calculator__day');
     await analyzerSunToggle.focus();
+    const unfocusedSunSlider = await sunDayLine.screenshot();
     await offPage.keyboard.press('Tab');
+    const sunFocusRingPainted = !unfocusedSunSlider.equals(await sunDayLine.screenshot());
     const analyzerSunBefore = await analyzerSunSlider.evaluate((slider: HTMLInputElement) => ({
         value: Number(slider.value),
         valueText: slider.getAttribute('aria-valuetext') || '',
         height: slider.getBoundingClientRect().height,
         focusVisible: slider.matches(':focus-visible'),
-        outlineWidth: getComputedStyle(slider!).outlineWidth,
-        outlineStyle: getComputedStyle(slider!).outlineStyle,
         horizon: slider.closest<PageElement>('.bpb-sun-calculator')?.dataset.horizon || '',
-        belowClass: slider.closest<PageElement>('.bpb-sun-calculator')
-            ?.querySelector<PageElement>('.bpb-sun-calculator__sun')
-            ?.classList.contains('bpb-sun-calculator__sun--below-horizon') === true,
-        summary: slider.closest<PageElement>('.bpb-sun-calculator')
-            ?.querySelector<PageElement>('.bpb-sun-calculator__summary')?.textContent || '',
+        elevation: slider.closest<PageElement>('.bpb-sun-calculator')
+            ?.querySelector<PageElement>('.bpb-sun-calculator__elevation')?.textContent || '',
         chevronTransform: getComputedStyle(slider.closest<PageElement>('.bpb-sun-calculator')?.querySelector<PageElement>('.bpb-sun-calculator__chevron') as Element).transform,
     }));
     await offPage.keyboard.press('ArrowRight');
@@ -3465,12 +3478,12 @@ try {
             : false;
     }, analyzerSunBefore, { timeout: 5000 }).then((handle: JSHandle) => handle.jsonValue()).catch(() => null);
     check(analyzerSunBefore.height >= 44 && analyzerSunBefore.focusVisible
-        && analyzerSunBefore.outlineWidth === '3px' && analyzerSunBefore.outlineStyle === 'solid'
+        && sunFocusRingPainted
         && /\d.*:\d/.test(analyzerSunBefore.valueText) && analyzerSunAfter
         && /^(above|below)$/.test(analyzerSunBefore.horizon)
-        && analyzerSunBefore.belowClass === /below horizon/.test(analyzerSunBefore.summary)
+        && analyzerSunBefore.elevation.includes(analyzerSunBefore.horizon)
         && analyzerSunBefore.chevronTransform !== 'none',
-    `the packaged GPX Sun slider lacks clock semantics, keyboard updates, focus, or target geometry: ${JSON.stringify({ analyzerSunBefore, analyzerSunAfter })}`);
+    `the packaged GPX Sun slider lacks clock semantics, keyboard updates, focus, or target geometry: ${JSON.stringify({ analyzerSunBefore, analyzerSunAfter, sunFocusRingPainted })}`);
     const openAnalyzerSunLayout = await offPage.evaluate(() => {
         const panel = (document.getElementById('bpb-gpx-analysis') as PageElement | null);
         const calculator = panel?.querySelector<PageElement>('.bpb-sun-calculator');
@@ -3485,7 +3498,7 @@ try {
     });
     check(!openAnalyzerSunLayout.panelOverflow && !openAnalyzerSunLayout.calculatorOverflow
         && !openAnalyzerSunLayout.documentOverflow
-        && openAnalyzerSunLayout.calculatorColumns?.split(' ').length === 1,
+        && openAnalyzerSunLayout.calculatorColumns?.split(' ').length === 2,
     `the open GPX Sun calculator did not adapt to its split-view column: ${JSON.stringify(openAnalyzerSunLayout)}`);
     if (await analyzerSunToggle.getAttribute('aria-expanded') === 'true') await analyzerSunToggle.click();
     await coordinateCanvas.press('ArrowRight');
@@ -3902,6 +3915,11 @@ try {
         await settleAnalyzerChart();
         const sunToggle = offPage.locator('.bpb-sun-calculator__toggle');
         if (await sunToggle.getAttribute('aria-expanded') !== 'true') await sunToggle.click();
+        // Chart.js resizes its canvas a frame or more after the page does.
+        await offPage.waitForFunction(() => {
+            const panel = document.getElementById('bpb-gpx-analysis')!;
+            return panel.querySelector('canvas')!.getBoundingClientRect().right <= panel.getBoundingClientRect().right;
+        }, null, { timeout: 5000 }).catch(() => null);
         const narrowSunLayout = await offPage.evaluate(() => {
             const panel = (document.getElementById('bpb-gpx-analysis') as PageElement | null);
             const calculator = panel?.querySelector<PageElement>('.bpb-sun-calculator');
@@ -4305,28 +4323,25 @@ try {
                 iframePreserved: iframe.parentElement === mount,
                 sunDateInput: Boolean(sun.querySelector<PageElement>('input[type="date"]')),
                 sunExpanded: sun.querySelector<PageElement>('.bpb-sun-calculator__panel')?.hidden === false,
-                sunSummary: sun.querySelector<PageElement>('.bpb-sun-calculator__summary')?.textContent || '',
+                sunSummary: sun.querySelector<PageElement>('.bpb-sun-calculator__direction')?.textContent || '',
                 sunStyled: getComputedStyle(sun!).getPropertyValue('--bpb-sun-bg').trim() !== '',
                 sunMockHierarchy: Boolean(
                     sun.querySelector<PageElement>('.bpb-sun-calculator__icon')
-                    && /Sun direction\s*\d+°/i.test(sun.querySelector<PageElement>('.bpb-sun-calculator__direction')?.textContent || '')
-                    && /Sun elevation\s*\d+°/i.test(sun.querySelector<PageElement>('.bpb-sun-calculator__elevation')?.textContent || '')
-                    && /Moon phase/i.test(sun.querySelector<PageElement>('.bpb-sun-calculator__moon')?.textContent || '')
-                    && /\d+°\s+[NSEW]{1,3}/.test(sun.querySelector<PageElement>('.bpb-sun-calculator__moon')?.textContent || '')
+                    && /^Sun \d+° [NSEW]{1,3}$/.test(sun.querySelector<PageElement>('.bpb-sun-calculator__direction')?.textContent || '')
+                    && /^\d+° (?:above|below) horizon$/.test(sun.querySelector<PageElement>('.bpb-sun-calculator__elevation')?.textContent || '')
+                    && /Moon \d+° [NSEW]{1,3}/.test(sun.querySelector<PageElement>('.bpb-sun-calculator__moon')?.textContent || '')
                     && /(?:above|below) horizon/.test(sun.querySelector<PageElement>('.bpb-sun-calculator__moon')?.textContent || '')
                     && /(?:New Moon|Waxing|First Quarter|Full Moon|Waning|Last Quarter)/
                         .test(sun.querySelector<PageElement>('.bpb-sun-calculator__moon')?.textContent || '')
-                    && /\d+% illuminated/.test(sun.querySelector<PageElement>('.bpb-sun-calculator__moon')?.textContent || '')
-                    && /Moon.*(?:gray band|level horizon)/i.test(
-                        sun.querySelector<PageElement>('.bpb-sun-calculator__moon-events-text')?.textContent || '')
+                    && /\d+% lit/.test(sun.querySelector<PageElement>('.bpb-sun-calculator__moon')?.textContent || '')
                     && /^[0-7]$/.test(sun.dataset.moonPhase || '')
-                    && sun.querySelector<PageElement>('.bpb-sun-calculator__moon-icon')?.textContent
+                    && sun.querySelector<PageElement>('.bpb-sun-calculator__moon-icon path')?.getAttribute('d')
                     && sun.querySelector<PageElement>('.bpb-sun-calculator__moon-marker')?.hidden === false
                     && /^rotate\(/.test(sun.querySelector<PageElement>('.bpb-sun-calculator__moon-marker')?.style.transform || '')
-                    && sun.querySelector<PageElement>('.bpb-sun-calculator__moon-visibility-range')?.hidden === false
-                    && / A 28 28 /.test(sun.querySelector<PageElement>('.bpb-sun-calculator__moon-visibility-path')
+                    && sun.querySelector<PageElement>('.bpb-sun-calculator__moon-visibility-range')?.hasAttribute('hidden') === false
+                    && / A 19 19 /.test(sun.querySelector<PageElement>('.bpb-sun-calculator__moon-visibility-path')
                         ?.getAttribute('d') || '')
-                    && sun.querySelector<PageElement>('.bpb-sun-calculator__event-line')?.hidden === false
+                    && sun.querySelector<PageElement>('.bpb-sun-calculator__daylight--main')?.hidden === false
                 ),
                 // The MAIN-world coordinator bundle self-contains basemap,
                 // peak-markers, and schema via ES imports, so its toggle existing
@@ -4364,16 +4379,13 @@ try {
             height: slider.getBoundingClientRect().height,
             valueText: slider.getAttribute('aria-valuetext') || '',
             horizon: slider.closest<PageElement>('.bpb-sun-calculator')?.dataset.horizon || '',
-            belowClass: slider.closest<PageElement>('.bpb-sun-calculator')
-                ?.querySelector<PageElement>('.bpb-sun-calculator__sun')
-                ?.classList.contains('bpb-sun-calculator__sun--below-horizon') === true,
-            summary: slider.closest<PageElement>('.bpb-sun-calculator')
-                ?.querySelector<PageElement>('.bpb-sun-calculator__summary')?.textContent || '',
+            elevation: slider.closest<PageElement>('.bpb-sun-calculator')
+                ?.querySelector<PageElement>('.bpb-sun-calculator__elevation')?.textContent || '',
             chevronTransform: getComputedStyle(slider.closest<PageElement>('.bpb-sun-calculator')?.querySelector<PageElement>('.bpb-sun-calculator__chevron') as Element).transform,
         }));
         check(peakSunTarget.height >= 44 && /\d.*:\d/.test(peakSunTarget.valueText)
             && /^(above|below)$/.test(peakSunTarget.horizon)
-            && peakSunTarget.belowClass === /below horizon/.test(peakSunTarget.summary)
+            && peakSunTarget.elevation.includes(peakSunTarget.horizon)
             && peakSunTarget.chevronTransform !== 'none',
         `the packaged Peak Sun slider lacks clock semantics or target geometry: ${JSON.stringify(peakSunTarget)}`);
         if (process.env.BPB_VERIFY_PEAK_SCREENSHOT) {

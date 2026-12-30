@@ -1080,11 +1080,11 @@ async function sunCase(page: Page, origin: string, variant: LayoutVariant) {
         globalThis.__renderSun(63, '2026-12-24');
     });
     await page.waitForFunction(() => document.querySelector<FixtureElement>('.bpb-sun-calculator__toggle')!.getAttribute('aria-expanded') === 'true');
-    await page.locator('.bpb-sun-calculator__moon-events-text').waitFor({ state: 'visible' });
-    await page.waitForFunction(() => document.querySelector<FixtureElement>('.bpb-sun-calculator__moon-events-text')!.textContent.includes('2026-12-22'));
+    await page.locator('.bpb-sun-calculator__moon-phase').waitFor({ state: 'visible' });
+    await page.waitForFunction(() => document.querySelector<FixtureElement>('.bpb-sun-calculator')!.dataset.moonVisibility === 'ordinary');
     await capture(page, `${variant.name}-sun-distant-date`);
     await page.evaluate(() => globalThis.__renderSun(66, '2026-12-23'));
-    await page.waitForFunction(() => document.querySelector<FixtureElement>('.bpb-sun-calculator__moon-events-text')!.textContent.includes('above the level horizon all day'));
+    await page.waitForFunction(() => document.querySelector<FixtureElement>('.bpb-sun-calculator')!.dataset.moonVisibility === 'always-up');
     await capture(page, `${variant.name}-sun-all-day`, true);
 }
 async function gpxSourceCase(page: Page, origin: string, variant: LayoutVariant) {

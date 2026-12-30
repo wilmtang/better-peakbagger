@@ -26,14 +26,16 @@ The **Sun & Moon** disclosure is collapsed by default and never overlays a map.
   ambiguous or unsupported page gets no calculator.
 - In the GPX Analyzer, `src/gpx/gpx-analyzer.ts` places it after the chart so
   opening or updating the calculator cannot move the chart point under the
-  pointer. Its collapsed card shows level-horizon sunrise and sunset, each with
-  the event's timezone, in a fixed-height two-column row. Before selection, the
-  first valid route coordinate supplies a clearly labelled trailhead context,
+  pointer. Its collapsed card shows level-horizon sunrise and sunset. Before
+  selection, the first valid route coordinate supplies a clearly labelled trailhead context,
   using its recorded date/time or the complete saved ascent date with a noon
   preview. This does not select a chart point or enable copying coordinates.
-  Chart hover updates these times and the Sun and Moon at the hovered route
-  point, then restores the deliberate selection (or trailhead context) when
-  the pointer leaves; click, touch, or keyboard selection fixes
+  Chart hover previews the Sun and Moon at the hovered route point, then
+  restores the deliberate selection (or trailhead context) when the pointer
+  leaves. While the card is collapsed, the hovered reading takes the place of
+  the sunrise and sunset on the same header row; open, it updates the panel.
+  Neither changes the card's height. The selected point itself is never shown
+  as a preview, and lifting a finger returns the header row. Click, touch, or keyboard selection fixes
   the route point. Replacing the native map keeps a still-valid chart selection,
   while loading, failure, or route invalidation clears the old subject.
 - On a saved ascent without a GPS track, `src/sun/ascent-summit-sun.ts`
@@ -81,9 +83,9 @@ the GPX surface continues to use the route's starting coordinate even if the
 track crosses a political timezone boundary.
 
 If lookup or formatting fails, both surfaces use the existing labelled,
-whole-hour longitude estimate. Each displayed clock owns the zone abbreviation
-active at its exact instant, so sunrise and sunset remain correctly labelled
-when a selected time falls on the other side of a DST transition. Adjacent-day
+whole-hour longitude estimate. The card's note names the zone of its sunrise and
+sunset. A selected time in another offset, which happens only on a clock-change
+day, carries its own abbreviation beside the clock. Adjacent-day
 events say `previous day` or `next day` instead of flattening the solar cycle
 onto one date. For editable civil times, a DST gap snaps forward to the first
 valid minute and a repeated hour chooses the earlier occurrence. The viewer's
@@ -121,21 +123,18 @@ Native Peakbagger maps are north-up. While 3D is active,
 finite, normalized view bearing. Stop, failure, replacement, or return to 2D
 resets the compass to bearing zero. Pitch is intentionally ignored.
 
-On ordinary days, a restrained arc inside the compass runs from the
-level-horizon sunrise azimuth to the sunset azimuth through the solar-noon side
-of the sky. A hollow endpoint marks sunrise and a filled endpoint marks sunset;
-the exact event clocks remain in the line below. The arc is omitted when daily
-event directions are unavailable and rotates with the same accepted map bearing
-as the Sun, Moon, and cardinal labels. A gray band on the smaller Moon radius
-runs from level-horizon moonrise to moonset without increasing the compass
-diameter. Daily Moon events retain every above-horizon interval that overlaps
-the requested mountain-local date, including a rise on the previous date or a
-set on the next date. The selected instant owns the band when the Moon is up;
-while it is down, the band deterministically shows the next interval that day,
-or the earlier interval after the final moonset. A concise, zone-aware line
-labels that active, next, or earlier gray band and gives its rise and set times.
-Polar always-up and always-down dates are stated without inventing an arc. A
-hollow Moon marker continues to mean the Moon is below the astronomical horizon.
+On ordinary days, an arc inside the compass runs from the level-horizon sunrise
+azimuth to the sunset azimuth through the solar-noon side of the sky. It is
+omitted when daily event directions are unavailable and rotates with the same
+accepted map bearing as the Sun, Moon, and cardinal labels. A second arc on a
+smaller radius runs from level-horizon moonrise to moonset. Daily Moon events
+retain every above-horizon interval that overlaps the requested mountain-local
+date, including a rise on the previous date or a set on the next date. The
+selected instant owns the arc when the Moon is up; while it is down, the arc
+shows the next interval that day, or the earlier interval after the final
+moonset. The card gives no moonrise or moonset clock. Polar always-up and
+always-down dates draw no arc. A hollow marker means the object is below the
+astronomical horizon.
 
 Compass animation is coalesced to animation frames. Sun movement, Moon movement,
 and map-bearing changes use the shortest arc across north. Bearing-only updates
@@ -152,9 +151,28 @@ never calls the astronomy package.
 The range exposes its resolved mountain clock and short zone label through
 `aria-valuetext`, not the internal 0–1439 minute index. Its input/focus box is
 44 CSS pixels high while the visual track remains compact. A below-horizon Sun
-or Moon uses a hollow, subdued marker, daylight progress appears only from exact
-sunrise through exact sunset, the Moon row reports direction, elevation, phase,
+or Moon uses a hollow marker, the Moon row reports direction, elevation, phase,
 and illuminated percentage, and the disclosure chevron follows expansion.
+
+## Layout
+
+`src/sun/sun-calculator.css` sizes the card by its own width with one container
+query root, so Peak pages, the standalone map rail, and ascent pages share it
+without host rules. From 750px the compass, day line and readings share one
+band; from 480px the readings sit beside the compass above a full-width day
+line; below that they stack, and below 344px the sunrise and sunset labels move
+above their times.
+
+One horizontal line covers the mountain-local day. Its thick segment is
+daylight, ticks mark sunrise and sunset under their times, and the time slider's
+thumb sits on it with the selected clock below. When a date's sunset falls after
+midnight, `src/sun/sun-state.ts` also reads the previous evening's sunset (or
+the following sunrise, for a rise on the previous date), so both lit parts of
+the date are drawn. Polar dates replace the times with a sentence.
+
+Lines keep reserved heights. Date, time, hover, retry, and recoverable failures
+therefore leave the card and everything after it in place. Only a track on which
+no point has a usable date gets a shorter message.
 
 ## Privacy, packaging, and failure boundaries
 

@@ -170,16 +170,11 @@ test('the shared analyzer probes report chart scale and Sun geometry without tra
         </button>
         <div class="bpb-sun-calculator__panel">
           <div class="bpb-sun-calculator__layout"></div>
-          <div class="bpb-sun-calculator__controls"></div>
-          <div class="bpb-sun-calculator__field"></div>
-          <div class="bpb-sun-calculator__field"></div>
+          <div class="bpb-sun-calculator__when"></div>
           <div class="bpb-sun-calculator__reading"></div>
           <div class="bpb-sun-calculator__compass"></div>
-          <div class="bpb-sun-calculator__facts"></div>
-          <div class="bpb-sun-calculator__direction"></div>
-          <div class="bpb-sun-calculator__elevation"></div>
           <div class="bpb-sun-calculator__moon"></div>
-          <div class="bpb-sun-calculator__events"></div>
+          <div class="bpb-sun-calculator__day"></div>
           <div class="bpb-sun-calculator__limitation"></div>
         </div>
       </section>

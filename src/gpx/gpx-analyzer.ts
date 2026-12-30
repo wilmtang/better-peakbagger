@@ -540,6 +540,9 @@ const run = async () => {
         let hoverSunPoint: AnalyzerPoint | null = null;
         let pendingHoverSunPoint: AnalyzerPoint | null = null;
         let hoverSunFrameHandle: number | null = null;
+        // A lifted finger leaves no pointer to end the preview, and browsers
+        // still send mouse events for it.
+        let touchHoverEnded = false;
         const clearHoverSunPreview = () => {
             if (hoverSunFrameHandle !== null) window.cancelAnimationFrame(hoverSunFrameHandle);
             hoverSunFrameHandle = null;
@@ -550,10 +553,13 @@ const run = async () => {
         const renderSun = (
             state: SunStateSnapshot,
             contextLabel = selectedCoordinateIndex < 0 ? 'Trailhead' : 'Selected point',
+            preview = false,
         ) => {
             const recorded = state.timeSource === 'Recorded at selected GPX point';
             sunCalculator?.render({
-                ...state, contextLabel,
+                ...state, contextLabel, preview,
+                noReadings: state.availability === 'prompt'
+                    && !metrics.routePoints?.some(point => selectedPointForSun(point).timeState === 'valid'),
                 dateSource: state.dateSource === 'GPX point' && contextLabel !== 'Selected point'
                     ? `GPX ${contextLabel.toLowerCase()}` : state.dateSource,
                 timeSource: recorded && contextLabel !== 'Selected point'
@@ -592,6 +598,13 @@ const run = async () => {
             const point = pendingHoverSunPoint;
             pendingHoverSunPoint = null;
             if (!point) return;
+            // The selection already shows this point, with any chosen time.
+            if (point === chartData[selectedCoordinateIndex] && sunState.get().subject) {
+                if (!hoverSunState) return;
+                clearHoverSunPreview();
+                renderSun(sunState.get());
+                return;
+            }
 
             const preview = SunState.create();
             preview.setMapBearing(sunState.get().mapBearing);
@@ -604,7 +617,7 @@ const run = async () => {
             }
             hoverSunPoint = point;
             hoverSunState = preview;
-            renderSun(previewState, 'Hovered point');
+            renderSun(previewState, 'Hovered point', !touchHoverEnded);
         };
         const previewSunPoint = (point: AnalyzerPoint) => {
             if (point === hoverSunPoint && hoverSunState) return;
@@ -1177,7 +1190,8 @@ const run = async () => {
             onSuspend: () => {
                 zoomAnchor.stop();
                 clearCoordinateFeedbackTimer();
-                clearHoverSunPreview();
+                if (hoverSunState) restoreSelectedSun();
+                else clearHoverSunPreview();
                 timeCursor.suspend();
                 // A loading frame owns a deadline that cannot advance while
                 // the document is frozen. Discard that transient attempt; an
@@ -1275,6 +1289,18 @@ const run = async () => {
         canvas.addEventListener('mouseleave', () => {
             restoreSelectedRouteHighlight();
             restoreSelectedSun();
+        });
+        // After a drag the chart keeps its last point, and so does the open card.
+        // The closed card's row goes back to sunrise and sunset.
+        const endTouchHover = () => {
+            touchHoverEnded = true;
+            if (hoverSunState) renderSun(hoverSunState.get(), 'Hovered point');
+        };
+        canvas.addEventListener('touchstart', () => { touchHoverEnded = false; }, { passive: true });
+        canvas.addEventListener('touchend', endTouchHover);
+        canvas.addEventListener('touchcancel', endTouchHover);
+        canvas.addEventListener('pointermove', event => {
+            if (event.pointerType !== 'touch') touchHoverEnded = false;
         });
 
         const clockShiftedText = [subStats, coordinateControls];
@@ -1924,10 +1950,12 @@ const run = async () => {
 
                     if (hoveredPoint) {
                         renderRouteHighlight(hoveredPoint, hoverSeries);
-                        previewSunPoint(hoveredPoint);
                         // Chart.js also invokes onHover for clicks; the native
                         // click handler already owns persistent selection.
-                        if (event?.type !== 'click') timeCursor.hover(withClockReading(hoveredPoint), activeMetrics.timeQuality);
+                        if (event?.type !== 'click') {
+                            previewSunPoint(hoveredPoint);
+                            timeCursor.hover(withClockReading(hoveredPoint), activeMetrics.timeQuality);
+                        }
                     } else {
                         restoreSelectedRouteHighlight();
                         restoreSelectedSun();

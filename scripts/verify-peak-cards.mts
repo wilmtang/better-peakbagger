@@ -559,13 +559,19 @@ export async function verifyPeakCards({
                     const header = card.querySelector('.bpb-peak-card-header')!;
                     const button = header.querySelector('.bpb-peak-card-toggle, .bpb-sun-calculator__toggle')!;
                     const title = button.querySelector('.bpb-peak-card-title, .bpb-sun-calculator__title')!;
+                    const chevron = button.querySelector('.bpb-peak-card-chevron, .bpb-sun-calculator__chevron')!;
+                    const box = header.getBoundingClientRect(), titleBox = title.getBoundingClientRect(), chevronBox = chevron.getBoundingClientRect();
                     const c = getComputedStyle(card), h = getComputedStyle(header), b = getComputedStyle(button), t = getComputedStyle(title);
                     return {
                         cardRadius: c.borderRadius,
                         headerBackground: h.backgroundColor === 'rgba(0, 0, 0, 0)' ? c.backgroundColor : h.backgroundColor,
                         buttonRadius: b.borderRadius,
-                        color: t.color, fontFamily: t.fontFamily, fontSize: t.fontSize, fontWeight: t.fontWeight, lineHeight: t.lineHeight,
-                        padding: b.padding,
+                        color: t.color, fontFamily: t.fontFamily, fontSize: t.fontSize, fontWeight: t.fontWeight,
+                        // Where they land, whatever padding or line box puts them there.
+                        height: Math.round(box.height),
+                        titleCentre: Math.round(titleBox.top + titleBox.height / 2 - box.top),
+                        chevronCentre: Math.round(chevronBox.top + chevronBox.height / 2 - box.top),
+                        chevronInset: Math.round(box.right - chevronBox.right),
                     };
                 };
                 return {
@@ -597,18 +603,29 @@ export async function verifyPeakCards({
             assert.ok(targets.blank, 'the row includes a clickable point beyond its title text');
             assert.equal(targets.controlsIndependent, true, 'Refresh and drag handles retain their own hit targets');
             if (id === 'weather') await image(`${width}-${theme}-weather-header`);
-            const before = await evaluate(() => {
-                const r = document.activeElement!.getBoundingClientRect();
-                return { x: r.x, y: r.y, width: r.width, height: r.height, scroll: window.scrollY };
-            });
+            // A closed Sun & Moon card may add its times on a second line under
+            // the title; the title, chevron and trigger still may not move.
+            const readTrigger = () => evaluate((sun: boolean) => {
+                const box = (node: Element) => {
+                    const r = node.getBoundingClientRect();
+                    return { x: r.x, y: r.y, width: r.width, height: r.height };
+                };
+                const { height, ...trigger } = box(document.activeElement!);
+                return {
+                    ...trigger, height: sun ? 0 : height, scroll: window.scrollY,
+                    title: box(document.activeElement!.querySelector('.bpb-peak-card-title, .bpb-sun-calculator__title')!),
+                    chevron: box(document.activeElement!.querySelector('.bpb-peak-card-chevron, .bpb-sun-calculator__chevron')!),
+                };
+            }, id === 'sun');
+            const before = await readTrigger();
             await pointerDown(targets.blank.x, targets.blank.y);
             await pointerUp();
             await expanded(id, false);
             await saved(preferences[id], true);
-            const after = await evaluate(() => {
-                const r = document.activeElement!.getBoundingClientRect();
-                return { x: r.x, y: r.y, width: r.width, height: r.height, scroll: window.scrollY };
-            });
+            // The chevron turns; measure it once it has settled.
+            await waitForCondition(() => evaluate(() => document.activeElement!.getAnimations({ subtree: true }).length === 0),
+                { description: `${width}/${theme}/${id}: the chevron settles`, isReady: settled => settled });
+            const after = await readTrigger();
             stable(before, after, `${width}/${theme}/${id}: disclosure trigger and reading position stay anchored`);
             const closedTargets = await headerTargets(id);
             assert.equal(closedTargets.covered, true, 'the collapsed header remains clickable across its row');

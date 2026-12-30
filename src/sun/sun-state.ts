@@ -18,7 +18,14 @@ export interface SunCalculationInput {
     mapBearing: number;
 }
 
-export type SunResult = Readonly<SunInstantResult & Partial<SunEvents>>;
+// Late sunsets and early sunrises belong to a neighbouring solar day. When this
+// date's own event crosses midnight, the neighbour's crosses into this date.
+export interface NeighbourSunEvents {
+    readonly priorSunsetMs?: number | null;
+    readonly followingSunriseMs?: number | null;
+}
+
+export type SunResult = Readonly<SunInstantResult & Partial<SunEvents> & NeighbourSunEvents>;
 
 export interface SunStateInstant {
     readonly ms: number;
@@ -131,7 +138,7 @@ export function createSunState({
     calculateInstant = SunPosition.calculateInstant,
     calculateEvents = SunPosition.calculateEvents,
 }: CreateSunStateOptions = {}): SunStateController {
-    let eventCache: Readonly<{ key: string; events: Partial<SunEvents> }> | null = null;
+    let eventCache: Readonly<{ key: string; events: Partial<SunEvents> & NeighbourSunEvents }> | null = null;
     let state: SunStateSnapshot = Object.freeze({
         mode: null,
         subject: null,
@@ -152,13 +159,26 @@ export function createSunState({
         state = Object.freeze({ ...state, ...patch });
         return state;
     };
-    const eventsFor = (input: SunCalculationInput): Partial<SunEvents> => {
+    const neighbourEvents = (input: SunCalculationInput, events: Partial<SunEvents>): NeighbourSunEvents => {
+        const neighbour = (days: number) => calculateEvents({
+            ...input,
+            date: new Date(Date.parse(`${input.date}T00:00:00Z`) + days * 86_400_000).toISOString().slice(0, 10),
+        });
+        const onThisDate = (ms: number | null | undefined) =>
+            isFiniteNumber(ms) && MountainTime.localDate(input.zone, ms) === input.date ? ms : null;
+        return {
+            ...(events.sunsetDayRelation === 'next-day' ? { priorSunsetMs: onThisDate(neighbour(-1)?.sunsetMs) } : {}),
+            ...(events.sunriseDayRelation === 'previous-day' ? { followingSunriseMs: onThisDate(neighbour(1)?.sunriseMs) } : {}),
+        };
+    };
+    const eventsFor = (input: SunCalculationInput): Partial<SunEvents> & NeighbourSunEvents => {
         const key = [
             input.lat, input.lon, input.date,
             input.zone.timeZone || '', input.zone.offsetMs, Boolean(input.zone.estimated),
         ].join('|');
         if (eventCache?.key === key) return eventCache.events;
-        const events = calculateEvents(input) || unavailableEvents;
+        const daily = calculateEvents(input) || unavailableEvents;
+        const events = Object.freeze({ ...daily, ...neighbourEvents(input, daily) });
         eventCache = Object.freeze({ key, events });
         return events;
     };

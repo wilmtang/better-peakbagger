@@ -16,7 +16,7 @@ import { waitForImageDownload } from './image-download-completion.mts';
 
 import { Builder, By, Key, until } from 'selenium-webdriver';
 import type { WebElement } from 'selenium-webdriver';
-import { Button } from 'selenium-webdriver/lib/input.js';
+import { Button, Origin } from 'selenium-webdriver/lib/input.js';
 import firefox from 'selenium-webdriver/firefox.js';
 
 import {
@@ -1921,36 +1921,43 @@ async function main() {
       return document.getElementById('bpb-map-route-color')?.value
         === ${JSON.stringify(crossTabSettings.original)};
     `, 'the post-BFCache Firefox route color restoration');
-        const firefoxSunHeaderHeights = await driver.executeScript(`
-      const calculator = document.querySelector('.bpb-sun-calculator');
-      const toggle = calculator?.querySelector('.bpb-sun-calculator__toggle');
-      const summary = calculator?.querySelector('.bpb-sun-calculator__summary');
-      if (!calculator || !toggle || !summary) return null;
-      toggle.click();
-      const original = summary.textContent;
-      summary.textContent = '80° E · 1° below horizon';
-      const belowHorizon = toggle.getBoundingClientRect().height;
-      summary.textContent = '114° ESE · 36° above horizon';
-      const aboveHorizon = toggle.getBoundingClientRect().height;
-      summary.textContent = original;
-      const prompt = toggle.getBoundingClientRect().height;
-      const layoutState = calculator.dataset.layoutState || '';
-      toggle.click();
-      return { belowHorizon, aboveHorizon, prompt, layoutState };
-    `) as { belowHorizon: unknown; aboveHorizon: unknown; prompt: unknown; layoutState: string };
-        assertState(firefoxSunHeaderHeights?.belowHorizon === firefoxSunHeaderHeights?.aboveHorizon
-            && firefoxSunHeaderHeights?.aboveHorizon === firefoxSunHeaderHeights?.prompt
-            && firefoxSunHeaderHeights?.layoutState === '',
-        'Firefox changed the GPX Sun header height across trailhead and horizon summaries',
-        firefoxSunHeaderHeights);
         const analyzerCanvas = await driver.findElement(By.css('#bpb-gpx-analysis canvas'));
+        // The closed card previews a hovered chart point on its header row, in place.
+        await driver.executeScript('arguments[0].scrollIntoView({ block: "center" });', analyzerCanvas);
+        const closedSun = `
+      const calculator = document.querySelector('.bpb-sun-calculator');
+      const shown = name => {
+        const node = calculator.querySelector('.bpb-sun-calculator__' + name);
+        return node.getClientRects().length > 0 ? node.innerText.trim() : '';
+      };
+      const state = {
+        expanded: calculator.querySelector('.bpb-sun-calculator__toggle').getAttribute('aria-expanded'),
+        reading: shown('summary'), events: shown('header-events'),
+        point: calculator.querySelector('.bpb-sun-calculator__summary').textContent,
+        height: calculator.getBoundingClientRect().height,
+        canvasTop: document.querySelector('#bpb-gpx-analysis canvas').getBoundingClientRect().top,
+      };`;
+        interface ClosedSun { expanded: string; reading: string; events: string; point: string; height: number; canvasTop: number }
+        const closedSunAtRest = await driver.executeScript(`${closedSun} return state;`) as ClosedSun;
+        await driver.actions().move({ origin: analyzerCanvas, x: 20, y: 0 }).perform();
+        const closedSunHovered = await waitForScript<ClosedSun>(driver,
+            `${closedSun} return state.reading ? state : false;`, 'the Firefox closed Sun hover preview');
+        await driver.actions().move({ origin: Origin.VIEWPORT, x: 1, y: 1 }).perform();
+        const closedSunRestored = await waitForScript<ClosedSun>(driver,
+            `${closedSun} return state.reading ? false : state;`, 'the Firefox closed Sun card after hover');
+        assertState(closedSunAtRest.expanded === 'false' && closedSunAtRest.reading === ''
+            && /Sun \d+° [NSEW]{1,3} · \d+° (?:above|below)/.test(closedSunHovered.reading) && closedSunHovered.events === ''
+            && /Hovered point/.test(closedSunHovered.point)
+            && closedSunHovered.height === closedSunAtRest.height && closedSunHovered.canvasTop === closedSunAtRest.canvasTop
+            && JSON.stringify(closedSunRestored) === JSON.stringify(closedSunAtRest),
+        'Firefox chart hover did not preview and restore the closed Sun & Moon card in place',
+        { closedSunAtRest, closedSunHovered, closedSunRestored });
         await analyzerCanvas.sendKeys(Key.ARROW_RIGHT);
         const selectedSunState = await waitForScript<{ summary: string }>(driver, `
       const calculator = document.querySelector(".bpb-sun-calculator");
       const summary = calculator?.querySelector(".bpb-sun-calculator__summary")?.textContent || "";
       const direction = calculator?.querySelector(".bpb-sun-calculator__direction")?.textContent || "";
       const moon = calculator?.querySelector(".bpb-sun-calculator__moon")?.textContent || "";
-      const moonEvents = calculator?.querySelector(".bpb-sun-calculator__moon-events-text")?.textContent || "";
       const moonMarker = calculator?.querySelector(".bpb-sun-calculator__moon-marker");
       const moonRange = calculator?.querySelector(".bpb-sun-calculator__moon-visibility-range");
       const moonPath = moonRange?.querySelector(".bpb-sun-calculator__moon-visibility-path");
@@ -1966,27 +1973,23 @@ async function main() {
       ) : null;
       const moonPathStyle = moonPath ? getComputedStyle(moonPath) : null;
       const separateMoonBand = Number.isFinite(moonRadius)
-        && Math.abs(compassRect.width * 0.28 - moonRadius) <= 3
-        && / A 28 28 /.test(moonPath?.getAttribute("d") || "")
-        && moonRange.querySelectorAll(".bpb-sun-calculator__moon-visibility-endpoint").length === 2
-        && parseFloat(moonPathStyle?.strokeWidth || "0") >= 2
+        && Math.abs(compassRect.width * 0.19 - moonRadius) <= 1.5
+        && / A 19 19 /.test(moonPath?.getAttribute("d") || "")
+        && parseFloat(moonPathStyle?.strokeWidth || "0") >= 1.5
         && moonPathStyle?.stroke !== "none"
-        && compassRect.width <= 208.5;
+        && compassRect.width <= 104.5;
       return calculator?.querySelector(".bpb-sun-calculator__toggle")?.disabled === false
-        && /°/.test(summary) && /Sun direction\\s*\\d+°/i.test(direction)
-        && daylightRange?.hidden === false && /^M /.test(daylightPath?.getAttribute("d") || "")
-        && daylightRange.querySelectorAll(".bpb-sun-calculator__daylight-endpoint").length === 2
-        && /Moon phase/i.test(moon) && /\\d+°\\s+[NSEW]{1,3}/.test(moon)
+        && /°/.test(summary) && /^Sun \\d+° [NSEW]{1,3}$/.test(direction)
+        && daylightRange?.hasAttribute('hidden') === false && /^M /.test(daylightPath?.getAttribute("d") || "")
+        && /Moon \\d+° [NSEW]{1,3}/.test(moon)
         && /(?:above|below) horizon/.test(moon)
         && /(?:New Moon|Waxing|First Quarter|Full Moon|Waning|Last Quarter)/.test(moon)
-        && /\\d+% illuminated/.test(moon)
-        && /Moon.*(?:gray band|level horizon)/i.test(moonEvents)
-        && /(?:rise|all day)/i.test(moonEvents)
+        && /\\d+% lit/.test(moon)
         && /^[0-7]$/.test(calculator?.dataset.moonPhase || "")
         && moonMarker?.hidden === false && /^rotate\\(/.test(moonMarker.style.transform)
-        && moonRange?.hidden === false && separateMoonBand
-        && calculator?.querySelector(".bpb-sun-calculator__moon-icon")?.textContent
-        ? { summary, direction, moon, moonEvents, moonBandGeometry: {
+        && moonRange?.hasAttribute('hidden') === false && separateMoonBand
+        && calculator?.querySelector(".bpb-sun-calculator__moon-icon path")?.getAttribute("d")
+        ? { summary, direction, moon, moonBandGeometry: {
           compass: compassRect.width, moonRadius, path: moonPath.getAttribute("d")
         } } : false;
     `, 'the Firefox GPX Sun selection');
@@ -2026,9 +2029,8 @@ async function main() {
             originalSunMinute.clock as string,
         );
         const stableSunGeometryKeys = [
-            'calculatorHeight', 'toggleHeight', 'panelHeight', 'layoutHeight', 'controlsHeight',
-            'dateFieldHeight', 'timeFieldHeight', 'readingHeight', 'compassHeight', 'factsHeight',
-            'directionHeight', 'elevationHeight', 'moonHeight', 'eventsHeight', 'limitationHeight',
+            'calculatorHeight', 'toggleHeight', 'panelHeight', 'layoutHeight', 'whenHeight',
+            'readingHeight', 'compassHeight', 'moonHeight', 'dayHeight', 'limitationHeight',
         ];
         const firefoxSunGeometryMatches = (left: unknown, right: unknown) => stableSunGeometryKeys.every(key =>
             Math.abs((left as Record<string, number>)[key] - (right as Record<string, number>)[key]) <= 0.5);
@@ -2335,19 +2337,20 @@ async function main() {
             analyzerSunSlider,
         ) as { value: number; valueText: unknown };
         await driver.executeScript('arguments[0].focus();', analyzerSunToggle);
-        await driver.actions().sendKeys(Key.TAB, Key.ARROW_RIGHT).perform();
+        // The ring is drawn on the native thumb, whose style a page cannot read.
+        const sunDayLine = await driver.findElement(By.css('.bpb-sun-calculator__day'));
+        const unfocusedSunSlider = await sunDayLine.takeScreenshot();
+        await driver.actions().sendKeys(Key.TAB).perform();
+        const sunFocusRingPainted = await sunDayLine.takeScreenshot() !== unfocusedSunSlider;
+        await driver.actions().sendKeys(Key.ARROW_RIGHT).perform();
         const analyzerSunAccessibility = await waitForScript<{
             height: number;
             focusVisible: boolean;
-            outlineWidth: string;
-            outlineStyle: string;
             horizon: string;
-            belowClass: boolean;
-            summary: string;
+            elevation: string;
             chevronTransform: string;
         }>(driver, `
       const slider = document.querySelector('.bpb-sun-calculator__time');
-      const style = slider ? getComputedStyle(slider) : null;
       const valueText = slider?.getAttribute('aria-valuetext') || '';
       return slider && Number(slider.value) === ${JSON.stringify(analyzerSunBefore.value + 1)}
         && valueText !== ${JSON.stringify(analyzerSunBefore.valueText)}
@@ -2355,14 +2358,9 @@ async function main() {
         height: slider.getBoundingClientRect().height,
         valueText,
         focusVisible: slider.matches(':focus-visible'),
-        outlineWidth: style?.outlineWidth,
-        outlineStyle: style?.outlineStyle,
         horizon: slider.closest('.bpb-sun-calculator')?.dataset.horizon || '',
-        belowClass: slider.closest('.bpb-sun-calculator')
-          ?.querySelector('.bpb-sun-calculator__sun')
-          ?.classList.contains('bpb-sun-calculator__sun--below-horizon') === true,
-        summary: slider.closest('.bpb-sun-calculator')
-          ?.querySelector('.bpb-sun-calculator__summary')?.textContent || '',
+        elevation: slider.closest('.bpb-sun-calculator')
+          ?.querySelector('.bpb-sun-calculator__elevation')?.textContent || '',
         chevronTransform: getComputedStyle(slider.closest('.bpb-sun-calculator')
           ?.querySelector('.bpb-sun-calculator__chevron')).transform,
       } : false;
@@ -2381,18 +2379,16 @@ async function main() {
     `) as { panelOverflow: unknown; calculatorOverflow: unknown; documentOverflow: unknown; calculatorColumns: string };
         assertState(
             analyzerSunAccessibility.height >= 44 && analyzerSunAccessibility.focusVisible
-            && analyzerSunAccessibility.outlineWidth === '3px'
-            && analyzerSunAccessibility.outlineStyle === 'solid'
+            && sunFocusRingPainted
             && /^(above|below)$/.test(analyzerSunAccessibility.horizon)
-            && analyzerSunAccessibility.belowClass
-                === /below horizon/.test(analyzerSunAccessibility.summary)
+            && analyzerSunAccessibility.elevation.includes(analyzerSunAccessibility.horizon)
             && analyzerSunAccessibility.chevronTransform !== 'none'
             && !analyzerSunLayout.panelOverflow
             && !analyzerSunLayout.calculatorOverflow
             && !analyzerSunLayout.documentOverflow
-            && analyzerSunLayout.calculatorColumns.split(' ').length === 1,
+            && analyzerSunLayout.calculatorColumns.split(' ').length === 2,
             'Firefox GPX Sun slider lacks clock semantics, keyboard focus, or target geometry',
-            { accessibility: analyzerSunAccessibility, layout: analyzerSunLayout },
+            { accessibility: analyzerSunAccessibility, sunFocusRingPainted, layout: analyzerSunLayout },
         );
         await writeElementScreenshot(
             driver,
@@ -2537,7 +2533,6 @@ async function main() {
             sunExpanded: boolean;
             sunSummary: string;
             moon: string;
-            moonEvents: string;
             moonPhase: string;
             moonIcon: string;
             moonMarker: string;
@@ -2554,14 +2549,13 @@ async function main() {
         framePreserved: document.getElementById("Gmap")?.parentElement === mount,
         sunDateInput: Boolean(sun.querySelector('input[type="date"]')),
         sunExpanded: sun.querySelector(".bpb-sun-calculator__panel")?.hidden === false,
-        sunSummary: sun.querySelector(".bpb-sun-calculator__summary")?.textContent || "",
+        sunSummary: sun.querySelector(".bpb-sun-calculator__direction")?.textContent || "",
         moon: sun.querySelector(".bpb-sun-calculator__moon")?.textContent || "",
-        moonEvents: sun.querySelector(".bpb-sun-calculator__moon-events-text")?.textContent || "",
         moonPhase: sun.dataset.moonPhase || "",
-        moonIcon: sun.querySelector(".bpb-sun-calculator__moon-icon")?.textContent || "",
+        moonIcon: sun.querySelector(".bpb-sun-calculator__moon-icon path")?.getAttribute("d") || "",
         moonMarker: sun.querySelector(".bpb-sun-calculator__moon-marker")?.style.transform || "",
-        moonBand: sun.querySelector(".bpb-sun-calculator__moon-visibility-range")?.hidden === false
-          && / A 28 28 /.test(sun.querySelector(".bpb-sun-calculator__moon-visibility-path")
+        moonBand: sun.querySelector(".bpb-sun-calculator__moon-visibility-range")?.hasAttribute("hidden") === false
+          && / A 19 19 /.test(sun.querySelector(".bpb-sun-calculator__moon-visibility-path")
             ?.getAttribute("d") || ""),
         sunStyled: getComputedStyle(sun).getPropertyValue("--bpb-sun-bg").trim() !== "",
       } : false;
@@ -2576,13 +2570,11 @@ async function main() {
         && peakState.theme !== null && peakState.framePreserved
         && peakSunPlacement && peakState.sunDateInput && peakState.sunExpanded
         && /°/.test(peakState.sunSummary)
-        && /Moon phase/i.test(peakState.moon)
-        && /\d+°\s+[NSEW]{1,3}/.test(peakState.moon)
+        && /Moon \d+° [NSEW]{1,3}/.test(peakState.moon)
         && /(?:above|below) horizon/.test(peakState.moon)
         && /(?:New Moon|Waxing|First Quarter|Full Moon|Waning|Last Quarter)/
             .test(peakState.moon)
-        && /\d+% illuminated/.test(peakState.moon)
-        && /Moon.*(?:gray band|level horizon)/i.test(peakState.moonEvents)
+        && /\d+% lit/.test(peakState.moon)
         && /^[0-7]$/.test(peakState.moonPhase) && peakState.moonIcon
         && /^rotate\(/.test(peakState.moonMarker) && peakState.moonBand
         && peakState.sunStyled,
@@ -2597,19 +2589,16 @@ async function main() {
         height: slider.getBoundingClientRect().height,
         valueText: slider.getAttribute('aria-valuetext') || '',
         horizon: slider.closest('.bpb-sun-calculator')?.dataset.horizon || '',
-        belowClass: slider.closest('.bpb-sun-calculator')
-          ?.querySelector('.bpb-sun-calculator__sun')
-          ?.classList.contains('bpb-sun-calculator__sun--below-horizon') === true,
-        summary: slider.closest('.bpb-sun-calculator')
-          ?.querySelector('.bpb-sun-calculator__summary')?.textContent || '',
+        elevation: slider.closest('.bpb-sun-calculator')
+          ?.querySelector('.bpb-sun-calculator__elevation')?.textContent || '',
         chevronTransform: getComputedStyle(slider.closest('.bpb-sun-calculator')
           ?.querySelector('.bpb-sun-calculator__chevron')).transform,
       } : null;
-    `) as { height: number; valueText: unknown; horizon: unknown; belowClass: unknown; summary: unknown; chevronTransform: string };
+    `) as { height: number; valueText: unknown; horizon: string; elevation: string; chevronTransform: string };
         assertState(
             peakSunTarget?.height >= 44 && /\d.*:\d/.test((peakSunTarget?.valueText as string) || '')
-            && /^(above|below)$/.test((peakSunTarget?.horizon as string) || '')
-            && peakSunTarget?.belowClass === /below horizon/.test((peakSunTarget?.summary as string) || '')
+            && /^(above|below)$/.test(peakSunTarget?.horizon || '')
+            && peakSunTarget.elevation.includes(peakSunTarget.horizon)
             && peakSunTarget?.chevronTransform !== 'none',
             'Firefox Peak Sun slider lacks clock semantics or target geometry',
             peakSunTarget,

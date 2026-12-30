@@ -5,6 +5,9 @@
 - **A plainer look that belongs on Peakbagger.** Settings, the popup, Photo Topos,
   cards, maps and the filter bar now use Peakbagger's maroon titles, navy links,
   ruled rows and page font. Each checkbox in Settings sits beside its own name.
+- **A smaller, clearer Sun & Moon card.** Sunrise and sunset stand out on one line
+  that also shows daylight and the time you pick. The card takes about half the
+  height, fits itself to narrow columns, and no longer lists the next moonrise.
 - **More room in Photo Topos.** The editor fills the window. Title, caption and
   file options sit beside the photo, and undo and the finish buttons stay in the
   header. Choose **Fit** from the zoom menu or press `0`.

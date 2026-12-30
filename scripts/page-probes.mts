@@ -65,16 +65,11 @@ export interface SunCalculatorGeometryState {
     toggleHeight: number | null;
     panelHeight: number | null;
     layoutHeight: number | null;
-    controlsHeight: number | null;
-    dateFieldHeight: number | null;
-    timeFieldHeight: number | null;
+    whenHeight: number | null;
     readingHeight: number | null;
     compassHeight: number | null;
-    factsHeight: number | null;
-    directionHeight: number | null;
-    elevationHeight: number | null;
     moonHeight: number | null;
-    eventsHeight: number | null;
+    dayHeight: number | null;
     limitationHeight: number | null;
     canvasTop: number | null;
     canvasHeight: number | null;
@@ -262,17 +257,17 @@ export function readSunCalculatorGeometry(): SunCalculatorGeometryState {
         calculator?.querySelector(selector)?.getBoundingClientRect().height ?? null;
     const overflowingText = [
         '.bpb-sun-calculator__summary',
+        '.bpb-sun-calculator__header-events',
         '.bpb-sun-calculator__date-value',
+        '.bpb-sun-calculator__context',
         '.bpb-sun-calculator__clock',
-        '.bpb-sun-calculator__meta--date',
-        '.bpb-sun-calculator__meta--time',
-        '.bpb-sun-calculator__direction .bpb-sun-calculator__fact-value',
-        '.bpb-sun-calculator__elevation .bpb-sun-calculator__fact-value',
-        '.bpb-sun-calculator__moon-value',
-        '.bpb-sun-calculator__moon-illumination',
-        '.bpb-sun-calculator__moon-position',
-        '.bpb-sun-calculator__moon-events-text',
-        '.bpb-sun-calculator__events',
+        '.bpb-sun-calculator__direction',
+        '.bpb-sun-calculator__elevation',
+        '.bpb-sun-calculator__moon-direction',
+        '.bpb-sun-calculator__moon-elevation',
+        '.bpb-sun-calculator__moon-phase',
+        '.bpb-sun-calculator__event--sunrise',
+        '.bpb-sun-calculator__event--sunset',
         '.bpb-sun-calculator__limitation',
     ].filter(selector => {
         const element = calculator?.querySelector(selector);
@@ -283,15 +278,9 @@ export function readSunCalculatorGeometry(): SunCalculatorGeometryState {
     const overflowingContainers = [
         '.bpb-sun-calculator__panel',
         '.bpb-sun-calculator__layout',
-        '.bpb-sun-calculator__controls',
-        '.bpb-sun-calculator__field:first-child',
-        '.bpb-sun-calculator__field:last-child',
+        '.bpb-sun-calculator__when',
         '.bpb-sun-calculator__reading',
-        '.bpb-sun-calculator__facts',
-        '.bpb-sun-calculator__direction',
-        '.bpb-sun-calculator__elevation',
         '.bpb-sun-calculator__moon',
-        '.bpb-sun-calculator__events',
     ].filter(selector => {
         const element = calculator?.querySelector(selector);
         return element && element.getClientRects().length > 0
@@ -305,16 +294,11 @@ export function readSunCalculatorGeometry(): SunCalculatorGeometryState {
         toggleHeight: toggle?.getBoundingClientRect().height ?? null,
         panelHeight: panel?.getBoundingClientRect().height ?? null,
         layoutHeight: height('.bpb-sun-calculator__layout'),
-        controlsHeight: height('.bpb-sun-calculator__controls'),
-        dateFieldHeight: height('.bpb-sun-calculator__field:first-child'),
-        timeFieldHeight: height('.bpb-sun-calculator__field:last-child'),
+        whenHeight: height('.bpb-sun-calculator__when'),
         readingHeight: height('.bpb-sun-calculator__reading'),
         compassHeight: height('.bpb-sun-calculator__compass'),
-        factsHeight: height('.bpb-sun-calculator__facts'),
-        directionHeight: height('.bpb-sun-calculator__direction'),
-        elevationHeight: height('.bpb-sun-calculator__elevation'),
         moonHeight: height('.bpb-sun-calculator__moon'),
-        eventsHeight: height('.bpb-sun-calculator__events'),
+        dayHeight: height('.bpb-sun-calculator__day'),
         limitationHeight: height('.bpb-sun-calculator__limitation'),
         canvasTop: canvas?.getBoundingClientRect().top ?? null,
         canvasHeight: canvas?.getBoundingClientRect().height ?? null,

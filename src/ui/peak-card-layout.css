@@ -37,11 +37,7 @@ html [data-bpb-peak-card] .bpb-peak-card-grip[hidden], .bpb-peak-card-body[hidde
 .bpb-peak-card-dots { display: block; width: 12px; height: 18px; background: radial-gradient(circle, currentColor 1.2px, transparent 1.6px) 0 0 / 6px 6px; }
 html [data-bpb-peak-card] :is(.bpb-peak-card-toggle, .bpb-sun-calculator__toggle):focus-visible { outline: 2px solid var(--peak-card-accent); outline-offset: -3px; }
 html [data-bpb-peak-card] .bpb-peak-card-grip:focus-visible { outline: 2px solid var(--peak-card-accent); outline-offset: 3px; }
-#bpb-peak-sun .bpb-sun-calculator__chevron { grid-column: -2; grid-row: 1; }
-#bpb-peak-sun .bpb-sun-calculator__toggle { padding-right: 3.75rem; background: transparent !important; border: 0 !important; color: inherit !important; }
-@container bpb-sun-peak (max-width: 440px) {
-    #bpb-peak-sun .bpb-peak-card-grip { top: calc(.5rem + .675rem - 16px); }
-}
+#bpb-peak-sun .bpb-sun-calculator__toggle { background: transparent !important; border: 0 !important; color: inherit !important; }
 @media (prefers-reduced-motion: reduce) { .bpb-peak-card-chevron { transition: none; } }
 .bpb-peak-card-sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 .bpb-peak-card-status:not(.bpb-peak-card-sr) { position: fixed; bottom: 12px; left: 12px; z-index: 10001; display: flex; gap: 8px; max-width: min(360px, calc(100vw - 24px)); padding: 10px 14px; border-radius: 4px; background: #202224; color: #e6e1d8; font: 13px/1.45 Tahoma, Geneva, sans-serif; }
