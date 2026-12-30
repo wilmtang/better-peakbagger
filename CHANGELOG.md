@@ -16,8 +16,7 @@
   name above the selected summit now links to its Peakbagger page.
 - **Peak dots sit on their summits.** The standalone map now places each peak
   where Peakbagger does once it has checked the area. Areas you have already
-  viewed appear right away and are not requested again for a day, unless you
-  choose **Refresh** or close the browser.
+  viewed appear right away for a week. Choose **Refresh** to check them sooner.
 - **Choose where slope shading comes from.** **Settings → Map & GPX chart → Map
   controls** now offers USGS 3DEP beside the default AWS Terrain Tiles. Where the
   U.S. has 1 m lidar, USGS is more accurate up close. AWS loads new areas faster.

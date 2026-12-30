@@ -14,7 +14,7 @@ import { avalancheReply } from '../../../scripts/verify-avalanche-layer.mts';
 import { slopePng, steepTerrain } from '../../helpers/slope-png.mts';
 import { syntheticDemWebp } from '../../../scripts/terrain-dem-fixture.mts';
 import { fixtureContentType, waitForCondition } from '../../../scripts/browser-verification-fixtures.mts';
-import { LIVE_CACHE_KEY } from '../../../src/maps/standalone/peak-map-live-cache.ts';
+import { LIVE_AREAS_DB } from '../../../src/maps/standalone/peak-map-live-store.ts';
 import { LIVE_PEAKS_CANCEL, LIVE_PEAKS_REQUEST, type LivePeakReply } from '../../../src/maps/standalone/peak-map-markers.ts';
 import type { PlaceRequest } from '../../../src/maps/standalone/place-search-online.ts';
 import { validSearchEndpoint } from '../../../src/maps/standalone/place-search-model.ts';
@@ -996,7 +996,7 @@ const liveSupplement = (narrow: boolean, enlarged = false): DomCase => ({
             // Distinguish a cooldown stuck on busy from a missing request after it clears.
             await busy.waitFor({ state: 'hidden', timeout: 30_000 });
             const afterCooldown = await waitForRead(4);
-            assert.equal(afterCooldown.message.retry, false);
+            assert.equal(afterCooldown.message.retry, true, 'the recheck still carries the Refresh');
             afterCooldown.respond({ kind: 'unavailable' });
             await page.getByText('Live peaks unavailable.', { exact: true }).filter({ visible: true }).waitFor();
             assert.equal(await added.count(), 1);
@@ -1022,7 +1022,7 @@ const liveSupplement = (narrow: boolean, enlarged = false): DomCase => ({
     },
 });
 
-// Areas saved earlier in the browser session arrive after the bundled dots
+// Areas saved by an earlier map tab arrive after the bundled dots
 // paint and a summit is open, the slowest order a real page can see.
 const savedLiveAreas: DomCase = {
     name: 'saved Peakbagger areas move an open summit with its dot and need no new lookup',
@@ -1030,13 +1030,20 @@ const savedLiveAreas: DomCase = {
     async run(context) {
         const { page } = context;
         await prepare(context);
-        await page.addInitScript(key => {
-            const session = chrome.storage.session, get = session.get.bind(session) as (keys: string) => Promise<Record<string, unknown>>;
-            void session.set({ [key]: [{ at: Date.now(), bounds: { west: -123, south: 46, east: -120.5, north: 47.5 },
-                peaks: [{ id: 2296, name: 'Saved Rainier', latitude: 46.8612, longitude: -121.7434, prominence: 4027 }] }] });
-            const released = new Promise<void>(resolve => { (window as Window & { bpbReleaseAreas?: () => void }).bpbReleaseAreas = resolve; });
-            session.get = (async (keys: string) => { if (keys === key) await released; return get(keys); }) as typeof session.get;
-        }, LIVE_CACHE_KEY);
+        // An open write transaction holds the page's own read until released.
+        await page.addInitScript(name => {
+            const request = indexedDB.open(name, 1);
+            request.onupgradeneeded = () => { request.result.createObjectStore('areas'); };
+            request.onsuccess = () => {
+                const database = request.result, transaction = database.transaction('areas', 'readwrite'), store = transaction.objectStore('areas');
+                let held = true;
+                const hold = () => { if (held) store.get('current').onsuccess = hold; else database.close(); };
+                (window as Window & { bpbReleaseAreas?: () => void }).bpbReleaseAreas = () => { held = false; };
+                store.put([{ at: Date.now(), bounds: { west: -123, south: 46, east: -120.5, north: 47.5 },
+                    peaks: [{ id: 2296, name: 'Saved Rainier', latitude: 46.8612, longitude: -121.7434, prominence: 4027 }] }], 'current');
+                hold();
+            };
+        }, LIVE_AREAS_DB);
         await context.open('/dist/map/peak-map.html');
         await page.getByRole('button', { name: 'Load map' }).click();
         const dot = page.locator('.map-peak-dot[data-peak-id="2296"]');
@@ -1044,9 +1051,12 @@ const savedLiveAreas: DomCase = {
         await page.getByText('Live peaks unavailable.', { exact: true }).waitFor();
         await page.locator('#peak-browser').getByRole('button', { name: /Mount Rainier/ }).click();
         await page.getByRole('heading', { name: 'Mount Rainier', exact: true }).waitFor();
+        const card = page.locator('.planning-trigger').first();
+        await card.focus();
         const before = (await dot.boundingBox())!;
         await page.evaluate(() => (window as Window & { bpbReleaseAreas?: () => void }).bpbReleaseAreas!());
         await page.getByText('46.8612°, -121.7434°', { exact: true }).waitFor();
+        assert.ok(await card.evaluate(node => node === document.activeElement), 'an open card keeps focus');
         const after = (await dot.boundingBox())!;
         assert.ok(after.x > before.x + 2 && after.y < before.y - 2, `the dot moves with its summit: ${JSON.stringify([before, after])}`);
         assert.equal(await dot.getAttribute('data-selected'), 'true');

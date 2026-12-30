@@ -90,3 +90,45 @@ test('a cooldown recheck waits out a briefly busy map instead of being lost', as
         await waitForCondition(() => state.liveState === 'unavailable', { description: 'recheck reply', timeoutMs: 3000, intervalMs: 5 });
     } finally { live.dispose(); }
 });
+
+test('a rate-limited or hidden Refresh still asks again over a covered view', async () => {
+    const state: Pick<PeakMapState, 'liveVisible' | 'livePending' | 'liveLimited' | 'liveState' | 'status'> = {
+        liveVisible: true, livePending: false, liveLimited: false, liveState: 'idle', status: 'ready',
+    };
+    const view = at(-121.85), sent: string[] = [];
+    let kind: 'ready' | 'limited' | 'hold' = 'ready';
+    const live = createLivePeaks({
+        state, view: () => view, catalog: () => catalog, canRequest: () => true, render() {}, onPeaks() {},
+        send: async message => {
+            if ((message as { type: string }).type.endsWith('CANCEL')) return { kind: 'cancelled' };
+            sent.push(kind);
+            if (kind === 'hold') return new Promise(() => {});
+            return kind === 'limited' ? { kind, retryAt: Date.now() + 200 } : { kind, documents: ['fixture'], viaTab: false };
+        },
+        read: current => [{ bounds: current.bounds, peaks: [livePeak] }],
+    });
+    const settled = (count: number, liveState: string) => waitForCondition(() => sent.length === count && !state.livePending && state.liveState === liveState,
+        { description: `${liveState} after request ${count}`, timeoutMs: 4000, intervalMs: 5 });
+    try {
+        live.queue(view, false, 0);
+        await settled(1, 'ready');
+        kind = 'limited'; live.retry(view);
+        await settled(2, 'limited');
+        kind = 'ready';
+        await settled(3, 'ready');
+
+        kind = 'hold'; live.retry(view);
+        await waitForCondition(() => sent.length === 4, { description: 'held Refresh', timeoutMs: 3000, intervalMs: 5 });
+        live.cancel(); kind = 'ready'; live.queue(view);
+        await settled(5, 'ready');
+        live.queue(view);
+        assert.equal(state.livePending, false, 'a settled Refresh is not repeated');
+
+        // A second limit for the same view waits for the user.
+        kind = 'limited'; live.retry(view);
+        await settled(6, 'limited');
+        await waitForCondition(() => sent.length === 7, { description: 'the one automatic recheck', timeoutMs: 3000, intervalMs: 5 });
+        await waitForCondition(() => state.liveState === 'ready' && !state.liveLimited, { description: 'second cooldown end', timeoutMs: 3000, intervalMs: 5 });
+        assert.equal(sent.length, 7);
+    } finally { live.dispose(); }
+});

@@ -8,6 +8,7 @@
 import { createRetryCooldown } from '../../ui/retry-cooldown.ts';
 import { PEAK_MAP_ZOOM, type MapPeak, type readPeakCatalog } from './peak-catalog.ts';
 import { createLivePeakCache } from './peak-map-live-cache.ts';
+import type { LiveAreaStore } from './peak-map-live-store.ts';
 import { LIVE_PEAKS_CANCEL, LIVE_PEAKS_REQUEST, readLiveAreas, type LivePeakReply, type LivePeakViewport } from './peak-map-markers.ts';
 import type { PeakMapState } from './peak-map-state.ts';
 
@@ -25,19 +26,22 @@ interface Options {
     canRequest: () => boolean;
     onPeaks: (peaks: PeakList) => void;
     render: () => void;
-    // Saved areas from earlier in the browser session became available.
+    // Areas saved by an earlier map tab became available.
     onRestore?: () => void;
-    storage?: Pick<chrome.storage.StorageArea, 'get' | 'set'>;
+    store?: LiveAreaStore;
     now?: () => number;
     // Tests replace the DOMParser-backed reader.
     read?: typeof readLiveAreas;
 }
 
-export function createLivePeaks({ state, send, catalog, view, canRequest, onPeaks, render, onRestore, storage, now = Date.now, read = readLiveAreas }: Options) {
+export function createLivePeaks({ state, send, catalog, view, canRequest, onPeaks, render, onRestore, store, now = Date.now, read = readLiveAreas }: Options) {
     let timer: number | undefined, request: string | null = null;
     let attempted = '', cooldownRecheck = '', preferTab = false;
+    // A Refresh of this view that no reply has settled yet. It must still ask
+    // Peakbagger after a cooldown or a hidden tab, even if the view is covered.
+    let refreshing = false;
     let recheckTimer: number | undefined, recheckTries = 0;
-    const cache = createLivePeakCache({ storage, onRestore, now });
+    const cache = createLivePeakCache({ store, onRestore, now });
     const cooldown = createRetryCooldown(active => {
         state.liveLimited = active;
         // Once Peakbagger's cooldown ends, drop the busy message and check the
@@ -54,7 +58,8 @@ export function createLivePeaks({ state, send, catalog, view, canRequest, onPeak
     function recheck() {
         clearTimeout(recheckTimer); recheckTimer = undefined;
         const current = view();
-        if (!current || state.liveState !== 'idle' || cooldownRecheck === viewKey(current)) return;
+        if (!current || state.liveState !== 'idle') return;
+        if (cooldownRecheck === viewKey(current)) { answered(current); return; }
         attempted = '';
         queue(current, false, 350, () => { cooldownRecheck = viewKey(current); });
         if (timer === undefined && request === null && recheckTries++ < 10) recheckTimer = window.setTimeout(recheck, 500);
@@ -75,8 +80,8 @@ export function createLivePeaks({ state, send, catalog, view, canRequest, onPeak
         request = null; state.livePending = false;
     }
 
-    function queue(current: LivePeakViewport, retry = false, delay = 350, onSend?: () => void) {
-        const key = viewKey(current);
+    function queue(current: LivePeakViewport, explicit = false, delay = 350, onSend?: () => void) {
+        const key = viewKey(current), retry = explicit || refreshing;
         const eligible = () => {
             const settled = view();
             return canRequest() && state.liveVisible && state.status === 'ready'
@@ -113,6 +118,8 @@ export function createLivePeaks({ state, send, catalog, view, canRequest, onPeak
                 queue(current, retry, Math.max(100, reply.retryAt - now() + 25));
                 return;
             }
+            // One automatic recheck follows a cooldown; then Refresh is up to the user.
+            refreshing = retry && reply?.kind === 'limited' && cooldownRecheck !== key;
             if (reply?.kind === 'ready') {
                 const bundled = peaks.inView(current.bounds), areas = read(current, reply.documents);
                 if (bundled && areas) {
@@ -135,12 +142,15 @@ export function createLivePeaks({ state, send, catalog, view, canRequest, onPeak
         cancel,
         queue,
         // An explicit Refresh may also earn one more automatic recheck.
-        retry(current: LivePeakViewport) { cooldownRecheck = ''; queue(current, true); },
+        retry(current: LivePeakViewport) {
+            if (cooldown.active()) return;
+            cooldownRecheck = ''; refreshing = true; queue(current);
+        },
         cooling: () => cooldown.active(),
         // A new settled view cancels the old request; its status restarts.
         // Verification and a cooldown outlast the view: the next new area needs them.
         viewChanged(next: LivePeakViewport) {
-            cancel(); attempted = '';
+            cancel(); attempted = ''; refreshing = false;
             if (state.liveState !== 'verify' && !cooldown.active()) state.liveState = cache.covers(next.bounds) ? 'ready' : 'idle';
         },
         // A view's bundled peaks, corrected and extended by recent replies.
@@ -151,7 +161,7 @@ export function createLivePeaks({ state, send, catalog, view, canRequest, onPeak
         locate: cache.locate,
         isCurrent: (current: LivePeakViewport) => cache.covers(current.bounds),
         // Zooming out or losing graphics ends the request, not the cache.
-        forget() { cancel(); attempted = ''; },
+        forget() { cancel(); attempted = ''; refreshing = false; },
         suspend() { cancel(); cooldown.suspend(); },
         resume() { cooldown.resume(); },
         dispose() { cancel(); cooldown.dispose(); },

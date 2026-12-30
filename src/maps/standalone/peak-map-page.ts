@@ -18,6 +18,7 @@ import { prepareMapPointReadings } from '../map-point-readings.ts';
 import { peakQueryBounds, readPeakCatalog, PEAK_MAP_ZOOM, type MapPeak } from './peak-catalog.ts';
 import type { LivePeakViewport } from './peak-map-markers.ts';
 import { createLivePeaks, viewKey } from './peak-map-live.ts';
+import { createLiveAreaStore } from './peak-map-live-store.ts';
 import { createPeakMapRenderer, isMapGPUError, type NamedMapSelection, type PeakMapCamera, type MapPoint } from './peak-map-renderer.ts';
 import { startingPeakBasemap, type PeakBasemap } from './peak-map-basemaps.ts';
 import { NARROW_LAYOUT, type MapControlActions, type PeakMapState } from './peak-map-state.ts';
@@ -79,8 +80,8 @@ const live = createLivePeaks({
     canRequest: () => !!renderer && !renderer.map.isMoving() && state.webgl === 'ready'
         && lifecycle.state === 'active' && !document.hidden && !cameraMoving,
     onPeaks(value) { showPeaks(value); updateNearbySummit(); },
-    // A private window leaves nothing for later windows to read.
-    storage: extension.extension?.inIncognitoContext ? undefined : extension.storage.session,
+    // A private window neither reads nor saves viewed areas.
+    store: extension.extension?.inIncognitoContext ? undefined : createLiveAreaStore(indexedDB),
     onRestore() { if (state.status === 'ready') paintPeaks(); },
 });
 
@@ -115,9 +116,13 @@ function clearPeaks(status: PeakMapState['status']) {
 
 function showPeaks(result: { peaks: MapPeak[]; total: number } | null) {
     state.peaks = result?.peaks ?? EMPTY_PEAKS; state.total = result?.total ?? 0;
-    // The open summit follows its dot, so the map never marks it twice.
-    const located = state.selected && live.locate(state.selected);
-    if (located !== state.selected) { state.selected = located; renderer?.namedPlace(mapSelection()); }
+    // The open summit follows its dot, so the map never marks it twice. Without
+    // a cached position, both return to the bundled one.
+    const open = state.selected, bundled = open && catalog?.get(open.id);
+    const located = open && live.locate(bundled?.item === open.item ? bundled : open);
+    if (open && located && (located.latitude !== open.latitude || located.longitude !== open.longitude)) {
+        state.selected = located; renderer?.namedPlace(mapSelection());
+    }
     renderer?.setPeaks(state.peaks, state.selected?.id ?? null, state.status === 'ready');
 }
 

@@ -109,10 +109,10 @@ permission to read device location. It covers:
 | `storage.local.bpbCustomMapOverlaysV1` and `bpbCustomMapOverlayPreferencesV1` | User-entered overlay definitions, public URLs/keys, attribution, appearance, saved order and opacity | Included in manual settings files and opted-in GitHub settings backups; excluded from browser sync. Manage in Settings → Map layers. Custom enablement, parsed geometry, tile bytes and probe locations are not persisted by the extension. |
 | `storage.local` public snow catalog | Public SNOTEL station metadata only, with a fetch timestamp | Refreshed after seven days when next used; expired metadata can remain until replaced or extension data is cleared. No peak/location query or observations; excluded from settings exports, sync and backups. |
 | `storage.session` | Capture-job metadata, generation-scoped reduced GPX payloads, prepared drafts, temporary Peakbagger helper leases, validated rate-limit cooldown, save-time backup snapshots, ascent-deletion intents/tombstones, pending GitHub device authorization, and bounded Full Screen overlay handoffs | Map handoffs expire after 30 seconds and are removed on consumption. Capture, draft, snapshot, and deletion records expire after 30 minutes. Helper leases expire; cooldown is removed at its validated retry time. Authorization is removed when it completes, fails, or expires. |
-| `storage.session` standalone map areas | Up to 60 recently viewed map bounds with the public peak names, positions and prominence Peakbagger listed there; no climber identity or climbed status | Used for up to 24 hours and removed when the browser session ends. Not written from a private window. |
 | `storage.session` (onX) | At most 64 saved-ascent source/tab/document identities, attempt cutoffs and delivery outcomes; no GPX or credentials | Automatic authority lasts at most ten seconds after permission approval. Metadata is replaced as capacity is reached or removed when the browser session ends; missing metadata never authorizes a resend. |
 | CacheStorage | Bounded DEM response cache | Browser-managed and subject to eviction. |
 | IndexedDB | Photo catalog, projects, original and thumbnail image blobs, upload journal, ImgBB delete URLs, and deletion tombstones | Device-local; never browser-synced. |
+| IndexedDB `bpb-peak-map-live-v1` | Map bounds viewed on the standalone map, when each was checked, and the public peak IDs, names, positions and prominence Peakbagger listed there; no climber identity or climbed status | Device-local; excluded from browser sync, settings files and backups. Used for seven days; expired bounds are deleted the next time the map opens or saves a reply. Not written from a private window. Clearing extension data or uninstalling removes it. |
 | IndexedDB `bpb-private-map-sources-v1` | Private map definitions/query parameters, shared request counters and 429 cooldowns | Extension-origin, device-local; never in content-script-accessible storage, sync or GitHub backups. Manual settings files include private definitions and query parameters in plain text, but never counters, cooldowns or approvals. Successfully deleting a layer deletes its private definition; budget records remain to prevent resetting quotas by deletion. Uninstalling clears the store. |
 | Peakbagger `localStorage` | Page-specific filter state and the early theme mirror | Remains with the Peakbagger site data. |
 
@@ -648,11 +648,12 @@ session. If a direct request is challenged, the worker can use an existing
 Peakbagger tab in the same window and cookie store for the same request.
 The worker handles logged-in responses within the browser and uses public
 marker fields. Opening Peakbagger for verification is a user action.
-Peakbagger's replies, with the bounds they covered, are kept for up to 24 hours
-in browser session storage, so viewing the same area again needs no new
-request. They clear when the browser closes. In a private window they stay in
-the page. Your climbed status is not kept. Following a source link is ordinary
-browser navigation.
+The bounds of those views and the public peak names, positions and prominence
+Peakbagger listed in them are saved on this device and used for seven days, so
+viewing the same area again needs no new request. Older entries are deleted the
+next time the map opens or saves a reply. Your climbed status is not kept.
+A private window saves nothing. Following a source link is ordinary browser
+navigation.
 
 The default build has no online outdoor search endpoint. In a build
 configured for local service testing, **Search online** sends place names and

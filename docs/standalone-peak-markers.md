@@ -47,7 +47,10 @@ it to settle; a repeat limit for the same view waits for a pan or Refresh.
 Peakbagger's position wins for every peak it lists. The bundled Wikidata
 coordinates can be tens of meters off, or more. A bundled peak keeps its name,
 elevation and Wikidata link, and stays at its bundled position until a reply
-lists it. An open summit moves with its dot. Bundled dots fill the view first,
+lists it. A reply more than 5 km away means Wikidata links the wrong peak, so
+the bundled peak stays put and Peakbagger's is listed separately under its own
+name. An open summit moves with its dot, while its open cards keep the position
+they started with. Bundled dots fill the view first,
 up to 400 by prominence. The feed’s prominence determines which live-only
 results take any remaining space. Their names are alphabetized after the
 bundled rows. The count includes every distinct live-only result, even one
@@ -63,15 +66,17 @@ A request asks for a box, so the [cache](../src/maps/standalone/peak-map-live-ca
 stores boxes: each reply is kept as the area it covered and every peak listed
 inside it. When stored areas together cover a view, the view needs no request.
 Zooming in or panning back is answered at once. Panning onto new ground asks
-for the whole view. Where areas overlap, the newest one answers, so a peak
-missing from a newer reply disappears.
+for the whole view. A new reply replaces the ground it covers, so stored areas
+never overlap and a peak missing from a newer reply disappears.
 
-Areas last 24 hours. They are kept in `storage.session`, so another map tab can
-use them until the browser closes. A private window keeps them only in the
-page. The cache holds up to 60 areas and 10,000 rows and drops the oldest
-first. **Refresh** always asks again. Verification requests, rate limits and
+Areas last seven days in extension-origin
+[IndexedDB](../src/maps/standalone/peak-map-live-store.ts), across map tabs and
+browser restarts. Expired areas are deleted the next time the map opens or
+saves a reply. A private window keeps areas only in the page. The cache holds
+up to 3,000 areas and 30,000 peaks and drops the oldest first. **Refresh** always asks again. Verification requests, rate limits and
 failed or invalid replies leave stored areas in place, so a pan, resize or rail
-toggle does not blink dots off. An open summit detail remains available.
+toggle does not blink dots off. While a verification or cooldown is pending, the
+status says so even over stored ground, because the next new area needs it. An open summit detail remains available.
 The renderer draws both sources through the same marker, list and selection
 paths. Live dots are not a point-inspection layer: the feed lists summits in
 a box and has no reading for a clicked point, so right-click keeps the
