@@ -63,10 +63,11 @@ export function resolveCascadeClimbersLink({ peakId, name, regions }: {
     }
     const phrase = clean(name.replaceAll('"', ' '));
     if (!phrase || !regions.some(region => REGIONS.has(region))) return null;
-    // Quotes keep the words together, so "Red Mountain" is not every mountain.
+    // The site's own search box address. The forum's /forum/search/ page finds
+    // nothing for a quoted name passed in its URL.
     return {
         label: 'CascadeClimbers search',
-        detail: `Trip reports and wiki pages that mention ${phrase}`,
-        href: `${ORIGIN}/forum/search/?${new URLSearchParams({ q: `"${phrase}"` })}`,
+        detail: `Results for ${phrase}`,
+        href: `${ORIGIN}/forum/app/?${new URLSearchParams({ do: 'search', q: phrase })}`,
     };
 }

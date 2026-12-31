@@ -209,10 +209,10 @@ test('Peak.aspx gains location-specific Windy and Copernicus links', async () =>
             assert.equal(linkByText(document, 'NOAA snow depth'), undefined);
 
             const climbers = linkByText(document, 'CascadeClimbers search')!;
-            assert.equal(climbers.nextElementSibling!.textContent, `Trip reports and wiki pages that mention ${
+            assert.equal(climbers.nextElementSibling!.textContent, `Results for ${
                 fixture === 'peak-rainier.html' ? 'Mount Rainier' : 'Mount Garibaldi'}`);
-            assert.equal(climbers.href, `https://cascadeclimbers.com/forum/search/?q=${fixture === 'peak-rainier.html'
-                ? '%22Mount+Rainier%22' : '%22Mount+Garibaldi%22'}`);
+            assert.equal(climbers.href, `https://cascadeclimbers.com/forum/app/?do=search&q=${fixture === 'peak-rainier.html'
+                ? 'Mount+Rainier' : 'Mount+Garibaldi'}`);
 
             for (const anchor of [avalanche, windy, copernicus, fireSmoke, climbers]) {
                 assert.equal(anchor.target, '_blank');
@@ -231,9 +231,9 @@ test('a checked peak ID opens its CascadeClimbers page; other IDs only search', 
     for (const [query, expected] of [
         ['pid=2296', page],
         ['pid=2318', 'https://cascadeclimbers.com/forum/fawiki/mountain/lane-peak/'],
-        ['pid=2297', 'https://cascadeclimbers.com/forum/search/?q=%22Mount+Rainier%22'],
-        ['pid=-2296', 'https://cascadeclimbers.com/forum/search/?q=%22Mount+Rainier%22'],
-        ['pid=2296&pid=1', 'https://cascadeclimbers.com/forum/search/?q=%22Mount+Rainier%22'],
+        ['pid=2297', 'https://cascadeclimbers.com/forum/app/?do=search&q=Mount+Rainier'],
+        ['pid=-2296', 'https://cascadeclimbers.com/forum/app/?do=search&q=Mount+Rainier'],
+        ['pid=2296&pid=1', 'https://cascadeclimbers.com/forum/app/?do=search&q=Mount+Rainier'],
     ]) {
         const dom = await loadPeak('peak-rainier.html', { url: `https://www.peakbagger.com/Peak.aspx?${query}` });
         try {
@@ -244,7 +244,7 @@ test('a checked peak ID opens its CascadeClimbers page; other IDs only search', 
 });
 
 test('the CascadeClimbers search needs one region row in its home area and one peak name', () => {
-    const search = (name: string) => `https://cascadeclimbers.com/forum/search/?${new URLSearchParams({ q: `"${name}"` })}`;
+    const search = (name: string) => `https://cascadeclimbers.com/forum/app/?${new URLSearchParams({ do: 'search', q: name })}`;
     const region = (value: string) => `<tr><td>State/Province</td><td>${value}</td></tr>`;
     const cases: [string, string, string, string | null][] = [
         ['border peak', '<h1>American Border Peak, British Columbia/Washington</h1>', region('British Columbia<br>Washington'), search('American Border Peak')],
