@@ -4365,12 +4365,14 @@ try {
         `the packaged Peak Sun calculator is missing, misplaced, unstyled, or lacks its date input (state=${JSON.stringify(peakState)})`);
         check(peakState?.isolatedWorldReady,
             `the Peak isolated-world theme bundle did not initialize (state=${JSON.stringify(peakState)})`);
-        check(peakState?.planningLinks?.length === 4
+        check(peakState?.planningLinks?.length === 5
             && peakState.planningLinks[0].label === 'Windy summit forecast'
             && peakState.planningLinks[1].label === 'Copernicus satellite imagery'
             && peakState.planningLinks[2].label === 'AirNow fire & smoke'
-            && peakState.planningLinks[3].label === 'Avalanche forecasts — Avalanche.org'
-            && peakState.planningLinks[3].href === 'https://avalanche.org/'
+            && peakState.planningLinks[3].label === 'CascadeClimbers search'
+            && peakState.planningLinks[3].href === 'https://cascadeclimbers.com/forum/app/?do=search&q=Mount+Shuksan'
+            && peakState.planningLinks[4].label === 'Avalanche forecasts — Avalanche.org'
+            && peakState.planningLinks[4].href === 'https://avalanche.org/'
             && peakState.planningLinks.every((link: PageResult) => link.rel === 'noopener noreferrer' && link.target === '_blank'),
         `the packaged Peak planning links are missing or unsafe (state=${JSON.stringify(peakState?.planningLinks)})`);
         const peakSunToggle = peakPage.locator('.bpb-sun-calculator__toggle');

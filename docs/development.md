@@ -845,13 +845,10 @@ When adding or changing a planning link:
    `avalanche-8`. These are forecast positions rather than provider identities.
    Remove a key from the schema only when the link is permanently retired.
 
-The CascadeClimbers link comes from `src/maps/cascade-climbers.ts`. Its wiki
-publishes no Peakbagger IDs and names repeat, so `CASCADE_CLIMBERS_PAGES` holds
-hand-checked pairs of peak ID and page address. Other peaks in Washington,
-Oregon and British Columbia get a search for the peak's name; subpeaks search
-for the parent mountain. To add a pair, open the page yourself and match its
-name, elevation and state. Do not build addresses from names or crawl the site,
-whose owner blocks automated collection.
+The CascadeClimbers link searches that site for the peak's name, or for the
+parent mountain on a subpeak page. The site publishes no Peakbagger IDs and
+names repeat, so do not build direct page addresses from names. Its owner blocks
+automated collection, so do not crawl it for them either.
 
 Older files containing `peakLinkOrder` receive newly registered IDs at the end
 when imported by the newer extension. Files predating that setting use the

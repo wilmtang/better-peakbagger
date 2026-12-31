@@ -158,14 +158,14 @@ test('Peak.aspx gains location-specific Windy and Copernicus links', async () =>
             fixture: 'peak-rainier.html',
             lat: '46.851731',
             lon: '-121.760395',
-            // United States also gains AirNow; Washington gains CascadeClimbers.
+            // United States also gains the AirNow link.
             expectedLinks: 5,
         },
         {
             fixture: 'peak-garibaldi.html',
             lat: '49.850562',
             lon: '-123.004672',
-            // Canada also gains AirNow; British Columbia gains CascadeClimbers.
+            // Canada also gains the AirNow link.
             expectedLinks: 5,
         },
     ];
@@ -226,47 +226,33 @@ test('Peak.aspx gains location-specific Windy and Copernicus links', async () =>
     }
 });
 
-test('a checked peak ID opens its CascadeClimbers page; other IDs only search', async () => {
-    const page = 'https://cascadeclimbers.com/forum/fawiki/mountain/mount-rainier/';
-    for (const [query, expected] of [
-        ['pid=2296', page],
-        ['pid=2318', 'https://cascadeclimbers.com/forum/fawiki/mountain/lane-peak/'],
-        ['pid=2297', 'https://cascadeclimbers.com/forum/app/?do=search&q=Mount+Rainier'],
-        ['pid=-2296', 'https://cascadeclimbers.com/forum/app/?do=search&q=Mount+Rainier'],
-        ['pid=2296&pid=1', 'https://cascadeclimbers.com/forum/app/?do=search&q=Mount+Rainier'],
-    ]) {
-        const dom = await loadPeak('peak-rainier.html', { url: `https://www.peakbagger.com/Peak.aspx?${query}` });
-        try {
-            const links = dom.window.document.querySelectorAll('[data-link-key="cascadeclimbers"] a');
-            assert.deepEqual([...links].map(link => link.href), [expected], query);
-        } finally { dom.window.close(); }
-    }
-});
-
-test('the CascadeClimbers search needs one region row in its home area and one peak name', () => {
-    const search = (name: string) => `https://cascadeclimbers.com/forum/app/?${new URLSearchParams({ do: 'search', q: name })}`;
-    const region = (value: string) => `<tr><td>State/Province</td><td>${value}</td></tr>`;
-    const cases: [string, string, string, string | null][] = [
-        ['border peak', '<h1>American Border Peak, British Columbia/Washington</h1>', region('British Columbia<br>Washington'), search('American Border Peak')],
-        ['highest point note', '<h1>Mount Hood, Oregon</h1>', region('Oregon (Highest Point)'), search('Mount Hood')],
-        ['quotes and markup characters', '<h1>The "A&amp;B" Spire, Washington</h1>', region('Washington'), search('The A&B Spire')],
-        ['subpeak', '<h1>Mount Rainier - Columbia Crest, Washington</h1>', region('Washington'), search('Mount Rainier')],
-        ['hyphenated name', '<h1>Pan-Pacific Peak, Washington</h1>', region('Washington'), search('Pan-Pacific Peak')],
-        ['outside the region', '<h1>Longs Peak, Colorado</h1>', region('Colorado'), null],
-        ['region name inside another', '<h1>Mount Washington, New Hampshire</h1>', region('New Hampshire'), null],
-        ['no region row', '<h1>Mount Hood, Oregon</h1>', '', null],
-        ['two region rows', '<h1>Mount Hood, Oregon</h1>', region('Oregon') + region('Oregon'), null],
-        ['no heading', '', region('Oregon'), null],
-        ['two headings', '<h1>Mount Hood, Oregon</h1><h1>Other, Oregon</h1>', region('Oregon'), null],
+test('every peak with one heading gets a CascadeClimbers search for its name', () => {
+    const cases: [string, string, string | null][] = [
+        ['US peak', '<h1>Longs Peak, Colorado</h1>', 'Longs Peak'],
+        ['peak abroad', '<h1>Cerro Aconcagua, Argentina</h1>', 'Cerro Aconcagua'],
+        ['border peak', '<h1>American Border Peak, British Columbia/Washington</h1>', 'American Border Peak'],
+        ['accents', '<h1>Pic d’Aneto &amp; Pico Añisclo, Spain</h1>', 'Pic d’Aneto & Pico Añisclo'],
+        ['subpeak', '<h1>Mount Rainier - Columbia Crest, Washington</h1>', 'Mount Rainier'],
+        ['hyphenated name', '<h1>Pan-Pacific Peak, Washington</h1>', 'Pan-Pacific Peak'],
+        ['comma in the name', '<h1>Peak 13,762, Colorado</h1>', 'Peak 13,762'],
+        ['no region', '<h1>Mount Hood</h1>', 'Mount Hood'],
+        ['no heading', '', null],
+        ['two headings', '<h1>Mount Hood, Oregon</h1><h1>Other, Oregon</h1>', null],
     ];
-    for (const [label, heading, row, expected] of cases) {
+    for (const [label, heading, name] of cases) {
         const dom = new FixtureDom(`<!doctype html>${heading}<table><tr><td>Latitude/Longitude (WGS84)</td><td>45.0, -121.0 (Dec Deg)</td></tr>`
-            + `${row}<tr><td colspan="2"><b>Links</b><br><br>Native links</td></tr></table>`,
+            + '<tr><td colspan="2"><b>Links</b><br><br>Native links</td></tr></table>',
         { url: 'https://www.peakbagger.com/Peak.aspx?pid=1', runScripts: 'outside-only' });
         try {
             dom.window.eval(source);
-            const links = dom.window.document.querySelectorAll<HTMLAnchorElement>('[data-link-key="cascadeclimbers"] a');
-            assert.deepEqual([...links].map(link => link.href), expected ? [expected] : [], label);
+            const links = [...dom.window.document.querySelectorAll<HTMLAnchorElement>('[data-link-key="cascadeclimbers"] a')];
+            assert.equal(links.length, name === null ? 0 : 1, label);
+            if (name !== null) {
+                const url = new URL(links[0].href);
+                assert.equal(url.origin + url.pathname, 'https://cascadeclimbers.com/forum/app/', label);
+                assert.deepEqual([...url.searchParams], [['do', 'search'], ['q', name]], label);
+                assert.equal(links[0].nextElementSibling!.textContent, `Results for ${name}`, label);
+            }
             assert.ok(dom.window.document.getElementById('bpb-peak-links'), `${label}: other links stay`);
         } finally { dom.window.close(); }
     }
@@ -419,7 +405,7 @@ test('grips reorder with the keyboard, retain focus, save only IDs and preserve 
         await settleOrder();
         assert.deepEqual(orderKeys(doc), ['avalanche', 'windy', 'copernicus', 'airnow']);
         assert.equal(doc.activeElement, handle);
-        // The CascadeClimbers link is hidden here (no region row) but keeps its slot.
+        // The CascadeClimbers link is hidden here (no heading) but keeps its slot.
         assert.deepEqual((chrome._store.bpbSettings.peakLinkOrder as string[]).slice(0, 5),
             ['avalanche', 'windy', 'copernicus', 'cascadeclimbers', 'airnow']);
         assert.equal(JSON.stringify(chrome._store).includes('46.851'), false);

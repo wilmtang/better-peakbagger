@@ -73,10 +73,8 @@
   its current zoom. Select **Stats for nerds** there to keep the zoom, tilt,
   slope source and slope status on screen while you move. It works in 2D, 3D and
   on the standalone map, where **Inspect point** opens it by touch.
-- **Look a peak up on CascadeClimbers.** Peak pages in Washington, Oregon and
-  British Columbia now have a CascadeClimbers link under **Better Peakbagger
-  links**. It searches for the peak's name. Mount Rainier and Lane Peak open their
-  own page.
+- **Look a peak up on CascadeClimbers.** Every peak page now has a **CascadeClimbers
+  search** link under **Better Peakbagger links**. It searches for the peak's name.
 - **Jump from someone's peak list to yours.** A peak list showing another
   climber's ascent dates now has a **Show my ascent dates** button when you are
   signed in. It opens the same list with your dates, where Peakbagger lets you

@@ -2,16 +2,15 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 //
 // Better Peakbagger — focused external planning links for Peak.aspx.
-// Reads only the peak's displayed WGS84 decimal coordinates (main-database
-// and Provisional Peaks alike) and fails closed if the coordinate row is
-// missing/ambiguous. General and map links each require their own
+// Reads the peak's displayed WGS84 decimal coordinates, Nation row and name
+// (main-database and Provisional Peaks alike) and fails closed if the
+// coordinate row is missing/ambiguous. General and map links each require their own
 // unambiguous native section.
 
 import { readPeakNations } from '../avalanche/avalanche-location.ts';
-import { PEAK_COORDINATE_LABEL, parsePeakId, readPeakDecimalCoordinate } from '../peakbagger/peak-page-fields.ts';
+import { PEAK_COORDINATE_LABEL, readPeakDecimalCoordinate } from '../peakbagger/peak-page-fields.ts';
 import { resolveAvalancheLinks } from '../avalanche/avalanche-links.ts';
 import { settings } from '../settings/settings.ts';
-import { readPeakRegions, readPeakSearchName, resolveCascadeClimbersLink } from './cascade-climbers.ts';
 import { enablePeakLinkOrder } from './peak-link-order.ts';
 
 (() => {
@@ -157,14 +156,20 @@ import { enablePeakLinkOrder } from './peak-link-order.ts';
         );
     }
 
-    const peakIds = new URL(location.href).searchParams.getAll('pid');
-    const cascadeClimbers = resolveCascadeClimbersLink({
-        peakId: peakIds.length === 1 ? parsePeakId(peakIds[0]) : null,
-        name: readPeakSearchName(document),
-        regions: readPeakRegions(peakTable),
-    });
-    if (cascadeClimbers) {
-        addLink('cascadeclimbers', cascadeClimbers.label, cascadeClimbers.detail, cascadeClimbers.href);
+    // CascadeClimbers has no Peakbagger IDs and peak names repeat, so search for
+    // the name rather than guess a page. The only h1 is "Name, Region". A subpeak
+    // is "Parent - Subpeak", where the second half can be just "East Peak", so
+    // search for the parent.
+    const titles = document.querySelectorAll('h1');
+    const peakName = titles.length === 1
+        ? normalize(normalize(titles[0].textContent).replace(/,[^,]*$/, '').split(' - ')[0]) : '';
+    if (peakName) {
+        addLink(
+            'cascadeclimbers',
+            'CascadeClimbers search',
+            `Results for ${peakName}`,
+            `https://cascadeclimbers.com/forum/app/?${new URLSearchParams({ do: 'search', q: peakName })}`
+        );
     }
 
     const avalanche = resolveAvalancheLinks({ nations, latitude, longitude });
